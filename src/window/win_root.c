@@ -3,12 +3,22 @@
 /* the Start menu's statics in a block of their own, the second screen's menu's while it runs (port/companion_section.h) */
 #define PORT_SECTION_MENU
 #include "port/companion_section.h"
+#include "port/results.h"
+#include "port/world_entrances.h"
+#include "port/labs.h"
 #include "port/companion_menu.h"
 #include "port/speech.h"
+#include "port/tr.h"
 #include "port/text_fit.h"
 #include "port/ui_boxes.h"
+#include "port/ui_kit.h" /* the help box off the touch controls */
 #include "port/menu_speed.h"
 #include "port/statesync.h"
+#include "port/large_text.h"
+#include "port/port_text.h"
+#include "port/pou.h" /* the Options window over the menu: nothing under it takes input */
+#include "port/remake_icons.h" /* the remake's page (Remake menus and windows) */
+#include "port/remake_explain.h" /* the help box as the remake's explain window */
 #include "wide_x.h"
 #endif
 #include "version.h"
@@ -17,8 +27,17 @@
 #ifdef TARGET_PC
 /* a slide's length in frames, at the player's menu speed (port/include/port/menu_speed.h) */
 #define WIN_SLIDE(n) portMenuFrames(FPS_FRAMES(n))
+/* and an easing's, the cursor hand's (it trailed the tabs at Instant) */
+#define WIN_EASE(n) portMenuEase(FPS_EASE(n))
 #else
 #define WIN_SLIDE(n) FPS_FRAMES(n)
+#define WIN_EASE(n) FPS_EASE(n)
+#endif
+#ifdef TARGET_PC
+#include "port/ui_kit.h" /* the page arrows moved in off the touch controls */
+#define WIN_ARROWS_X(x, top, bottom) portUiTouchColumnX(x, top, bottom)
+#else
+#define WIN_ARROWS_X(x, top, bottom) x
 #endif
 #include "win/win_main.h"
 #include "battle/battle_monosiri.h"
@@ -98,6 +117,7 @@ void winRootBgCaptureDisp(CameraId camId, void* param);
 
 #ifdef TTYD_BACKEND_AURORA
 #include "port/menu_buttons.h"
+#include "port/player_menu.h"
 #include "port/replay.h"
 #include "port/cosmetics.h"
 #include "port/pause_settings.h"
@@ -106,28 +126,222 @@ void winRootBgCaptureDisp(CameraId camId, void* param);
 #include "port/platform.h"
 #include "port/title_menu.h"
 #include "port/warp_map.h"
-/* three more tabs, Paper Cut's Wardrobe, Online and Settings: the row a little closer together */
-#define WIN_ROOT_TABS 8
+#include "port/menu3.h"
+/* four more tabs, Paper Cut's Modes (where its Wardrobe was until 0.6.0: port/include/port/menu3.h), Online, Settings
+   and Quit's small X: the row a little closer together.
+   (The last's slide out keeps the eight-tab row's timing: Quit's X, the ninth, goes with the first frame of it.) */
+#define WIN_ROOT_TABS 9
+
+/* The Wardrobe, no longer a tab: its page over the page that asked for it (the Mario tab's Wardrobe..., the Party
+   tab's Looks..., a Settings row: portMenu3OpenWardrobe). While it is up winRootMain runs its main and winRootDisp
+   draws it in that page's place; B on it comes back to that page, its hand and help as they were. */
+static struct {
+    int ask;          /* asked for by the page running this frame: opened once that page's main is back */
+    char section[48]; /* the section asked for ("": the top) */
+    int over;         /* up: the page it is over (WindowWork.active, 11 on), else 0 */
+    int ready;        /* this menu took the Wardrobe's models (a row with the Mario tab: portPauseWardrobeInit) */
+    f32 helpX, helpY; /* that page's hand, */
+    s32 msgItem;      /* and its help, put back as the Wardrobe closes */
+    const char* msg;
+    const char* msgName;
+    int hook;      /* tests (portMenu3TestWardrobe, $TTYD_S3_WARDROBE): asked for the next time the Mario page runs */
+    char hookSection[48];
+} sWardrobe;
+
+int winMarioS3WardrobeAt(f32 gx, f32 gy); /* (win_mario.c: the point on the Mario page's Wardrobe... key) */
+
+/* A Modes page asked for (portMenu3OpenModes): taken as the menu opens (winRootMain's case 0) or, with the menu
+   open, once the page running is back */
+static struct {
+    int ask;
+    int placed; /* this opening: a host's pick in the world put the Settings tab on its row itself (not a Modes page) */
+    u32 at; /* the retrace it was asked on (kept ten seconds for a menu that can't open yet) */
+    char page[32];
+    char row[96];
+} sModes;
+#define WIN_MODES_KEEP 600u
+
+static const char* winTabName(s32 id) {
+    static const char* const kNames[PORT_PAUSE_QUIT_TAB + 1] = {"Mario",    "Party", "Gear",        "Badges", "Journal",
+                                                                "Settings", "Modes", "Multiplayer", "Quit"};
+    return id >= 0 && id <= PORT_PAUSE_QUIT_TAB ? kNames[id] : "?";
+}
+
+void portMenu3OpenWardrobe(const char* section) {
+    snprintf(sWardrobe.section, sizeof(sWardrobe.section), "%s", section != NULL ? section : "");
+    sWardrobe.ask = 1;
+}
+
+int portMenu3WardrobeUp(void) {
+    return sWardrobe.over != 0;
+}
+
+void portMenu3TestWardrobe(const char* section) {
+    snprintf(sWardrobe.hookSection, sizeof(sWardrobe.hookSection), "%s",
+             section != NULL && strcmp(section, "top") != 0 ? section : "");
+    sWardrobe.hook = 1;
+}
+
+int portMenu3ModesTabShown(void) {
+    /* (as winRootMain builds the row: not the title's two menus, not a guest's) */
+    return portTitleScope() == PORT_TITLE_NONE && (gPortCompanionMenu || !portPlayerMenuGuestTabsOnly());
+}
+
+int portMenu3ModesPoll(void) {
+    if (sModes.ask && gp->retraceCount - sModes.at > WIN_MODES_KEEP) {
+        printf("[s3] modes not opened: the menu could not open in time\n");
+        fflush(stdout);
+        sModes.ask = 0;
+    }
+    return sModes.ask;
+}
+
+int portMenu3OpenModes(const char* page, const char* row) {
+    if (!portMenu3ModesTabShown()) {
+        printf("[s3] modes not opened: this menu has no Modes tab\n");
+        fflush(stdout);
+        return 0;
+    }
+    snprintf(sModes.page, sizeof(sModes.page), "%s", page != NULL ? page : "");
+    snprintf(sModes.row, sizeof(sModes.row), "%s", row != NULL ? row : "");
+    sModes.at = gp->retraceCount;
+    sModes.ask = 1;
+    return 1;
+}
+
+/* the Modes tab about to be entered (after portPauseSettingsAsModes(1), before portPauseSettingsInit2, which leaves
+   the cursor where this puts it), or its page open already: on the page and row asked for */
+static void winModesPut(const char* how) {
+    const char* page = sModes.ask && sModes.page[0] != '\0' ? sModes.page : NULL;
+    const char* row = sModes.ask && sModes.row[0] != '\0' ? sModes.row : NULL;
+    int found = 1;
+    if (page != NULL || row != NULL) {
+        found = portPauseSettingsModesAt(page, row); /* (a row alone: on its own page) */
+    }
+    /* ("[s3] modes opened (its tab entered)": the page it had; "... at Battles, Boss rush": the one asked for) */
+    printf("[s3] modes opened (%s)%s%s%s%s%s\n", how, page != NULL || row != NULL ? " at " : "",
+           page != NULL ? page : "", page != NULL && row != NULL ? ", " : "", row != NULL ? row : "",
+           found ? "" : ": not found");
+    fflush(stdout);
+    sModes.ask = 0;
+    sModes.page[0] = '\0';
+    sModes.row[0] = '\0';
+}
 #define WIN_ROOT_TAB_LAST 7
-#define WIN_ROOT_TAB_X(w, i) portPauseTabX((w)->tabNum, (i))
-/* the help box's hand under the selected tab */
-#define WIN_ROOT_HELP_X(w) (WIN_ROOT_TAB_X(w, (w)->tabSel) - ((w)->tabNum >= 8 ? 48 : (w)->tabNum >= 7 ? 52 : (w)->tabNum >= 6 ? 60 : 65))
+#define WIN_ROOT_TAB_X(w, i) portPauseRowTabX((w), (i))
+/* the help box's hand under the selected tab (eight: a small hand below the tab's lower left, off the
+   neighbour's word; Quit's small X: just left of it) */
+#define WIN_ROOT_HELP_X(w) (WIN_ROOT_TAB_X(w, (w)->tabSel) - winRootHandGap(w))
+
+/* Remake menus and windows: the tabs in the remake's layout (port/include/port/remake_icons.h portRemakeTabsDisp):
+   the row's kinds and the game's tab heights; n, or 0 for the game's tabs (not on, or a row without the game's Mario
+   tab: the title's lone Settings tab) */
+static int winRemakeTabKinds(WindowWork* w, int* kinds, float* ys) {
+    s32 i;
+    int mario = 0;
+    if (w->tabNum <= 0 || w->tabNum > WIN_ROOT_TABS || !portRemakeTabsOn()) {
+        return 0;
+    }
+    for (i = 0; i < w->tabNum; i++) {
+        const s32 id = w->tab[i].id;
+        kinds[i] = id <= 4                       ? id
+                   : id == PORT_PAUSE_SETTINGS_TAB ? 5
+                   : id == PORT_PAUSE_MODES_TAB    ? 6 /* (the teal card the Wardrobe's tab had: a word alone) */
+                   : id == PORT_PAUSE_QUIT_TAB     ? 8 /* (Quit's small card, its X) */
+                                                   : 7;
+        ys[i] = w->tab[i].y;
+        mario |= id == 0;
+    }
+    return mario ? w->tabNum : 0;
+}
+
+/* tab i's card in the remake's row (2D units: its middle x, half width, top, bottom); 0 the game's tabs */
+static int winRemakeTabBox(WindowWork* w, s32 i, float* x, float* hw, float* top, float* bottom) {
+    int kinds[WIN_ROOT_TABS];
+    float ys[WIN_ROOT_TABS];
+    const int n = winRemakeTabKinds(w, kinds, ys);
+    return n > 0 && portRemakeTabPlace(n, kinds, i, ys[i], i == w->tabSel, x, hw, top, bottom);
+}
+
+/* a tab's word on the remake's card: the game's own tabs' from the remake set's label for their picture (the
+   player's language), Paper Cut's as their own tabs say them; the gear card has none */
+static const char* winRemakeTabWord(WindowWork* w, s32 id) {
+    static const char* const kGame[5] = {"Mario", "Party", "Gear", "Badges", "Journal"};
+    if (id >= 0 && id <= 4) {
+        TEXDescriptor* pic = TEXGet((TEXPalette*)*w->res->data, id + 1);
+        const char* word = pic != NULL && pic->textureHeader != NULL
+                               ? portRemakeUiLabel(pic->textureHeader->data, pic->textureHeader->width,
+                                                   pic->textureHeader->height, pic->textureHeader->format, NULL)
+                               : NULL;
+        return word != NULL ? word : portTrGame(kGame[id]);
+    }
+    if (id == PORT_PAUSE_MODES_TAB) {
+        /* (a tab-only word where a language's "Modes" squeezes on the card, as the Multiplayer tab's below) */
+        const char* t = portTrGame("Modes tab");
+        return strcmp(t, "Modes tab") == 0 ? portTrGame("Modes") : t;
+    }
+    if (id == PORT_PAUSE_ONLINE_TAB) {
+        const char* t = portTrGame("Multiplayer tab");
+        return strcmp(t, "Multiplayer tab") == 0 ? portTrGame("Multiplayer") : t;
+    }
+    if (id == PORT_PAUSE_QUIT_TAB) {
+        return "X";
+    }
+    return NULL;
+}
 #elif defined(TARGET_PC)
 /* The PC headless build: the same tab row as Aurora's (Paper Cut's three tabs there, as places only:
    nothing drawn, not entered), so the menu opens, moves and closes in the same frames on both
    backends (test runs, port/src/headless) */
 #include "port/pause_settings.h"
 #include "port/platform.h"
+#include "port/menu3.h"
 #define WIN_ROOT_PC_TABS_ONLY 1
-#define WIN_ROOT_TABS 8
+/* (port/include/port/menu3.h here: the Modes tab is a place in the row only, nothing opens) */
+void portMenu3OpenWardrobe(const char* section) {
+    (void)section;
+}
+int portMenu3WardrobeUp(void) {
+    return 0;
+}
+void portMenu3TestWardrobe(const char* section) {
+    (void)section;
+}
+int portMenu3OpenModes(const char* page, const char* row) {
+    (void)page;
+    (void)row;
+    return 0;
+}
+int portMenu3ModesPoll(void) {
+    return 0;
+}
+int portMenu3ModesTabShown(void) {
+    return 1;
+}
+#define WIN_ROOT_TABS 9
 #define WIN_ROOT_TAB_LAST 7
-#define WIN_ROOT_TAB_X(w, i) portPauseTabX((w)->tabNum, (i))
-#define WIN_ROOT_HELP_X(w) (WIN_ROOT_TAB_X(w, (w)->tabSel) - ((w)->tabNum >= 8 ? 48 : (w)->tabNum >= 7 ? 52 : (w)->tabNum >= 6 ? 60 : 65))
+#define WIN_ROOT_TAB_X(w, i) portPauseRowTabX((w), (i))
+#define WIN_ROOT_HELP_X(w) (WIN_ROOT_TAB_X(w, (w)->tabSel) - winRootHandGap(w))
 #else
 #define WIN_ROOT_TABS 5
 #define WIN_ROOT_TAB_LAST 4
 #define WIN_ROOT_TAB_X(w, i) ((i) * 105 - 205)
 #define WIN_ROOT_HELP_X(w) ((w)->tabSel * 105 - 270)
+#endif
+
+#if defined(TTYD_BACKEND_AURORA) || defined(WIN_ROOT_PC_TABS_ONLY)
+/* the hand left of the chosen tab, at its middle (winRootDisp), its fingertip on the tab's painted left edge as the
+   game's own five tabs have it: from that tab's drawn size (its painted part about 47 of its 108 either side of its
+   middle, at the row's scale; Quit's X half of it), the small hand's finger reaching 15 of its size from its middle.
+   A row of eight or more: before, a small hand below the tab's lower left pointing at nothing (the owner on an
+   iPhone, 11-21: "The hand does not line up with what is selected"); a shorter row: its gap as before */
+#define WIN_ROOT_TAB_HAND 0.6f
+static f32 winRootHandGap(WindowWork* w) {
+    if (w->tabNum >= 8 || w->tab[w->tabSel].id == PORT_PAUSE_QUIT_TAB) {
+        return 47.0f * portPauseRowTabScale(w, w->tabSel) - 3.0f + 15.0f * WIN_ROOT_TAB_HAND;
+    }
+    return w->tabNum >= 7 ? 52.0f : w->tabNum >= 6 ? 60.0f : 65.0f;
+}
 #endif
 
 #ifdef TARGET_PC
@@ -146,6 +360,14 @@ static void winSortMain(WindowWork* wp);
 #ifdef TARGET_PC
 #include "port/menu_tap.h"
 #include "port/companion_menu.h"
+#include <dolphin/vi.h>
+
+/* the list the mouse was last read on (tests: portWinRowAt) */
+static struct {
+    s32 n, cols;
+    f32 x, y, dx, dy, w;
+    u32 frame;
+} sWinList;
 
 int portWinMouse(int* cur, int first, int n, float x, float y, float dx, float dy, int cols, float w, float h,
                  const char* sfx) {
@@ -155,6 +377,15 @@ int portWinMouse(int* cur, int first, int n, float x, float y, float dx, float d
     f32 hy;
     s32 k;
     const int kind = portMenuPoint(&gx, &gy);
+
+    sWinList.n = n;
+    sWinList.cols = cols > 0 ? cols : 1;
+    sWinList.x = x;
+    sWinList.y = y;
+    sWinList.dx = dx;
+    sWinList.dy = dy;
+    sWinList.w = w;
+    sWinList.frame = VIGetRetraceCount();
 
     for (k = 0; kind != 0 && k < n; k++) {
         hx = x + (f32)(k % cols) * dx;
@@ -173,11 +404,91 @@ int portWinMouse(int* cur, int first, int n, float x, float y, float dx, float d
     return 0;
 }
 
+/* tests (an input script's "dev click lrow:K", port/src/common/flows_pc.c): row K (from 0) of the list the mouse
+   was last read on, in the game's 2D units, while that list still reads it (K below 0 from the end: -1 the last);
+   0 otherwise */
+int portWinRowAt(int k, float* gx, float* gy) {
+    if (k < 0) {
+        k += sWinList.n;
+    }
+    if (VIGetRetraceCount() - sWinList.frame > 2 || k < 0 || k >= sWinList.n) {
+        return 0;
+    }
+    *gx = sWinList.x + (f32)(k % sWinList.cols) * sWinList.dx + sWinList.w / 2.0f;
+    *gy = sWinList.y - (f32)(k / sWinList.cols) * sWinList.dy;
+    return 1;
+}
+
+int portWinMouseIn(float x0, float y0, float x1, float y1) {
+    f32 gx;
+    f32 gy;
+    const int kind = portMenuPoint(&gx, &gy);
+
+    /* (a finger's tap carried in from the tabs goes in too, here and on the second screen: winRootMouse) */
+    if ((kind == 1 || (kind == 2 && (portCompanionMenuCarrying() || portMenuCarryingTap()))) && gx >= x0 && gx <= x1 &&
+        gy >= y0 && gy <= y1) {
+        portCompanionMenuDrilled();
+        return 1;
+    }
+    return 0;
+}
+
+int portWinClickIn(float x0, float y0, float x1, float y1) {
+    f32 gx;
+    f32 gy;
+
+    return portMenuPoint(&gx, &gy) == 1 && gx >= x0 && gx <= x1 && gy >= y0 && gy <= y1;
+}
+
 /**
  * The mouse (port/src/common/menu_tap_pc.c) on the tabs, while they have the cursor: the tab under the
  * pointer (100 x 40 about its point) is reached a step of the stick at a time, a click on the cursor's
  * one is A.
  */
+static struct {
+    s32 count;
+    s32 id[WIN_ROOT_TABS];
+    f32 x[WIN_ROOT_TABS], y[WIN_ROOT_TABS];
+    u32 frame;
+} sTabsAt; /* the tabs' places while they have the cursor (tests: portPauseTabAt) */
+
+/* tests (an input script's "dev click tab:ID", port/src/common/flows_pc.c): the Start menu's tab ID's place, in
+   the game's 2D units, while its tabs have the cursor; 0 when they don't or it has no such tab */
+int portPauseTabAt(int id, float* gx, float* gy) {
+    s32 i;
+    if (VIGetRetraceCount() - sTabsAt.frame > 2) {
+        return 0;
+    }
+    for (i = 0; i < sTabsAt.count; i++) {
+        if (sTabsAt.id[i] == id) {
+            *gx = sTabsAt.x[i];
+            *gy = sTabsAt.y[i];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static struct {
+    s32 cursor; /* the tab under the cursor while the tabs have it, else -1 */
+    s32 open;   /* the tab whose page is open (its id), else -1 */
+    u32 frame;
+} sTabState = {-1, -1, 0};
+
+/* tests (the flows' "tab=ID" and "page=ID" checks, port/src/common/flows_pc.c): the Start menu's tab under the
+   cursor while the tabs have it, and the tab whose page is open, by id (-1: none); 0 when the menu isn't up */
+int portPauseTabState(int* cursor, int* open) {
+    if (VIGetRetraceCount() - sTabState.frame > 2) {
+        return 0;
+    }
+    *cursor = sTabState.cursor;
+    *open = sTabState.open;
+    return 1;
+}
+
+#define TAB_PAGE_TOP 160.0f  /* the page below the tabs' row (185 +- 20, the menu's units): the second screen's too */
+#define TAB_CARRY_FRAMES 20  /* a click or tap carried into the tab it entered: frames over its row (the page in) */
+
 static void winRootMouse(WindowWork* w) {
     static s32 sTarget = -1;
     f32 gx;
@@ -185,18 +496,96 @@ static void winRootMouse(WindowWork* w) {
     s32 i;
     const int kind = portMenuPoint(&gx, &gy);
 
+    if (!gPortCompanionMenu) {
+        sTabState.cursor = w->active == 10 && w->tabSel >= 0 && w->tabSel < w->tabNum ? w->tab[w->tabSel].id : -1;
+        sTabState.open = w->active >= 11 && w->active <= PORT_PAUSE_QUIT_TAB + 11 ? w->active - 11 : -1;
+        sTabState.frame = VIGetRetraceCount();
+    }
+    if (w->active == 10 && !gPortCompanionMenu) {
+        sTabsAt.count = w->tabNum < WIN_ROOT_TABS ? w->tabNum : WIN_ROOT_TABS;
+        for (i = 0; i < sTabsAt.count; i++) {
+            sTabsAt.id[i] = w->tab[i].id;
+            sTabsAt.x[i] = w->tab[i].x;
+            sTabsAt.y[i] = w->tab[i].y;
+#ifdef TTYD_BACKEND_AURORA
+            {
+                /* (the remake's card: its middle) */
+                float rx, rw, rt, rb;
+                if (winRemakeTabBox(w, i, &rx, &rw, &rt, &rb)) {
+                    sTabsAt.x[i] = rx;
+                    sTabsAt.y[i] = (rt + rb) / 2.0f;
+                }
+            }
+#endif
+        }
+        sTabsAt.frame = VIGetRetraceCount();
+    }
+    if (!gPortCompanionMenu && (w->active == 10 || w->active >= 20)) {
+        portMenuCarryStop(); /* (the tabs have the cursor again, or the menu closes: a click carried in is over) */
+    } else if (!gPortCompanionMenu && (w->buttonTrg | w->dirTrg) != 0) {
+        portMenuCarryStop(); /* (a button or the stick in the tab: the player's own way on) */
+    }
     if (w->active != 10) {
         sTarget = -1;
         return;
     }
     for (i = 0; kind != 0 && i < w->tabNum; i++) {
-        if (gx >= w->tab[i].x - 50.0f && gx <= w->tab[i].x + 50.0f && gy <= w->tab[i].y + 20.0f && gy > w->tab[i].y - 20.0f) {
+        /* (Quit's small X: its own width; a row of eight or more, each tab half the way to its neighbours, so
+           Settings' no longer covers the X's left half: a finger on a phone found it hard to hit) */
+        const f32 half = w->tab[i].id == PORT_PAUSE_QUIT_TAB ? 31.0f : w->tabNum >= 8 ? 35.0f : 50.0f;
+        int hit = gx >= w->tab[i].x - half && gx <= w->tab[i].x + half && gy <= w->tab[i].y + 20.0f &&
+                  gy > w->tab[i].y - 20.0f;
+#ifdef TTYD_BACKEND_AURORA
+        {
+            /* (the remake's cards: the whole card) */
+            float rx, rw, rt, rb;
+            if (winRemakeTabBox(w, i, &rx, &rw, &rt, &rb)) {
+                hit = gx >= rx - rw && gx <= rx + rw && gy <= rt && gy > rb;
+            }
+        }
+#endif
+        if (hit) {
             if (i == w->tabSel && sTarget < 0 && kind == 1) {
                 w->buttonTrg |= PAD_BUTTON_A;
             }
             sTarget = i;
             break;
         }
+    }
+    /* a click or tap on the page below the tabs (input parity: as a controller enters it with A, the mouse and a
+       finger go straight to the row they point at): the tab entered (A), and the point carried in. The mouse's:
+       over the row a few frames (selected, as the mouse held there), then its click (pressed). A finger's: over it
+       only (selected; a second tap presses, as on any page's front buttons). Not on the second screen's menu (its
+       own carry: companion_menu_aurora.c), nor a click carried in already, nor a page still sliding in, nor a tab
+       that A doesn't enter (the Party's with no partner) */
+    if (!gPortCompanionMenu && kind == 1 && i >= w->tabNum && !portMenuCarried() && gy < TAB_PAGE_TOP &&
+        w->menu[0].state == 100 && !(w->buttonTrg & (PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_START)) &&
+        w->tabSel >= 0 && w->tabSel < w->tabNum && !(w->tab[w->tabSel].id == 1 && !w->party.count)
+#ifdef WIN_ROOT_PC_TABS_ONLY
+        && w->tab[w->tabSel].id < PORT_PAUSE_SETTINGS_TAB
+#endif
+    ) {
+        const int mouse = portMenuPointMouse();
+        w->buttonTrg |= PAD_BUTTON_A;
+        sTarget = -1;
+#ifdef TTYD_BACKEND_AURORA
+        if (!mouse && w->tab[w->tabSel].id == 0 && sWardrobe.ready && winMarioS3WardrobeAt(gx, gy)) {
+            /* a finger on the Mario page's Wardrobe... key: the tab entered and the Wardrobe opened by the one tap
+               (as the mouse's click carried in presses it, and Y on the tab row below: the Wardrobe was a tab of
+               its own until 0.6.0, one tap from the menu's opening) */
+            portMenu3TestWardrobe("Mario");
+            printf("[s3] tabs: wardrobe (by tap)\n");
+            fflush(stdout);
+            return;
+        }
+#endif
+        portMenuCarry(gx, gy, TAB_CARRY_FRAMES, mouse);
+        if (getenv("TTYD_INPUT") != NULL) { /* scripted runs (tests) */
+            printf("[menu] tabs: a %s on the page at %.0f, %.0f enters tab %d, carried in\n", mouse ? "click" : "tap",
+                   gx, gy, w->tab[w->tabSel].id);
+            fflush(stdout);
+        }
+        return;
     }
     if (sTarget == w->tabSel) {
         sTarget = -1;
@@ -211,6 +600,12 @@ static void winRootMouse(WindowWork* w) {
  * on open they drop in one by one (4 frames apart) from y 300 to 185 over 10 frames;
  * states 10-13 (set when the menu closes) slide them back up, rightmost first.
  */
+/* (the tabs' one row at 185 everywhere: the touch controls' icon row is at the bottom of the screen, on every phone
+   and every orientation ("The start buttons and that panel should always be on the bottom"), so
+   nothing at the top for the tabs to give way to; before, on a phone held sideways, the tabs under that row came down
+   into a second, staggered row over the pages' headers) */
+#define WIN_ROOT_TAB_Y(w) 185.0f
+
 static inline void winRootTabMain(WindowWork* w) {
     s32 i;
 
@@ -230,11 +625,16 @@ static inline void winRootTabMain(WindowWork* w) {
                 }
                 break;
             case 2:
-                w->tab[i].y = intplGetValue(11, 300.0f, 185.0f, w->tab[i].timer++, WIN_SLIDE(10));
+                w->tab[i].y = intplGetValue(11, 300.0f, WIN_ROOT_TAB_Y(w), w->tab[i].timer++, WIN_SLIDE(10));
                 if (w->tab[i].timer > WIN_SLIDE(10)) {
                     w->tab[i].state++;
                 }
                 break;
+#ifdef TARGET_PC
+            case 3: /* (in place: following the row's height, touch controls shown or hidden while it is open) */
+                w->tab[i].y = WIN_ROOT_TAB_Y(w);
+                break;
+#endif
             case 10:
                 w->tab[i].timer = WIN_SLIDE((WIN_ROOT_TAB_LAST - i) * 4);
                 w->tab[i].state++;
@@ -261,6 +661,115 @@ static inline void winRootTabMain(WindowWork* w) {
  * The kiosk demo opens straight into Party; from JP on the game frame is captured as the menu's background
  * (texBuf).
  */
+#ifdef TARGET_PC
+/** Every page's exit, as the menu closing runs them: the one list for the close below and for whoever else shuts a
+ * menu it opened (the second screen's, opening again when the pouch or map changed: companion_menu_aurora.c). A page
+ * whose exit was missed keeps its models: the Wardrobe's leaked 7 poses a reopen until the pool ran out (GitHub #83). */
+void portWinRootExit(WindowWork* w) {
+#ifdef TTYD_BACKEND_AURORA
+    if (!portTitleOnPages())
+#endif
+    {
+        winMarioExit(w);
+        winPartyExit(w);
+        winItemExit(w);
+        winBadgeExit(w);
+        winLogExit(w);
+    }
+#ifdef TTYD_BACKEND_AURORA
+    portPauseWardrobeExit(w);
+    portPauseOnlineExit(w);
+#endif
+}
+#endif
+
+#ifdef TTYD_BACKEND_AURORA
+/* The page running (w->active, 11 on) asked for the Wardrobe over it this frame (portMenu3OpenWardrobe, from its own
+   main, which is back now): opened at the section named, that page's hand and help kept for B. Tests:
+   $TTYD_S3_WARDROBE=<section> ("top": none) or portMenu3TestWardrobe ask for it once, the next time the Mario tab's
+   page runs (a test that names no row of the Mario tab: the old rows' "wardrobe" tab). */
+static void winWardrobeTake(WindowWork* w) {
+    static int sEnvRead;
+    int found;
+    if (!sEnvRead) {
+        const char* want = getenv("TTYD_S3_WARDROBE");
+        sEnvRead = 1;
+        if (want != NULL && want[0] != '\0') {
+            portMenu3TestWardrobe(want);
+        }
+    }
+    if (sWardrobe.hook && w->active == 11 && !sWardrobe.over && !gPortCompanionMenu) {
+        sWardrobe.hook = 0;
+        portMenu3OpenWardrobe(sWardrobe.hookSection[0] != '\0' ? sWardrobe.hookSection : NULL);
+    }
+    if (!sWardrobe.ask) {
+        return;
+    }
+    sWardrobe.ask = 0;
+    if (sWardrobe.over) {
+        return; /* (up already) */
+    }
+    if (!sWardrobe.ready) {
+        /* (the title's menu, a guest's: no Mario tab, so no models taken for the Wardrobe's stage) */
+        printf("[s3] wardrobe not opened: this menu has no Mario tab\n");
+        fflush(stdout);
+        return;
+    }
+    sWardrobe.helpX = w->helpTgtX;
+    sWardrobe.helpY = w->helpTgtY;
+    sWardrobe.msgItem = w->msgItem;
+    sWardrobe.msg = w->msg;
+    sWardrobe.msgName = w->msgName;
+    sWardrobe.over = w->active; /* (before its help is entered: read aloud by its own rows, not the box's: portSpeakRow) */
+    found = portWardrobeAtSection(sWardrobe.section[0] != '\0' ? sWardrobe.section : NULL);
+    portPauseWardrobeInit2(w);
+    psndSFXOn((const char*)0x20012);
+    printf("[s3] wardrobe opened from %s at %s%s\n", winTabName(w->active - 11),
+           sWardrobe.section[0] != '\0' ? sWardrobe.section : "its top", found ? "" : " (no such section: its top)");
+    fflush(stdout);
+}
+
+/* A Modes page asked for with the menu open (portMenu3OpenModes: Settings' Modes link, a Journal page): the Modes
+   tab chosen as a step of the stick chooses it (its page in from the right over the one left) and entered, on the
+   page and row named. With the Modes tab's page open already: that page and row alone. */
+static void winModesGo(WindowWork* w) {
+    s32 i, at = -1;
+    for (i = 0; i < w->tabNum; i++) {
+        if (w->tab[i].id == PORT_PAUSE_MODES_TAB) {
+            at = i;
+        }
+    }
+    if (at < 0) {
+        printf("[s3] modes not opened: this menu has no Modes tab\n");
+        fflush(stdout);
+        sModes.ask = 0;
+        return;
+    }
+    sWardrobe.over = 0;
+    sWardrobe.ask = 0;
+    if (w->active == PORT_PAUSE_MODES_TAB + 11) {
+        winModesPut("its page open");
+    } else {
+        if (w->tabSel != at) {
+            psndSFXOn((const char*)0x20032);
+            psndSFXOn((const char*)0x20031);
+            for (i = 4; i > 0; i--) {
+                w->menu[i] = w->menu[i - 1];
+            }
+            w->menu[0].x = w->menu[0].y = 1000.0f;
+            w->menu[0].state = 20;
+            w->menu[0].id = PORT_PAUSE_MODES_TAB;
+            w->tabSel = at;
+        }
+        w->active = PORT_PAUSE_MODES_TAB + 11;
+        w->flags |= WIN_FLAG_SUBMENU;
+        portPauseSettingsAsModes(1);
+        winModesPut("the menu open");
+        portPauseSettingsInit2(w);
+    }
+}
+#endif
+
 s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
     static char* msg_help[] = {
         "msg_menu_mario",
@@ -270,8 +779,10 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
 #if defined(TTYD_BACKEND_AURORA) || defined(WIN_ROOT_PC_TABS_ONLY)
         "pc_menu_kiroku",   /* the Journal's, with Y for a hint (port/src/aurora/journal_hint_aurora.c) */
         "pc_menu_settings", /* Paper Cut's Settings (port/src/aurora/pause_settings_aurora.c) */
-        "pc_menu_wardrobe", /* Paper Cut's Wardrobe (port/src/aurora/wardrobe_aurora.c) */
+        "pc_menu_wardrobe", /* Paper Cut's Modes, in the place the Wardrobe's tab had: its tag kept, its words
+                               Modes' (port/src/aurora/wardrobe_aurora.c portPauseWardrobeMsg) */
         "pc_menu_online",   /* Paper Cut's Online (port/src/aurora/pause_online_aurora.c) */
+        "pc_menu_quit",     /* Paper Cut's Quit (port/src/aurora/pause_quit_aurora.c) */
 #else
         "msg_menu_kiroku",
 #endif
@@ -281,16 +792,32 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
     s32 ret;
 
 #ifdef TARGET_PC
-    winRootMouse(w);
+    /* the Options window up over the menu (port/include/port/pou.h: the Gear tab's Item wheel...): the tabs and the
+       page under it take no pad, mouse or touch (their mains are not run; the slides and the hand go on below), and
+       go on from where they were once it closes */
+    const int pou = portPouShowing() && w->active >= 10 && w->active < 20 && !gPortCompanionMenu;
+    if (!pou) {
+        winRootMouse(w);
+    }
     portMenuMark(1); /* the Start menu up: B backs out on every controller (port/include/port/menu_buttons.h) */
+    if (pou) {
+        /* (held) */
+    } else
 #endif
     switch (w->active) {
         case 0:
             psndSFXOn((const char*)0x2002A);
             w->tabNum = 0;
 #ifdef TTYD_BACKEND_AURORA
+            sWardrobe.ask = 0;
+            sWardrobe.over = 0;
+            sWardrobe.ready = 0;
+            sModes.placed = 0;
+            portPauseSettingsAsModes(0);
             /* the title menu's (port/include/port/title_menu.h): over the title, no file, Online and
-               Settings only; on its temporary file, Settings only (opened on the Modes hub) */
+               Settings only; on its temporary file, Settings only (opened on the Modes hub: the title's Modes keeps
+               that route, the page and row a mode was picked on and a refusal's words are kept by it,
+               pause_settings_aurora.c portPauseSettingsOpenModes; no Modes tab in these rows, as no Wardrobe's) */
             if (portTitleScope() != PORT_TITLE_NONE) {
                 if (portTitleScope() == PORT_TITLE_NO_FILE) {
                     WIN_ROOT_ADD_TAB(PORT_PAUSE_ONLINE_TAB);
@@ -298,6 +825,16 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
                 }
                 WIN_ROOT_ADD_TAB(PORT_PAUSE_SETTINGS_TAB);
                 portPauseSettingsInit(w);
+            } else if (!gPortCompanionMenu && portPlayerMenuGuestTabsOnly()) {
+                /* a co-op guest's game not playing Mario (its card's Multiplayer..., port/player_menu.h): the bag,
+                   the party and the badges are the host's player 1's, so Multiplayer and Settings only */
+                WIN_ROOT_ADD_TAB(PORT_PAUSE_ONLINE_TAB);
+                portPauseOnlineInit(w);
+                WIN_ROOT_ADD_TAB(PORT_PAUSE_SETTINGS_TAB);
+                portPauseSettingsInit(w);
+                if (portPauseQuitShown()) {
+                    WIN_ROOT_ADD_TAB(PORT_PAUSE_QUIT_TAB); /* (Quit: a small X at the row's end) */
+                }
             } else
 #endif
             {
@@ -311,20 +848,64 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
             }
             WIN_ROOT_ADD_TAB(4);
 #ifdef TTYD_BACKEND_AURORA
-            /* Paper Cut's Wardrobe, Online and Settings, on the second screen's menu too: the same code, with
-               its state in the second screen's own block (port/companion_section.h) */
-            WIN_ROOT_ADD_TAB(PORT_PAUSE_WARDROBE_TAB);
+            /* Paper Cut's Modes, Online and Settings, on the second screen's menu too: the same code, with
+               its state in the second screen's own block (port/companion_section.h). Modes stands where the
+               Wardrobe's tab stood; the Wardrobe's models are still taken here, as the menu opens (its page opens
+               over the Mario and Party tabs' and Settings': portMenu3OpenWardrobe) */
+            WIN_ROOT_ADD_TAB(PORT_PAUSE_MODES_TAB);
             portPauseWardrobeInit(w);
+            sWardrobe.ready = 1;
             WIN_ROOT_ADD_TAB(PORT_PAUSE_ONLINE_TAB);
             portPauseOnlineInit(w);
             WIN_ROOT_ADD_TAB(PORT_PAUSE_SETTINGS_TAB);
             portPauseSettingsInit(w);
+            /* Quit: a small X at the row's end, after Settings (a desktop's; port/include/port/pause_settings.h) */
+            if (portPauseQuitShown()) {
+                WIN_ROOT_ADD_TAB(PORT_PAUSE_QUIT_TAB);
+            }
 #elif defined(WIN_ROOT_PC_TABS_ONLY)
-            WIN_ROOT_ADD_TAB(PORT_PAUSE_WARDROBE_TAB);
+            WIN_ROOT_ADD_TAB(PORT_PAUSE_MODES_TAB);
             WIN_ROOT_ADD_TAB(PORT_PAUSE_ONLINE_TAB);
             WIN_ROOT_ADD_TAB(PORT_PAUSE_SETTINGS_TAB);
+            if (portPauseQuitShown()) {
+                WIN_ROOT_ADD_TAB(PORT_PAUSE_QUIT_TAB);
+            }
 #endif
             }
+#ifdef TTYD_BACKEND_AURORA
+            {
+                /* A menu opening for Modes (a host's pick in the world, a results screen's Back to Modes,
+                   portMenu3OpenModes; src/window/win_main.c opens these on the Settings tab's number, or on Modes'
+                   own): on its Modes tab, entered below. Not a row asked of the Settings tab, nor a row without the
+                   Modes tab (the title's, a guest's: the Settings tab's case below, as before 0.6.0), nor a host's
+                   pick that is a Settings row (Remix, the editors: the host put Settings on it itself) */
+                int tab = 0;
+                for (i = 0; i < w->tabNum; i++) {
+                    tab |= w->tab[i].id == PORT_PAUSE_MODES_TAB;
+                }
+                if (!tab) {
+                    if (sModes.ask) {
+                        printf("[s3] modes not opened: this menu has no Modes tab\n");
+                        fflush(stdout);
+                    }
+                    sModes.ask = 0;
+                } else if (sModes.ask) {
+                    w->menuSel = PORT_PAUSE_MODES_TAB;
+                } else if (w->menuSel == PORT_PAUSE_MODES_TAB) {
+                    /* (opened on the tab's own number: a host's pick or a results screen's, if that is what asked,
+                       is taken with it) */
+                    (void)portWorldEntranceTakeModes();
+                    (void)portResultsModesTake();
+                } else if (w->menuSel == PORT_PAUSE_SETTINGS_TAB && !portPauseSettingsOpenAtPoll()) {
+                    /* (a host's pick names its page and row with portMenu3OpenModes, port/world_entrances.h) */
+                    const int took = portWorldEntranceTakeModes();
+                    sModes.placed = took && !sModes.ask;
+                    if (sModes.ask || (!took && portResultsModesTake())) {
+                        w->menuSel = PORT_PAUSE_MODES_TAB;
+                    }
+                }
+            }
+#endif
 #if VERSION <= VERSION_DEMO_JP
             {
                 s32 j;
@@ -355,7 +936,7 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
             w->msgName = 0;
             w->lastMsg = NULL;
 #ifdef TTYD_BACKEND_AURORA
-            if (portTitleScope() != PORT_TITLE_NO_FILE) /* (over the title: no file for the game's tabs) */
+            if (!portTitleOnPages()) /* (over the title: no file for the game's tabs, its Modes hub's in memory either) */
 #endif
             {
             winMarioInit(w);
@@ -388,22 +969,46 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
                     w->flags |= WIN_FLAG_SUBMENU;
                     break;
                 case 4:
+#ifdef TTYD_BACKEND_AURORA
+                    portWorldEntranceJournal(w); /* (Frankly's notes: the cursor on the Progress book) */
+#endif
                     winLogInit2(w);
                     w->active = 15;
                     w->flags |= WIN_FLAG_SUBMENU;
                     break;
 #ifdef TTYD_BACKEND_AURORA
-                case PORT_PAUSE_SETTINGS_TAB: /* an online versus room's start (winMain): straight to the set-up */
+                case PORT_PAUSE_SETTINGS_TAB: { /* an online versus room's start (winMain): straight to the set-up */
+                    const int openAt = portPauseSettingsOpenAtPoll(); /* (a row asked for from the field) */
                     portPauseSettingsInit2(w);
                     w->active = PORT_PAUSE_SETTINGS_TAB + 11;
                     w->flags |= WIN_FLAG_SUBMENU;
-                    if (portWarpMapOpenIfRequested()) {
+                    if (openAt) {
+                        /* (Init2 opened it on that row: the Pianta Parlor's usher's Box Office) */
+                    } else if (portWarpMapOpenIfRequested()) {
                         /* (the full settings page's warp map: port/warp_map.h) */
-                    } else if (portTitleScope() == PORT_TITLE_TEMP_FILE) {
-                        portPauseSettingsOpenModes(); /* (the title menu's Modes: on the hub) */
+                    } else if (sModes.placed || portWorldEntranceTakeModes()) {
+                        /* (a host's pick in the world that is a Settings row, or in a row without the Modes tab: on
+                           its row, port/world_entrances.h. With the tab, a mode's pick was taken above and the menu
+                           opens on its Modes tab, the case below) */
+                        sModes.placed = 0;
+                    } else if (portTitleScope() == PORT_TITLE_TEMP_FILE || portResultsModesTake()) {
+                        /* (the title menu's Modes, and a results screen's in a row without the Modes tab: on the
+                           Settings tab's Modes hub, as before 0.6.0) */
+                        portPauseSettingsOpenModes();
                     } else if (portTitleScope() == PORT_TITLE_NONE) {
                         portPauseOpenPage(&gPortVersusSetupPage, 0);
                     }
+                    break;
+                }
+                case PORT_PAUSE_MODES_TAB: /* Modes asked for (above): its tab entered, on the page and row named */
+                    if (w->tab[w->tabSel].id != PORT_PAUSE_MODES_TAB) {
+                        break; /* (a row without it) */
+                    }
+                    portPauseSettingsAsModes(1);
+                    winModesPut("the menu opening");
+                    portPauseSettingsInit2(w);
+                    w->active = PORT_PAUSE_MODES_TAB + 11;
+                    w->flags |= WIN_FLAG_SUBMENU;
                     break;
                 case PORT_PAUSE_ONLINE_TAB: /* a Start-menu lobby under way (winMain), or the title menu's Online (port/include/port/title_menu.h): on its page */
                     portPauseOnlineInit2(w);
@@ -439,6 +1044,21 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
             if (!gPortCompanionMenu && portStateSyncMenuCloseWanted() && w->menu[0].state == 100) {
                 w->active = 20;
                 break;
+            }
+#endif
+#ifdef TTYD_BACKEND_AURORA
+            if (sModes.ask && w->menu[0].state == 100) {
+                winModesGo(w); /* (a Modes page asked for with the tabs up: portMenu3OpenModes) */
+                break;
+            }
+            if ((w->buttonTrg & PAD_BUTTON_Y) && !(w->buttonTrg & (PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_START)) &&
+                w->tab[w->tabSel].id == 0 && w->menu[0].state == 100 && sWardrobe.ready && !gPortCompanionMenu) {
+                /* the Mario tab under the hand: Y is its page's "{Y} Wardrobe..." key from here (win_mario.c): the
+                   tab entered as A enters it, the Wardrobe over it the next frame (winWardrobeTake) */
+                portMenu3TestWardrobe("Mario");
+                printf("[s3] tabs: wardrobe (by Y)\n");
+                fflush(stdout);
+                w->buttonTrg |= PAD_BUTTON_A;
             }
 #endif
             if (w->buttonTrg & (PAD_BUTTON_B | PAD_BUTTON_START)) {
@@ -480,13 +1100,19 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
                         break;
 #ifdef TTYD_BACKEND_AURORA
                     case PORT_PAUSE_SETTINGS_TAB:
+                        portPauseSettingsAsModes(0);
                         portPauseSettingsInit2(w);
                         break;
-                    case PORT_PAUSE_WARDROBE_TAB:
-                        portPauseWardrobeInit2(w);
+                    case PORT_PAUSE_MODES_TAB: /* (the Settings tab's page machinery, on the Modes pages) */
+                        portPauseSettingsAsModes(1);
+                        winModesPut("its tab entered");
+                        portPauseSettingsInit2(w);
                         break;
                     case PORT_PAUSE_ONLINE_TAB:
                         portPauseOnlineInit2(w);
+                        break;
+                    case PORT_PAUSE_QUIT_TAB:
+                        portPauseQuitInit2(w);
                         break;
 #endif
                 }
@@ -550,16 +1176,46 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
         case 15:
 #ifdef TTYD_BACKEND_AURORA
         case PORT_PAUSE_SETTINGS_TAB + 11:
-        case PORT_PAUSE_WARDROBE_TAB + 11:
+        case PORT_PAUSE_MODES_TAB + 11:
         case PORT_PAUSE_ONLINE_TAB + 11:
+        case PORT_PAUSE_QUIT_TAB + 11:
+#endif
+#ifdef TTYD_BACKEND_AURORA
+            if (sWardrobe.over) {
+                /* the Wardrobe over this page (port/include/port/menu3.h): its main in the page's place, with Paper
+                   Cut's buttons and Start as its tab had them (below); B: back to the page, its hand and help as
+                   they were, the page's own main again from the next frame */
+                const s32 trg = w->buttonTrg, rep = w->buttonRep;
+                if ((trg & PAD_BUTTON_START) && !portPauseStartTaken()) {
+                    ret = -2;
+                } else {
+                    w->buttonTrg = (s32)portMenuButtons(0, (unsigned)trg);
+                    w->buttonRep = (s32)portMenuButtons(0, (unsigned)rep);
+                    ret = portPauseWardrobeMain(w);
+                    w->buttonTrg = trg;
+                    w->buttonRep = rep;
+                }
+                if (ret == -1) {
+                    printf("[s3] wardrobe closed: back to %s\n", winTabName(sWardrobe.over - 11));
+                    fflush(stdout);
+                    sWardrobe.over = 0;
+                    w->helpTgtX = sWardrobe.helpX;
+                    w->helpTgtY = sWardrobe.helpY;
+                    winMsgEntry(w, sWardrobe.msgItem, sWardrobe.msg, sWardrobe.msgName);
+                    ret = 0;
+                } else if (ret == -2) {
+                    sWardrobe.over = 0;
+                }
+            } else
 #endif
             switch (w->active) {
 #ifdef TTYD_BACKEND_AURORA
                 /* Paper Cut's tabs: A, B, X and Y as the controller's own confirm, back and third
                  * (port/include/port/menu_buttons.h); the game's tabs keep the game's */
                 case PORT_PAUSE_SETTINGS_TAB + 11:
-                case PORT_PAUSE_WARDROBE_TAB + 11:
-                case PORT_PAUSE_ONLINE_TAB + 11: {
+                case PORT_PAUSE_MODES_TAB + 11:
+                case PORT_PAUSE_ONLINE_TAB + 11:
+                case PORT_PAUSE_QUIT_TAB + 11: {
                     const s32 trg = w->buttonTrg, rep = w->buttonRep;
                     if ((trg & PAD_BUTTON_START) && !portPauseStartTaken()) {
                         /* Start closes the Start menu from here too, as from the game's tabs (not a text
@@ -569,9 +1225,12 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
                     }
                     w->buttonTrg = (s32)portMenuButtons(0, (unsigned)trg);
                     w->buttonRep = (s32)portMenuButtons(0, (unsigned)rep);
-                    ret = w->active == PORT_PAUSE_SETTINGS_TAB + 11   ? portPauseSettingsMain(w)
-                          : w->active == PORT_PAUSE_WARDROBE_TAB + 11 ? portPauseWardrobeMain(w)
-                                                                      : portPauseOnlineMain(w);
+                    /* (the Modes tab: the Settings tab's page machinery, portPauseSettingsAsModes(1) while it is
+                       the tab chosen) */
+                    ret = w->active == PORT_PAUSE_SETTINGS_TAB + 11 || w->active == PORT_PAUSE_MODES_TAB + 11
+                              ? portPauseSettingsMain(w)
+                          : w->active == PORT_PAUSE_QUIT_TAB + 11 ? portPauseQuitMain(w)
+                                                                  : portPauseOnlineMain(w);
                     w->buttonTrg = trg;
                     w->buttonRep = rep;
                     break;
@@ -593,6 +1252,41 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
                     ret = winLogMain(w);
                     break;
             }
+#ifdef TTYD_BACKEND_AURORA
+            if (ret == -1 && w->active == PORT_PAUSE_MODES_TAB + 11) {
+                printf("[s3] modes left: back to the tabs\n");
+                fflush(stdout);
+            }
+            if (ret == 0) {
+                winWardrobeTake(w); /* (the page asked for the Wardrobe over it: portMenu3OpenWardrobe) */
+                if (sModes.ask) {
+                    winModesGo(w); /* (or for a Modes page: portMenu3OpenModes) */
+                } else if (w->active == PORT_PAUSE_SETTINGS_TAB + 11 && portPauseSettingsOnModes()) {
+                    /* the Settings tab's page went to a Modes page by itself (the search's Go there on a mode's
+                       row, a path asked from the field): the Modes tab is the one lit from here, as wherever the
+                       Modes pages show; the page, its row and its panel stay as they are (no second entering) */
+                    s32 at = -1;
+                    for (i = 0; i < w->tabNum; i++) {
+                        if (w->tab[i].id == PORT_PAUSE_MODES_TAB) {
+                            at = i;
+                        }
+                    }
+                    if (at >= 0) {
+                        for (i = 4; i > 0; i--) {
+                            w->menu[i] = w->menu[i - 1];
+                        }
+                        w->menu[0].x = w->menu[0].y = 1000.0f;
+                        w->menu[0].state = at > w->tabSel ? 20 : 30;
+                        w->menu[0].id = PORT_PAUSE_MODES_TAB;
+                        w->tabSel = at;
+                        w->active = PORT_PAUSE_MODES_TAB + 11;
+                        portPauseSettingsTakeAsModes();
+                    }
+                }
+            } else {
+                sWardrobe.ask = 0; /* (the page left in the same frame: nothing opens over it) */
+            }
+#endif
             if ((gp->flags & GLOBAL_FLAG_KIOSK) && ret == -1) {
                 ret = -2;
             }
@@ -637,19 +1331,14 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
 #endif
             w->active++;
             if (w->active > 50) {
-#ifdef TTYD_BACKEND_AURORA
-                if (portTitleScope() != PORT_TITLE_NO_FILE)
-#endif
-                {
+#ifdef TARGET_PC
+                portWinRootExit(w);
+#else
                 winMarioExit(w);
                 winPartyExit(w);
                 winItemExit(w);
                 winBadgeExit(w);
                 winLogExit(w);
-                }
-#ifdef TTYD_BACKEND_AURORA
-                portPauseWardrobeExit(w);
-                portPauseOnlineExit(w);
 #endif
                 if (w->party.switchRequested && w->party.cursor != w->party.openCursor) {
                     return -2;
@@ -662,12 +1351,23 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
             break;
     }
 
+#ifdef TTYD_BACKEND_AURORA
+    /* the Settings tab's page machinery serves two tabs (port/include/port/menu3.h): the Modes pages while the Modes
+       tab is the one chosen (its page shown under the tabs, or entered), Settings' own while any other is. And
+       while the Modes page is still in view under the next tab's page sliding in over it (never Settings': a tab
+       stands between them), so it is drawn as itself until it is covered */
+    if (w->active >= 10 && w->active < 20 && w->tabSel >= 0 && w->tabSel < w->tabNum) {
+        portPauseSettingsAsModes(w->tab[w->tabSel].id == PORT_PAUSE_MODES_TAB ||
+                                 (w->tab[w->tabSel].id != PORT_PAUSE_SETTINGS_TAB && w->menu[0].state != 100 &&
+                                  w->menu[1].state == 100 && w->menu[1].id == PORT_PAUSE_MODES_TAB));
+    }
+#endif
     winRootTabMain(w);
 
     winBgMain(w);
     winMsgMain(w);
 #ifdef TTYD_BACKEND_AURORA
-    if (portTitleScope() != PORT_TITLE_NO_FILE)
+    if (!portTitleOnPages())
 #endif
     {
     winMarioMain2(w);
@@ -680,22 +1380,30 @@ s32 PORT_HOOKABLE(winRootMain)(WindowWork* w) {
 
     if (w->active < 20) {
         if (w->flags & WIN_FLAG_SUBMENU) {
-            w->helpX += (w->helpTgtX - w->helpX) / FPS_EASE(4.0f);
-            w->helpY += (w->helpTgtY - w->helpY) / FPS_EASE(4.0f);
+            w->helpX += (w->helpTgtX - w->helpX) / WIN_EASE(4.0f);
+            w->helpY += (w->helpTgtY - w->helpY) / WIN_EASE(4.0f);
         } else {
-            w->helpX += (w->helpTgtX - w->helpX) / FPS_EASE(4.0f);
-            w->helpY += ((w->helpTgtY + (w->tab[w->tabSel].y - 185.0f)) - w->helpY) / FPS_EASE(4.0f);
+            w->helpX += (w->helpTgtX - w->helpX) / WIN_EASE(4.0f);
+            w->helpY += ((w->helpTgtY + (w->tab[w->tabSel].y - 185.0f)) - w->helpY) / WIN_EASE(4.0f);
         }
     } else if (w->helpY > 180.0f) {
-        w->helpX += (w->helpTgtX - w->helpX) / FPS_EASE(4.0f);
-        w->helpY += ((w->helpTgtY + (w->tab[w->tabSel].y - 185.0f)) - w->helpY) / FPS_EASE(4.0f);
+#ifdef TTYD_BACKEND_AURORA
+        /* a Paper Cut page opened straight from the field (a guest's card's Multiplayer..., the title's pages):
+           the hand rides in on its page; eased to the row's place alone it stood over the field a few frames
+           before the page slid in */
+        if (w->active >= PORT_PAUSE_SETTINGS_TAB + 11 && (u32)w->menu[0].state <= 1) {
+            w->helpX = w->helpTgtX + w->menu[0].x;
+        } else
+#endif
+        w->helpX += (w->helpTgtX - w->helpX) / WIN_EASE(4.0f);
+        w->helpY += ((w->helpTgtY + (w->tab[w->tabSel].y - 185.0f)) - w->helpY) / WIN_EASE(4.0f);
     } else {
-        w->helpX += ((w->helpTgtX + w->menu[0].x) - w->helpX) / FPS_EASE(4.0f);
-        w->helpY += (w->helpTgtY - w->helpY) / FPS_EASE(4.0f);
+        w->helpX += ((w->helpTgtX + w->menu[0].x) - w->helpX) / WIN_EASE(4.0f);
+        w->helpY += (w->helpTgtY - w->helpY) / WIN_EASE(4.0f);
     }
     w->helpX += __fabs(2.0f * (f32)sin(gp->retraceCount / 8.0f));
-    w->sortPosX += (w->sortTgtX - w->sortPosX) / FPS_EASE(4.0f);
-    w->sortPosY += (w->sortTgtY - w->sortPosY) / FPS_EASE(4.0f);
+    w->sortPosX += (w->sortTgtX - w->sortPosX) / WIN_EASE(4.0f);
+    w->sortPosY += (w->sortTgtY - w->sortPosY) / WIN_EASE(4.0f);
 #if VERSION >= VERSION_JP
 #ifdef TARGET_PC
     if (!gPortCompanionMenu)
@@ -722,6 +1430,126 @@ void winRootStrippedPool(f32* f) {
 
 static inline void winTabDisp(WindowWork* wp);
 
+#ifdef TARGET_PC
+/* The Start menu fitted over the help box on a short screen (a phone held sideways): the touch
+ * controls' icon row stays along the bottom middle and the help box stands up off it (winMsgDisp,
+ * portPauseHelpLift), and the tabs and the pages above it are drawn a little smaller and higher, so the box never
+ * covers a page (the Mario page's stats, the Party page's moves) and the page's bottom sits just over it, as at
+ * 16:9. The box itself keeps its size. The tabs' top (215) goes up to just under the picture's top; the rest
+ * scales about it. Pointing (portMenuPoint) and the tests' taps (portFlowsGameToWindow) go through the same fit
+ * over the box's top. */
+extern float portPauseHelpLift;
+extern u32 portPauseHelpLiftAt;
+#define WIN_FIT_TOP 215.0f    /* the tabs' top */
+#define WIN_FIT_BOTTOM -130.0f /* the help box's top at 100 %, where the pages end */
+static f32 sWinFitS = 1.0f, sWinFitT = WIN_FIT_TOP, sWinFitAbove = 1000.0f;
+static u32 sWinFitAt;
+
+static int winFitCompute(void) {
+    /* (never fitted: the help box is not lifted for the touch controls any more) */
+    const f32 lift = 0.0f;
+    f32 top;
+    if (lift <= 0.0f || gPortCompanionMenu) {
+        return 0;
+    }
+    top = portUiSafeTop() - 6.0f;
+    top = top > WIN_FIT_TOP + 20.0f ? WIN_FIT_TOP + 20.0f : top < WIN_FIT_TOP ? WIN_FIT_TOP : top;
+    sWinFitT = top;
+    sWinFitS = (top - (WIN_FIT_BOTTOM + lift + 2.0f)) / (WIN_FIT_TOP - WIN_FIT_BOTTOM);
+    sWinFitAbove = WIN_FIT_BOTTOM + lift;
+    if (sWinFitS >= 1.0f) {
+        return 0;
+    }
+    sWinFitAt = gp->retraceCount;
+    return 1;
+}
+
+int portStartMenuFitOn(void) {
+    (void)sWinFitAt; /* (no fitted Start menu: content never moves for the touch controls) */
+    return 0;
+}
+
+/* a point on the picture (2D units) to the fitted menu's own, or back; only over the help box's top (identities
+   now: the menu is never fitted) */
+void portStartMenuFitIn(float* gx, float* gy) {
+    if (portStartMenuFitOn() && *gy > sWinFitAbove) {
+        *gx = *gx / sWinFitS;
+        *gy = WIN_FIT_TOP + (*gy - sWinFitT) / sWinFitS;
+    }
+}
+
+void portStartMenuFitOut(float* gx, float* gy) {
+    if (portStartMenuFitOn()) {
+        const f32 x = *gx * sWinFitS, y = sWinFitT + (*gy - WIN_FIT_TOP) * sWinFitS;
+        if (y > sWinFitAbove) {
+            *gx = x;
+            *gy = y;
+        }
+    }
+}
+
+static Mtx sWinFitSaved;
+static int sWinFitSet;
+static void winFitBegin(int on) {
+    CameraEntry* cam = camGetPtr(CAMERA_2D);
+    Mtx m, t;
+    if (!on || sWinFitSet) {
+        return;
+    }
+    PSMTXCopy(cam->view, sWinFitSaved);
+    sWinFitSet = 1;
+    PSMTXTrans(m, 0.0f, sWinFitT, 0.0f);
+    PSMTXScale(t, sWinFitS, sWinFitS, 1.0f);
+    PSMTXConcat(m, t, m);
+    PSMTXTrans(t, 0.0f, -WIN_FIT_TOP, 0.0f);
+    PSMTXConcat(m, t, m);
+    PSMTXConcat(sWinFitSaved, m, cam->view);
+}
+static void winFitEnd(void) {
+    if (sWinFitSet) {
+        PSMTXCopy(sWinFitSaved, camGetPtr(CAMERA_2D)->view);
+        sWinFitSet = 0;
+    }
+}
+
+/* the same for a page's own drawing outside winRootDisp (the Tattle log's card, win_log.c's monosiri_disp): fitted
+   with the menu while it is, put back after */
+void portStartMenuFitBegin(void) {
+    winFitBegin(portStartMenuFitOn());
+}
+
+void portStartMenuFitEnd(void) {
+    winFitEnd();
+}
+
+/* a scissor box set on the screen's 608 x 480 (x, y its top left) for a page drawn fitted: fitted with it (the
+   scissor is the screen's, which the menu's view does not move: winHakoGX's cells showed past their box) */
+void portStartMenuFitScissor(float* x, float* y, float* w, float* h) {
+    if (sWinFitSet) {
+        const f32 top = sWinFitT + ((240.0f - *y) - WIN_FIT_TOP) * sWinFitS;
+        *x = 304.0f + (*x - 304.0f) * sWinFitS;
+        *y = 240.0f - top;
+        *w *= sWinFitS;
+        *h *= sWinFitS;
+    }
+}
+
+/* the help box's top (2D units, as last drawn) in the pages' own units (the fitted menu's when it is fitted); 0
+   when no help box is up */
+static f32 sPortHelpTop;
+static u32 sPortHelpTopAt;
+int portPauseHelpTopPage(float* y) {
+    if (gp->retraceCount - sPortHelpTopAt > 2u) {
+        return 0;
+    }
+    *y = sPortHelpTop;
+    if (portStartMenuFitOn()) {
+        *y = WIN_FIT_TOP + (*y - sWinFitT) / sWinFitS;
+    }
+    return 1;
+}
+#endif
+
 /**
  * Draws the whole pause menu for winDisp (win_main.c):
  * the open pages back to front (menu slots 4..0, skipping ones covered by a fully slid-in page or sliding out),
@@ -747,6 +1575,22 @@ void PORT_HOOKABLE(winRootDisp)(s32 camId, WindowWork* wp) {
 #endif
 
     if (wp->active) {
+#ifdef TARGET_PC
+        const int fit = winFitCompute(); /* (the tabs and pages over the help box on a short screen) */
+#endif
+#ifdef TTYD_BACKEND_AURORA
+        {
+            /* Remake menus and windows: the field dimmed behind the remake's pages, coming in with the tabs */
+            int kinds[WIN_ROOT_TABS];
+            float ys[WIN_ROOT_TABS];
+            if (winRemakeTabKinds(wp, kinds, ys) > 0) {
+                portRemakeMenuDim((300.0f - ys[0]) / 115.0f);
+            }
+        }
+#endif
+#ifdef TARGET_PC
+        winFitBegin(fit);
+#endif
         for (i = 4; i >= 0; i--) {
             state = wp->menu[i].state;
             if (state == -1) {
@@ -758,6 +1602,13 @@ void PORT_HOOKABLE(winRootDisp)(s32 camId, WindowWork* wp) {
             if (i > 0 && (u32)(state - 10) <= 1) {
                 continue;
             }
+#ifdef TTYD_BACKEND_AURORA
+            if (i == 0 && sWardrobe.over) {
+                /* the Wardrobe over the chosen tab's page (port/include/port/menu3.h): drawn in its place */
+                portPauseWardrobeDisp(camId, wp, i);
+                continue;
+            }
+#endif
             switch (wp->menu[i].id) {
                 case 0:
                     winMarioDisp(camId, wp, i);
@@ -776,29 +1627,90 @@ void PORT_HOOKABLE(winRootDisp)(s32 camId, WindowWork* wp) {
                     break;
 #ifdef TTYD_BACKEND_AURORA
                 case PORT_PAUSE_SETTINGS_TAB:
+                case PORT_PAUSE_MODES_TAB:
+                    /* one page machinery for both (port/include/port/menu3.h), serving one tab's pages at a time
+                       (winRootMain keeps it on Modes' while that page is under the next tab's sliding in): a page
+                       left under another that the machinery is not serving now (Settings' under Modes', opened from
+                       its Modes key) is not drawn as the other's pages, it goes at once */
+                    if (i > 0 && portPauseSettingsIsModes() != (wp->menu[i].id == PORT_PAUSE_MODES_TAB)) {
+                        break;
+                    }
                     portPauseSettingsDisp(camId, wp, i);
-                    break;
-                case PORT_PAUSE_WARDROBE_TAB:
-                    portPauseWardrobeDisp(camId, wp, i);
                     break;
                 case PORT_PAUSE_ONLINE_TAB:
                     portPauseOnlineDisp(camId, wp, i);
+                    break;
+                case PORT_PAUSE_QUIT_TAB:
+                    portPauseQuitDisp(camId, wp, i);
                     break;
 #endif
             }
         }
         winTabDisp(wp);
         winMailDisp(wp);
+#ifdef TARGET_PC
+        winFitEnd(); /* (the help box at its own size and place) */
+#endif
         winMsgDisp(wp, wp->msgOfsX, wp->msgOfsY);
+#ifdef TARGET_PC
+        winFitBegin(fit); /* (the sort list and the hand with the pages) */
+#endif
         winSortGX(wp);
 #if VERSION >= VERSION_JP
         if (!(wp->flags & WIN_FLAG_BOOK_OPEN))
 #endif
         {
+            f32 handX = wp->helpX;
+#ifdef TTYD_BACKEND_AURORA
+            /* a Paper Cut page opened straight from the field (a guest's card's Multiplayer..., the title's
+               pages): the hand only on its page, riding in with it; before, it dropped onto the row's place over
+               the bare field for a few frames while the page was still to come (r21, r25 online_diag_page) */
+            if (wp->menuSel >= PORT_PAUSE_SETTINGS_TAB && wp->menu[0].id == wp->menuSel &&
+                (u32)(wp->menu[0].state + 1) <= 2) {
+                if (wp->menu[0].state == -1 || wp->menu[0].x >= 1000.0f) {
+                    handX = 10000.0f; /* (no page yet: off the picture) */
+                } else if (handX < wp->helpTgtX + wp->menu[0].x) {
+                    handX = wp->helpTgtX + wp->menu[0].x;
+                }
+            }
+#endif
+#ifdef TTYD_BACKEND_AURORA
+            {
+                /* (on a row of eight tabs: a small hand under the chosen tab's lower left, pointing at it, on
+                   no label: between the tabs, 74 apart, it still touched both words; a page's own size else,
+                   the keyboards' small one at the key) */
+                const f32 page = portPauseHandScaleTake();
+                const f32 turn = portPauseHandTurnTake(); /* (a page's hand turned: the Settings strip's, pointing up) */
+                /* (the tabs with the cursor, or the hand still at their height: a tab dropped under a phone's touch
+                   controls sits below 180, and its hand was the page's full one, over its word) */
+                const int row8 = wp->tabNum >= 8 && (wp->active == 10 || wp->helpY > 180.0f);
+                /* (the remake's tabs: none on the tab row, the chosen card hangs lower instead) */
+                int kinds[WIN_ROOT_TABS];
+                float ys[WIN_ROOT_TABS];
+                const int remakeRow = wp->active == 10 && winRemakeTabKinds(wp, kinds, ys) > 0;
+                const f32 hs = remakeRow ? 0.0f : row8 ? WIN_ROOT_TAB_HAND : page;
+                /* (at the tab's middle, which hangs a little below its label's line: helpY follows the tab drawn,
+                   wherever it is drawn) */
+                const f32 hy = row8 ? wp->helpY - 3.0f : wp->helpY;
+                if (hs > 0.0f && turn != 0.0f && !row8) {
+                    winTexInit((TEXPalette*)*wp->res->data);
+                    winTexSetRot(0, (Vec){2.0f * hs + handX, hy - 2.0f * hs, 0.0f}, (Vec){hs, hs, 1.0f}, (GXColor){0x00, 0x00, 0x00, 0x80}, turn);
+                    winTexSetRot(0, (Vec){handX, hy, 0.0f}, (Vec){hs, hs, 1.0f}, white, turn);
+                } else if (hs > 0.0f) { /* (0: a page with nothing to point at, the lines pages: no hand) */
+                    winTexInit((TEXPalette*)*wp->res->data);
+                    winTexSet(0, (Vec){2.0f * hs + handX, hy - 2.0f * hs, 0.0f}, (Vec){hs, hs, 1.0f}, (GXColor){0x00, 0x00, 0x00, 0x80});
+                    winTexSet(0, (Vec){handX, hy, 0.0f}, (Vec){hs, hs, 1.0f}, white);
+                }
+            }
+#else
             winTexInit((TEXPalette*)*wp->res->data);
-            winTexSet(0, (Vec){2.0f + wp->helpX, wp->helpY - 2.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, (GXColor){0x00, 0x00, 0x00, 0x80});
-            winTexSet(0, (Vec){wp->helpX, wp->helpY, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white);
+            winTexSet(0, (Vec){2.0f + handX, wp->helpY - 2.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, (GXColor){0x00, 0x00, 0x00, 0x80});
+            winTexSet(0, (Vec){handX, wp->helpY, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white);
+#endif
         }
+#ifdef TARGET_PC
+        winFitEnd();
+#endif
     }
 #if defined(TTYD_BACKEND_AURORA) || defined(WIN_ROOT_PC_TABS_ONLY)
     if (keepRand) {
@@ -811,6 +1723,22 @@ void PORT_HOOKABLE(winRootDisp)(s32 camId, WindowWork* wp) {
 static inline void winTabDisp(WindowWork* wp) {
     s32 i;
 
+#ifdef TTYD_BACKEND_AURORA
+    {
+        /* Remake menus and windows: the remake's cards (port/src/aurora/remake_labels_aurora.c) */
+        int kinds[WIN_ROOT_TABS];
+        float ys[WIN_ROOT_TABS];
+        const char* words[WIN_ROOT_TABS];
+        const int n = winRemakeTabKinds(wp, kinds, ys);
+        if (n > 0) {
+            for (i = 0; i < n; i++) {
+                words[i] = winRemakeTabWord(wp, wp->tab[i].id);
+            }
+            portRemakeTabsDisp(n, kinds, words, ys, wp->tabSel);
+            return;
+        }
+    }
+#endif
     for (i = 0; i < wp->tabNum; i++) {
         GXColor c;
         if (wp->tabSel == i) {
@@ -820,12 +1748,18 @@ static inline void winTabDisp(WindowWork* wp) {
         }
 #ifdef TTYD_BACKEND_AURORA
         {
-            const f32 s = portPauseTabScale(wp->tabNum);
+            const f32 s = portPauseRowTabScale(wp, i);
+            if (wp->tab[i].id == PORT_PAUSE_QUIT_TAB) {
+                portPauseQuitTabDisp(wp, wp->tab[i].x, wp->tab[i].y, s, c);
+                continue;
+            }
             if (wp->tab[i].id == PORT_PAUSE_SETTINGS_TAB) {
                 portPauseSettingsTabDisp(wp, wp->tab[i].x, wp->tab[i].y, s, c);
                 continue;
             }
-            if (wp->tab[i].id == PORT_PAUSE_WARDROBE_TAB) {
+            if (wp->tab[i].id == PORT_PAUSE_MODES_TAB) {
+                /* (the Modes tab, painted teal where the Wardrobe's was: pause_settings_aurora.c paints the tab the
+                   Wardrobe had, with its word) */
                 portPauseWardrobeTabDisp(wp, wp->tab[i].x, wp->tab[i].y, s, c);
                 continue;
             }
@@ -923,6 +1857,17 @@ static void winBgMain(WindowWork* wp) {
     }
 }
 
+#ifdef TTYD_BACKEND_AURORA
+/* a page's shade set, and kept for the remake's boxes drawn on it next (port/include/port/remake_icons.h) */
+static void winBgShade(GXTevRegID reg, GXColor c) {
+    GXSetTevColor(reg, c);
+    portRemakePageShade((int)reg - (int)GX_TEVREG0, ((unsigned)c.r << 16) | ((unsigned)c.g << 8) | (unsigned)c.b);
+}
+#define WIN_BG_SHADE winBgShade
+#else
+#define WIN_BG_SHADE GXSetTevColor
+#endif
+
 /**
  * Draws a tab page's 570x320 background panel at (x, y), tinted per tab:
  * type 0 Mario (red), 1 Party (pink), 2 Items (yellow), 3 Badges (green), 4 Journal (blue).
@@ -935,45 +1880,50 @@ void PORT_HOOKABLE(winBgGX)(WindowWork* wp, s32 type, f32 x, f32 y) {
 
     switch (type) {
         case 0:
-            GXSetTevColor(GX_TEVREG0, (GXColor){0xC8, 0x66, 0x60, 0xFF});
-            GXSetTevColor(GX_TEVREG1, (GXColor){0xE1, 0xA5, 0xA1, 0xFF});
-            GXSetTevColor(GX_TEVREG2, (GXColor){0xF0, 0xCD, 0xCB, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG0, (GXColor){0xC8, 0x66, 0x60, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG1, (GXColor){0xE1, 0xA5, 0xA1, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG2, (GXColor){0xF0, 0xCD, 0xCB, 0xFF});
             break;
         case 1:
-            GXSetTevColor(GX_TEVREG0, (GXColor){0xC8, 0x6B, 0x96, 0xFF});
-            GXSetTevColor(GX_TEVREG1, (GXColor){0xDB, 0xAB, 0xC6, 0xFF});
-            GXSetTevColor(GX_TEVREG2, (GXColor){0xEC, 0xD1, 0xE1, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG0, (GXColor){0xC8, 0x6B, 0x96, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG1, (GXColor){0xDB, 0xAB, 0xC6, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG2, (GXColor){0xEC, 0xD1, 0xE1, 0xFF});
             break;
         case 2:
-            GXSetTevColor(GX_TEVREG0, (GXColor){0xBB, 0x9C, 0x21, 0xFF});
-            GXSetTevColor(GX_TEVREG1, (GXColor){0xD7, 0xCD, 0x76, 0xFF});
-            GXSetTevColor(GX_TEVREG2, (GXColor){0xEA, 0xE5, 0xAD, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG0, (GXColor){0xBB, 0x9C, 0x21, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG1, (GXColor){0xD7, 0xCD, 0x76, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG2, (GXColor){0xEA, 0xE5, 0xAD, 0xFF});
             break;
         case 3:
-            GXSetTevColor(GX_TEVREG0, (GXColor){0x2F, 0xA5, 0x30, 0xFF});
-            GXSetTevColor(GX_TEVREG1, (GXColor){0xA2, 0xD2, 0x6E, 0xFF});
-            GXSetTevColor(GX_TEVREG2, (GXColor){0xCB, 0xE7, 0xA7, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG0, (GXColor){0x2F, 0xA5, 0x30, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG1, (GXColor){0xA2, 0xD2, 0x6E, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG2, (GXColor){0xCB, 0xE7, 0xA7, 0xFF});
             break;
         case 4:
-            GXSetTevColor(GX_TEVREG0, (GXColor){0x28, 0x7E, 0xC5, 0xFF});
-            GXSetTevColor(GX_TEVREG1, (GXColor){0x78, 0xB3, 0xD6, 0xFF});
-            GXSetTevColor(GX_TEVREG2, (GXColor){0xAF, 0xD6, 0xEA, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG0, (GXColor){0x28, 0x7E, 0xC5, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG1, (GXColor){0x78, 0xB3, 0xD6, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG2, (GXColor){0xAF, 0xD6, 0xEA, 0xFF});
             break;
 #ifdef TTYD_BACKEND_AURORA
         case PORT_PAUSE_SETTINGS_TAB: /* Paper Cut's Settings: violet */
-            GXSetTevColor(GX_TEVREG0, (GXColor){0x6E, 0x5A, 0xB4, 0xFF});
-            GXSetTevColor(GX_TEVREG1, (GXColor){0xAC, 0xA0, 0xD8, 0xFF});
-            GXSetTevColor(GX_TEVREG2, (GXColor){0xD4, 0xCE, 0xEC, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG0, (GXColor){0x6E, 0x5A, 0xB4, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG1, (GXColor){0xAC, 0xA0, 0xD8, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG2, (GXColor){0xD4, 0xCE, 0xEC, 0xFF});
             break;
         case PORT_PAUSE_WARDROBE_TAB: /* Paper Cut's Wardrobe: teal */
-            GXSetTevColor(GX_TEVREG0, (GXColor){0x2A, 0x9A, 0x8E, 0xFF});
-            GXSetTevColor(GX_TEVREG1, (GXColor){0x86, 0xCB, 0xC2, 0xFF});
-            GXSetTevColor(GX_TEVREG2, (GXColor){0xC2, 0xE6, 0xE0, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG0, (GXColor){0x2A, 0x9A, 0x8E, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG1, (GXColor){0x86, 0xCB, 0xC2, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG2, (GXColor){0xC2, 0xE6, 0xE0, 0xFF});
             break;
         case PORT_PAUSE_ONLINE_TAB: /* Paper Cut's Online: orange */
-            GXSetTevColor(GX_TEVREG0, (GXColor){0xCE, 0x76, 0x2C, 0xFF});
-            GXSetTevColor(GX_TEVREG1, (GXColor){0xE6, 0xB2, 0x7E, 0xFF});
-            GXSetTevColor(GX_TEVREG2, (GXColor){0xF4, 0xD8, 0xB8, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG0, (GXColor){0xCE, 0x76, 0x2C, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG1, (GXColor){0xE6, 0xB2, 0x7E, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG2, (GXColor){0xF4, 0xD8, 0xB8, 0xFF});
+            break;
+        case PORT_PAUSE_QUIT_TAB: /* Paper Cut's Quit: red */
+            WIN_BG_SHADE(GX_TEVREG0, (GXColor){0xC0, 0x3A, 0x3A, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG1, (GXColor){0xDE, 0x96, 0x92, 0xFF});
+            WIN_BG_SHADE(GX_TEVREG2, (GXColor){0xF0, 0xCE, 0xCA, 0xFF});
             break;
 #endif
     }
@@ -981,10 +1931,21 @@ void PORT_HOOKABLE(winBgGX)(WindowWork* wp, s32 type, f32 x, f32 y) {
     { /* the Wardrobe's menus colour or theme: every page in its shades (port/include/port/cosmetics.h) */
         unsigned shade[3];
         if (portCosmeticsMenuShades(shade)) {
-            GXSetTevColor(GX_TEVREG0, (GXColor){(u8)(shade[0] >> 16), (u8)(shade[0] >> 8), (u8)shade[0], 0xFF});
-            GXSetTevColor(GX_TEVREG1, (GXColor){(u8)(shade[1] >> 16), (u8)(shade[1] >> 8), (u8)shade[1], 0xFF});
-            GXSetTevColor(GX_TEVREG2, (GXColor){(u8)(shade[2] >> 16), (u8)(shade[2] >> 8), (u8)shade[2], 0xFF});
+            WIN_BG_SHADE(GX_TEVREG0, (GXColor){(u8)(shade[0] >> 16), (u8)(shade[0] >> 8), (u8)shade[0], 0xFF});
+            WIN_BG_SHADE(GX_TEVREG1, (GXColor){(u8)(shade[1] >> 16), (u8)(shade[1] >> 8), (u8)shade[1], 0xFF});
+            WIN_BG_SHADE(GX_TEVREG2, (GXColor){(u8)(shade[2] >> 16), (u8)(shade[2] >> 8), (u8)shade[2], 0xFF});
         }
+    }
+    /* Remake menus and windows: the remake's page in these shades (port/src/aurora/remake_labels_aurora.c); Paper
+       Cut's own tabs' pages at the remake's pages' place and size (their rows stay on it) */
+    if (type == PORT_PAUSE_SETTINGS_TAB || type == PORT_PAUSE_WARDROBE_TAB || type == PORT_PAUSE_ONLINE_TAB) {
+        float box[4];
+        if (portRemakePaperPageBox(x, y, box)) {
+            portRemakePageNextBox(box);
+        }
+    }
+    if (portRemakePageDisp(x, y)) {
+        return;
     }
 #endif
     GXSetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
@@ -1101,8 +2062,12 @@ static void winMsgMain(WindowWork* wp) {
             }
 #ifdef TTYD_BACKEND_AURORA
             /* the port's tabs: a long note turns its page by itself too */
-            if (wp->active == PORT_PAUSE_SETTINGS_TAB + 11 || wp->active == PORT_PAUSE_WARDROBE_TAB + 11 ||
-                wp->active == PORT_PAUSE_ONLINE_TAB + 11) {
+            /* (and the Badges tab with the Lab badge_stall: a new badge's help ends with where it came from, on its
+               second page) */
+            if (wp->active == PORT_PAUSE_SETTINGS_TAB + 11 || wp->active == PORT_PAUSE_MODES_TAB + 11 ||
+                wp->active == PORT_PAUSE_ONLINE_TAB + 11 || wp->active == PORT_PAUSE_QUIT_TAB + 11 ||
+                (sWardrobe.over && wp->active >= 11 && wp->active < 20) || /* (the Wardrobe over a game's tab) */
+                (wp->active == 14 && portLabOn("badge_stall"))) {
                 portPauseHelpTurn(wp);
             }
 #endif
@@ -1136,6 +2101,142 @@ static void winMsgMain(WindowWork* wp) {
 
 #if VERSION >= VERSION_US
 #endif
+#ifdef TARGET_PC
+/* Large text (port/include/port/large_text.h): a letter's advance as FontDrawMessageMtx draws it */
+static int portHelpLead(unsigned char c) {
+    return _ismbblead(c);
+}
+
+static float portHelpWidth(const char* p) {
+    char one[3];
+    const int len = _ismbblead((u8)*p) && p[1] != '\0' ? 2 : 1;
+    memcpy(one, p, (size_t)len);
+    one[len] = '\0';
+    return (f32)FontGetMessageWidth(one) + ((u32)gp->language == 0 ? 4.0f : 2.0f); /* (and its spacing) */
+}
+
+/* a line of the help's (to its break) wider than room at scale k: as winFontSet lays it out, tags as nothing */
+static int portHelpOver(const char* p, f32 room, f32 k) {
+    f32 w = 0.0f;
+    while (*p != '\0' && *p != '\n') {
+        if (*p == '<') { /* (a tag: <icon ...> is a picture, about a letter's room; the rest draw nothing) */
+            const char* e = strchr(p, '>');
+            if (e == NULL) {
+                break;
+            }
+            w += strncmp(p, "<icon", 5) == 0 ? 32.0f : 0.0f;
+            p = e + 1;
+            continue;
+        }
+        w += portHelpWidth(p);
+        p += _ismbblead((u8)*p) && p[1] != '\0' ? 2 : 1;
+    }
+    return w * k > room;
+}
+
+/* a help text rewrapped, kept while its text, scale and room stay the same (one per box drawing it) */
+typedef struct PortHelpCache {
+    char src[1024];
+    char out[2048];
+    f32 k, room, over;
+    s32 most;
+    s32 lines; /* -1: shown as it is */
+} PortHelpCache;
+
+/* the help text rewrapped for scale k at room across, or NULL (as it is); its lines into *lines. At scale 1
+   or less only when a line is wider than over: its own breaks then are the game's two-lines-a-page ones,
+   joined first (a space between words; none between two Japanese letters) and broken again; also when it has
+   more lines than most (0: any number). Paper Cut's own
+   lines with no breaks of their own (a Pixl move's, a translation's) ran off the box's edge before (tester,
+   11-24: Rainbow Flutter's "It may ge" cut at the Party tab's box) */
+static const char* portHelpFit(PortHelpCache* c, const char* text, f32 k, f32 room, f32 over, s32 most,
+                               s32* lines) {
+    static const PortTextMeasure kMeasure = {portHelpLead, portHelpWidth, NULL};
+    static char sJoin[1024];
+    if (text == NULL || strlen(text) >= sizeof(c->src)) {
+        return NULL;
+    }
+    if (c->k != k || c->room != room || c->over != over || c->most != most || strcmp(c->src, text) != 0) {
+        const char* src = text;
+        strcpy(c->src, text);
+        c->k = k;
+        c->room = room;
+        c->over = over;
+        c->most = most;
+        if (k <= 1.0f) {
+            const char* p = text;
+            int wide = 0;
+            size_t i, n = 0;
+            if (most > 0) {
+                s32 count = 1;
+                const char* end = text + strlen(text);
+                while (end > text && end[-1] == '\n') {
+                    end--; /* (a trailing break draws no line) */
+                }
+                for (p = text; p < end; p++) {
+                    count += *p == '\n';
+                }
+                wide = count > most;
+                p = text;
+            }
+            while (!wide) {
+                wide = portHelpOver(p, over, k); /* (k 1, or the remake's explain window's smaller words) */
+                p = strchr(p, '\n');
+                if (p == NULL) {
+                    break;
+                }
+                p++;
+            }
+            if (!wide) {
+                c->lines = -1;
+                return NULL;
+            }
+            for (i = 0; text[i] != '\0'; i++) {
+                if (text[i] != '\n') {
+                    sJoin[n++] = text[i];
+                } else if (n > 0 && sJoin[n - 1] != ' ' && text[i + 1] != '\0' && !_ismbblead((u8)text[i + 1])) {
+                    sJoin[n++] = ' ';
+                }
+            }
+            sJoin[n] = '\0';
+            src = sJoin;
+        }
+        c->lines = portLargeTextWrap(src, c->out, (int)sizeof(c->out), room, k, 0, 0, &kMeasure);
+        if (strlen(c->out) >= 1000) {
+            c->lines = -1; /* (past what winFontSet formats into on every release) */
+        } else {
+            portTextCopied(c->out, text, NULL); /* (Paper Cut's when the text was: port/port_text.h) */
+        }
+    }
+    if (c->lines < 0) {
+        return NULL;
+    }
+    *lines = c->lines;
+    return c->out;
+}
+
+/* the Start menu's help box (and the remake's explain window). At 100 % in the whole box a line is rewrapped
+   only when it runs past the box's own text room (room + 30: to its arrows; the game's own lines all fit it,
+   so they stay as written); narrowed off the touch controls, at room */
+static const char* portHelpLarge(const char* text, f32 k, f32 room, s32* lines) {
+    static PortHelpCache sCache;
+    return portHelpFit(&sCache, text, k, room, k <= 1.0f && room >= 430.0f ? room + 30.0f : room, 0, lines);
+}
+
+const char* portHelpBoxWrap(int box, const char* text, float room, float over, int most, int* lines) {
+    static PortHelpCache sCache[PORT_HELP_BOXES];
+    s32 n = 0;
+    const char* out;
+    if (box < 0 || box >= PORT_HELP_BOXES) {
+        return NULL;
+    }
+    out = portHelpFit(&sCache[box], text, 1.0f, room, over, most, &n);
+    if (out != NULL && lines != NULL) {
+        *lines = (int)n;
+    }
+    return out;
+}
+#endif
 /**
  * Draws the help box at offset (x, y): the frame, the item icon when msgItem > 0,
  * the title plate when msgName is set (shifted left for msgItem -2;
@@ -1143,6 +2244,61 @@ static void winMsgMain(WindowWork* wp) {
  * and blinking scroll arrows when it has more than two lines.
  * "msg_lottery_number" gets the Lottery Pick number filled in.
  */
+#ifdef TARGET_PC
+/* how far the help box was last moved up into the menu's room off a row of touch controls (0: not), and the
+   retrace it was drawn at: a page whose rows reach the menu's bottom (pause_online_aurora.c) ends them above it
+   (review: the Online page's last row and its 1/15 under the help box on a phone held sideways) */
+float portPauseHelpLift;
+u32 portPauseHelpLiftAt; /* (gp->retraceCount) */
+/* how far the help box's top stands above where it does at 100 % with no touch controls: Large text's taller box
+   (winMsgDisp's portGrow) and the touch lift above; the Settings tab's front page and book end their rows above it
+   (pause_settings_aurora.c: review's front page at Large text, review's 4th row at 200 % on 4:3) */
+float portPauseHelpRise(void) {
+    const f32 k = portLargeTextScale();
+    f32 rise = k > 1.0f ? 56.0f * (k - 1.0f) : 0.0f;
+    if (portPauseHelpLift > 0.0f && gp->retraceCount - portPauseHelpLiftAt <= 2u && !portStartMenuFitOn()) {
+        rise += portPauseHelpLift; /* (none while the menu is fitted over the box: its pages end over it already) */
+    }
+    return rise;
+}
+/* the help's text start and its arrows' x: in the box as narrowed off the touch controls */
+#define WIN_HELP_TX (portBoxL + 30.0f)
+#define WIN_HELP_AX (portTextW < portBoxW - 70.0f ? portBoxL + portTextW + 50.0f : portBoxL + portBoxW - 10.0f)
+#else
+#define WIN_HELP_TX (40.0f + (x - 250.0f)) - 10.0f
+#define WIN_HELP_AX (250.0f + x) - 10.0f
+#endif
+#ifdef TTYD_BACKEND_AURORA
+/* the remake's explain window: the 2D camera turned with its In wobble about (px, py) by tilt radians, and scaled s
+ * about (cx, cy) on top (its icon and title plate at the words' size), for what is drawn next; portExViewDone puts
+ * the camera back. Everything the window draws reads the camera's view, so all of it turns as one */
+static Mtx sPortExSaved;
+static int sPortExSet;
+static void portExView(f32 tilt, f32 px, f32 py, f32 s, f32 cx, f32 cy) {
+    CameraEntry* cam = camGetPtr(CAMERA_2D);
+    Mtx m, t;
+    if (!sPortExSet) {
+        PSMTXCopy(cam->view, sPortExSaved);
+        sPortExSet = 1;
+    }
+    PSMTXTrans(m, px, py, 0.0f);
+    PSMTXRotRad(t, 'z', tilt);
+    PSMTXConcat(m, t, m);
+    PSMTXTrans(t, cx - px, cy - py, 0.0f);
+    PSMTXConcat(m, t, m);
+    PSMTXScale(t, s, s, 1.0f);
+    PSMTXConcat(m, t, m);
+    PSMTXTrans(t, -cx, -cy, 0.0f);
+    PSMTXConcat(m, t, m);
+    PSMTXConcat(sPortExSaved, m, cam->view);
+}
+static void portExViewDone(void) {
+    if (sPortExSet) {
+        PSMTXCopy(sPortExSaved, camGetPtr(CAMERA_2D)->view);
+        sPortExSet = 0;
+    }
+}
+#endif
 static void winMsgDisp(WindowWork* wp, f32 x, f32 y) {
     GXColor white = {0xFF, 0xFF, 0xFF, 0xFF};
     GXColor black = {0x00, 0x00, 0x00, 0xFF};
@@ -1156,12 +2312,151 @@ static void winMsgDisp(WindowWork* wp, f32 x, f32 y) {
     f32 fw;
     const char* m;
     s32 n;
+#ifdef TARGET_PC
+    /* Large text: the letters k times, the box grown upward to keep two lines of them */
+    const f32 portK = portLargeTextScale();
+    f32 portGrow = portK > 1.0f ? 56.0f * (portK - 1.0f) : 0.0f;
+    const char* portText = NULL;
+    s32 portLines = 0;
+    f32 portBoxL, portBoxW; /* the box's left and width (narrowed off the touch controls) */
+    f32 portW0 = 500.0f, portH0 = 80.0f; /* the box's size before that (the game's; the remake window's) */
+#ifdef TTYD_BACKEND_AURORA
+    /* Remake menus and windows: the help box as the remake's explain window (port/include/port/remake_explain.h):
+       placed, sized and slid in and out (Wdw_Explain_In / _Out over the game's 16 frames) as the player's layout
+       says; the game's words in its text box at its size (sBase: two of the game's lines fill it), the item icon and
+       title plate kept where they stand to the words; the scroll bar for the arrows. TTYD_REMAKE_GC_EXPLAIN keeps
+       the game's box */
+    float portEx[4], portExText[4];
+    const int portExplain =
+        wp->msgState >= 1 && wp->msgState <= 12 &&
+        portRemakeExplainPlace(wp->msgState == 1 ? 0 : wp->msgState >= 11 ? 2 : 1,
+                               wp->msgState == 12 ? 1.0f : (f32)wp->msgTimer / (f32)FPS_FRAMES(16), portEx, portExText);
+    const f32 portExBase = portExplain ? (portExText[3] - portExText[1]) / 56.0f : 1.0f;
+    const f32 portExS = portK * portExBase; /* the words' scale */
+    f32 portExTop = 0.0f, portExLeft = 0.0f, portExRoom = 0.0f;
+    float portExBox[4];
+    f32 portExTilt = 0.0f, portExPx = 0.0f, portExPy = 0.0f; /* the In wobble (portExView) */
+    f32 portPlateS = 1.0f; /* the icon and title plate at the words' size in the remake's window */
+#endif
+    f32 portTextW = 1000.0f; /* the room its words may take: short of a touch control over the box kept in place */
+#endif
 
     bx = (10.0f + (x - 250.0f)) - 10.0f;
     by = 40.0f + y;
-    windowDispGX_Waku_col(0, waku, bx, by, 500.0f, 80.0f, 20.0f);
+#ifdef TTYD_BACKEND_AURORA
+    if (wp->msgState == 0 && portRemakeExplainOn()) {
+        return; /* (not placed yet: the game's is off the screen) */
+    }
+    if (portExplain) {
+        portW0 = portEx[2] - portEx[0];
+        portH0 = portEx[3] - portEx[1];
+        portGrow *= portExBase;
+        bx = portEx[0];
+        by = portEx[3];
+    }
+#endif
 #ifdef TARGET_PC
-    portUiBox("pause:help", bx, by - 80.0f, bx + 500.0f, by); /* (tests: nothing of the port's over it) */
+    by += portGrow;
+    {
+        /* the touch-safe area (port/include/port/ui_kit.h): the box narrowed off the on-screen controls (they
+           never move), its lines wrapped to what is left, its arrows at its new right end; then, over a row of
+           them across its middle (a phone held sideways at 16:9 and wider), moved up into the menu's room with
+           its arrows, and narrowed again there */
+        int pass;
+#ifdef TTYD_BACKEND_AURORA
+        /* the Settings tab's help box where it stood in 0.5.1, whole and at the bottom, on every screen (owner, on
+           an iPhone: lifted and narrowed off the touch controls it covered the tab's rows). The touch controls
+           stay over the Start menu on a phone held sideways, as in 0.5.1 (they had gone from it); only
+           Large text's taller box and the icon row along the bottom still stand it higher (its rows end above
+           it: portPauseHelpRise) */
+        const int portKeepPlace = wp->active == PORT_PAUSE_SETTINGS_TAB + 11;
+#else
+        const int portKeepPlace = 0;
+#endif
+        portPauseHelpLift = 0.0f;
+        portPauseHelpLiftAt = gp->retraceCount;
+        portBoxL = bx;
+        portBoxW = portW0;
+        for (pass = 0; pass < 2 && !portKeepPlace; pass++) {
+            const f32 l = portUiTouchLeftFrom(bx, by, portW0, portH0 + portGrow, bx + 0.3f * portW0);
+            const f32 r = portUiTouchRightFrom(bx, by, portW0, portH0 + portGrow, bx + 0.7f * portW0);
+            f32 lift;
+            portBoxL = l;
+            portBoxW = r - l < 260.0f ? 260.0f : r - l; /* (a phone at 16:9: the D-pad to the C-stick) */
+            if (portBoxW > portW0) {
+                portBoxW = portW0;
+            }
+            if (portBoxL + portBoxW > bx + portW0) {
+                portBoxL = bx + portW0 - portBoxW;
+            }
+            lift = pass == 0 ? portUiTouchLift(portBoxL, by, portBoxW, portH0 + portGrow) : 0.0f;
+            if (lift <= 0.0f) {
+                break;
+            }
+            y += lift;
+            by += lift;
+            portPauseHelpLift += lift;
+        }
+        if (portKeepPlace) {
+            /* (the box stays whole; up only off the touch controls' icon row along the screen's bottom middle,
+               which sat on its words (that row always at the bottom), the book's pages and the
+               Back ending above it (portPauseHelpRise); its words wrap short of a control over its right end, the
+               C disc on a phone held sideways, paged two lines at a time as ever, its arrows at their end: they ran
+               under it, J2 lab_playbill_touch_landscape "shown on th[e]") */
+            const f32 lift = portUiTouchLift(bx + 0.3f * portW0, by, 0.4f * portW0, portH0 + portGrow);
+            f32 r;
+            if (lift > 0.0f) {
+                y += lift;
+                by += lift;
+                portPauseHelpLift += lift;
+            }
+            r = portUiTouchRightFrom(bx, by, 500.0f, 80.0f + portGrow, bx + 350.0f);
+            if (r < bx + 500.0f - 10.0f) {
+                portTextW = r - bx - 60.0f;
+            }
+        }
+        /* (the help box stays where it is with no touch controls: never lifted for them) */
+        portPauseHelpLift = 0.0f;
+    }
+    sPortHelpTop = by; /* (portPauseHelpTopPage) */
+    sPortHelpTopAt = gp->retraceCount;
+#ifdef TTYD_BACKEND_AURORA
+    if (portExplain) {
+        /* the remake's window over the box as narrowed and raised; its text box kept as far in from its sides;
+           the icon and title plate where the game's stand to the words (30 left of them, 14 over them) */
+        portExBox[0] = portBoxL;
+        portExBox[1] = by - portH0 - portGrow;
+        portExBox[2] = portBoxL + portBoxW;
+        portExBox[3] = by;
+        portExTilt = portRemakeExplainTilt(&portExPx, &portExPy);
+        portExPx += 0.5f * (portExBox[0] + portExBox[2]);
+        portExPy += 0.5f * (portExBox[1] + portExBox[3]);
+        if (portExTilt != 0.0f) {
+            portExView(portExTilt, portExPx, portExPy, 1.0f, 0.0f, 0.0f);
+        }
+        portRemakeExplainDisp(portExBox, (wp->msgLines + 1) / 2);
+        portExLeft = portBoxL + (portExText[0] - portEx[0]);
+        portExRoom = portBoxW - (portExText[0] - portEx[0]) - (portEx[2] - portExText[2]);
+        portExTop = 0.5f * (portExText[1] + portExText[3]) + portPauseHelpLift + 0.5f * portGrow + 28.0f * portExS;
+        portUiBox("pause:help", portExBox[0], portExBox[1], portExBox[2], portExBox[3]);
+        bx = portExLeft - 30.0f * portExBase;
+        by = portExTop + 14.0f * portExBase;
+        x = 0.5f * (portEx[0] + portEx[2]);
+    } else
+#endif
+    {
+        windowDispGX_Waku_col(0, waku, portBoxL, by, portBoxW, 80.0f + portGrow, 20.0f);
+        portUiBox("pause:help", portBoxL, by - 80.0f - portGrow, portBoxL + portBoxW, by); /* (tests: nothing of the port's over it) */
+    }
+#else
+    windowDispGX_Waku_col(0, waku, bx, by, 500.0f, 80.0f, 20.0f);
+#endif
+#ifdef TTYD_BACKEND_AURORA
+    if (portExplain) {
+        /* the icon at the words' size about its middle (the game's draws it at 1 for its 56-high lines) */
+        portPlateS = portExBase;
+        portExView(portExTilt, portExPx, portExPy, portPlateS, bx, by);
+    }
 #endif
     if (wp->msgItem != 0 && wp->msgItem > 0) {
         winTexInit((TEXPalette*)*wp->res->data);
@@ -1177,7 +2472,33 @@ static void winMsgDisp(WindowWork* wp, f32 x, f32 y) {
         }
         m = msgSearch(wp->msgName);
         fw = FontGetMessageWidth(m);
+#ifdef TTYD_BACKEND_AURORA
+        if (portExplain) {
+            /* the title plate and its name at the words' size, about the plate's middle at the icon's height */
+            portExView(portExTilt, portExPx, portExPy, portPlateS, x + ofs, by);
+        }
+#endif
         winNameGX(wp, 1, (x - 120.0f) + ofs, ny = 8.0f + (16.0f + by), 240.0f, 32.0f);
+#ifdef TTYD_BACKEND_AURORA
+        {
+            /* Remake menus and windows: on the remake's pale name pill, the name plain in the remake's own colour */
+            unsigned rgb;
+            if (portRemakeNameText(&rgb)) {
+                const GXColor ink = {(u8)(rgb >> 16), (u8)(rgb >> 8), (u8)rgb, 0xFF};
+                if (fw > 210.0f) {
+                    fw = 210.0f;
+                }
+                winFontInit();
+#if VERSION >= VERSION_US
+                winFontSetWidth((Vec){ofs + ((x - 120.0f) + (240.0f - fw) / 2.0f), ny - 4.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, ink, 210.0f, m);
+#else /* JP has no winFontSetWidth: narrow a long name by its x scale instead */
+                winFontSet((Vec){ofs + ((x - 120.0f) + (240.0f - fw) / 2.0f), ny - 4.0f, 0.0f},
+                           (Vec){FontGetMessageWidth(m) > 210.0f ? 210.0f / FontGetMessageWidth(m) : 1.0f, 1.0f, 1.0f}, ink, m);
+#endif
+                goto name_done;
+            }
+        }
+#endif
 #if VERSION >= VERSION_US
         // US: long names are squeezed to 210 wide
         if (fw > 210.0f) {
@@ -1189,17 +2510,101 @@ static void winMsgDisp(WindowWork* wp, f32 x, f32 y) {
         winFontInit();
         winFontSetEdge((Vec){ofs + ((x - 120.0f) + (240.0f - fw) / 2.0f), ny - 4.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white, m);
 #endif
+#ifdef TTYD_BACKEND_AURORA
+    name_done:;
+#endif
     }
+#ifdef TTYD_BACKEND_AURORA
+    if (portExplain) {
+        /* the remake's window: the note in its text box at its size, rewrapped when a line is wider than the box,
+           two lines a page as ever */
+        const char* src = NULL;
+        if (portExTilt != 0.0f) {
+            portExView(portExTilt, portExPx, portExPy, 1.0f, 0.0f, 0.0f); /* (the words turn with the window) */
+        } else {
+            portExViewDone();
+        }
+        if (wp->msg != NULL && strcmp(wp->msg, "msg_lottery_number") == 0) {
+            sprintf(buf, msgSearch(wp->msg), lotteryGetPtr()->number);
+            src = buf;
+        } else if (wp->msg != NULL) {
+            src = msgSearch(wp->msg);
+        }
+        portText = src != NULL ? portHelpLarge(src, portExS, portExRoom, &portLines) : NULL;
+        if (portText != NULL) {
+            wp->msgLines = portLines;
+            if (wp->msgLine > 0 && wp->msgLine / 2 > (wp->msgLines + 1) / 2 - 1) {
+                wp->msgLine = 0;
+            }
+        }
+        if (src != NULL) {
+            const f32 top = portExTop > 239.0f ? 239.0f : portExTop;
+            /* (turning in the wobble, the lines' ends rise and fall past the page's two: the cut opened that far
+               while there is no next page to show through) */
+            f32 open = portExTilt != 0.0f && wp->msgLines <= 2
+                           ? (f32)sin((double)(portExTilt < 0.0f ? -portExTilt : portExTilt)) * 0.5f *
+                                     (portExBox[2] - portExBox[0]) + 4.0f
+                           : 0.0f;
+            if (open > 240.0f - top) {
+                open = 240.0f - top;
+            }
+            GXSetScissor(0, (u32)(240.0f - top - open), 0x260, (u32)(0x38 * portExS + 2.0f * open + 0.5f));
+            winFontInit();
+            if (portText != NULL || src == buf) {
+                winFontSet((Vec){portExLeft, portExTop + (f32)wp->msgLine * 28.0f * portExS, 0.0f},
+                           (Vec){portExS, portExS, 1.0f}, black, "%s", portText != NULL ? portText : src);
+            } else {
+                winFontSetLabel((Vec){portExLeft, portExTop + (f32)wp->msgLine * 28.0f * portExS, 0.0f},
+                                (Vec){portExS, portExS, 1.0f}, black, wp->msg);
+            }
+            GXSetScissor(0, 0, 0x260, 0x1E0);
+        }
+#if VERSION >= VERSION_US
+        if (wp->item.state != 202 && wp->msgLines > 2) {
+#else
+        if (wp->msgLines > 2) {
+#endif
+            portRemakeExplainScroll(portExBox, wp->msgLine / 2, (wp->msgLines + 1) / 2);
+        }
+        portExViewDone();
+        return;
+    }
+#endif
+#ifdef TARGET_PC
+    if (wp->msg != NULL) {
+        /* Large text: the note rewrapped at the box's width for the bigger letters, two lines a page as ever
+           (the C-stick and the port's tabs turn them by msgLine); the same for a box narrowed off the touch
+           controls, or its words kept short of one; and at 100 % a line of Paper Cut's that runs past the box */
+        const f32 room = portTextW < portBoxW - 70.0f ? portTextW : portBoxW - 70.0f;
+        if (strcmp(wp->msg, "msg_lottery_number") == 0) {
+            sprintf(buf, msgSearch(wp->msg), lotteryGetPtr()->number);
+            portText = portHelpLarge(buf, portK, room, &portLines);
+        } else {
+            portText = portHelpLarge(msgSearch(wp->msg), portK, room, &portLines);
+        }
+    }
+    if (portText != NULL) {
+        wp->msgLines = portLines;
+        if (wp->msgLine > 0 && wp->msgLine / 2 > (wp->msgLines + 1) / 2 - 1) {
+            wp->msgLine = 0;
+        }
+        GXSetScissor(0, (u32)(240.0f - (by -= 14.0f)), 0x260, (u32)(0x38 * portK + 0.5f));
+        winFontInit();
+        winFontSet((Vec){portBoxL + 30.0f, by + (f32)wp->msgLine * 28.0f * portK, 0.0f},
+                   (Vec){portK, portK, 1.0f}, black, "%s", portText);
+        GXSetScissor(0, 0, 0x260, 0x1E0);
+    } else
+#endif
     if (wp->msg != NULL) {
         GXSetScissor(0, (u32)(240.0f - (by -= 14.0f)), 0x260, 0x38);
         if (strcmp(wp->msg, "msg_lottery_number") == 0) {
             n = lotteryGetPtr()->number;
             sprintf(buf, msgSearch(wp->msg), n);
             winFontInit();
-            winFontSet((Vec){(40.0f + (x - 250.0f)) - 10.0f, by + (f32)(wp->msgLine * 28), 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, black, buf);
+            winFontSet((Vec){WIN_HELP_TX, by + (f32)(wp->msgLine * 28), 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, black, buf);
         } else {
             winFontInit();
-            winFontSetLabel((Vec){(40.0f + (x - 250.0f)) - 10.0f, by + (f32)(wp->msgLine * 28), 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, black, wp->msg);
+            winFontSetLabel((Vec){WIN_HELP_TX, by + (f32)(wp->msgLine * 28), 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, black, wp->msg);
         }
         GXSetScissor(0, 0, 0x260, 0x1E0);
     }
@@ -1208,25 +2613,99 @@ static void winMsgDisp(WindowWork* wp, f32 x, f32 y) {
 #else
     if (wp->msgLines > 2) {
 #endif
+#ifdef TTYD_BACKEND_AURORA
+        /* the port's tabs: the more-arrow steady, not blinking (their notes are longer and turn by themselves;
+           off 12 frames in 32, a note looked cut mid-sentence with nothing saying there was more) */
+        const BOOL portSteady = wp->active == PORT_PAUSE_SETTINGS_TAB + 11 ||
+                                wp->active == PORT_PAUSE_MODES_TAB + 11 || wp->active == PORT_PAUSE_ONLINE_TAB + 11 ||
+                                wp->active == PORT_PAUSE_QUIT_TAB + 11 ||
+                                (sWardrobe.over && wp->active >= 11 && wp->active < 20);
+#define PORT_ARROW_ON (portSteady || (gp->retraceCount & 0x1F) < 0x14)
+#else
+#define PORT_ARROW_ON ((gp->retraceCount & 0x1F) < 0x14)
+#endif
         winIconInit();
         if (wp->msgLine == 0) {
-            if ((gp->retraceCount & 0x1F) < 0x14) {
-                winIconSet(ICON_1B6, (Vec){(250.0f + x) - 10.0f, (40.0f + (y - 40.0f)) - 24.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
+            if (PORT_ARROW_ON) {
+                winIconSet(ICON_1B6, (Vec){WIN_HELP_AX, (40.0f + (y - 40.0f)) - 24.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
             }
         } else if (wp->msgLine / 2 == (wp->msgLines + 1) / 2 - 1) {
-            if ((gp->retraceCount & 0x1F) < 0x14) {
-                winIconSet(ICON_1B5, (Vec){(250.0f + x) - 10.0f, 24.0f + (40.0f + (y - 40.0f)), 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
+            if (PORT_ARROW_ON) {
+                winIconSet(ICON_1B5, (Vec){WIN_HELP_AX, 24.0f + (40.0f + (y - 40.0f)), 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
             }
         } else {
-            if ((gp->retraceCount & 0x1F) < 0x14) {
-                ix = (250.0f + x) - 10.0f;
+            if (PORT_ARROW_ON) {
+                ix = WIN_HELP_AX;
                 winIconSet(ICON_1B5, (Vec){ix, 24.0f + (by = 40.0f + (y - 40.0f)), 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
                 winIconSet(ICON_1B6, (Vec){ix, by - 24.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
             }
         }
-        winIconSet(ICON_070, (Vec){(250.0f + x) - 10.0f, 40.0f + (y - 40.0f), 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
+        winIconSet(ICON_070, (Vec){WIN_HELP_AX, 40.0f + (y - 40.0f), 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
+#undef PORT_ARROW_ON
     }
 }
+
+#ifdef TARGET_PC
+/* Read text aloud's "Messages and menus" (port/include/port/speech.h): the row under the cursor whole, not only
+ * its help: an item's or a badge's name (a badge's BP cost too), else the box's title, then the help */
+static void portSpeakHelp(s32 item, const char* msg, const char* name) {
+    char line[0x400];
+    const char* help = msgSearch(msg);
+    const char* title = NULL;
+    s32 bp = 0;
+    if (!portLabOn("read_aloud")) { /* (a Lab off: the help alone, as before it: port/include/port/labs.h) */
+        portSpeechMenu(help);
+        return;
+    }
+    if (item > 0 && item < BADGE_MAX) {
+        title = msgSearch(itemDataTable[item].name);
+        bp = item >= BADGE_MIN ? itemDataTable[item].bp_cost : 0;
+    } else if (name != NULL) {
+        title = msgSearch(name);
+    }
+    if (title == NULL || *title == 0) {
+        portSpeechMenu(help);
+    } else if (bp > 0) {
+        snprintf(line, sizeof(line), portTrGame("%s, %d BP. %s"), title, (int)bp, help != NULL ? help : "");
+        portSpeechMenu(line);
+    } else {
+        snprintf(line, sizeof(line), "%s. %s", title, help != NULL ? help : "");
+        portSpeechMenu(line);
+    }
+}
+
+/* the row last said (rows sharing a help tag, the same help on another item: its name is said too) */
+static s32 sSpokeItem;
+static const char* sSpokeName;
+
+static int portSpeakSameRow(s32 item, const char* name) {
+    if (item != sSpokeItem) {
+        return 0;
+    }
+    if (name == NULL || sSpokeName == NULL) {
+        return name == sSpokeName;
+    }
+    return name == sSpokeName || strcmp(name, sSpokeName) == 0;
+}
+
+/* read aloud (port/include/port/speech.h); not the second screen's copy of the menu, nor the Settings or
+   Wardrobe tab's notes (they read their rows whole) */
+static void portSpeakRow(WindowWork* wp, s32 item, const char* msg, const char* name) {
+    sSpokeItem = item;
+    sSpokeName = name;
+#ifdef TTYD_BACKEND_AURORA
+    if (!gPortCompanionMenu && wp->active != PORT_PAUSE_SETTINGS_TAB + 11 &&
+        wp->active != PORT_PAUSE_MODES_TAB + 11 && wp->active != PORT_PAUSE_ONLINE_TAB + 11 &&
+        wp->active != PORT_PAUSE_QUIT_TAB + 11 && !(sWardrobe.over && wp->active >= 11 && wp->active < 20))
+#else
+    (void)wp;
+    if (!gPortCompanionMenu)
+#endif
+    {
+        portSpeakHelp(item, msg, name);
+    }
+}
+#endif
 
 /**
  * Sets the help box text, called by every page as the cursor moves:
@@ -1256,21 +2735,22 @@ void PORT_HOOKABLE(winMsgEntry)(WindowWork* wp, s32 item, const char* msg, const
             strncpy(_tmp, msg, 60);
 #ifdef TARGET_PC
             portTextFitHelp(msg, msgSearch(msg)); /* tests: $TTYD_TEXT_FIT (port/include/port/text_fit.h) */
-            /* read aloud (port/include/port/speech.h); not the second screen's copy of the
-               menu, nor the Settings or Wardrobe tab's notes (they read their rows whole) */
-#ifdef TTYD_BACKEND_AURORA
-            if (!gPortCompanionMenu && wp->active != PORT_PAUSE_SETTINGS_TAB + 11 &&
-                wp->active != PORT_PAUSE_WARDROBE_TAB + 11 && wp->active != PORT_PAUSE_ONLINE_TAB + 11)
-#else
-            if (!gPortCompanionMenu)
-#endif
-            {
-                portSpeechMenu(msgSearch(wp->msg));
-            }
+            portSpeakRow(wp, item, msg, name);
 #endif
         }
+#ifdef TARGET_PC
+        else if (!portSpeakSameRow(item, name) && portLabOn("read_aloud")) {
+            /* the same help on another row (the box as it was): its name said */
+            portSpeakRow(wp, item, msg, name);
+        }
+#endif
     }
 }
+
+#ifdef TTYD_BACKEND_AURORA
+/* winKirinukiGX is drawing the remake's box: its pieces go to portRemakeBoxQuad */
+static BOOL sKirinukiRemake;
+#endif
 
 /** Draws win.tpl texture id stretched over a w x h quad with its top-left at (x, y); the caller sets up GX first. */
 static inline void winRootTexQuad(WindowWork* wp, s32 id, f32 x, f32 y, f32 w, f32 h) {
@@ -1282,6 +2762,12 @@ static inline void winRootTexQuad(WindowWork* wp, s32 id, f32 x, f32 y, f32 w, f
 
     TEXGetGXTexObjFromPalette((TEXPalette*)*wp->res->data, &obj, id);
     GXInitTexObjLOD(&obj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+#ifdef TTYD_BACKEND_AURORA
+    if (sKirinukiRemake) {
+        portRemakeBoxQuad(&obj, x, y, w, h);
+        return;
+    }
+#endif
     GXLoadTexObj(&obj, GX_TEXMAP0);
     GXSetNumTexGens(1);
     GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_TEXMTX0, GX_FALSE, GX_PTIDENTITY);
@@ -1329,6 +2815,11 @@ void PORT_HOOKABLE(winKirinukiGX)(WindowWork* wp, s32 type, f32 x, f32 y, f32 w,
     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
     GXLoadPosMtxImm(camGetPtr(CAMERA_2D)->view, 0);
     GXSetCurrentMtx(0);
+#ifdef TTYD_BACKEND_AURORA
+    /* Remake menus and windows: the same pieces' shapes, in the remake's inset panel's light on a pale shade of the
+     * page (port/src/aurora/remake_labels_aurora.c) */
+    sKirinukiRemake = portRemakeBoxBegin(x, y);
+#endif
     if (type == 0) {
         winRootTexQuad(wp, 0xB, x, y, 8, 8);
         winRootTexQuad(wp, 0x9, x + 8, y, w - 8 - 8, 8);
@@ -1374,6 +2865,12 @@ void PORT_HOOKABLE(winKirinukiGX)(WindowWork* wp, s32 type, f32 x, f32 y, f32 w,
         winRootTexQuad(wp, 0xE, x + w - 8, y - h - 16, 8, 8);
 #endif
     }
+#ifdef TTYD_BACKEND_AURORA
+    if (sKirinukiRemake) {
+        sKirinukiRemake = FALSE;
+        portRemakeBoxEnd();
+    }
+#endif
 }
 
 /** Absolute value in double precision, for NAME_TEX below. */
@@ -1462,6 +2959,12 @@ void PORT_HOOKABLE(winNameGX)(WindowWork* wp, s32 type, f32 x, f32 y, f32 w, f32
 
         nameQuad((x + w) - 16.0f, y, 16.0f, 32.0f);
     } else if (type == 1) {
+#ifdef TTYD_BACKEND_AURORA
+        /* Remake menus and windows: the remake's name pill (port/src/aurora/remake_labels_aurora.c) */
+        if (portRemakeNameDisp(x, y, w, 32.0f)) {
+            return;
+        }
+#endif
         NAME_TEX(t1a, 0x15, m1a, w - 16.0f, 32.0f);
         nameQuad(x, y, w - 16.0f, 32.0f);
         NAME_TEX(t1b, 0x16, m1b, 16.0f, 32.0f);
@@ -1777,7 +3280,16 @@ void PORT_HOOKABLE(winHakoGX)(WindowWork* w, s32 a, f32 x, f32 y) {
     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
     GXLoadPosMtxImm(camGetPtr(CAMERA_2D)->view, GX_PNMTX0);
     GXSetCurrentMtx(GX_PNMTX0);
+#ifdef TARGET_PC
+    {
+        /* (the Start menu fitted over the help box on a short screen: the box's scissor with it) */
+        float sx = 304.0f + x, sy = 240.0f - y, sw = 400.0f, sh = 228.0f;
+        portStartMenuFitScissor(&sx, &sy, &sw, &sh);
+        GXSetScissor((u32)sx, (u32)sy, (u32)(sw + 0.5f), (u32)(sh + 0.5f));
+    }
+#else
     GXSetScissor(304.0f + x, 240.0f - y, 400, 228);
+#endif
 
     ofs = a * 13;
 #ifdef TARGET_PC
@@ -1899,14 +3411,14 @@ void PORT_HOOKABLE(winHakoGX)(WindowWork* w, s32 a, f32 x, f32 y) {
     GXSetScissor(0, 0, 608, 480);
     if (page > 0) {
         winTexInit((TEXPalette*)*w->res->data);
-        fx = 395.0f + x;
+        fx = WIN_ARROWS_X(395.0f + x, 40.0f + y, y - 250.0f);
         winTexSet(0x17, (Vec){fx, 15.0f + y, 0.0f}, (Vec){-1.0f, -1.0f, -1.0f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
         winIconInit();
         winIconSet(ICON_07E, (Vec){fx, y, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
     }
     if (num > page * 28 + 28) {
         winTexInit((TEXPalette*)*w->res->data);
-        fx = 395.0f + x;
+        fx = WIN_ARROWS_X(395.0f + x, 40.0f + y, y - 250.0f);
         winTexSet(0x17, (Vec){fx, y - 235.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
         winIconInit();
         winIconSet(ICON_080, (Vec){fx, y - 220.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
@@ -1955,6 +3467,12 @@ static inline void winWazaQuad(WindowWork* wp, s32 id, f32 x, f32 y, f32 w, f32 
 void PORT_HOOKABLE(winWazaGX)(WindowWork* wp, s32 a, f32 x, f32 y, f32 w, f32 h) {
     f32 w1;
 
+#ifdef TTYD_BACKEND_AURORA
+    /* Remake menus and windows: the remake's moves window in the page's colour (port/src/aurora/remake_labels_aurora.c) */
+    if (portRemakeWazaDisp(x, y, w, h)) {
+        return;
+    }
+#endif
     GXSetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
     GXSetZCompLoc(GX_FALSE);
     GXSetAlphaCompare(GX_GEQUAL, 0x80, GX_AOP_OR, GX_NEVER, 0);
@@ -3045,6 +4563,22 @@ static void winSortMain(WindowWork* wp) {
         trg = 0;
         rep = 0;
     }
+#ifdef TARGET_PC
+    /* the mouse and touch (portWinMouse): its rows, 40 apart below its top; a click on the chosen one is A */
+    else {
+        int sel = (int)wp->sortSel;
+        if (portWinMouse(&sel, 0, wp->sortNum, wp->sortPosX, wp->sortPosY - 44.0f, 0.0f, 40.0f, 1, 152.0f, 40.0f,
+                         SFX_NAME_WORD(0x20005))) {
+            trg |= PAD_BUTTON_A;
+        }
+        if (sel != wp->sortSel) {
+#if VERSION >= VERSION_DEMO_EU
+            wp->sortRev = 0;
+#endif
+            wp->sortSel = sel;
+        }
+    }
+#endif
 #if VERSION >= VERSION_US
     // US: Start closes the sort menu first, without a sound
     if (trg & PAD_BUTTON_START) {
@@ -3160,14 +4694,21 @@ static void winSortGX(WindowWork* wp) {
                      (u32)(40.0f + (240.0f - wp->item.mailY)), 0x200, 0xC0);
     }
 
-    winSortTex(wp, 0xA5, x, y, w, 24.0f);
-    winSortTex(wp, 0xA3, x + w, y, 24.0f, 24.0f);
-    for (i = 0; i < wp->sortNum; i++) {
-        winSortTex(wp, 0xA6, 8.0f + (x + 128.0f), (y - 24.0f) - (f32)(i * 40), 16.0f, 40.0f);
+#ifdef TTYD_BACKEND_AURORA
+    /* Remake menus and windows: the remake's sort window over the same 152 x (48 + 40 per choice)
+     * (port/src/aurora/remake_labels_aurora.c) */
+    if (!portRemakeSortDisp(x, y, w + 24.0f, 48.0f + (f32)(wp->sortNum * 40)))
+#endif
+    {
+        winSortTex(wp, 0xA5, x, y, w, 24.0f);
+        winSortTex(wp, 0xA3, x + w, y, 24.0f, 24.0f);
+        for (i = 0; i < wp->sortNum; i++) {
+            winSortTex(wp, 0xA6, 8.0f + (x + 128.0f), (y - 24.0f) - (f32)(i * 40), 16.0f, 40.0f);
+        }
+        winSortTex(wp, 0xA4, x + w, (y - 24.0f) - (f32)(wp->sortNum * 40), 24.0f, 24.0f);
+        winSortTex(wp, 0xA7, x, (y - 24.0f) - (f32)(wp->sortNum * 40), w, 24.0f);
+        winSortTex(wp, 0xA8, x, y - 24.0f, w2, wp->sortNum * 40);
     }
-    winSortTex(wp, 0xA4, x + w, (y - 24.0f) - (f32)(wp->sortNum * 40), 24.0f, 24.0f);
-    winSortTex(wp, 0xA7, x, (y - 24.0f) - (f32)(wp->sortNum * 40), w, 24.0f);
-    winSortTex(wp, 0xA8, x, y - 24.0f, w2, wp->sortNum * 40);
 
     for (i = 0; i < wp->sortNum; i++) {
         WinSortData* sd = sort_data[wp->sortType];

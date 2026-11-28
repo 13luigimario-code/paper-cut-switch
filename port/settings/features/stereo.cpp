@@ -4,6 +4,7 @@
 // depth); at the frame's end the right eye is kept too and the two are drawn into the frame in the chosen layout
 // (a custom draw, a full-screen triangle), under the overlays drawn after it. Draw-only.
 #include <aurora/gfx.hpp>
+#include "port/worker_pipelines.h"
 #include <webgpu/webgpu_cpp.h>
 
 #include <SDL3/SDL_log.h>
@@ -170,7 +171,6 @@ uint32_t sComposedFrame = UINT32_MAX;
 std::mutex sPipelineMutex;
 wgpu::BindGroupLayout sLayout;
 wgpu::ShaderModule sClearModule, sComposeModule;
-std::unordered_map<uint64_t, wgpu::RenderPipeline> sClearPipelines, sComposePipelines;
 
 std::string vertexSource() {
   std::string v = kVertex;
@@ -185,12 +185,10 @@ wgpu::ShaderModule makeModule(const wgpu::Device& device, const std::string& cod
   return device.CreateShaderModule(&desc);
 }
 
-wgpu::RenderPipeline pipelineFor(const aurora::gfx::DrawContext& ctx, bool clear) {
+// (main thread: port/worker_pipelines.h) the clear (variant 1) or compose (0) pipeline for a pass's layout
+wgpu::RenderPipeline pipelineBuild(const wgpu::Device& dev, const aurora::gfx::RenderTargetLayout& lay, int variant) {
+  const bool clear = variant != 0;
   std::lock_guard lock{sPipelineMutex};
-  auto& cache = clear ? sClearPipelines : sComposePipelines;
-  if (const auto it = cache.find(ctx.layout.key); it != cache.end()) {
-    return it->second;
-  }
   if (!sLayout) {
     const wgpu::BindGroupLayoutEntry entries[] = {
         {.binding = 0,
@@ -207,15 +205,15 @@ wgpu::RenderPipeline pipelineFor(const aurora::gfx::DrawContext& ctx, bool clear
     };
     const wgpu::BindGroupLayoutDescriptor layoutDesc{
         .label = "Stereoscopic 3D bind group layout", .entryCount = 3, .entries = entries};
-    sLayout = ctx.device.CreateBindGroupLayout(&layoutDesc);
+    sLayout = dev.CreateBindGroupLayout(&layoutDesc);
     const std::string vs = vertexSource();
-    sClearModule = makeModule(ctx.device, vs + kClear, "Stereoscopic 3D clear");
-    sComposeModule = makeModule(ctx.device, vs + kCompose, "Stereoscopic 3D compose");
+    sClearModule = makeModule(dev, vs + kClear, "Stereoscopic 3D clear");
+    sComposeModule = makeModule(dev, vs + kCompose, "Stereoscopic 3D compose");
   }
   wgpu::ColorTargetState targets[aurora::gfx::MaxColorAttachments]{};
-  const uint32_t count = std::max<uint32_t>(ctx.layout.colorAttachmentCount, 1);
+  const uint32_t count = std::max<uint32_t>(lay.colorAttachmentCount, 1);
   for (uint32_t i = 0; i < count && i < aurora::gfx::MaxColorAttachments; ++i) {
-    targets[i].format = ctx.layout.colorAttachments[i].format;
+    targets[i].format = lay.colorAttachments[i].format;
     if (i != aurora::gfx::SceneColorAttachmentIndex) {
       targets[i].writeMask = wgpu::ColorWriteMask::None;
     } else {
@@ -230,13 +228,13 @@ wgpu::RenderPipeline pipelineFor(const aurora::gfx::DrawContext& ctx, bool clear
   wgpu::PipelineLayout pipelineLayout;
   if (!clear) {
     const wgpu::PipelineLayoutDescriptor pipelineLayoutDesc{.bindGroupLayoutCount = 1, .bindGroupLayouts = &sLayout};
-    pipelineLayout = ctx.device.CreatePipelineLayout(&pipelineLayoutDesc);
+    pipelineLayout = dev.CreatePipelineLayout(&pipelineLayoutDesc);
   } else {
     const wgpu::PipelineLayoutDescriptor pipelineLayoutDesc{.bindGroupLayoutCount = 0, .bindGroupLayouts = nullptr};
-    pipelineLayout = ctx.device.CreatePipelineLayout(&pipelineLayoutDesc);
+    pipelineLayout = dev.CreatePipelineLayout(&pipelineLayoutDesc);
   }
   wgpu::DepthStencilState depth{
-      .format = ctx.layout.depthStencilFormat,
+      .format = lay.depthStencilFormat,
       .depthWriteEnabled = clear ? wgpu::OptionalBool::True : wgpu::OptionalBool::False,
       .depthCompare = wgpu::CompareFunction::Always,
   };
@@ -245,14 +243,14 @@ wgpu::RenderPipeline pipelineFor(const aurora::gfx::DrawContext& ctx, bool clear
       .layout = pipelineLayout,
       .vertex = {.module = module, .entryPoint = "vs_main"},
       .primitive = {.topology = wgpu::PrimitiveTopology::TriangleList},
-      .depthStencil = ctx.layout.depthStencilFormat != wgpu::TextureFormat::Undefined ? &depth : nullptr,
-      .multisample = {.count = std::max<uint32_t>(ctx.layout.sampleCount, 1), .mask = UINT32_MAX},
+      .depthStencil = lay.depthStencilFormat != wgpu::TextureFormat::Undefined ? &depth : nullptr,
+      .multisample = {.count = std::max<uint32_t>(lay.sampleCount, 1), .mask = UINT32_MAX},
       .fragment = &fragment,
   };
-  auto pipeline = ctx.device.CreateRenderPipeline(&desc);
-  cache.emplace(ctx.layout.key, pipeline);
-  return pipeline;
+  return dev.CreateRenderPipeline(&desc);
 }
+
+wpipe::Cache sPipelineCache{"stereoscopic 3D", pipelineBuild};
 
 void fullTarget(const wgpu::RenderPassEncoder& pass, uint32_t width, uint32_t height) {
   pass.SetViewport(0.f, 0.f, static_cast<float>(width), static_cast<float>(height), 0.f, 1.f);
@@ -267,7 +265,7 @@ void drawClear(const aurora::gfx::DrawContext& ctx, const wgpu::RenderPassEncode
   }
   ClearPayload payload;
   std::memcpy(&payload, data, sizeof(payload));
-  const auto pipeline = pipelineFor(ctx, true);
+  const auto pipeline = sPipelineCache.get(ctx, 1);
   if (!pipeline || payload.width == 0 || payload.height == 0) {
     return;
   }
@@ -286,7 +284,7 @@ void drawCompose(const aurora::gfx::DrawContext& ctx, const wgpu::RenderPassEnco
   std::memcpy(&payload, data, sizeof(payload));
   const auto left = wgpu::TextureView::Acquire(payload.left);
   const auto right = wgpu::TextureView::Acquire(payload.right);
-  const auto pipeline = pipelineFor(ctx, false);
+  const auto pipeline = sPipelineCache.get(ctx, 0);
   if (!pipeline || !left || !right || payload.width == 0 || payload.height == 0) {
     return;
   }
@@ -329,8 +327,8 @@ const bool sAdded = [] {
       "Draws the game for two eyes: for a 3D TV or monitor, a phone in a VR viewer, a headset's virtual screen or "
       "coloured 3D glasses. Side by side and Top and bottom keep each eye's shape; the (half) modes squeeze each eye "
       "into half the screen, as 3D TVs expect (set the TV to the same 3D mode). The HUD and menus stay at screen "
-      "depth. The scene is drawn twice, about doubling the graphics card's work; ray-traced lighting is off while "
-      "it is on.",
+      "depth. The scene is drawn twice, about doubling the graphics card's work; soft shadows and bounce light are "
+      "off while it is on.",
       0, "stereo_3d", kModes, kModeCount,
       "stereoscopic 3d stereo sbs side by side top bottom tab over under anaglyph red cyan glasses vr 3dtv");
   portSettingsAddSlider("Graphics", "3D depth",

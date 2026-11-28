@@ -7,6 +7,7 @@
 #include "port/display.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 
 #include <SDL3/SDL.h>
 #include <aurora/aurora.h>
@@ -47,6 +48,9 @@
 
 extern "C" void AuroraFlushStaticTextureCaches(void); // (dolphin/gx/GXAurora.h: at the next frame's start)
 extern "C" unsigned int AuroraOutOfMemoryCount(void);  // (dolphin/gx/GXAurora.h: video memory ran out, never fatal)
+extern "C" int seqGetSeq(void);             // seqdrv.c (2 the field)
+extern "C" const char* portModGameMap(void); // port/mod_host.h: the room now
+extern "C" int portRemakeMoviePlaying(void); // port/remake_movie.h
 
 namespace {
 
@@ -242,10 +246,7 @@ bool setForRun(const char* key, int value) {
   if (v == nullptr || *v == value) {
     return false;
   }
-  if (!portSettingsExtraHeld(key)) {
-    portSettingsExtraSaveAs(key, 1, *v);
-  }
-  *v = value;
+  portSettingsExtraHoldRun(key, value); // (the player changing it after makes their value the saved one)
   return true;
 }
 
@@ -433,6 +434,12 @@ void drawCards() {
   }
   const Uint64 now = SDL_GetTicks();
   if (sCardFrom == 0) {
+    // (a card waits for the game under way: not over the logos, the title, the opening storybook (dmo_00, the
+    // curtain's top: a phone) or a remake movie; its time starts when it shows)
+    const char* map = portModGameMap();
+    if (seqGetSeq() != 2 || (map != nullptr && std::strncmp(map, "dmo", 3) == 0) || portRemakeMoviePlaying()) {
+      return;
+    }
     sCardFrom = now;
     std::printf("[memory] note shown: %s%s%s\n", sCards.front().title.c_str(),
                 sCards.front().title.empty() ? "" : ": ", sCards.front().text.c_str());
@@ -446,33 +453,16 @@ void drawCards() {
   if (portCleanFrame()) {
     return; // (media captures: nothing over the picture)
   }
+  // a notice at the top in the game's window (port/ui_kit.h): the title over the text
   const Card& c = sCards.front();
-  const float left = static_cast<float>(kCardMs - (now - sCardFrom)) / 1000.f;
-  const float alpha = std::min(1.f, left);
-  const ImVec2 display = ImGui::GetIO().DisplaySize;
-  ImFont* font = ImGui::GetFont();
-  const float size = ImGui::GetFontSize() * (MEM_GUARD_PHONE ? 1.2f : 1.f);
-  const float pad = size * 0.6f;
-  const float wrap = std::min(display.x - 32.f - pad * 2, size * 28.f);
-  float top = 12.f; // below the notch or Dynamic Island
-  SDL_Rect safe{};
-  if (SDL_Window* win = aurora_get_window(); win != nullptr && SDL_GetWindowSafeArea(win, &safe) && safe.h > 0) {
-    top += static_cast<float>(safe.y);
+  // (the cards are translated already, card()'s callers: never looked up again)
+  const std::string game = portUiGameTextMade(c.title.empty() ? c.text.c_str() : (c.title + "\n" + c.text).c_str());
+  if (game.size() < 240) {
+    portUiPostNotice("memcard", PORT_UI_AT_TOP, 0, game.c_str());
+  } else { // (longer than a posted text holds: the title and the text as two notices)
+    portUiPostNotice("memcard", PORT_UI_AT_TOP, 0, portUiGameTextMade(c.title.c_str()));
+    portUiPostNotice("memcard2", PORT_UI_AT_TOP, 0, portUiGameTextMade(c.text.c_str()));
   }
-  const ImVec2 titleSize = c.title.empty() ? ImVec2(0, 0) : font->CalcTextSizeA(size, FLT_MAX, wrap, c.title.c_str());
-  const ImVec2 textSize = font->CalcTextSizeA(size, FLT_MAX, wrap, c.text.c_str());
-  const float gap = c.title.empty() ? 0.f : size * 0.3f;
-  const float w = std::max(titleSize.x, textSize.x) + pad * 2;
-  const float h = titleSize.y + gap + textSize.y + pad * 2;
-  const ImVec2 at((display.x - w) * 0.5f, top);
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
-  dl->AddRectFilled(at, ImVec2(at.x + w, at.y + h), IM_COL32(0, 0, 0, static_cast<int>(200 * alpha)), size * 0.4f);
-  if (!c.title.empty()) {
-    dl->AddText(font, size, ImVec2(at.x + pad, at.y + pad), IM_COL32(255, 220, 120, static_cast<int>(255 * alpha)),
-                c.title.c_str(), nullptr, wrap);
-  }
-  dl->AddText(font, size, ImVec2(at.x + pad, at.y + pad + titleSize.y + gap),
-              IM_COL32(255, 255, 255, static_cast<int>(240 * alpha)), c.text.c_str(), nullptr, wrap);
 }
 
 void onExit() {
@@ -517,6 +507,7 @@ bool SDLCALL onEvent(void*, SDL_Event* e) {
 
 const bool sAdded = [] {
   portSettingsAddOverlay([](int) { portMemGuardFrame(); }, nullptr);
+  portUiAddPoster(drawCards); // (the notes, posted in the game's frame)
   return true;
 }();
 
@@ -582,8 +573,7 @@ extern "C" void portMemGuardFrame(void) {
     }
   }
   if (!sOn) {
-    drawCards(); // (a computer: the note above only)
-    return;
+    return; // (a computer: the note above only, drawCards' poster)
   }
   sFrames++;
   const Uint64 now = SDL_GetTicks();
@@ -614,7 +604,6 @@ extern "C" void portMemGuardFrame(void) {
   if (sWritePending.exchange(0) != 0 || now - sLastSample >= kSampleMs) {
     sample();
   }
-  drawCards();
 }
 
 extern "C" int portSettingChoiceMax(const int* value, const char** why) {
@@ -636,6 +625,19 @@ extern "C" int portSettingChoiceMax(const int* value, const char** why) {
   return -1;
 }
 
+extern "C" void portMemGuardQuit(void) {
+  writeRecord("a clean exit"); // (once: nothing after it; no record when the guard is off)
+}
+
 extern "C" int portMemGuardClosedOnScreen(void) {
   return sClosedOnScreen ? 1 : 0;
+}
+
+extern "C" int portMemGuardLow(void) {
+  static unsigned sRam; // (a computer's too: the guard itself reads it only on a phone)
+  if (sRam == 0) {
+    sRam = sRamMiB != 0 ? sRamMiB : ramMiB();
+    sRam = sRam != 0 ? sRam : ~0u; // (unknown: not low)
+  }
+  return sRam < 3500 || sStep > 0 ? 1 : 0; // (capForDevice's under-4 GB tier; any step down this run)
 }

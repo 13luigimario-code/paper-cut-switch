@@ -240,6 +240,29 @@ int portCompanionMenuPoint(float* gx, float* gy) {
     return sPointKind;
 }
 
+/* a tap carried into the page it opened (companion_menu.h), and a page gone a level in for it */
+static int sCarrying, sDrilled;
+
+int portCompanionMenuCarrying(void) {
+    return gPortCompanionMenu && sCarrying;
+}
+
+void portCompanionMenuSetCarrying(int on) {
+    sCarrying = on;
+}
+
+void portCompanionMenuDrilled(void) {
+    if (gPortCompanionMenu) {
+        sDrilled = 1;
+    }
+}
+
+int portCompanionMenuTakeDrilled(void) {
+    const int was = sDrilled;
+    sDrilled = 0;
+    return was;
+}
+
 /* --- its input, this frame --- */
 
 static unsigned sKeys[8];
@@ -269,6 +292,14 @@ void portCompanionMenuTap(float nx, float ny) {
 }
 void portCompanionMenuButton(int button) {
     (void)button;
+}
+void portCompanionMenuTouch(int phase, float nx, float ny) {
+    (void)phase;
+    (void)nx;
+    (void)ny;
+}
+int portCompanionMenuLive(void) {
+    return 0;
 }
 void portCompanionMenuShot(const char* name) {
     (void)name;

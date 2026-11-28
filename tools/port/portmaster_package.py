@@ -72,10 +72,28 @@ export TTYD_USER_DIR="$CONFDIR"
 export TTYD_CACHE_DIR="$GAMEDIR/cache"
 export TTYD_HANDHELD=1
 export LD_LIBRARY_PATH="$GAMEDIR/libs:$LD_LIBRARY_PATH"
-# no X11 or Wayland on most firmwares: SDL draws to the screen itself (KMSDRM); a desktop session's own otherwise
-if [ -z "$WAYLAND_DISPLAY" ] && [ -z "$DISPLAY" ]; then
-  export SDL_VIDEO_DRIVER=kmsdrm
+# the screen: SDL tries these drivers in order and uses the first that starts. Most firmwares have no X11 or
+# Wayland (KMSDRM: SDL draws to the screen itself); some run a compositor (Sway, labwc) whose socket the port's
+# environment may not name, and it holds the screen, so its socket is looked for and Wayland goes first there
+if [ -z "$SDL_VIDEO_DRIVER" ]; then
+  if [ -z "$WAYLAND_DISPLAY" ]; then
+    for sock in "$XDG_RUNTIME_DIR"/wayland-[0-9]* /run/user/"$(id -u)"/wayland-[0-9]* /var/run/wayland-[0-9]*; do
+      if [ -S "$sock" ]; then
+        export XDG_RUNTIME_DIR="$(dirname "$sock")" WAYLAND_DISPLAY="$(basename "$sock")"
+        break
+      fi
+    done
+  fi
+  if [ -n "$WAYLAND_DISPLAY" ]; then
+    export SDL_VIDEO_DRIVER=wayland,x11,kmsdrm
+  elif [ -n "$DISPLAY" ]; then
+    export SDL_VIDEO_DRIVER=x11,wayland,kmsdrm
+  else
+    export SDL_VIDEO_DRIVER=kmsdrm,wayland,x11
+  fi
 fi
+echo "Paper Cut: firmware ${CFW_NAME:-?}; SDL_VIDEO_DRIVER=$SDL_VIDEO_DRIVER; WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-(unset)}" \
+     "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-(unset)} DISPLAY=${DISPLAY:-(unset)}; /dev/dri: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
 
 # the disc images in games/, in the launcher's list (it picks the build of the disc's version)
 for disc in "$GAMEDIR"/games/*; do
@@ -179,6 +197,26 @@ def check_elf_arm64(path):
         sys.exit(f"portmaster_package: {path} is not an ARM64 Linux executable")
 
 
+# the libraries SDL3 loads its drivers from at run time: by their versioned names (libdrm.so.2), which every
+# firmware has; a bare libdrm.so is a development package's, so a build that names one has no screen there (#108).
+# None of them goes in libs/: that folder comes first on LD_LIBRARY_PATH, and Debian 11's libdrm or libgbm there
+# would stand in for the firmware's own, which its GPU driver (Mesa) is built against; a firmware with a GPU
+# driver has both (its libgbm needs its libdrm.so.2).
+SDL_DYNAMIC = ("asound", "pulse", "X11", "Xext", "Xcursor", "Xi", "Xfixes", "Xrandr", "Xrender", "Xss", "Xtst",
+               "wayland-client", "wayland-egl", "wayland-cursor", "xkbcommon", "decor-0", "drm", "gbm", "udev")
+
+
+def check_sdl_library_names(path):
+    """The executable's SDL3 loads its libraries by their run-time names, or a clear stop."""
+    import re
+    data = open(path, "rb").read()
+    bare = sorted({m.decode() for m in re.findall(rb"\x00(lib[A-Za-z0-9_.+-]+\.so)\x00", data)
+                   if m.decode()[3:-3] in SDL_DYNAMIC})
+    if bare:
+        sys.exit(f"portmaster_package: {path} loads {', '.join(bare)} (a development package's name, not on a "
+                 "handheld): its SDL3 was configured without the versioned names (cmake/toolchains/linux-arm64.cmake)")
+
+
 def build_strip(build):
     """The strip the build's own toolchain found (CMAKE_STRIP in its CMakeCache.txt): the cross
     toolchain's llvm-strip, which LLVM's Windows installer doesn't put on PATH."""
@@ -219,6 +257,7 @@ def write(path, version, builds):
     from release import check_no_disc_data
     for short, exe in builds.items():
         check_elf_arm64(exe)
+        check_sdl_library_names(exe)
         check_no_disc_data([exe], VERSIONS[short])
     notices = third_party.text(os.path.dirname(builds["us"]))
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -251,6 +290,10 @@ def write(path, version, builds):
         z.write(os.path.join(ROOT, "docs", "images", "social-preview.png"), f"{FOLDER}/cover.png")
         z.write(os.path.join(ROOT, "LICENSE"), f"{FOLDER}/LICENSE.txt")
         z.write(os.path.join(ROOT, "port", "assets", "fonts", "OFL.txt"), f"{FOLDER}/OFL.txt")
+        z.write(os.path.join(ROOT, "port", "assets", "fonts", "OFL-AtkinsonHyperlegible.txt"),
+                f"{FOLDER}/OFL-AtkinsonHyperlegible.txt")
+        for ofl in ("OFL-NotoSans.txt", "OFL-NotoSansCJK.txt"):
+            z.write(os.path.join(ROOT, "port", "assets", "fonts", ofl), f"{FOLDER}/{ofl}")
     shutil.rmtree(tmp, ignore_errors=True)
     print("wrote", path)
     return path

@@ -8,6 +8,7 @@
 #ifdef TARGET_PC
 #include "port/platform.h"
 #include "port/soft_reset.h"
+#include "port/remake_movie.h"
 void portStateSyncFrameEnd(void); /* online play: the frame's end (port/statesync.h, statesync_pc.c) */
 #endif
 
@@ -386,8 +387,14 @@ void PORT_HOOKABLE(marioStInit)(void) {
  * In kiosk mode it also watches for idle pads and raises GLOBAL_FLAG_KIOSK_TIMEOUT
  * (every demo after one minute, resetting the game outside the field and battle; the releases after two).
  */
+#if defined(TARGET_PC) && defined(PORT_AP_HEADLESS)
+void portApFrame(void); /* port/archipelago/ttyd_ap.h */
+#endif
 void PORT_HOOKABLE(marioStMain)(void) {
     int i;
+#if defined(TARGET_PC) && defined(PORT_AP_HEADLESS)
+    portApFrame(); /* an Archipelago session's sync (on Aurora the mods' frame hook calls it, before this) */
+#endif
 
     while (gp->dvdError) {
         OSYieldThread();
@@ -425,6 +432,7 @@ void PORT_HOOKABLE(marioStMain)(void) {
     winMgrMain();
     effMain();
 #ifdef TARGET_PC
+    portRemakeMovieFrame();  /* the remake's movies: the frame shown, its draw queued (port/remake_movie.h) */
     portStateSyncFrameEnd(); /* online play: the frame's end (statesync_pc.c) */
 #endif
     L_gcResetCheck();

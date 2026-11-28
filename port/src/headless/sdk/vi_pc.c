@@ -46,11 +46,77 @@ static void sleepTicks(OSTime ticks) {
 void VIInit(void) {}
 
 /* $TTYD_FAST: no waits (one read of the clock, as Aurora's waitUntil) */
+/* (and a clock moved back under the schedule, as Aurora's: a shared battle on the host's clock, a save state,
+ * #112: no wait, the frames scheduled from now) */
+static int sClockBack;
+
+/* Tests: $TTYD_PACE_TEST, $TTYD_PACE_TEST_AT and $TTYD_PACE_TEST_AHEAD_MS as Aurora's (vi_aurora.c): the waits
+ * measured under $TTYD_FAST, not slept, a frame that would wait over 2 fields logged; the clock put ahead */
+static int paceTest(void) {
+    static int sOn = -1;
+    if (sOn < 0) {
+        const char* v = getenv("TTYD_PACE_TEST");
+        sOn = v != NULL && v[0] != '0';
+    }
+    return sOn;
+}
+
+static OSTime sPaceLongest;
+
+static void paceTestFrame(void) {
+    static int sAt = -1;
+    static long long sAheadMs;
+    if (!paceTest()) {
+        return;
+    }
+    if (sAt < 0) {
+        const char* at = getenv("TTYD_PACE_TEST_AT");
+        const char* ahead = getenv("TTYD_PACE_TEST_AHEAD_MS");
+        sAt = at != NULL ? atoi(at) : 600;
+        sAheadMs = ahead != NULL ? atoll(ahead) : 0;
+    }
+    if (sAheadMs != 0 && sRetraceCount == (u32)sAt) {
+        portLockstepBegin(portLockstepClock() + (s64)OSMillisecondsToTicks((OSTime)sAheadMs));
+        printf("[vi] pace test: this game's clock put %lld ms ahead (frame %u)\n", sAheadMs, (unsigned)sRetraceCount);
+        fflush(stdout);
+    }
+    if (sRetraceCount % 600 == 599) {
+        printf("[vi] pace test: longest wait %.2f ms (frame %u)\n",
+               (double)OSTicksToMicroseconds(sPaceLongest) / 1000.0, (unsigned)sRetraceCount);
+        fflush(stdout);
+        sPaceLongest = 0;
+    }
+}
+
+static void clockBackNote(OSTime ahead) {
+    if (!sClockBack) {
+        printf("[vi] the game clock moved back %lld ms under the frames' schedule: paced from now\n",
+               (long long)OSTicksToMilliseconds(ahead));
+        fflush(stdout);
+    }
+    sClockBack = 1;
+}
+
 static void waitUntil(OSTime when) {
     static int sFast = -1;
     OSTime now = OSGetTime();
     if (sFast < 0) {
         sFast = getenv("TTYD_FAST") != NULL;
+    }
+    if (now < when && when - now > OS_TIMER_CLOCK / 4) {
+        clockBackNote(when - now);
+        return;
+    }
+    if (sFast && now < when && paceTest()) {
+        const OSTime wait = when - now; /* (measured, not slept) */
+        if (wait > sPaceLongest) {
+            sPaceLongest = wait;
+        }
+        if (wait > 2 * FIELD_TICKS) {
+            printf("[vi] pace test: a frame would wait %.2f ms (frame %u)\n",
+                   (double)OSTicksToMicroseconds(wait) / 1000.0, (unsigned)sRetraceCount);
+            fflush(stdout);
+        }
     }
     if (!sFast && now < when) {
         sleepTicks(when - now);
@@ -58,14 +124,26 @@ static void waitUntil(OSTime when) {
 }
 
 static void paceFrame(void) {
+    paceTestFrame();
     if (sNextRetrace == 0) {
         sNextRetrace = OSGetTime();
+    } else {
+        /* the next frame due further ahead than a field and a half (no slow speed here): the clock moved back, as
+           Aurora's paceFrame (read without moving it: one game's of a shared battle) */
+        const OSTime ahead = sNextRetrace - (OSTime)portGameClockPeek();
+        if (ahead > FIELD_TICKS + FIELD_TICKS / 2) {
+            clockBackNote(ahead);
+            sNextRetrace = (OSTime)portGameClockPeek();
+        }
     }
     waitUntil(sNextRetrace);
     /* After a stall, resynchronize instead of running frames back to back. */
     if (OSGetTime() - sNextRetrace > FIELD_TICKS * 4) {
         sNextRetrace = OSGetTime();
+    } else if (sClockBack) {
+        sNextRetrace = (OSTime)portGameClockPeek(); /* (read without moving the virtual clock: one game's only) */
     }
+    sClockBack = 0;
     sNextRetrace += FIELD_TICKS;
 }
 

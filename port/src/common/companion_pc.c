@@ -9,9 +9,15 @@
 #include <iconv.h>
 #endif
 #include "port/companion.h"
+#include "port/font_ext.h" /* portTextExtCodepoint */
+#include "port/companion_menu.h"
+#include "port/labs.h"
+#include "port/menu_tap.h"
 #include "port/fast_travel.h"
 #include "port/gameplus.h"
 #include "port/settings.h"
+#include "port/spectate.h"
+#include "port/statesync.h"
 #include "port/tr.h"
 #ifdef TTYD_BACKEND_AURORA
 #include "port/journal_hint.h"
@@ -38,6 +44,8 @@
 #include "mot/mot_slit.h"
 #include "party.h"
 #include "pmario_sound.h"
+#include "system.h"
+#include "win/win_main.h"
 
 void mapGetBoundingBox(Vec* min, Vec* max); /* mapdrv.c */
 int portCollectiblesHere(int* pieces, int* piecesTotal, int* sprites, int* spritesTotal); /* gameplus2_pc.c */
@@ -111,9 +119,12 @@ static int sjisLead(unsigned char c) {
 }
 
 void portCompanionUtf8(const char* game, char* out, int size, int lines) {
+    portCompanionUtf8As(game, out, size, lines, PORT_GAME_ID[3] == 'J');
+}
+
+void portCompanionUtf8As(const char* game, char* out, int size, int lines, int jp) {
     char raw[1024];
     int n = 0, space = 0;
-    const int jp = PORT_GAME_ID[3] == 'J';
     out[0] = '\0';
     if (game == NULL || size <= 0) {
         return;
@@ -164,7 +175,20 @@ void portCompanionUtf8(const char* game, char* out, int size, int lines) {
         int k = 0, i;
         for (i = 0; raw[i] != '\0' && k < size - 3; i++) {
             const unsigned char c = (unsigned char)raw[i];
-            if (c < 0x80) {
+            const unsigned ext = c >= 0x80 ? portTextExtCodepoint(raw + i) : 0;
+            if (ext != 0) { /* one of Paper Cut's own letters (font_ext.h: Russian, Korean...): the character */
+                if (k + 4 >= size) {
+                    break;
+                }
+                if (ext < 0x800) {
+                    out[k++] = (char)(0xC0 | (ext >> 6));
+                } else {
+                    out[k++] = (char)(0xE0 | (ext >> 12));
+                    out[k++] = (char)(0x80 | ((ext >> 6) & 0x3F));
+                }
+                out[k++] = (char)(0x80 | (ext & 0x3F));
+                i++;
+            } else if (c < 0x80) {
                 out[k++] = (char)c;
             } else {
                 out[k++] = (char)(0xC0 | (c >> 6));
@@ -445,6 +469,20 @@ static void fillBattle(PortCompanionSnapshot* s) {
     }
 }
 
+/* a watcher in the field: whom it can watch (port/include/port/spectate.h) */
+static void fillWatch(PortCompanionSnapshot* s) {
+    int i, n;
+    if (s->scene != 1 || !portStateSyncWatcher() || !portLabOn("spectate")) {
+        return;
+    }
+    n = portSpectateCount();
+    for (i = 0; i < n && i < 5; i++) {
+        portSpectateChoice(i, s->watchNames[i], PORT_COMPANION_NAME);
+    }
+    s->watchCount = i;
+    s->watchPick = portSpectateCurrent();
+}
+
 static void fill(void) {
     PortCompanionSnapshot* s = &sWork;
     const unsigned serial = s->serial + 1;
@@ -456,6 +494,7 @@ static void fill(void) {
         fillMenu(s);
         fillMap(s);
         fillBattle(s);
+        fillWatch(s);
     }
     lock();
     sShown = *s;
@@ -572,6 +611,10 @@ int portCompanionText(char* out, int size) {
         field(a, sizeof(a), s.order[i]);
         PUT("order\t%d\t%s\n", i == s.orderActive, a);
     }
+    for (i = 0; i < s.watchCount; i++) { /* (a watcher's: whom it can watch, the one it does marked) */
+        field(a, sizeof(a), s.watchNames[i]);
+        PUT("watch\t%d\t%d\t%s\n", i, i == s.watchPick, a);
+    }
 #undef PUT
     return n < size ? n : size - 1;
 }
@@ -599,6 +642,12 @@ static void push(int kind, int arg, int target) {
 }
 
 void portCompanionTap(int kind, int arg, int target) {
+    if (kind == PORT_COMPANION_TAP_WATCH) {
+        portSpectatePick(arg); /* (a watcher's own view: nothing of the game's, so not through the input) */
+        printf("[companion] watch %d\n", arg);
+        fflush(stdout);
+        return;
+    }
     lock();
     const int wide = wideKind(kind);
     if (sQueueCount < QUEUE && kind > 0 && kind < TAP_MORE && arg >= 0 && arg < (wide ? 256 : 32)) {
@@ -623,12 +672,145 @@ void portCompanionTapValue(int kind, unsigned value) {
     unlock();
 }
 
+/* --- The controller on the second screen's menu (the Lab "second_screen_controls") --- */
+
+static int sFocus;      /* the controller is on the second screen's menu (win_main.c's state 50) */
+static int sFocusTail;  /* given back, the game's own menu state not at 0 yet: the taps it does there held */
+static volatile int sFocusLeave; /* the second screen's menu gives it back */
+static int sFocusPage = -1;      /* the page the hand-over asked for (the D-pad's shortcuts) */
+static unsigned sFocusKeys[8];
+static int sFocusKeysFresh;
+
+int portCompanionTouchMode(void) {
+    return portLabOn("second_screen_controls");
+}
+
+int portCompanionButtonsShown(void) {
+    static int* sValue;
+    if (sValue == NULL) {
+        sValue = portSettingsDeclare("second_screen_buttons", 0, 0, 1);
+    }
+    return !portCompanionTouchMode() || (sValue != NULL && *sValue != 0);
+}
+
+int portCompanionFocusWanted(void) {
+    return portLabOn("second_screen_controls") && portCompanionShowing() && portCompanionMenuReady() &&
+           portCompanionMenuLive();
+}
+
+void portCompanionFocusBegin(int page) {
+    sFocus = 1;
+    sFocusTail = 0;
+    sFocusLeave = 0;
+    sFocusPage = page;
+    sFocusKeysFresh = 0;
+    printf("[companion] the controller on the second screen's menu (%s)\n", page >= 0 ? "a D-pad shortcut" : "Start");
+    fflush(stdout);
+}
+
+int portCompanionFocused(void) {
+    return sFocus;
+}
+
+static void focusEnd(const char* why) {
+    sFocus = 0;
+    sFocusTail = 1;
+    sFocusLeave = 0;
+    sFocusPage = -1;
+    memset(sFocusKeys, 0, sizeof(sFocusKeys));
+    printf("[companion] the controller back to the game (%s)\n", why);
+    fflush(stdout);
+}
+
+int portCompanionFocusFrame(unsigned trg, unsigned rep, unsigned dirTrg, unsigned dirRep) {
+    int partner;
+    if (!sFocus) {
+        return -1;
+    }
+    portMenuMark(1); /* a menu has the controller: its confirm and back (port/include/port/menu_buttons.h) */
+    /* the second screen's choices, done here as at the point the Start menu could open (state 0): the
+       pouch's (an item, a badge, a sort, a letter); a partner by the Start menu's own switch */
+    portCompanionFieldItem();
+    portCompanionFieldBadge();
+    portCompanionFieldMore();
+    if ((partner = portCompanionPartner()) > 0) {
+        focusEnd("a partner chosen");
+        return partner;
+    }
+    if (trg & PAD_BUTTON_START) {
+        focusEnd("Start");
+        return -1;
+    }
+    if (sFocusLeave || !portCompanionShowing() || !portCompanionMenuReady()) {
+        focusEnd(sFocusLeave ? "its menu gave it back" : "the second screen gone");
+        return -1;
+    }
+    sFocusKeys[0] = keyGetButton(0);
+    sFocusKeys[1] = trg & ~(unsigned)PAD_BUTTON_START;
+    sFocusKeys[2] = rep & ~(unsigned)PAD_BUTTON_START;
+    sFocusKeys[3] = keyGetDir(0);
+    sFocusKeys[4] = dirTrg;
+    sFocusKeys[5] = dirRep;
+    sFocusKeys[6] = (unsigned)(s32)keyGetStickX(0);
+    sFocusKeys[7] = (unsigned)(s32)keyGetStickY(0);
+    sFocusKeysFresh = 1;
+    return 0;
+}
+
+int portCompanionFocusKeys(unsigned* keys) {
+    if (!sFocus || !sFocusKeysFresh) {
+        return 0;
+    }
+    memcpy(keys, sFocusKeys, sizeof(sFocusKeys));
+    sFocusKeysFresh = 0; /* (each frame's once) */
+    return 1;
+}
+
+void portCompanionFocusLeave(void) {
+    if (sFocus) {
+        sFocusLeave = 1;
+    }
+}
+
+int portCompanionFocusPage(void) {
+    const int page = sFocusPage;
+    sFocusPage = -1;
+    return page;
+}
+
+/* A tap the game does at state 0 only (a warp, a trip, a form's row, the launcher...): held while the
+   controller is on the second screen's menu, and until the game's own menu state is back at 0. */
+static int heldWhileFocused(int kind, int arg) {
+    switch (kind) {
+    case PORT_COMPANION_TAP_ITEM:
+    case PORT_COMPANION_TAP_ITEM_ON:
+    case PORT_COMPANION_TAP_BADGE:
+    case PORT_COMPANION_TAP_SORT:
+    case PORT_COMPANION_TAP_MAIL:
+    case PORT_COMPANION_TAP_PARTNER:
+        return 0;
+    case PORT_COMPANION_TAP_ASK:
+        return arg != PORT_COMPANION_ASK_MAILBOX;
+    default:
+        return 1;
+    }
+}
+
 void portCompanionApplyPad(PADStatus* pad) {
     /* analogA and analogB are never the game's: kept clear but for a tap */
     pad[0].analogA = 0;
     pad[0].analogB = 0;
+    if (sFocusTail) {
+        const WindowWork* w = winGetPtr();
+        if (w == NULL || w->menuState == 0) {
+            sFocusTail = 0;
+        }
+    }
     lock();
-    if (sQueueCount > 0) {
+    if (sQueueCount > 0 && sFocus && heldWhileFocused(sQueue[sQueueHead].kind, sQueue[sQueueHead].arg)) {
+        sFocusLeave = 1; /* (the game does it in the field: the controller goes back for it) */
+    }
+    if (sQueueCount > 0 && !((sFocus || sFocusTail) && heldWhileFocused(sQueue[sQueueHead].kind, sQueue[sQueueHead].arg))) {
         pad[0].analogA = (u8)(PAD_MARK | sQueue[sQueueHead].kind);
         pad[0].analogB = (u8)(sQueue[sQueueHead].arg | (sQueue[sQueueHead].target << 5)); /* (wide: target 0) */
         sQueueHead = (sQueueHead + 1) % QUEUE;

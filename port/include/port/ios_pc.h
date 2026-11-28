@@ -49,6 +49,11 @@ void portIosExcludeFromBackup(const char* path);
 /* A file the open picker gave (asCopy: the system's copy in the app's tmp/ inbox), read or copied in
  * by now: deleted, so ROMs and save imports don't pile up there. A path outside tmp/ is left alone. */
 void portIosPickedDone(const char* path);
+/* A file the open picker gave that is to be read where it is from now on (a linked Super Paper Mario RVZ/WIA,
+ * port/src/common/spm_pc.c): its tmp/ copy, which iOS may purge while the app isn't running, moved into
+ * Documents as the disc picker's is (a free name; an earlier disc image of the same name replaced). 1 with its
+ * new path in out; 0 for a path outside tmp/ (left alone) or one that couldn't be moved. */
+int portIosImportPicked(const char* path, char* out, size_t size);
 
 /* The screen, for its real size (port/src/aurora/layout_aurora.c, portIosScreenPpi): the model
  * (hw.machine, "iPhone18,1"; the simulator's $SIMULATOR_MODEL_IDENTIFIER) into model, 1 in *pad on an
@@ -58,6 +63,15 @@ int portIosScreenInfo(char* model, size_t size, int* pad, int* scale, float* nat
 /* port/src/aurora/layout_aurora.c: the allowed orientations changed
  * (0 any, 1 landscape, 2 portrait). */
 void portIosRefreshOrientation(int orientation);
+
+/* A folder the document picker gave (portShowOpenFolderDialog: opened in place, its access started), kept for
+ * the next launch: Bookmark writes a security-scoped bookmark of path into out as base64 (1 done; over a
+ * thousand characters, more for a deep path); Resolve turns one back into the folder's path in out
+ * and starts its access again, kept while the app runs (1 done, 2 done but the bookmark is stale: make it again
+ * now, 0 gone or no longer allowed). The remake's music folder (port/src/common/remake_music_pc.c) and a
+ * linked Super Paper Mario folder (port/src/common/spm_pc.c). */
+int portIosFolderBookmark(const char* path, char* out, size_t size);
+int portIosFolderResolve(const char* bookmark, char* out, size_t size);
 /* A screenshot's PNG bytes into Photos (port/src/aurora/shot_aurora.c): 1 under way (the outcome
  * comes later, to portShotPhotosDone), 0 when it can't be (not an image, no access to Photos). */
 int portIosSaveToPhotos(const unsigned char* png, size_t len);

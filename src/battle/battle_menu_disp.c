@@ -6,9 +6,18 @@
 #include "port/gameplus.h"
 #endif
 #ifdef TARGET_PC
+#include "port/large_text.h" /* portHelpBoxWrap */
 #include "port/platform.h"
 #include "port/port_text.h"
 #include "port/view.h"
+#endif
+#ifdef TTYD_BACKEND_AURORA
+/* Remake mode: the command ring, the list rows, the help balloon and the scroll arrows in the remake's layouts
+ * (port/src/aurora/remake_battle2d_aurora.c); each falls back to the game's drawing when it returns 0 */
+#include "port/remake_icons.h"
+#define REMAKE_ROW_X(what, gcX) portRemakeCmdRowX((what), (gcX))
+#else
+#define REMAKE_ROW_X(what, gcX) (gcX)
 #endif
 #include "port_hook.h"
 #include "version.h"
@@ -33,6 +42,8 @@ typedef void (*FontDrawStringCenterMtxLocalFn)(Mtx, const char*);
 
 #ifdef TARGET_PC
 #include "port/pm64.h"
+#include "port/spm.h" /* a Pixl row's picture (portSpmPixlIconForce) */
+#include "port/look_hp.h" /* each look's own HP ($TTYD_PARTY_HP_LOG) */
 #include "port/speech.h"
 /* Read text aloud's "Messages and menus" (port/include/port/speech.h): the ring's command and each list's row
  * under the cursor, its cost and its help, each read when it changes (the ring is drawn under an open list
@@ -86,7 +97,24 @@ static void portPartyRowHpCheck(s32 row, s32 kind, s32 hp, s32 maxHp) {
     }
     realHp = pouchGetPtr()->partyData[BattleTransPartyId(base)].currentHP;
     realMax = pouchGetPtr()->partyData[BattleTransPartyId(base)].maximumHP;
-    for (i = 0; i < BATTLE_UNIT_MAX; i++) {
+    {
+        /* a look put away (port/look_hp.h): its own HP, not the place's */
+        const s32 host = BattleTransPartyId(base), rowLook = PM64_BTL_LOOK_OF(kind);
+        const s32 look = rowLook == 0                ? portPartnerLookNow(host)
+                         : rowLook == PM64_LOOK_TTYD ? 0
+                         : rowLook > PM64_LOOK_PIXL ? PORT_LOOK_PIXL + portSpmPixlNthOn(host, rowLook - PM64_LOOK_PIXL)
+                                                    : rowLook;
+        int keptHp, keptMax;
+        if (portLookHpOf(host, look, &keptHp, &keptMax)) {
+            realHp = keptHp;
+            realMax = keptMax;
+            from = "kept";
+            i = BATTLE_UNIT_MAX; /* (not the unit out's) */
+        } else {
+            i = 0;
+        }
+    }
+    for (; i < BATTLE_UNIT_MAX; i++) {
         BattleUnit* u = BattleGetUnitPtr(wp, i);
         if (u != NULL && u->alliance == 0 && u->currentKind == base && !(u->flags & UNIT_FLAG_NOT_ACTIVE_PARTNER)) {
             realHp = u->currentHp;
@@ -114,18 +142,28 @@ static void portPartyRowHpCheck(s32 row, s32 kind, s32 hp, s32 maxHp) {
 #include "pmario_sound.h"
 #include <dolphin/pad.h>
 #include <dolphin/vi.h>
+#include <string.h>
+#include "port/story_test.h"
 #ifdef TTYD_BACKEND_AURORA
 #include "port/hud.h"
 #endif
 /* The mouse in the battle menus (port/src/common/menu_tap_pc.c): where the last frame put the ring's
  * settled icons (drawn about 27 above that point; the front one's bubble from 76 left to 62 right of it,
  * 20 to 65 above) and the list's rows (a bar 304 x 24 from x -52, its bottom at y), in the 2D units. */
-static Vec sPickIcon[5];
-static s32 sPickIconOn[5];
+static Vec sPickIcon[BTL_MENU_RING_MAX];
+static s32 sPickIconOn[BTL_MENU_RING_MAX];
 static u32 sPickIconFrame;
 static f32 sPickRowY[7];
 static s32 sPickRowIdx[7];
 static u32 sPickRowFrame;
+/* the rows' sides and height (the game's bar; remake mode: the remake's rows, port/include/port/remake_icons.h) */
+static f32 sPickRowX0 = -52.0f;
+static f32 sPickRowX1 = 252.0f;
+static f32 sPickRowH = 24.0f;
+#ifdef TTYD_BACKEND_AURORA
+/* the frame a list sub-menu last laid out its icons (DrawSubMenuCommonProcess): its iconStates are the list's */
+static u32 sPortSubMenuFrame = ~0u;
+#endif
 
 int portBattleMenuPick(int list, int* click) {
     f32 gx;
@@ -146,7 +184,29 @@ int portBattleMenuPick(int list, int* click) {
         if (VIGetRetraceCount() - sPickIconFrame > 2) {
             return -1;
         }
-        for (i = 0; i < 5; i++) {
+#ifdef TTYD_BACKEND_AURORA
+        {
+            /* remake mode: the chosen one's balloon, the others' discs (their sizes the remake's) */
+            f32 bw, bh, by, cw, ch, cy;
+            if (portRemakeCmdButtonRect(1, &bw, &bh, &by) && portRemakeCmdButtonRect(0, &cw, &ch, &cy)) {
+                best = cw * cw;
+                for (i = 0; i < BTL_MENU_RING_MAX; i++) {
+                    if (sPickIconOn[i] == 2 && gx >= sPickIcon[i].x - bw && gx <= sPickIcon[i].x + bw &&
+                        gy >= sPickIcon[i].y + by - bh && gy <= sPickIcon[i].y + by + bh) {
+                        return i;
+                    }
+                    d = (gx - sPickIcon[i].x) * (gx - sPickIcon[i].x) +
+                        (gy - sPickIcon[i].y - cy) * (gy - sPickIcon[i].y - cy);
+                    if (sPickIconOn[i] == 1 && d < best) {
+                        best = d;
+                        hit = i;
+                    }
+                }
+                return hit;
+            }
+        }
+#endif
+        for (i = 0; i < BTL_MENU_RING_MAX; i++) {
             if (sPickIconOn[i] == 2 && gx >= sPickIcon[i].x - 76.0f && gx <= sPickIcon[i].x + 62.0f &&
                 gy >= sPickIcon[i].y + 20.0f && gy <= sPickIcon[i].y + 65.0f) {
                 return i; /* the front one's bubble */
@@ -159,11 +219,11 @@ int portBattleMenuPick(int list, int* click) {
         }
         return hit;
     }
-    if (VIGetRetraceCount() - sPickRowFrame > 2 || gx < -52.0f || gx > 252.0f) {
+    if (VIGetRetraceCount() - sPickRowFrame > 2 || gx < sPickRowX0 || gx > sPickRowX1) {
         return -1;
     }
     for (i = 0; i < 7; i++) {
-        if (sPickRowIdx[i] >= 0 && gy >= sPickRowY[i] && gy < sPickRowY[i] + 24.0f) {
+        if (sPickRowIdx[i] >= 0 && gy >= sPickRowY[i] && gy < sPickRowY[i] + sPickRowH) {
             return sPickRowIdx[i];
         }
     }
@@ -225,6 +285,59 @@ int portBattleMenuMouse(int list) {
     }
     return FALSE;
 }
+
+/* tests (flows_pc.c's "bact:TYPE" and "brow:KEY", a click or a finger there): where on the screen, in the 2D units
+ * the pointer comes in, the command ring's entry of act type `type` is (its bubble, or its disc), and the open list's
+ * row whose move's name tag ends in `key`; 0 when not drawn last frame */
+int portBattleMenuActPlace(int type, float* gx, float* gy) {
+    BattleWork* wp = _battleWorkPointer;
+    s32 i;
+    if (wp == NULL || VIGetRetraceCount() - sPickIconFrame > 2) {
+        return 0;
+    }
+    for (i = 0; i < BTL_MENU_RING_MAX; i++) {
+        if (sPickIconOn[i] != 0 && wp->commandMenu.act[i].type == type) {
+            f32 dy = sPickIconOn[i] == 2 ? 42.0f : 27.0f;
+#ifdef TTYD_BACKEND_AURORA
+            f32 bw, bh, by, cw, ch, cy;
+            if (portRemakeCmdButtonRect(1, &bw, &bh, &by) && portRemakeCmdButtonRect(0, &cw, &ch, &cy)) {
+                dy = sPickIconOn[i] == 2 ? by : cy;
+            }
+#endif
+            *gx = sPickIcon[i].x - (sPickIconOn[i] == 2 ? 7.0f : 0.0f);
+            *gy = sPickIcon[i].y + dy;
+#ifdef TTYD_BACKEND_AURORA
+            portHudBattleMenuUnpoint(0, gx, gy);
+#endif
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int portBattleMenuRowPlace(const char* key, float* gx, float* gy) {
+    BattleWork* wp = _battleWorkPointer;
+    BattleSubMenu* menu;
+    s32 i;
+    const size_t k = strlen(key);
+    if (wp == NULL || (menu = WP_SUBMENU(wp)) == NULL || menu->weapons == NULL ||
+        VIGetRetraceCount() - sPickRowFrame > 2) {
+        return 0;
+    }
+    for (i = 0; i < 7; i++) {
+        const BattleWeapon* w = sPickRowIdx[i] >= 0 && sPickRowIdx[i] < 21 ? menu->weapons[sPickRowIdx[i]].weapon : NULL;
+        const size_t n = w != NULL && w->name != NULL ? strlen(w->name) : 0;
+        if (n >= k && strcmp(w->name + n - k, key) == 0) {
+            *gx = (sPickRowX0 + sPickRowX1) * 0.5f;
+            *gy = sPickRowY[i] + sPickRowH * 0.5f;
+#ifdef TTYD_BACKEND_AURORA
+            portHudBattleMenuUnpoint(1, gx, gy);
+#endif
+            return 1;
+        }
+    }
+    return 0;
+}
 #endif
 
 void DrawMultiItemWin(void);
@@ -268,7 +381,15 @@ static void GetRingOffset(f32 angle, f32* x, f32* y);
  * Angles in degrees of the command icons around the battle menu's ring, one row each for 3, 4 and 5 commands
  * (indexed by the icon's slot); used to place and turn the icons when the ring spins.
  */
+#ifdef TARGET_PC
+/* (and for six: Brothers mode's Bros. entry, port/include/port/bros_attacks.h) */
+f32 kakutable[4][6] = {{240.0f, 120.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+                       {270.0f, 180.0f, 90.0f, 0.0f, 0.0f, 0.0f},
+                       {270.0f, 203.0f, 157.0f, 90.0f, 0.0f, 0.0f},
+                       {270.0f, 222.0f, 180.0f, 138.0f, 90.0f, 0.0f}};
+#else
 f32 kakutable[3][5] = {{240.0f, 120.0f, 0.0f, 0.0f, 0.0f}, {270.0f, 180.0f, 90.0f, 0.0f, 0.0f}, {270.0f, 203.0f, 157.0f, 90.0f, 0.0f}};
+#endif
 
 //.sdata
 GXColor seleItemCoordCol = {0xFF, 0xC0, 0xC0, 0xCF};
@@ -379,7 +500,11 @@ static void GetRingCenter(Vec* out) {
 static void GetRingOffset(f32 angle, f32* x, f32* y) {
     f32 t = 4.712389f - angle;
     *x = 80.0f * (f32)cos(t);
+#ifdef TTYD_BACKEND_AURORA
+    *y = portRemakeCmdRingHeight(35.0f) * (f32)sin(t); /* (the remake's ring is taller) */
+#else
     *y = 35.0f * (f32)sin(t);
+#endif
 }
 
 /**
@@ -387,9 +512,47 @@ static void GetRingOffset(f32 angle, f32* x, f32* y) {
  * the selected one as a speech-bubble label (iconFlags bit 1), the rest as round icons.
  * Only icons with iconFlags bit 0 are drawn.
  */
+#ifdef TARGET_PC
+/* PC port (port/src/common/ui_kit_pc.c): where the command ring's icons were last drawn, 2D units, y up (left,
+ * bottom, right, top), so the port's notices at the top stand clear of it (drawn after them, its icons lay over
+ * a roguelike's "Revived!") */
+static f32 sPortRingRect[4];
+static u32 sPortRingFrame;
+static s32 sPortRingAny;
+static void portRingRectBegin(void) {
+    sPortRingAny = 0;
+    sPortRingFrame = gp != NULL ? gp->retraceCount : 0;
+}
+static void portRingRectAdd(f32 x0, f32 y0, f32 x1, f32 y1) {
+    if (!sPortRingAny) {
+        sPortRingRect[0] = x0;
+        sPortRingRect[1] = y0;
+        sPortRingRect[2] = x1;
+        sPortRingRect[3] = y1;
+        sPortRingAny = 1;
+        return;
+    }
+    sPortRingRect[0] = x0 < sPortRingRect[0] ? x0 : sPortRingRect[0];
+    sPortRingRect[1] = y0 < sPortRingRect[1] ? y0 : sPortRingRect[1];
+    sPortRingRect[2] = x1 > sPortRingRect[2] ? x1 : sPortRingRect[2];
+    sPortRingRect[3] = y1 > sPortRingRect[3] ? y1 : sPortRingRect[3];
+}
+int portBattleRingRect(float out[4]);
+int portBattleRingRect(float out[4]) {
+    if (!sPortRingAny || gp == NULL || gp->retraceCount - sPortRingFrame > 2) {
+        return 0;
+    }
+    out[0] = sPortRingRect[0];
+    out[1] = sPortRingRect[1];
+    out[2] = sPortRingRect[2];
+    out[3] = sPortRingRect[3];
+    return 1;
+}
+#endif
+
 static void DrawMainIcon(BattleSubMenu* menu, BattleCommandAct* acts, Mtx* a, Vec* b, f32* c) {
-    s32 order[5];
-    f32 z[6];
+    s32 order[BTL_MENU_RING_MAX];
+    f32 z[BTL_MENU_RING_MAX + 1];
     BattleWork* wp = _battleWorkPointer;
     BattleCursor* cursor;
     f32 tf;
@@ -419,8 +582,44 @@ static void DrawMainIcon(BattleSubMenu* menu, BattleCommandAct* acts, Mtx* a, Ve
             }
         }
     }
+#ifdef TARGET_PC
+    portRingRectBegin();
+#endif
     for (i = 0; i < cursor->count; i++) {
         k = order[i];
+#ifdef TARGET_PC
+        if (menu->iconFlags[k] & 1) {
+            /* (an icon about 32 round; the chosen one's bubble 20 right of it, with its name) */
+            portRingRectAdd(b[k].x - 24.0f, b[k].y - 24.0f, b[k].x + ((menu->iconFlags[k] & 2) ? 130.0f : 24.0f),
+                            b[k].y + 24.0f);
+        }
+#endif
+#ifdef TTYD_BACKEND_AURORA
+        if ((menu->iconFlags[k] & 1) && portRemakeCmdOn()) {
+            /* the remake's button: its depth round the ring from its height over the ring's middle */
+            Vec ctr;
+            const f32 ry = portRemakeCmdRingHeight(35.0f);
+            const BOOL chosen = (menu->iconFlags[k] & 2) != 0;
+            f32 depth;
+            GetRingCenter(&ctr);
+            depth = ry > 0.0f ? (b[k].y - ctr.y + ry) / (2.0f * ry) : 0.0f;
+            /* (on its way to where it waits while its list is up: iconState 0, DrawSubMenuCommonProcess) */
+            const BOOL subMenu = sPortSubMenuFrame == VIGetRetraceCount();
+            const f32 move01 = subMenu && menu->iconState[k] == 0   ? (f32)menu->iconTimer[k] / (f32)FPS_FRAMES(12)
+                               : subMenu && menu->iconState[k] == 1 ? 1.0f
+                                                                    : -1.0f;
+            if (portRemakeCmdButtonDisp(a[k], c[k], depth, chosen, acts[k].enabled == 1,
+                                        acts[k].icon ? acts[k].icon : ICON_18B, acts[k].name, move01)) {
+                /* (its disc about 90 round on (0, 20); the chosen one's balloon 160 x 100) */
+                portRingRectAdd(b[k].x - (chosen ? 80.0f : 45.0f), b[k].y - 30.0f, b[k].x + (chosen ? 80.0f : 45.0f),
+                                b[k].y + 70.0f);
+                if (chosen) {
+                    portSpeakBattleRow(acts[k].name, -1, NULL); /* the ring's command in front */
+                }
+                continue;
+            }
+        }
+#endif
         if (menu->iconFlags[k] & 1) {
             if (menu->iconFlags[k] & 2) {
                 DrawMainIconHukidasi(menu, &acts[k], a[k], c[k]);
@@ -430,6 +629,25 @@ static void DrawMainIcon(BattleSubMenu* menu, BattleCommandAct* acts, Mtx* a, Ve
         }
     }
 }
+
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_icons.h"
+/* Remake menus and windows (port/settings/hd/remake_ui_table.inc): with the remake's ring disc or command balloon in
+ * place of picture id, it is drawn in its own light (its colour times the vertex colour and TEV colour 0) instead of
+ * as a shape only (the game's pictures are white masks) */
+static void portRemakeRingLight(TEXPalette* tpl, u32 id) {
+    if (!portRemakeUiHasTex(tpl, id)) {
+        return;
+    }
+    GXSetNumTevStages(2);
+    GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_RASC, GX_CC_TEXC, GX_CC_ZERO);
+    GXSetTevColorOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetTevColorIn(GX_TEVSTAGE1, GX_CC_ZERO, GX_CC_CPREV, GX_CC_C0, GX_CC_ZERO);
+    GXSetTevAlphaOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetTevAlphaIn(GX_TEVSTAGE1, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_APREV);
+    GXSetTevOrder(GX_TEVSTAGE1, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR_NULL);
+}
+#endif
 
 /**
  * Hukidasi = speech bubble.
@@ -473,6 +691,9 @@ static void DrawMainIconHukidasi(BattleSubMenu* menu, BattleCommandAct* act, Mtx
     GXLoadPosMtxImm(out, 0);
     TEXGetGXTexObjFromPalette(*wp->menuTex->data, &texobj, 1);
     GXLoadTexObj(&texobj, GX_TEXMAP0);
+#ifdef TTYD_BACKEND_AURORA
+    portRemakeRingLight(*wp->menuTex->data, 1);
+#endif
     if (s >= 0.0f && s <= 180.0f) {
         ofs = 4.0f - 8.0f * s / 180.0f;
     }
@@ -572,6 +793,9 @@ static void DrawMainIconCircle(BattleSubMenu* menu, BattleCommandAct* act, Mtx m
     GXLoadPosMtxImm(out, 0);
     TEXGetGXTexObjFromPalette(*wp->menuTex->data, &texobj, 0);
     GXLoadTexObj(&texobj, GX_TEXMAP0);
+#ifdef TTYD_BACKEND_AURORA
+    portRemakeRingLight(*wp->menuTex->data, 0);
+#endif
     if (s >= 0.0f && s <= 180.0f) {
         ofs = (4.0f - 8.0f * s / 180.0f) / 1.3f;
     }
@@ -639,15 +863,40 @@ static void DrawSubIcon(BattleSubMenu* menu, Mtx* a, s32* enabled, u16* icons, c
     ofs = 24.0f * ofs;
 #ifdef TARGET_PC
     sPickRowFrame = VIGetRetraceCount(); /* the mouse: the rows drawn (portBattleMenuPick) */
+    sPickRowX0 = -52.0f;
+    sPickRowX1 = 252.0f;
+    sPickRowH = 24.0f;
 #endif
     for (i = 0; i < 7; i++) {
+#ifdef TTYD_BACKEND_AURORA
+        /* remake mode: the remake's rows at its list's place (Command_Layout Lct_Btn_Sub1, its pitch), each growing
+         * in (Btn_Sub_In) where the game's flips in; the mouse and touch follow them */
+        f32 rect[4];
+        const f32 in01 = menu->rowState[i] == 1 ? (f32)menu->rowTimer[i] / (f32)FPS_FRAMES(12) : 1.0f;
+        const BOOL remakeRow = portRemakeCmdRowPlace(i, ofs / 24.0f, in01, out[i], rect);
+        if (remakeRow) {
+            sPickRowX0 = rect[0];
+            sPickRowX1 = rect[2];
+            sPickRowH = rect[3] - rect[1];
+        }
+#endif
 #ifdef TARGET_PC
         sPickRowIdx[i] = (s32)menu->scrollPos + i < cursor->count && (menu->rowFlags[i] & 1) ? (s32)menu->scrollPos + i : -1;
         sPickRowY[i] = 35.0f - 24.0f * i + ofs;
 #endif
+#ifdef TTYD_BACKEND_AURORA
+        if (remakeRow) {
+            sPickRowY[i] = rect[1];
+        }
+#endif
         if ((s32)menu->scrollPos + i < cursor->count && (menu->rowFlags[i] & 1)) {
-            PSMTXTrans(m, 100.0f, 35.0f - 24.0f * i + ofs, 0.0f);
-            PSMTXConcat(m, a[i], out[i]);
+#ifdef TTYD_BACKEND_AURORA
+            if (!remakeRow)
+#endif
+            {
+                PSMTXTrans(m, 100.0f, 35.0f - 24.0f * i + ofs, 0.0f);
+                PSMTXConcat(m, a[i], out[i]);
+            }
 #if VERSION <= VERSION_DEMO_JP
             DrawSubIconSub(menu, i, out[i], enabled[i], icons[i], names[i], costs[i], p34[i], party);
 #else
@@ -716,17 +965,23 @@ static void DrawSubIconSub(BattleSubMenu* menu, s32 i, Mtx m, s32 enabled, u16 i
         r = 0xFF;
         a = (144.0f * ((u8)alpha)) / 255.0f;
     }
-    btlDispGXInit2D();
-    PSMTXConcat(cam->view, m, out);
-    GXLoadPosMtxImm(out, 0);
-    TEXGetGXTexObjFromPalette(*wp->menuTex->data, &texobj, 2);
-    GXLoadTexObj(&texobj, GX_TEXMAP0);
-    btlDispGXQuads2D(-152.0f, 24.0f, -136.0f, 0.0f, r, g, b, a);
-    btlDispGXQuads2D(152.0f, 24.0f, 136.0f, 0.0f, r, g, b, a);
-    TEXGetGXTexObjFromPalette(*wp->menuTex->data, &texobj, 3);
-    GXLoadTexObj(&texobj, GX_TEXMAP0);
-    btlDispGXQuads2D(-136.0f, 24.0f, 136.0f, 0.0f, r, g, b, a);
-    PSMTXTrans(trn, -119.0f, 2.0f, 0.0f);
+#ifdef TTYD_BACKEND_AURORA
+    /* the remake's row (an FP cost's orange end, a Star Power cost's blue one; the chosen row lifted and glowing) */
+    if (!portRemakeCmdRowDisp(m, cost != 0 ? 1 : p34 != 0 ? 2 : 0, j == cursor->absPos, enabled == 1, alpha))
+#endif
+    {
+        btlDispGXInit2D();
+        PSMTXConcat(cam->view, m, out);
+        GXLoadPosMtxImm(out, 0);
+        TEXGetGXTexObjFromPalette(*wp->menuTex->data, &texobj, 2);
+        GXLoadTexObj(&texobj, GX_TEXMAP0);
+        btlDispGXQuads2D(-152.0f, 24.0f, -136.0f, 0.0f, r, g, b, a);
+        btlDispGXQuads2D(152.0f, 24.0f, 136.0f, 0.0f, r, g, b, a);
+        TEXGetGXTexObjFromPalette(*wp->menuTex->data, &texobj, 3);
+        GXLoadTexObj(&texobj, GX_TEXMAP0);
+        btlDispGXQuads2D(-136.0f, 24.0f, 136.0f, 0.0f, r, g, b, a);
+    }
+    PSMTXTrans(trn, REMAKE_ROW_X(0, -119.0f), 2.0f, 0.0f);
     PSMTXScale(scl, 0.5f, 0.5f, 1.0f);
     PSMTXConcat(m, trn, out);
     PSMTXConcat(out, scl, out);
@@ -739,6 +994,16 @@ static void DrawSubIconSub(BattleSubMenu* menu, s32 i, Mtx m, s32 enabled, u16 i
         portPm64IconFace(PM64_BTL_LOOK_OF(((BattleCommandParty*)party)[j].kind) != PM64_LOOK_TTYD
                              ? PM64_BTL_LOOK_OF(((BattleCommandParty*)party)[j].kind)
                              : 0);
+        {
+            /* (a Pixl's row: its own picture; the partner's own row, with other rows for its place: theirs) */
+            const s32 rowKind = ((BattleCommandParty*)party)[j].kind;
+            const s32 look = PM64_BTL_LOOK_OF(rowKind);
+            portSpmPixlIconForce(look == PM64_LOOK_TTYD ? -1
+                                 : look > PM64_LOOK_PIXL
+                                     ? portSpmPixlNthOn(BattleTransPartyId((BattleUnitType)PM64_BTL_KIND_OF(rowKind)),
+                                                        look - PM64_LOOK_PIXL)
+                                     : 0);
+        }
     }
 #endif
     if (enabled == 1) {
@@ -748,6 +1013,7 @@ static void DrawSubIconSub(BattleSubMenu* menu, s32 i, Mtx m, s32 enabled, u16 i
     }
 #ifdef TARGET_PC
     portPm64IconFace(0);
+    portSpmPixlIconForce(0);
 #endif
     FontDrawStart();
     {
@@ -759,7 +1025,7 @@ static void DrawSubIconSub(BattleSubMenu* menu, s32 i, Mtx m, s32 enabled, u16 i
         }
         FontDrawColor(fc);
     }
-    PSMTXTrans(trn, -104.0f, 22.0f, 0.0f);
+    PSMTXTrans(trn, REMAKE_ROW_X(1, -104.0f), 22.0f, 0.0f);
 #if VERSION <= VERSION_DEMO_JP
     PSMTXScale(scl, 0.8f, 0.8f, 0.8f);
 #else
@@ -1097,8 +1363,36 @@ static void DrawMenuPartyChangeButton(void) {
 }
 
 /** Draws battle texture plane id at screen x, y, turned about y by angle degrees (used to flip the button in). */
+#ifdef TARGET_PC
+/* PC port: where the partner-swap button (the picture under Mario and the partner) was last drawn, 2D units,
+ * y up (left, bottom, right, top), so the crowd-control notices stand clear of it (drawn after them, it hid a
+ * notice's last word, u13_d) */
+static f32 sPortSwapRect[4];
+static u32 sPortSwapFrame;
+static s32 sPortSwapDrawn;
+int portBattleSwapRect(float out[4]);
+int portBattleSwapRect(float out[4]) {
+    if (!sPortSwapDrawn || gp == NULL || gp->retraceCount - sPortSwapFrame > 2) {
+        return 0;
+    }
+    out[0] = sPortSwapRect[0];
+    out[1] = sPortSwapRect[1];
+    out[2] = sPortSwapRect[2];
+    out[3] = sPortSwapRect[3];
+    return 1;
+}
+#endif
+
 static void DrawMenuPartyChangeButton_Sub(u32 id, f32 x, f32 y, f32 angle) {
     Mtx mtx;
+#ifdef TARGET_PC
+    sPortSwapRect[0] = x - 42.0f; /* (the picture about 78 by 30, about its middle) */
+    sPortSwapRect[1] = y - 18.0f;
+    sPortSwapRect[2] = x + 42.0f;
+    sPortSwapRect[3] = y + 18.0f;
+    sPortSwapFrame = gp != NULL ? gp->retraceCount : 0;
+    sPortSwapDrawn = 1;
+#endif
 
     PSMTXRotRad(mtx, 'y', 0.017453292f * angle);
     PSMTXTransApply(mtx, mtx, x, y, 0.0f);
@@ -1339,20 +1633,50 @@ static void DrawMenuPinchMark(void) {
  */
 static void DrawMenuHelpWin(const char* msg, f32 x, f32 y) {
     f32 tx;
-    s8 lines[4][0x30];
+#ifdef TARGET_PC
+    /* (a line's room: the game's 0x30 bytes held a line of its own help; a translation's or a Japanese line
+       rewrapped to the window's width takes more bytes, its letters no wider) */
+#define HELP_LINE 0x80
+#else
+#define HELP_LINE 0x30
+#endif
+    s8 lines[4][HELP_LINE];
     s32 line;
     const s8* p;
     s8* dst;
     s32 i;
 
 #ifdef TTYD_BACKEND_AURORA
+    /* remake mode: the remake's help balloon at its place, the lines in its text box */
+    const BOOL remakeHelp = portRemakeCmdHelpPlace(&x, &y);
     portHudBattleHelpWin(1, x, y, 400.0f, 80.0f); /* HUD size: about its own middle, on screen (port/hud.h) */
+    if (!remakeHelp || !portRemakeCmdHelpDisp())
 #endif
     windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xCF}, x, y, 400.0f, 50.0f, 10.0f);
     FontDrawStart();
     FontDrawColorIDX(0);
     FontDrawScale(0.8f);
     msg = msgSearch(msg);
+#ifdef TARGET_PC
+    {
+        /* Paper Cut's help (a Pixl move's, a translation's) with a line wider than the window, or more lines than
+           its two (the third was drawn under it): rewrapped to its text room (360 at 0.8) with the game's font, or
+           a little wider for two lines (squeezed below, no thinner than 0.8); the game's own lines, a little
+           over, are squeezed as before (port/large_text.h; tools/port/help_box_lint.py) */
+        int n = 0;
+        const char* wrapped = portHelpBoxWrap(PORT_HELP_BOX_BATTLE, msg, 450.0f, 470.0f, 2, &n);
+        if (wrapped != NULL && n > 2) {
+            int wide = 0;
+            const char* two = portHelpBoxWrap(PORT_HELP_BOX_BATTLE_WIDE, msg, 562.0f, 470.0f, 2, &wide);
+            if (two != NULL && wide <= 2) {
+                wrapped = two;
+            }
+        }
+        if (wrapped != NULL) {
+            msg = wrapped;
+        }
+    }
+#endif
     if (msg) {
         for (i = 0; i < 4; i++) {
             lines[i][0] = 0;
@@ -1383,10 +1707,10 @@ static void DrawMenuHelpWin(const char* msg, f32 x, f32 y) {
                 continue;
             }
 #ifdef TARGET_PC
-            /* (and past a line's 0x30 bytes: the line stops there, never mid-letter in Shift-JIS) */
-            if (dst - lines[line] >= 0x2F ||
-                (dst - lines[line] == 0x2E && (((u8)*p >= 0x81 && (u8)*p <= 0x9F) || (u8)*p >= 0xE0))) {
-                dst = lines[line] + 0x2F; /* full: everything up to the next line break is dropped */
+            /* (and past a line's HELP_LINE bytes: the line stops there, never mid-letter: Shift-JIS's, or Paper Cut's
+               own letters', port/include/port/font_ext.h, as the font reads them) */
+            if (dst - lines[line] >= HELP_LINE - 1 || (dst - lines[line] == HELP_LINE - 2 && _ismbblead((u8)*p))) {
+                dst = lines[line] + HELP_LINE - 1; /* full: everything up to the next line break is dropped */
                 *dst = 0;
                 p++;
                 continue;
@@ -1398,7 +1722,7 @@ static void DrawMenuHelpWin(const char* msg, f32 x, f32 y) {
         }
 #ifdef TARGET_PC
         for (i = 0; i < 4; i++) {
-            lines[i][0x2F] = 0;
+            lines[i][HELP_LINE - 1] = 0;
         }
 #endif
         if (lines[0][0]) {
@@ -1412,6 +1736,16 @@ static void DrawMenuHelpWin(const char* msg, f32 x, f32 y) {
             portTextCopied((const char*)lines[i], msg, NULL);
         }
 #endif
+#ifdef TARGET_PC
+        /* a line wider than the window's text room (its 400 less 20 each side, at 0.8) is squeezed across to fit:
+           English and translated helps alike ("keep the chain going!" ran past the edge, J1 lgb_bros_attacks) */
+        for (i = 0; i < 3; i++) {
+            const f32 w = 0.8f * FontGetMessageWidth((const char*)lines[i]);
+            FontDrawScaleVec((Vec){w > 360.0f ? 0.8f * 360.0f / w : 0.8f, 0.8f, 0.8f});
+            FontDrawString(tx, y - 4.0f - 24.0f * i, (char*)lines[i]);
+        }
+        FontDrawScale(0.8f);
+#else
         FontDrawString(tx, y - 4.0f, (char*)lines[0]);
         if (lines[1][0]) {
             FontDrawScale(0.8f);
@@ -1421,6 +1755,7 @@ static void DrawMenuHelpWin(const char* msg, f32 x, f32 y) {
             FontDrawScale(0.8f);
         }
         FontDrawString(tx, y - 52.0f, (char*)lines[2]);
+#endif
     } else {
         FontDrawString(10.0f + x, y - 4.0f, "せつめいは　ないのだ！！");
     }
@@ -1428,6 +1763,7 @@ static void DrawMenuHelpWin(const char* msg, f32 x, f32 y) {
     portHudBattleHelpWin(0, x, y, 400.0f, 80.0f);
 #endif
 }
+#undef HELP_LINE
 
 /**
  * Draws the sub-menu cursor icon on the selected visible row and the bobbing up/down arrows
@@ -1457,12 +1793,18 @@ static void DrawMenuCursorAndScrollArrow(const Vec* v) {
         pos.x = 155.0f + v->x;
         pos.y = 15.0f + v->y + bob;
         pos.z = 0.0f;
+#ifdef TTYD_BACKEND_AURORA
+        if (!portRemakeCmdScrollDisp(1))
+#endif
         iconDispGx(&pos, ICON_DISP_2D, ICON_1B5, 0.75f);
     }
     if (cursor->relPos < cursor->count - 6) {
         pos.x = 155.0f + v->x;
         pos.y = 20.0f + v->y - 164.0f - bob;
         pos.z = 0.0f;
+#ifdef TTYD_BACKEND_AURORA
+        if (!portRemakeCmdScrollDisp(0))
+#endif
         iconDispGx(&pos, ICON_DISP_2D, ICON_1B6, 0.75f);
     }
     n = cursor->absPos - cursor->relPos;
@@ -1475,6 +1817,10 @@ static void DrawMenuCursorAndScrollArrow(const Vec* v) {
     pos.x = v->x;
     pos.y = v->y - (f32)n * 24.0f;
     pos.z = 0.0f;
+#ifdef TTYD_BACKEND_AURORA
+    /* remake mode: the remake's finger on the row, sliding in from the left as the list opens */
+    if (!portRemakeCmdFingerDisp(menu, n))
+#endif
     iconDispGx(&pos, ICON_DISP_2D | ICON_DISP_FLIP_X, ICON_1F0, 1.0f);
 }
 
@@ -1637,6 +1983,9 @@ static void DrawSubMenuCommonProcess(f32* x, f32* y, Mtx* a, Vec* b, f32* c, Mtx
     portInterpKeep(menu, sizeof(*menu));
     portInterpKeep(cursor, sizeof(*cursor));
 #endif
+#ifdef TTYD_BACKEND_AURORA
+    sPortSubMenuFrame = VIGetRetraceCount();
+#endif
     if (BattleGetUnitPtr(wp, wp->activeUnitId)->currentKind == UNIT_MARIO) {
         mainCursor = &wp->commandMenu.cursor[0];
     } else {
@@ -1712,12 +2061,28 @@ static void DrawSubMenuCommonProcess(f32* x, f32* y, Mtx* a, Vec* b, f32* c, Mtx
                 {
                     f32 px = b[i].x;
                     f32 py;
-                    b[i].x = intplGetValue(4, px, -60.0f, menu->iconTimer[i], FPS_FRAMES(12));
+                    f32 tx = -60.0f;
+                    f32 ty = 55.0f;
+#ifdef TTYD_BACKEND_AURORA
+                    /* remake mode: it eases to the remake's Lct_Btn_Main_Moved (its middle there; the button's
+                     * middle is 20 right and 20 up of b) without the game's spin */
+                    f32 mx, my;
+                    if (portRemakeCmdMovedPlace(&mx, &my)) {
+                        tx = mx - 20.0f;
+                        ty = my - 20.0f;
+                    }
+#endif
+                    b[i].x = intplGetValue(4, px, tx, menu->iconTimer[i], FPS_FRAMES(12));
                     py = b[i].y;
-                    b[i].y = intplGetValue(4, py, 55.0f, menu->iconTimer[i], FPS_FRAMES(12));
+                    b[i].y = intplGetValue(4, py, ty, menu->iconTimer[i], FPS_FRAMES(12));
                 }
                 PSMTXTrans(a[i], 20.0f + b[i].x, b[i].y, b[i].z);
                 c[i] = intplGetValue(0, 0.0f, 360.0f, menu->iconTimer[i], FPS_FRAMES(12));
+#ifdef TTYD_BACKEND_AURORA
+                if (portRemakeCmdOn()) {
+                    c[i] = 0.0f;
+                }
+#endif
                 if (c[i] > 360.0f) {
                     c[i] -= 360.0f;
                 }
@@ -1733,6 +2098,14 @@ static void DrawSubMenuCommonProcess(f32* x, f32* y, Mtx* a, Vec* b, f32* c, Mtx
                 menu->iconFlags[i] |= 1;
                 menu->iconFlags[i] |= 2;
                 PSMTXTrans(a[i], -40.0f, 55.0f, 0.0f);
+#ifdef TTYD_BACKEND_AURORA
+                {
+                    f32 mx, my;
+                    if (portRemakeCmdMovedPlace(&mx, &my)) {
+                        PSMTXTrans(a[i], mx, my - 20.0f, 0.0f); /* (the button's middle on the remake's place) */
+                    }
+                }
+#endif
                 c[i] = 360.0f;
                 menu->iconsArrived = 1;
                 break;
@@ -1897,12 +2270,12 @@ void PORT_HOOKABLE(BattleMenuDisp_ActSelect_End)(BattleWork* wp) {
  * kakutable holds the slot angles for 3, 4 and 5 commands.
  */
 void DrawMainMenu(BattleWork* wp_) {
-    Mtx mtx[5];
-    Vec pos[5];
+    Mtx mtx[BTL_MENU_RING_MAX];
+    Vec pos[BTL_MENU_RING_MAX];
     Mtx trans;
     Mtx rot;
     Mtx scale;
-    f32 z[5];
+    f32 z[BTL_MENU_RING_MAX];
     f32 a;
     s32 i;
     BattleWork* wp = _battleWorkPointer;
@@ -2159,7 +2532,7 @@ void DrawMainMenu(BattleWork* wp_) {
         }
     }
 #ifdef TARGET_PC
-    for (i = 0; i < 5; i++) { /* the mouse: the settled icons, 2 the front one (portBattleMenuPick) */
+    for (i = 0; i < BTL_MENU_RING_MAX; i++) { /* the mouse: the settled icons, 2 the front one (portBattleMenuPick) */
         sPickIconOn[i] = i < cursor->count && menu->iconState[i] == 3 ? (i == cursor->absPos ? 2 : 1) : 0;
         sPickIcon[i] = pos[i];
     }
@@ -2211,9 +2584,9 @@ void PORT_HOOKABLE(BattleMenuDisp_WeaponSelect_End)(BattleWork* wp) {
  */
 void PORT_HOOKABLE(DrawWeaponWin)(void) {
     Mtx rowMtx[7];
-    Mtx iconMtx[5];
-    Vec iconPos[5];
-    f32 iconAngle[5];
+    Mtx iconMtx[BTL_MENU_RING_MAX];
+    Vec iconPos[BTL_MENU_RING_MAX];
+    f32 iconAngle[BTL_MENU_RING_MAX];
     s32 enabled[7];
     const char* names[7];
     s32 costs[7];
@@ -2330,9 +2703,9 @@ void PORT_HOOKABLE(BattleMenuDisp_Operation_End)(BattleWork* wp) {
  */
 void DrawOperationWin(void) {
     Mtx rowMtx[7];
-    Mtx iconMtx[5];
-    Vec iconPos[5];
-    f32 iconAngle[5];
+    Mtx iconMtx[BTL_MENU_RING_MAX];
+    Vec iconPos[BTL_MENU_RING_MAX];
+    f32 iconAngle[BTL_MENU_RING_MAX];
     s32 enabled[7];
     const char* names[7];
     s32 costs[7];
@@ -2421,9 +2794,9 @@ void PORT_HOOKABLE(BattleMenuDisp_ChangePartySelect_End)(BattleWork* wp) {
 /** Draws the Change Partner list with each partner's HP, the cursor and the help window. */
 void DrawChangePartyWin(void) {
     Mtx rowMtx[7];
-    Mtx iconMtx[5];
-    Vec iconPos[5];
-    f32 iconAngle[5];
+    Mtx iconMtx[BTL_MENU_RING_MAX];
+    Vec iconPos[BTL_MENU_RING_MAX];
+    f32 iconAngle[BTL_MENU_RING_MAX];
     s32 enabled[7];
     const char* names[7];
     s32 costs[7];
@@ -2512,9 +2885,9 @@ void PORT_HOOKABLE(BattleMenuDisp_MultiItem_End)(BattleWork* wp) {
  */
 void DrawMultiItemWin(void) {
     Mtx rowMtx[7];
-    Mtx iconMtx[5];
-    Vec iconPos[5];
-    f32 iconAngle[5];
+    Mtx iconMtx[BTL_MENU_RING_MAX];
+    Vec iconPos[BTL_MENU_RING_MAX];
+    f32 iconAngle[BTL_MENU_RING_MAX];
     s32 enabled[7];
     const char* names[7];
     s32 costs[7];

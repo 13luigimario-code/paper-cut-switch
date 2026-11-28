@@ -7,6 +7,9 @@
 extern u8 enemy_monoshiri_sort_table[];
 
 s32 winRootMain(WindowWork* w);
+#ifdef TARGET_PC
+void portWinRootExit(WindowWork* w); /* every page's exit, as the menu closing runs them */
+#endif
 void winRootDisp(s32 camId, WindowWork* wp);
 void winZClear(void);
 void winMailGX(WindowWork* wp, f32 x, f32 y);

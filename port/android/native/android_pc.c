@@ -431,3 +431,95 @@ unsigned portAndroidNetChanges(void) {
     n = (*env)->GetStaticIntField(env, sCls, sField);
     return (unsigned)n;
 }
+
+/* --- a folder the player picks (the remake's music: port/src/common/remake_music_pc.c) --- */
+
+/* TtydActivity's static method name (signature sig) called with arg (or none when arg is NULL); a String
+ * result as a malloc'd copy (NULL none), an int result in *num */
+static char* callTree(const char* name, const char* sig, const char* arg, int* num) {
+    JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    const int wantsInt = sig[strlen(sig) - 1] == 'I' || sig[strlen(sig) - 1] == 'Z';
+    jclass cls;
+    jmethodID method;
+    jstring jarg = NULL, result = NULL;
+    char* copy = NULL;
+    if (num != NULL) {
+        *num = -1;
+    }
+    if (env == NULL || activity == NULL) {
+        return NULL;
+    }
+    cls = (*env)->GetObjectClass(env, activity);
+    method = (*env)->GetStaticMethodID(env, cls, name, sig);
+    if (method != NULL && !(*env)->ExceptionCheck(env)) {
+        if (arg != NULL) {
+            jarg = (*env)->NewStringUTF(env, arg);
+        }
+        if (arg == NULL || jarg != NULL) {
+            if (wantsInt) {
+                const jint n = arg != NULL ? (*env)->CallStaticIntMethod(env, cls, method, jarg)
+                                           : (*env)->CallStaticIntMethod(env, cls, method);
+                if (num != NULL && !(*env)->ExceptionCheck(env)) {
+                    *num = (int)n;
+                }
+            } else {
+                result = (jstring)(arg != NULL ? (*env)->CallStaticObjectMethod(env, cls, method, jarg)
+                                               : (*env)->CallStaticObjectMethod(env, cls, method));
+            }
+        }
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        result = NULL;
+    }
+    if (result != NULL) {
+        const char* utf = (*env)->GetStringUTFChars(env, result, NULL);
+        if (utf != NULL) {
+            copy = strdup(utf);
+            (*env)->ReleaseStringUTFChars(env, result, utf);
+        }
+        (*env)->DeleteLocalRef(env, result);
+    }
+    if (jarg != NULL) {
+        (*env)->DeleteLocalRef(env, jarg);
+    }
+    (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, activity);
+    return copy;
+}
+
+int portAndroidPickTree(void) {
+    int ok = 0;
+    callTree("pickTree", "()I", NULL, &ok);
+    return ok == 1;
+}
+
+int portAndroidPickedTree(char* out, size_t size) {
+    char* text = callTree("pickedTree", "()Ljava/lang/String;", NULL, NULL);
+    int state = 0;
+    if (out != NULL && size > 0) {
+        out[0] = '\0';
+    }
+    if (text != NULL) {
+        state = text[0] != '\0' ? 1 : 2;
+        if (state == 1 && out != NULL && size > 0) {
+            snprintf(out, size, "%s", text);
+        }
+        free(text);
+    }
+    return state;
+}
+
+char* portAndroidListTree(const char* tree) {
+    return PORT_ANDROID_IS_CONTENT_URI(tree) ? callTree("listTree", "(Ljava/lang/String;)Ljava/lang/String;", tree, NULL)
+                                             : NULL;
+}
+
+int portAndroidOpenFd(const char* uri) {
+    int fd = -1;
+    if (PORT_ANDROID_IS_CONTENT_URI(uri)) {
+        callTree("openFd", "(Ljava/lang/String;)I", uri, &fd);
+    }
+    return fd;
+}

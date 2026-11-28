@@ -3,6 +3,7 @@
 /* the Start menu's statics in a block of their own, the second screen's menu's while it runs (port/companion_section.h) */
 #define PORT_SECTION_MENU
 #include "port/companion_section.h"
+#include "port/results.h"
 #include "port/statesync.h"
 #include "port/pm64_media.h" /* portIconFrameSize: a Paper Mario 64 badge's icon at its frame's size */
 #endif
@@ -126,6 +127,10 @@ static USER_FUNC(itemUseFunc);
 #include "port/versus.h"
 #include "port/title_menu.h"
 #include "port/warp_map.h"
+#include "port/badge_builder.h" /* the badge folder's stall: the Badges tab opened */
+#include "port/world_entrances.h" /* Modes in the world: a host's pick opens its mode's row */
+#include "port/player_menu.h"
+#include "port/menu3.h" /* a Modes page asked for: the menu opens on its Modes tab */
 #endif
 static void winLectureKeyMask(void);
 // FAKE: the prototype this file was compiled with (u16 icon id; icondrv.h has s16/s32), so callers zero-extend the id
@@ -238,6 +243,39 @@ static const WinLangTbl winLangTbl;
  * runs winRootMain, and on close restores control.
  * It also starts the item-use and Ragged Diary scenes, swaps partners, and opens the Pianta Parlor window.
  */
+#ifdef TARGET_PC
+const char* portMarioMenuNoWhy(void); /* mario.c: why marioCheckMenuDisable said no last */
+
+/* a Start in the field the menu won't take this frame: why, logged once per press (a press lost is the first
+   thing to know when "I pressed Start and nothing happened") */
+static void portWinStartRefused(void) {
+    const char* why = NULL;
+    if (wp->flags & WIN_FLAG_LECTURE) {
+        return;
+    }
+    if (wp->flags & WIN_FLAG_OPEN_DISABLED) {
+        why = "the menu's opening switched off (winOpenDisable)";
+    } else if (seqCheckSeq()) {
+        why = "a sequence change pending";
+    } else if (marioStGetSystemLevel() != 0U) {
+        why = "the system level raised (a scene or an event)";
+    } else if (marioCheckMenuDisable()) {
+        why = portMarioMenuNoWhy();
+    } else if (mobjCheckExec()) {
+        why = "a map object's event running";
+    } else if (!fadeIsFinish()) {
+        why = "a fade not finished";
+    } else if (keyGetButton(0) & PAD_TRIGGER_L) {
+        why = "L held";
+    }
+    if (why != NULL) {
+        printf("[menu] Start not taken: %s (system level %d, motion %d, map %s)\n", why,
+               (int)marioStGetSystemLevel(), (int)marioGetPtr()->currMotionId, gp->currentMapName);
+        fflush(stdout);
+    }
+}
+#endif
+
 void PORT_HOOKABLE(winMain)(void) {
     MarioWork* mario;
     s32 i;
@@ -247,9 +285,15 @@ void PORT_HOOKABLE(winMain)(void) {
 #ifdef TARGET_PC
     s32 quickSwap = -1; // Enhancements partner quick-swap: the partner to switch to
     s32 diary = 0;      // the second screen's Ragged Diary: read as the item list starts it (states 300-301)
+    s32 secondScreen = 0; // the Lab second_screen_controls: the controller to the second screen's menu (port/companion.h)
 #endif
 
     mario = marioGetPtr();
+#ifdef TARGET_PC
+    if ((keyGetButtonTrg(0) & PAD_BUTTON_START) && wp->menuState == 0 && seqGetSeq() == SEQ_GAME) {
+        portWinStartRefused();
+    }
+#endif
     if (!(wp->flags & WIN_FLAG_OPEN_DISABLED) && seqGetSeq() == SEQ_GAME && !seqCheckSeq()) {
         wp->buttonTrg = keyGetButtonTrg(0);
         wp->buttonRep = keyGetButtonRep(0);
@@ -292,8 +336,16 @@ void PORT_HOOKABLE(winMain)(void) {
                     }
 #ifdef TARGET_PC
                     /* a co-op guest playing Mario: its own Mario never has keys; the host's Mario free is what
-                       counts (port/statesync.h) */
-                    if (marioCheckMenuDisable() && !portStateSyncCoopMarioMenuOk()) {
+                       counts (port/statesync.h). Nor does another guest's, whose card asks for the Multiplayer page
+                       (port/player_menu.h) */
+                    if (marioCheckMenuDisable() && !portStateSyncCoopMarioMenuOk()
+#ifdef TTYD_BACKEND_AURORA
+                        && !portPlayerMenuGuestStartPeek()
+                        /* (a watcher's own Mario has no keys the whole session: its Start opens the menu with
+                           Multiplayer and Settings only, its way to leave or change how it watches) */
+                        && !(portStateSyncWatcher() && (wp->buttonTrg & PAD_BUTTON_START))
+#endif
+                    ) {
                         break;
                     }
 #else
@@ -326,12 +378,41 @@ void PORT_HOOKABLE(winMain)(void) {
                         wp->menuSel = 0;
                     } else
 #ifdef TTYD_BACKEND_AURORA
-                    if (mario->characterId == 0 && portTitleModesPoll()) {
+                    if (portTitleModesHidden()) {
+                        break; /* the title's Modes' hold room, hidden: no menu over nothing (port/title_menu.h) */
+                    } else /* (one chain from the diary's on: the diary's else once took only the line above, and the
+                              rest ran on to the last else's break, the diary dropped) */
+                    if (portPlayerMenuGuestStartPoll() || portPlayerMenuWatcherStart(wp->buttonTrg)) {
+                        /* a co-op guest's card's Multiplayer..., or a watcher's Start: on that page, Multiplayer
+                           and Settings only */
+                        wp->menuSel = PORT_PAUSE_ONLINE_TAB;
+                    } else if (mario->characterId == 0 && portTitleModesPoll()) {
                         /* the title menu's Modes: on its temporary file, the Modes hub (port/title_menu.h) */
+                        wp->menuSel = PORT_PAUSE_SETTINGS_TAB;
+                    } else if (mario->characterId == 0 && portMenu3ModesPoll()) {
+                        /* a Modes page asked for with the menu shut (portMenu3OpenModes, port/menu3.h): on the
+                           Modes tab, entered on that page and row (win_root.c) */
+                        wp->menuSel = PORT_PAUSE_MODES_TAB;
+                    } else if (mario->characterId == 0 && portResultsModesPoll()) {
+                        /* a results screen's Back to Modes: on the Modes tab (port/results.h; win_root.c turns the
+                           Settings tab's number into the Modes tab's for it) */
+                        wp->menuSel = PORT_PAUSE_SETTINGS_TAB;
+                    } else if (mario->characterId == 0 && portPauseSettingsOpenAtPoll()) {
+                        /* a row asked for from the field (the Pianta Parlor's usher: the Box Office): on the
+                           Settings tab at it (port/pause_settings.h) */
                         wp->menuSel = PORT_PAUSE_SETTINGS_TAB;
                     } else if (mario->characterId == 0 && portWarpMapPoll()) {
                         /* the full settings page's warp map: on the Settings tab, the map open (port/warp_map.h) */
                         wp->menuSel = PORT_PAUSE_SETTINGS_TAB;
+                    } else if (mario->characterId == 0 && portWorldEntrancePoll() != 0) {
+                        /* a host's pick in the world: on its mode's row (or the Journal's Progress book) */
+                        /* (its own tab: 4 the Journal for Frankly's Progress; a stray second line set the Settings
+                           tab over it, and the Settings case with nothing asked opened the versus set-up, J1
+                           r60_world_r2 world_frankly) */
+                        wp->menuSel = portWorldEntrancePoll();
+                    } else if (mario->characterId == 0 && portBadgeStallPoll()) {
+                        /* the badge folder's stall's fold: on the Badges tab, the builder open (port/badge_builder.h) */
+                        wp->menuSel = 3;
                     } else
 #endif
                     if (mario->characterId == 0 &&
@@ -370,6 +451,15 @@ void PORT_HOOKABLE(winMain)(void) {
                     if (keyGetButton(0) & PAD_TRIGGER_L) {
                         break;
                     }
+#ifdef TARGET_PC
+                    /* the second screen's menu live (a dual-screen handheld): Start and the D-pad's shortcuts give
+                       it the controller, the field held as under the Start menu, no menu over it here */
+                    if (mario->characterId == 0 && !diary && quickSwap < 0 && wp->menuSel <= 4 &&
+                        (wp->buttonTrg & (PAD_BUTTON_START | PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT | PAD_BUTTON_UP | PAD_BUTTON_DOWN)) &&
+                        !(gp->flags & GLOBAL_FLAG_KIOSK) && portCompanionFocusWanted()) {
+                        secondScreen = 1;
+                    }
+#endif
 #if VERSION >= VERSION_US
                     if ((gp->flags & GLOBAL_FLAG_KIOSK) && evtGetValue(NULL, GSW(GSW_STORY_PROGRESS)) < STORY_STG0_07_GOOMBELLA_JOINS) {
                         break;
@@ -430,6 +520,11 @@ void PORT_HOOKABLE(winMain)(void) {
                    as the menu left it; 301 back to 3, the opening undone) */
                 if (diary) {
                     wp->menuState = 300;
+                    break;
+                }
+                if (secondScreen) {
+                    portCompanionFocusBegin(wp->buttonTrg & PAD_BUTTON_START ? -1 : wp->menuSel);
+                    wp->menuState = PORT_WIN_SECOND_SCREEN;
                     break;
                 }
 #endif
@@ -534,6 +629,22 @@ void PORT_HOOKABLE(winMain)(void) {
                 wp->menuState = 0;
                 break;
 
+#ifdef TARGET_PC
+            case PORT_WIN_SECOND_SCREEN: {
+                /* the controller on the second screen's menu (port/companion.h): its choices done here; Start, B
+                   on its tabs or a choice gives it back (3), a partner chosen switches as the menu's -2 (100) */
+                const s32 to = portCompanionFocusFrame((u32)wp->buttonTrg, (u32)wp->buttonRep, (u32)wp->dirTrg, (u32)wp->dirRep);
+                if (to > 0) {
+                    psndClearFlag(PSND_FLAG_MUTE_SFX);
+                    wp->party.partyIds[0] = to;
+                    wp->party.cursor = 0;
+                    wp->menuState = 100;
+                } else if (to < 0) {
+                    wp->menuState = 3;
+                }
+                break;
+            }
+#endif
             case 100:
                 if (marioBgmodeChk()) {
                     MarioWork* m = marioGetPtr();
@@ -599,7 +710,13 @@ void PORT_HOOKABLE(winMain)(void) {
                     }
                 }
                 for (i = 0; i < 7; i++, base++) {
+#ifdef TARGET_PC
+                    /* joined and not away only, as PAL: the target list's order (win_item.c), out-of-order partners */
+                    if (partyId != base->partyId && (pouchGetPtr()->partyData[base->partyId].flags & POUCH_PARTY_FLAG_JOINED) &&
+                        !(pouchGetPtr()->partyData[base->partyId].flags & POUCH_PARTY_FLAG_AWAY)) {
+#else
                     if (partyId != base->partyId) {
+#endif
                         list[n++] = base;
                     }
                 }
@@ -1659,6 +1776,9 @@ void PORT_HOOKABLE(winTexInit_x2)(TEXPalette* texture) {
 }
 
 /** Draws textureId1 masked by textureId2 (see winTexInit_x2), blended, sized from the second texture. */
+#ifdef TTYD_BACKEND_AURORA
+BOOL portRemakeLabelDisp(TEXPalette* tpl, u32 id, u32 maskId, Vec at, Vec scale, GXColor c);
+#endif
 void PORT_HOOKABLE(winTexSet_x2)(u32 textureId1, u32 textureId2, Vec translate, Vec scale, GXColor color) {
     Mtx trans;
     Mtx scl;
@@ -1693,6 +1813,13 @@ void PORT_HOOKABLE(winTexSet_x2)(u32 textureId1, u32 textureId2, Vec translate, 
     GXTexCoord2f32(1.0f, 0.0f);
     GXPosition3f32(-0.5f, HALF_F, 0.0f);
     GXTexCoord2f32(0.0f, 0.0f);
+#ifdef TTYD_BACKEND_AURORA
+    /* the remake's blank label: its word in the game's font (port/src/aurora/remake_labels_aurora.c); the two
+       textures' set-up again for the caller's next label */
+    if (portRemakeLabelDisp(winTexTpl, textureId1, textureId2, translate, scale, color)) {
+        winTexInit_x2(winTexTpl);
+    }
+#endif
 }
 
 /** Sets up GX for winIconSet (no TPL; icons come from the icon driver). */

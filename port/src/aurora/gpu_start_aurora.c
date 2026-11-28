@@ -2,6 +2,10 @@
  * (port/include/port/gpu_start.h). A player's Intel UHD (a 2020 driver) crashed inside the driver while
  * Direct3D 12 started, every time, so neither the launcher nor the game ever opened. */
 #include "port/gpu_start.h"
+#include "port/boot_fail.h"
+#include "port/build_id.h"
+#include "port/gpu_driver.h"
+#include "port/linux_start.h"
 #include "port/file_pc.h"
 #include "port/offscreen.h"
 #include "port/settings.h"
@@ -12,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <SDL3/SDL.h>
 #include <aurora/aurora.h>
@@ -45,6 +50,11 @@ static int sSetting;      /* the Graphics API setting (gfx_backend) when the lis
 static AuroraBackend sForced = BACKEND_AUTO; /* $TTYD_GPU's: never passed over */
 static int sAttempts;
 static int sDone = 1; /* (until portGpuStartConfig) */
+static long long sSince[API_COUNT]; /* when each API on the list was put there (Unix seconds) */
+static int sFrameBegun;             /* the first frame under way (its API marked "starting" again) */
+
+/* a mark lasts this long, then that API is tried again (a driver update may have mended it) */
+#define SKIP_DAYS 30
 
 static int apiIndex(AuroraBackend b) {
     size_t i;
@@ -81,12 +91,15 @@ static void writeRecord(AuroraBackend starting) {
     if (f == NULL) {
         return;
     }
-    fprintf(f, "# Graphics APIs that ended Paper Cut while they started, passed over from then on (choosing another\n"
-               "# Graphics API in Settings > Graphics tries them all again). Deleting this file does too.\n");
+    fprintf(f, "# Graphics APIs that ended Paper Cut while they started, passed over for %d days (Settings > Graphics >\n"
+               "# Graphics API's Try it again, choosing another Graphics API, a new version or deleting this file tries\n"
+               "# them all again).\n",
+            SKIP_DAYS);
+    fprintf(f, "version=%s\n", portBuildVersion());
     fprintf(f, "setting=%d\n", sSetting);
     for (i = 0; i < API_COUNT; i++) {
         if (sSkip & bit(kApis[i].backend)) {
-            fprintf(f, "skip=%s\n", kApis[i].key);
+            fprintf(f, "skip=%s %lld\n", kApis[i].key, sSince[i]);
         }
     }
     if (starting != BACKEND_AUTO && apiIndex(starting) >= 0) {
@@ -96,14 +109,32 @@ static void writeRecord(AuroraBackend starting) {
     fclose(f);
 }
 
+/* a key, up to a space or the end ("skip=d3d12 1763800000") */
 static AuroraBackend fromKey(const char* key) {
     size_t i;
+    const size_t n = strcspn(key, " \t");
     for (i = 0; i < API_COUNT; i++) {
-        if (strcmp(key, kApis[i].key) == 0) {
+        if (strlen(kApis[i].key) == n && strncmp(key, kApis[i].key, n) == 0) {
             return kApis[i].backend;
         }
     }
     return BACKEND_AUTO;
+}
+
+static void addSkip(AuroraBackend b, long long since) {
+    const int i = apiIndex(b);
+    if (i >= 0) {
+        sSkip |= bit(b);
+        sSince[i] = since;
+    }
+}
+
+/* ended on purpose without quit.h (main's return after no disc, an exit() before the first frame): never the
+ * driver's doing, so nothing is passed over for it */
+static void atExitClean(void) {
+    if (!sDone) {
+        portGpuStartQuit();
+    }
 }
 
 /* Aurora, before each API it tries (aurora.cpp): false passes it over */
@@ -144,6 +175,8 @@ void portGpuStartConfig(void* configPtr) {
     AuroraBackend starting = BACKEND_AUTO;
     size_t i, n;
     unsigned all = 0;
+    char version[64] = "";
+    const long long now = (long long)time(NULL);
     if (dir == NULL) {
         pref = SDL_GetPrefPath(NULL, "ttyd"); /* Aurora's default (its appName) */
         dir = pref;
@@ -164,24 +197,47 @@ void portGpuStartConfig(void* configPtr) {
     if (f != NULL) {
         while (fgets(line, sizeof(line), f) != NULL) {
             line[strcspn(line, "\r\n")] = '\0';
-            if (strncmp(line, "setting=", 8) == 0) {
+            if (strncmp(line, "version=", 8) == 0) {
+                snprintf(version, sizeof(version), "%s", line + 8);
+            } else if (strncmp(line, "setting=", 8) == 0) {
                 recorded = atoi(line + 8);
             } else if (strncmp(line, "skip=", 5) == 0 && fromKey(line + 5) != BACKEND_AUTO) {
-                sSkip |= bit(fromKey(line + 5));
+                const char* when = strchr(line + 5, ' ');
+                addSkip(fromKey(line + 5), when != NULL ? atoll(when + 1) : now);
             } else if (strncmp(line, "starting=", 9) == 0) {
                 starting = fromKey(line + 9);
             }
         }
         fclose(f);
     }
+    if (sSkip != 0 && strcmp(version, portBuildVersion()) != 0) {
+        /* (a record of another version, or of one before versions were written: 0.5.1's, whose no-disc start
+         * passed Direct3D 12 over for good) */
+        printf("[gpu] the list was written by %s, this is %s: every graphics API is tried again\n",
+               version[0] != '\0' ? version : "an older version", portBuildVersion());
+        sSkip = 0;
+    }
     if (sSkip != 0 && recorded >= 0 && recorded != sSetting) {
         printf("[gpu] the Graphics API setting changed: every graphics API is tried again\n");
         sSkip = 0;
     }
+    for (i = 0; i < API_COUNT; i++) {
+        if ((sSkip & bit(kApis[i].backend)) && (now - sSince[i] > (long long)SKIP_DAYS * 86400 || sSince[i] > now)) {
+            printf("[gpu] %s was passed over more than %d days: tried again\n", kApis[i].name, SKIP_DAYS);
+            sSkip &= ~bit(kApis[i].backend);
+        }
+    }
+    if (starting == BACKEND_VULKAN && portGpuDriverTookBlame()) {
+        /* a GPU driver of the player's own was starting (port/include/port/gpu_driver.h): that driver is passed
+         * over from now on, not Vulkan */
+        printf("[gpu] the last start ended while a custom GPU driver started Vulkan: the driver is set aside, "
+               "Vulkan isn't passed over\n");
+        starting = BACKEND_AUTO;
+    }
     if (starting != BACKEND_AUTO) {
         /* the last run ended while it started: inside the driver (a crash, or a hang the player ended) */
         printf("[gpu] the last start ended while %s was starting: passed over from now on\n", apiName(starting));
-        sSkip |= bit(starting);
+        addSkip(starting, now);
         sNewSkip |= bit(starting);
     }
     for (i = 0; i < sizeof(kPlatformApis) / sizeof(kPlatformApis[0]); i++) {
@@ -202,18 +258,99 @@ void portGpuStartConfig(void* configPtr) {
     writeRecord(BACKEND_AUTO);
     config->backendAttemptCallback = attemptCallback;
     sDone = 0;
+    atexit(atExitClean);
+}
+
+void portGpuStartDeviceUp(void) {
+    const AuroraBackend used = aurora_get_backend();
+    if (sDone) {
+        return;
+    }
+    /* the device made: what runs until the first frame (the disc opened or not, the launcher's set-up, mods,
+     * recipes) is the game's own, never the driver's; a crash there is a crash, not this API's */
+    portCrashSetGpuStarting(NULL);
+    writeRecord(BACKEND_AUTO);
+    printf("[gpu] %s made its device\n", apiName(used));
+    fflush(stdout);
+}
+
+void portGpuStartFrameBegin(void) {
+    const AuroraBackend used = aurora_get_backend();
+    if (sDone || sFrameBegun) {
+        return;
+    }
+    sFrameBegun = 1;
+    if (apiIndex(used) < 0) {
+        return;
+    }
+    /* the first frame (its surface, pipelines, present) is the driver's again until it is drawn */
+    writeRecord(used);
+    portCrashSetGpuStarting(apiName(used));
+}
+
+int portGpuStartPassedOver(char* names, size_t size) {
+    size_t i, n = 0;
+    int count = 0;
+    if (names != NULL && size > 0) {
+        names[0] = '\0';
+    }
+    for (i = 0; i < API_COUNT; i++) {
+        if (sSkip & bit(kApis[i].backend)) {
+            if (names != NULL && n < size) {
+                const int w = snprintf(names + n, size - n, "%s%s", count > 0 ? ", " : "", kApis[i].name);
+                n += w > 0 ? (size_t)w : 0;
+            }
+            count++;
+        }
+    }
+    return count;
+}
+
+void portGpuStartReset(void) {
+    if (sSkip == 0) {
+        return;
+    }
+    sSkip = 0;
+    sNewSkip = 0;
+    if (sDone) {
+        writeRecord(BACKEND_AUTO);
+    }
+    printf("[gpu] Try it again: every graphics API is tried from the next start\n");
+    fflush(stdout);
+}
+
+void portGpuStartQuit(void) {
+    portCrashBootDone(); /* (ending on purpose: no message box for it, boot_fail.h) */
+    portGpuDriverQuit(); /* (a custom GPU driver still starting: not blamed either) */
+    if (sDone) {
+        return;
+    }
+    sDone = 1;
+    portCrashSetGpuStarting(NULL);
+    writeRecord(BACKEND_AUTO); /* (no "starting" line: closed on purpose, not ended by the driver) */
+    printf("[gpu] closed on purpose before the first frame: no graphics API passed over\n");
+    fflush(stdout);
 }
 
 void portGpuStartFrame(void) {
     AuroraBackend used;
+    portCrashBootDone(); /* the first frame drawn: no longer starting (port/include/port/boot_fail.h) */
+    portGpuDriverFrame(); /* every presented frame: a custom GPU driver's good start counted, its notice */
     if (sDone) {
         return;
     }
     sDone = 1;
     used = aurora_get_backend();
     portCrashSetGpuStarting(NULL);
+    if (apiIndex(used) >= 0 && (sSkip & bit(used))) {
+        /* one on the list started after all ($TTYD_GPU's): a good start takes it off */
+        printf("[gpu] %s started well: no longer passed over\n", apiName(used));
+        sSkip &= ~bit(used);
+        sNewSkip &= ~bit(used);
+    }
     writeRecord(BACKEND_AUTO); /* (the "starting" line gone: this API draws) */
     printf("[gpu] %s drew the first frame\n", apiName(used));
+    portLinuxStartFirstFrame(apiName(used)); /* (port/include/port/linux_start.h) */
     if (sNewSkip != 0) {
         char skipped[64] = "";
         size_t i;

@@ -39,8 +39,10 @@
 #include "driver/seqdrv.h"
 #include "port/battle_speed.h"
 #include "port/statesync.h"
+#include "port/rules.h" /* $TTYD_RULE_TRACE: the control's decisions */
 #include "port/gameplus.h"
 #include "port/scene_skip.h"
+#include "port/video_export.h"
 
 #define INTRO_SPEED 16
 
@@ -87,6 +89,13 @@ void portSpeedControl(int down) {
     } else {
         sHeld = down;
     }
+    /* ($TTYD_RULE_TRACE: "Fast-forward stays on" and "Fast-forward speed" as the control is pressed or let go;
+     * a $TTYD_FAST run's virtual clock is never sped, so this is where their decision is seen) */
+    portRuleTrace("ff_toggle", portSettings()->ffToggle, "the control %s: fast-forward %s", down ? "pressed" : "let go",
+                  (portSettings()->ffToggle ? sToggled : sHeld) ? "on" : "off");
+    if (down) {
+        portRuleTrace("ff_speed", portSettings()->ffSpeed != 3, "the control pressed: %dx", portSettings()->ffSpeed);
+    }
 }
 
 void portSpeedToggle(void) {
@@ -121,6 +130,15 @@ void portSpeedFrame(void) {
         sReplaySpeed = portReplayPlaying() && (portSettings()->ffToggle ? sToggled : sHeld) ? portSettings()->ffSpeed : 1;
         if (sReplaySpeed == 1) {
             sReplaySpeed = portStateSyncCatchUp(); /* (a shared battle joined under way, catching up) */
+        }
+        if (portVideoExporting()) {
+            /* a replay saved as a video (port/include/port/video_export.h): as fast as the encoder takes the
+             * frames, vsync off for it (nobody watches the picture under the export's progress) */
+            sReplaySpeed = portVideoExportSpeed();
+            if (!sVsyncOff) {
+                sVsyncOff = 1;
+                aurora_enable_vsync(0);
+            }
         }
         return;
     }

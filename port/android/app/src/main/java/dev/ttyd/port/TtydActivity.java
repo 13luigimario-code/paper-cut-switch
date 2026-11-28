@@ -169,9 +169,47 @@ public class TtydActivity extends SDLActivity {
         }
     }
 
+    /*
+     * The device's kind, for the game (read in its environment, so set before
+     * SDL starts it):
+     *  - a Meta Quest headset (Horizon OS) runs the app as a flat panel; the
+     *    controllers' pointer and hand-tracking pinches click it. Those clicks
+     *    may come as mouse clicks, so each also counts as a touch
+     *    (TTYD_TOUCH_MOUSE=1, port/touch/touch_overlay.cpp): the on-screen
+     *    controls and the menus work by pointer. A Bluetooth controller plays
+     *    as anywhere.
+     *  - a Chromebook (ARC): nothing to set; its keyboard and mouse hide the
+     *    on-screen controls until the screen is touched (touch_overlay.cpp),
+     *    as a controller does on any device.
+     * Each is logged once.
+     */
+    static boolean isQuest() {
+        String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(Locale.ROOT);
+        String model = Build.MODEL == null ? "" : Build.MODEL.toLowerCase(Locale.ROOT);
+        return (maker.contains("oculus") || maker.contains("meta")) && model.contains("quest");
+    }
+
+    private void deviceKind() {
+        boolean chromebook = getPackageManager().hasSystemFeature("org.chromium.arc")
+                || getPackageManager().hasSystemFeature("org.chromium.arc.device_management");
+        if (isQuest()) {
+            Log.i(TAG, "a Meta Quest (" + Build.MODEL + "): pointer clicks are touches too");
+            try {
+                if (android.system.Os.getenv("TTYD_TOUCH_MOUSE") == null) {
+                    android.system.Os.setenv("TTYD_TOUCH_MOUSE", "1", true);
+                }
+            } catch (android.system.ErrnoException e) {
+                Log.w(TAG, "TTYD_TOUCH_MOUSE not set: " + e);
+            }
+        } else if (chromebook) {
+            Log.i(TAG, "a Chromebook (" + Build.MODEL + ", " + Build.SUPPORTED_ABIS[0] + ")");
+        }
+    }
+
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
         useCutout(); // before SDL's setContentView
+        deviceKind(); // before SDL starts the game
         super.onCreate(savedInstanceState);
         passInvite(getIntent());
         watchNetwork();
@@ -318,6 +356,15 @@ public class TtydActivity extends SDLActivity {
      */
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == PICK_TREE) {
+            // the folder picker (pickTree): its tree's read access kept, its URI for pickedTree
+            Uri tree = resultCode == RESULT_OK && data != null ? data.getData() : null;
+            if (tree != null) {
+                keepAccess(tree);
+            }
+            sPickedTree = tree != null ? tree.toString() : "";
+            return;
+        }
         if (resultCode == RESULT_OK && data != null) {
             if (data.getData() != null) {
                 keepAccess(data.getData());
@@ -377,6 +424,103 @@ public class TtydActivity extends SDLActivity {
             name = slash >= 0 ? name.substring(slash + 1) : name;
         }
         return Math.max(size, 0) + "\n" + name.replace('\n', ' ');
+    }
+
+    /**
+     * A folder the player picks (port/android/native/android_pc.c, portAndroidPickTree): the remake's
+     * music, port/src/common/remake_music_pc.c. Android's own folder picker; the answer waits in
+     * sPickedTree (a tree URI, "" cancelled) until pickedTree takes it. listTree and openFd read the files
+     * under it through the content resolver, on the game's threads. Nothing is copied.
+     */
+    private static final int PICK_TREE = 0x7e3a;
+    private static volatile String sPickedTree;
+
+    public static int pickTree() {
+        final Context context = SDLActivity.getContext();
+        if (!(context instanceof android.app.Activity)) {
+            return 0;
+        }
+        final android.app.Activity activity = (android.app.Activity) context;
+        sPickedTree = null;
+        activity.runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            try {
+                activity.startActivityForResult(intent, PICK_TREE);
+            } catch (Exception e) {
+                Log.w(TAG, "no folder picker: " + e);
+                sPickedTree = "";
+            }
+        });
+        return 1;
+    }
+
+    public static String pickedTree() {
+        String picked = sPickedTree;
+        sPickedTree = null;
+        return picked;
+    }
+
+    public static String listTree(String address) {
+        final Context context = SDLActivity.getContext();
+        if (context == null || address == null) {
+            return null;
+        }
+        Uri tree = Uri.parse(address);
+        StringBuilder out = new StringBuilder();
+        try {
+            listDocuments(context.getContentResolver(), tree,
+                          android.provider.DocumentsContract.getTreeDocumentId(tree), "", 0, out);
+        } catch (Exception e) {
+            Log.w(TAG, "can't list " + address + ": " + e);
+            return null;
+        }
+        return out.toString();
+    }
+
+    // Each file a line: its name, a tab, its document URI, a tab, its path under the folder picked
+    // ("msg/US_English_Final/hint.msbt": every language has a hint.msbt, so its name alone finds the wrong
+    // one). Folders down to six below the one picked, as the desktop's walk (remake_music_pc.c DEPTH): a
+    // folder above romfs picked still reaches sound/stream and character/pera.
+    private static void listDocuments(android.content.ContentResolver resolver, Uri tree, String parent, String prefix,
+                                      int depth, StringBuilder out) {
+        final String[] columns = {android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                                  android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                                  android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE};
+        Uri children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent);
+        try (android.database.Cursor row = resolver.query(children, columns, null, null, null)) {
+            while (row != null && row.moveToNext() && out.length() < (32 << 20)) {
+                String id = row.getString(0);
+                String name = row.getString(1);
+                String mime = row.getString(2);
+                if (id == null || name == null) {
+                    continue;
+                }
+                final String clean = name.replace('\t', ' ').replace('\n', ' ');
+                if (android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    if (depth < 6) {
+                        listDocuments(resolver, tree, id, prefix + clean + "/", depth + 1, out);
+                    }
+                    continue;
+                }
+                Uri document = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id);
+                out.append(clean).append('\t').append(document).append('\t').append(prefix).append(clean).append('\n');
+            }
+        }
+    }
+
+    public static int openFd(String address) {
+        final Context context = SDLActivity.getContext();
+        if (context == null || address == null) {
+            return -1;
+        }
+        try {
+            android.os.ParcelFileDescriptor fd = context.getContentResolver().openFileDescriptor(Uri.parse(address), "r");
+            return fd != null ? fd.detachFd() : -1;
+        } catch (Exception e) {
+            Log.w(TAG, "can't open " + address + ": " + e);
+            return -1;
+        }
     }
 
     private void keepAccess(Uri uri) {
@@ -491,6 +635,73 @@ public class TtydActivity extends SDLActivity {
                 connection.disconnect();
             }
         }
+    }
+
+    /**
+     * A GPU driver of the player's own (port/android/native/gpu_driver_android.c, GitHub #107): the folder
+     * holding libadrenotools' hook libraries, which it loads by path into a linker namespace of its own. The
+     * APK keeps its native libraries uncompressed inside it (build.gradle: useLegacyPackaging false), so there
+     * is no such folder: the four are copied out of the APK into dest (the app's private storage), again only
+     * when the APK is newer than the copies, and dest is returned. An install that has them extracted gets
+     * nativeLibraryDir. null when they can't be had. Called on the game's thread before the graphics start.
+     */
+    private static final String[] GPU_DRIVER_HOOKS = {
+            "libhook_impl.so", "libmain_hook.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so"};
+
+    public static String gpuDriverHooks(String dest) {
+        final Context context = SDLActivity.getContext();
+        if (context == null || dest == null) {
+            return null;
+        }
+        android.content.pm.ApplicationInfo info = context.getApplicationInfo();
+        boolean extracted = true;
+        for (String name : GPU_DRIVER_HOOKS) {
+            extracted &= new File(info.nativeLibraryDir, name).isFile();
+        }
+        if (extracted) {
+            return info.nativeLibraryDir;
+        }
+        File dir = new File(dest);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            return null;
+        }
+        final long apkTime = new File(info.sourceDir).lastModified();
+        try (java.util.zip.ZipFile apk = new java.util.zip.ZipFile(info.sourceDir)) {
+            for (String name : GPU_DRIVER_HOOKS) {
+                java.util.zip.ZipEntry entry = null;
+                for (String abi : Build.SUPPORTED_64_BIT_ABIS) {
+                    entry = apk.getEntry("lib/" + abi + "/" + name);
+                    if (entry != null) {
+                        break;
+                    }
+                }
+                if (entry == null) {
+                    Log.w(TAG, "gpu driver: " + name + " is not in the APK");
+                    return null;
+                }
+                File out = new File(dir, name);
+                if (out.isFile() && out.length() == entry.getSize() && out.lastModified() >= apkTime) {
+                    continue; // (this install's copy)
+                }
+                File part = new File(dir, name + ".part");
+                try (InputStream in = apk.getInputStream(entry);
+                     OutputStream os = new java.io.FileOutputStream(part)) {
+                    byte[] buffer = new byte[1 << 16];
+                    int n;
+                    while ((n = in.read(buffer)) > 0) {
+                        os.write(buffer, 0, n);
+                    }
+                }
+                if (!part.renameTo(out)) {
+                    part.delete();
+                    return null;
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "gpu driver: the hook libraries can't be copied: " + e);
+            return null;
+        }
+        return dir.getPath();
     }
 
     /*

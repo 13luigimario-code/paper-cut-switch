@@ -21,8 +21,8 @@ Anaglyphen (Rot-Cyan)
 Anaglyph (green-magenta)
 Anaglyphen (Grün-Magenta)
 
-Draws the game for two eyes: for a 3D TV or monitor, a phone in a VR viewer, a headset's virtual screen or coloured 3D glasses. Side by side and Top and bottom keep each eye's shape; the (half) modes squeeze each eye into half the screen, as 3D TVs expect (set the TV to the same 3D mode). The HUD and menus stay at screen depth. The scene is drawn twice, about doubling the graphics card's work; ray-traced lighting is off while it is on.
-Zeichnet das Spiel für zwei Augen: für einen 3D-Fernseher oder -Monitor, ein Handy in einer VR-Brille, den virtuellen Bildschirm eines Headsets oder farbige 3D-Brillen. Nebeneinander und Übereinander behalten die Form jedes Auges; die (halb)-Modi stauchen jedes Auge auf den halben Bildschirm, wie 3D-Fernseher es erwarten (den Fernseher auf denselben 3D-Modus stellen). HUD und Menüs bleiben in Bildschirmtiefe. Die Szene wird zweimal gezeichnet, etwa die doppelte Arbeit für die Grafikkarte; Raytracing-Beleuchtung ist dabei aus.
+Draws the game for two eyes: for a 3D TV or monitor, a phone in a VR viewer, a headset's virtual screen or coloured 3D glasses. Side by side and Top and bottom keep each eye's shape; the (half) modes squeeze each eye into half the screen, as 3D TVs expect (set the TV to the same 3D mode). The HUD and menus stay at screen depth. The scene is drawn twice, about doubling the graphics card's work; soft shadows and bounce light are off while it is on.
+Zeichnet das Spiel für zwei Augen: für einen 3D-Fernseher oder -Monitor, ein Handy in einer VR-Brille, den virtuellen Bildschirm eines Headsets oder farbige 3D-Brillen. Nebeneinander und Übereinander behalten die Form jedes Auges; die (halb)-Modi stauchen jedes Auge auf den halben Bildschirm, wie 3D-Fernseher es erwarten (den Fernseher auf denselben 3D-Modus stellen). HUD und Menüs bleiben in Bildschirmtiefe. Die Szene wird zweimal gezeichnet, etwa die doppelte Arbeit für die Grafikkarte; weiche Schatten und Streulicht sind dabei aus.
 
 3D depth
 3D-Tiefe

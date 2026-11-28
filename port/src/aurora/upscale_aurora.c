@@ -155,6 +155,10 @@ static void upscaleOnce(const unsigned char* rgba, unsigned width, unsigned heig
     free(half);
 }
 
+void portUpscaleRgba(const unsigned char* rgba, unsigned width, unsigned height, unsigned factor, unsigned char* out) {
+    upscaleOnce(rgba, width, height, factor == 4 ? 4 : 2, out);
+}
+
 /* $TTYD_UPSCALE_LOG (tests, perf): the filter's work each frame, from whichever thread ran it: textures, texels
  * in, time, and how many of them had been upscaled before in this run (the same picture again) */
 static int sLog = -1;

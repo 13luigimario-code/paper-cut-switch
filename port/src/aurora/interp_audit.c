@@ -23,7 +23,7 @@
 #include <dolphin/types.h>
 #include "port/platform.h"
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(_M_ARM64) /* (x64 thread contexts and the trap flag; ARM64: off) */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dbghelp.h>
@@ -206,6 +206,34 @@ static void describe(HANDLE proc, DWORD64 at, BOOL global, char* out, size_t n) 
     }
 }
 
+/* A changed global's place as the .pdb gives it ("addr = 0003:12345" in llvm-pdbutil dump -symbols, the
+ * symbol's start): a function's static is named without its function ("buf" is a dozen of them), so this line
+ * tells which one it is. */
+static void whereIs(HANDLE proc, DWORD64 at, const char* what, char* out, size_t n) {
+    char buf[sizeof(SYMBOL_INFO) + 256];
+    SYMBOL_INFO* sym = (SYMBOL_INFO*)buf;
+    DWORD64 disp = 0;
+    const BYTE* base = (const BYTE*)GetModuleHandleA(NULL);
+    const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)(base + ((const IMAGE_DOS_HEADER*)base)->e_lfanew);
+    const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+    DWORD64 rva;
+    WORD k;
+    out[0] = '\0';
+    sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+    sym->MaxNameLen = 255;
+    if (SymFromAddr(proc, at, &disp, sym)) {
+        at -= disp;
+    }
+    rva = at - (DWORD64)(uintptr_t)base;
+    for (k = 0; k < nt->FileHeader.NumberOfSections; k++) {
+        if (rva >= sec[k].VirtualAddress && rva < (DWORD64)sec[k].VirtualAddress + sec[k].Misc.VirtualSize) {
+            snprintf(out, n, "place of %s: %04u:%llu", what, (unsigned)(k + 1),
+                     (unsigned long long)(rva - sec[k].VirtualAddress));
+            return;
+        }
+    }
+}
+
 /* Prints the sites not printed before, one line each (map_sweep --collect). */
 static void report(void) {
     static BOOL sSymbols;
@@ -214,9 +242,20 @@ static void report(void) {
     HANDLE proc = GetCurrentProcess();
     int i, j;
     if (!sSymbols) {
+        IMAGEHLP_MODULE64 mod;
         SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
         sSymbols = SymInitialize(proc, NULL, TRUE);
         sPrinted = calloc(MAX_SITES, sizeof(*sPrinted));
+        /* Without the exe's own .pdb (a staged copy of the program alone) the names come from its exports: a
+         * static function or global is put down to the exported one before it (effFireDisp3's box read as
+         * "effFireEntry+0x23f3", a static counter as "portGcLowMem"), so the sites can't be judged. */
+        memset(&mod, 0, sizeof(mod));
+        mod.SizeOfStruct = sizeof(mod);
+        if (sSymbols && SymGetModuleInfo64(proc, (DWORD64)(uintptr_t)GetModuleHandleA(NULL), &mod) &&
+            mod.SymType != SymPdb) {
+            printf("[%s] net check unnamed: no .pdb for the program (symbols type %d), so statics show as the "
+                   "exported names before them; put the build's .pdb beside the exe\n", sTag, (int)mod.SymType);
+        }
     }
     for (i = 0; i < sSiteCount; i++) {
         char what[280], from[2][280], name[900];
@@ -244,6 +283,16 @@ static void report(void) {
             if (j == sPrintedCount && sPrintedCount < MAX_SITES) {
                 memcpy(sPrinted[sPrintedCount++], name, sizeof(name));
                 printf("[%s] %s\n", sTag, name);
+            }
+            if (sSites[i].global) {
+                /* (each global's place once: two statics of one name print one "global" line, two places) */
+                whereIs(proc, sSites[i].at, what, name, sizeof(name));
+                for (j = 0; j < sPrintedCount && strcmp(sPrinted[j], name) != 0; j++) {
+                }
+                if (name[0] != '\0' && j == sPrintedCount && sPrintedCount < MAX_SITES) {
+                    memcpy(sPrinted[sPrintedCount++], name, sizeof(name));
+                    printf("[%s] %s\n", sTag, name);
+                }
             }
         }
         sSites[i].hits = 0;

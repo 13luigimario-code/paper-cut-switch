@@ -1,9 +1,11 @@
 // Safe graphics, the graphics API, and the flight record's offer (port/include/port/safe_graphics.h,
 // port/include/port/flight.h), GitHub #39: a phone whose GPU took the whole device down.
 #include "port/safe_graphics.h"
+#include "port/boot_fail.h"
 #include "port/companion_menu.h"
 #include "port/display.h"
 #include "port/flight.h"
+#include "port/gpu_start.h"
 #include "port/mem_guard.h"
 #include "port/settings.h"
 #include "port/soft_crash.h"
@@ -49,14 +51,18 @@ Hold sHolds[] = {
     {"rt_lighting", 0, false, false, 0},     {"paper_shadows", 0, false, false, 0},
     {"paper_edges", 0, false, false, 0},     {"stereo_3d", 0, false, false, 0},
     {"hdr", 0, false, false, 0},             {"resolution", 1, true, false, 0},
-    {"no_pop_in", 0, true, false, 0},
+    {"no_pop_in", 0, true, false, 0},        {"msaa", 0, true, false, 0}, // (anti-aliasing off at once: display_aurora.c)
+    // Remaster (remaster.cpp; its group hidden with Safe graphics on)
+    {"remaster_shadows", 0, false, false, 0}, {"remaster_ssao", 0, false, false, 0},
+    {"remaster_dof", 0, false, false, 0},     {"remaster_grading", 0, false, false, 0},
+    {"remaster_rim", 0, false, false, 0},
 };
 char sFramerateWas[16];
 bool sFramerateMine, sCompanionMine, sHolding;
 
 int fieldValue(const char* key) {
   const PortSettings* s = portSettings();
-  return std::strcmp(key, "resolution") == 0 ? s->resolution : s->noPopIn;
+  return std::strcmp(key, "resolution") == 0 ? s->resolution : std::strcmp(key, "msaa") == 0 ? s->msaa : s->noPopIn;
 }
 
 void hold() {
@@ -77,12 +83,10 @@ void hold() {
       }
     } else if (int* v = portSettingsFind(h.key)) {
       if (*v != h.safe) {
-        if (!portSettingsExtraHeld(h.key)) {
-          portSettingsExtraSaveAs(h.key, 1, *v);
-          h.mine = true;
-        }
+        h.mine = !portSettingsExtraHeld(h.key);
         h.was = *v;
-        *v = h.safe;
+        // (settings.txt keeps the player's; their own change while it holds is theirs, saved)
+        portSettingsExtraHoldRun(h.key, h.safe);
       }
     } else if (int raw = 0; portSettingsExtraRaw(h.key, &raw) && raw != h.safe) {
       // (read from settings.txt, not declared yet: forced, the read value kept for the file)
@@ -129,7 +133,7 @@ void release() {
     std::snprintf(text, sizeof(text), "%d", h.was);
     if (h.field) {
       portSettingsSetForRun(h.key, text);
-    } else {
+    } else if (portSettingsExtraHeld(h.key)) { // (changed by the player meanwhile: their value stays)
       portSettingsExtraSaveAs(h.key, 0, h.was);
       portSettingsExtraForce(h.key, text);
     }
@@ -172,6 +176,32 @@ void watch(int) {
   }
 }
 
+// under the Graphics API row (Safe graphics' where there is none): the graphics APIs passed over after one ended the
+// game while it started (port/include/port/gpu_start.h), and Try it again; a button, so a controller, the keys, the
+// mouse and a touch reach it alike
+bool sReset;
+
+void passedOver(int inGame) {
+  (void)inGame;
+  char names[96];
+  if (portGpuStartPassedOver(names, sizeof(names)) == 0) {
+    if (sReset) {
+      portui::hint("Every graphics API is tried again from the next start.");
+    }
+    return;
+  }
+  char line[320];
+  std::snprintf(line, sizeof(line),
+                portTr("Passed over: %s. It closed the game while it started, so another one is used (for 30 days, "
+                       "or until a new version)."),
+                names);
+  portui::hintText(line);
+  if (portui::button(portTrLabel("Try it again##gpu_start_reset")) || portui::testPress("gpu_start_reset")) {
+    portGpuStartReset();
+    sReset = true;
+  }
+}
+
 const bool sAdded = [] {
   sSafe = portSettingsDeclare("safe_graphics", 0, 0, 1);
 #if defined(_WIN32)
@@ -197,9 +227,29 @@ const bool sAdded = [] {
                         "Direct3D 11.",
                         PORT_SETTING_NEXT_START, "gfx_backend", kApis, 4, "direct3d d3d12 d3d11 vulkan api driver backend intel white");
 #endif
+#if defined(__ANDROID__) || defined(_WIN32)
+  portSettingsSetBelow("gfx_backend", passedOver);
+#else
+  portSettingsSetBelow("safe_graphics", passedOver);
+#endif
   portSettingsAddOverlay(watch, nullptr);
   return true;
 }();
+
+// a start that died before its first frame, Safe graphics still off (port/include/port/boot_fail.h)
+bool bootFailOffer() { return portBootFailedLast() && sSafe != nullptr && *sSafe == 0; }
+
+// an offer's Turn on Safe graphics: on, held for the run now, saved
+void turnOn() {
+  if (sSafe == nullptr) {
+    return;
+  }
+  *sSafe = 1;
+  hold();             // (the run's settings now: the launcher draws no overlays)
+  portSettingsChangesQuiet(1); // (the offer's own answer: not a change to offer back after a crash)
+  portSettingsSave(); // (settings.txt: Safe graphics on, the held settings the player's own)
+  portSettingsChangesQuiet(0);
+}
 
 // --- the record ---
 
@@ -251,7 +301,32 @@ bool portFlightOfferShows() {
   const bool here = force != nullptr && force[0] != '\0' && force[0] != '0';
 #endif
   const bool stopped = portFlightStoppedOnScreen() || portMemGuardClosedOnScreen();
-  return here && stopped && !portCrashReportPending();
+  // (or, on every system, a start that died before its first frame with no crash report: a stall, no device)
+  return ((here && stopped) || bootFailOffer()) && !portCrashReportPending();
+}
+
+void portBootFailSafeRows() {
+  static int sFrames;
+  static bool sTurned;
+  static const char* sPress = SDL_getenv("TTYD_BOOT_FAIL_OFFER_PRESS");
+  if (!portBootFailedLast()) {
+    return;
+  }
+  sFrames++;
+  ImGui::TextWrapped("%s", portTr("Last time Paper Cut closed before its window opened. Safe graphics may help: the "
+                                  "least the graphics card is asked for."));
+  if (sTurned) {
+    ImGui::TextWrapped("%s", portTr("Safe graphics is on: most of it now, the rest from the next start."));
+  } else if (sSafe != nullptr && *sSafe == 0) {
+    if (ImGui::Button(portTrLabel("Turn on Safe graphics##boot_fail_safe")) ||
+        (sPress != nullptr && sFrames == 30 && std::strcmp(sPress, "safe") == 0)) {
+      turnOn();
+      sTurned = true;
+      std::printf("[boot-fail] offer: Safe graphics on\n");
+      std::fflush(stdout);
+    }
+  }
+  ImGui::Separator();
 }
 
 // The launcher's offer, once, after a run that stopped on screen with no clean exit and no crash report (the
@@ -262,6 +337,7 @@ void portFlightOfferDraw(float scale) {
   static std::string sRecord, sSaid;
   static int sFrames;
   static bool sCopied;
+  static bool sBoot; // the last start died before its first frame (boot_fail.h), not a run on screen
   static const char* sPress;
   if (sState == 0 || sState == 2) {
     return;
@@ -274,11 +350,14 @@ void portFlightOfferDraw(float scale) {
     sState = 1;
     sRecord = lastRecord();
     sPress = SDL_getenv("TTYD_FLIGHT_OFFER_PRESS");
-    std::printf("[flight] offer shown: Safe graphics %s, graphics API %s\n", sSafe != nullptr && *sSafe ? "on" : "off",
+    sBoot = bootFailOffer() && !(portFlightStoppedOnScreen() || portMemGuardClosedOnScreen());
+    std::printf("[flight] offer shown%s: Safe graphics %s, graphics API %s\n",
+                sBoot ? " (the last start ended before its first frame)" : "", sSafe != nullptr && *sSafe ? "on" : "off",
                 aurora_get_backend() == BACKEND_OPENGLES ? "OpenGL ES" : "Vulkan");
     std::fflush(stdout);
   }
-  const std::string id = std::string(portTr("Paper Cut stopped while drawing")) + "##flight_offer";
+  const std::string id =
+      std::string(portTr(sBoot ? "Paper Cut could not start" : "Paper Cut stopped while drawing")) + "##flight_offer";
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
   ImGui::SetNextWindowSize(ImVec2((std::min)(display.x - 32.f, 600.f * scale), 0.f), ImGuiCond_Always);
@@ -293,22 +372,22 @@ void portFlightOfferDraw(float scale) {
   sFrames++;
   const char* press = sPress != nullptr && sFrames == 30 ? sPress : "";
   bool close = std::strcmp(press, "close") == 0;
-  ImGui::TextWrapped("%s", portTr("Last time the game stopped while it was on screen, with no crash report: the "
-                                  "device or its graphics driver ended it. If the picture slowed right down first, or "
-                                  "the device restarted, try Safe graphics."));
+  if (sBoot) {
+    portBootFailSafeRows(); // (its line and Turn on Safe graphics)
+  } else {
+    ImGui::TextWrapped("%s", portTr("Last time the game stopped while it was on screen, with no crash report: the "
+                                    "device or its graphics driver ended it. If the picture slowed right down first, "
+                                    "or the device restarted, try Safe graphics."));
+  }
   // a setting changed just before (the undo question) and the crash-safe snapshots: here, not a second window
   // (soft_crash.cpp); a snapshot picked closes the offer and the launcher continues from it
   if (portSoftCrashOfferRows(nullptr)) {
     close = true;
   }
   const bool safeOn = sSafe != nullptr && *sSafe != 0;
-  if (!safeOn) {
+  if (!safeOn && !sBoot) {
     if (ImGui::Button(portTrLabel("Turn on Safe graphics##flight_safe")) || std::strcmp(press, "safe") == 0) {
-      *sSafe = 1;
-      hold();             // (the run's settings now: the launcher draws no overlays)
-      portSettingsChangesQuiet(1); // (the offer's own answer: not a change to offer back after a crash)
-      portSettingsSave(); // (settings.txt: Safe graphics on, the held settings the player's own)
-      portSettingsChangesQuiet(0);
+      turnOn();
       sSaid = portTr("Safe graphics is on: most of it now, the rest from the next start.");
       std::printf("[flight] offer: Safe graphics on\n");
       std::fflush(stdout);
@@ -340,7 +419,7 @@ void portFlightOfferDraw(float scale) {
     std::printf("[flight] offer: the record copied (%zu bytes)\n", sRecord.size());
     std::fflush(stdout);
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Not now##flight_offer"));
   if (ImGui::Button(portTrLabel("Not now##flight_offer"))) {
     close = true;
   }

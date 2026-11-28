@@ -55,6 +55,9 @@ final class TtydCompanion implements DisplayManager.DisplayListener {
     private static native int menuPicture(int[] argb, int seen);
     private static native void menuTap(float x, float y);
     private static native void menuButton(int button);
+    private static native void menuTouch(int phase, float x, float y); // the Lab second_screen_controls
+    private static native boolean touchMode();
+    private static native boolean buttonsShown();
     private static native void setDualScreen(boolean dual);
     private static native boolean anyDisplay(); // tests: $TTYD_COMPANION_ANY_DISPLAY
 
@@ -66,6 +69,7 @@ final class TtydCompanion implements DisplayManager.DisplayListener {
 
     private static final int TAP_ITEM = 1;
     private static final int TAP_PARTNER = 2;
+    private static final int TAP_WATCH = 6; // whom a watcher watches (port/include/port/spectate.h)
 
     private final Activity activity;
     private final DisplayManager displays;
@@ -256,6 +260,9 @@ final class TtydCompanion implements DisplayManager.DisplayListener {
         final List<Enemy> enemies = new ArrayList<>();
         final List<String> order = new ArrayList<>();
         int orderActive = -1;
+        // a watcher's: whom it can watch (the players, then the free camera), the one it does
+        final List<String> watch = new ArrayList<>();
+        int watchPick = -1;
 
         static int i(String[] f, int k) {
             try {
@@ -391,6 +398,12 @@ final class TtydCompanion implements DisplayManager.DisplayListener {
                         }
                         s.order.add(s(f, 2));
                         break;
+                    case "watch":
+                        if (i(f, 2) != 0) {
+                            s.watchPick = s.watch.size();
+                        }
+                        s.watch.add(s(f, 3));
+                        break;
                     default:
                         break;
                 }
@@ -515,9 +528,62 @@ final class TtydCompanion implements DisplayManager.DisplayListener {
             return false;
         }
 
+        // the picture's place (drawMenu) and a finger on it (touch mode: the Lab second_screen_controls)
+        private final RectF menuRect = new RectF();
+        private boolean fingerOnMenu;
+
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            if (menuMode && touchFinger(e)) {
+                return true;
+            }
             return gestures.onTouchEvent(e) || super.onTouchEvent(e);
+        }
+
+        /** Touch mode: a finger put down on the picture goes to the menu as it moves and lifts. */
+        private boolean touchFinger(MotionEvent e) {
+            boolean mode;
+            try {
+                mode = touchMode();
+            } catch (UnsatisfiedLinkError err) {
+                return false;
+            }
+            if (!mode || menuRect.width() <= 0) {
+                return false;
+            }
+            float nx = (e.getX() - menuRect.left) / menuRect.width(), ny = (e.getY() - menuRect.top) / menuRect.height();
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (!menuRect.contains(e.getX(), e.getY())) {
+                        return false; // (a button under it)
+                    }
+                    fingerOnMenu = true;
+                    menuTouch(0, nx, ny);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (fingerOnMenu) {
+                        menuTouch(1, nx, ny);
+                    }
+                    return fingerOnMenu;
+                case MotionEvent.ACTION_UP:
+                    if (fingerOnMenu) {
+                        fingerOnMenu = false;
+                        menuTouch(2, nx, ny);
+                        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                        return true;
+                    }
+                    return false;
+                case MotionEvent.ACTION_CANCEL:
+                    if (fingerOnMenu) {
+                        fingerOnMenu = false;
+                        menuTouch(1, -1f, -1f); // (moved far off: a drag, never a tap)
+                        menuTouch(2, -1f, -1f);
+                        return true;
+                    }
+                    return false;
+                default:
+                    return fingerOnMenu;
+            }
         }
 
         private void press(float x, float y, boolean longPress) {
@@ -534,6 +600,8 @@ final class TtydCompanion implements DisplayManager.DisplayListener {
                     scroll = 0;
                 } else if (h.kind == TAP_ITEM) {
                     tap(TAP_ITEM, h.arg, longPress ? 1 : 0);
+                } else if (h.kind == TAP_WATCH) {
+                    tap(TAP_WATCH, h.arg, 0);
                 } else {
                     tap(TAP_PARTNER, h.arg, 0);
                 }
@@ -657,7 +725,15 @@ final class TtydCompanion implements DisplayManager.DisplayListener {
         private void drawMenu(Canvas c) {
             final float W = getWidth(), H = getHeight();
             c.drawColor(NIGHT);
-            float barH = Math.min(96 * dp, H * 0.3f);
+            // the buttons under the picture; hidden (the Lab second_screen_controls, its setting) the picture
+            // takes the whole screen: the controller (Start) and touch drive the menu
+            boolean buttons = true;
+            try {
+                buttons = buttonsShown();
+            } catch (UnsatisfiedLinkError err) {
+                // the game's library isn't loaded yet
+            }
+            float barH = buttons ? Math.min(96 * dp, H * 0.3f) : 0;
             float w = W, h = w * 0.75f;
             if (h > H - barH) {
                 h = H - barH;
@@ -667,6 +743,10 @@ final class TtydCompanion implements DisplayManager.DisplayListener {
             r.bottom = r.top + h;
             c.drawBitmap(picture, null, r, filtered);
             hits.add(new Hit(r, MENU_PICTURE, 0));
+            menuRect.set(r);
+            if (!buttons) {
+                return;
+            }
             float rad = Math.min(barH * 0.3f, W / 30f);
             float cy = Math.min(H - barH / 2, r.bottom + barH / 2);
             float step = rad * 2.5f, x = rad * 1.6f;
@@ -729,6 +809,9 @@ final class TtydCompanion implements DisplayManager.DisplayListener {
             c.translate(0, -scroll);
             int tabHits = hits.size();
             y = top;
+            if (!s.watch.isEmpty() && tab != 2) {
+                y = watching(c, s, y); // (a watcher's: first on the Party and Map tabs)
+            }
             if (tab == 0) {
                 y = party(c, s, y);
             } else if (tab == 1) {
@@ -745,6 +828,28 @@ final class TtydCompanion implements DisplayManager.DisplayListener {
                     hits.get(k).r.setEmpty();
                 }
             }
+        }
+
+        // watching an online room: whom to watch, a button each (spectate.h)
+        private float watching(Canvas c, Snap s, float y) {
+            return section(c, y, (cv, yy) -> {
+                yy = line(cv, tr("Watching"), yy, 17, INK, true);
+                float h = 40 * dp;
+                for (int k = 0; k < s.watch.size(); k++) {
+                    RectF r = new RectF(x0, yy, x1, yy + h);
+                    paint.setColor(k == s.watchPick ? GOLD : BUTTON);
+                    cv.drawRoundRect(r, 10 * dp, 10 * dp, paint);
+                    text.setTextSize(15 * dp);
+                    text.setTypeface(k == s.watchPick ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                    text.setColor(INK);
+                    String name = s.watch.get(k);
+                    float tw = text.measureText(name);
+                    cv.drawText(name, x0 + Math.max(8 * dp, (x1 - x0 - tw) / 2), yy + 26 * dp, text);
+                    hits.add(new Hit(r, TAP_WATCH, k));
+                    yy += h + 6 * dp;
+                }
+                return line(cv, tr("Tap a player to follow them, or the free camera."), yy, 12, MUTED, false);
+            });
         }
 
         private Member partnerOut(Snap s) {

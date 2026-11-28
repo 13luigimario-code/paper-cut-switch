@@ -19,7 +19,6 @@ constexpr const char* kAspectMax[] = {"No limit", "16:9", "21:9"};
 constexpr const char* kAniso[] = {"Off (the game's)", "2x", "4x", "8x", "16x"};
 constexpr const char* kLodBias[] = {"The game's", "Sharper", "Sharper still", "Sharpest",
                                     "Softer"};
-constexpr const char* kUpscale[] = {"Off", "2x", "4x"};
 constexpr const char* kSupersample[] = {"Off", "2x", "3x", "4x"};
 constexpr const char* kPost[] = {"Off", "CRT", "Paper grain", "Sharpen", "Cut-paper outline", "Folding light"};
 constexpr const char* kPerf[] = {"Off", "Frame-time graph", "Graph and timings"};
@@ -145,32 +144,28 @@ const bool sAdded = [] {
                         "space past it.",
                         0, "aspect_scene_limits", "ultrawide room void black edges pillarbox battle");
   portSettingsAddSlider("Interface", "HUD size",
-                        "The status bar, message windows and battle menus, larger or smaller than the game's.", 0,
+                        "The status bar, message windows and battle menus, larger or smaller than the game's. The "
+                        "status bar grows only while it fits the screen's width (little in 4:3). The Start "
+                        "menu keeps its size.",
+                        0,
                         "hud_scale", 50, 150, "%d%%", "hud scale ui interface status bar text size");
   // port/src/aurora/hud_aurora.c
-  portSettingsAddSlider("Accessibility", "Message size",
-                        "The message and choice windows larger, on top of HUD size. A window grows only while it fits "
-                        "the screen: a little in 4:3, up to about 145% in widescreen.",
-                        0, "text_scale", 100, 150, "%d%%", "bigger text font message dialogue window large read");
   portSettingsAddChoice("Graphics", "Anisotropic filtering", "Textures seen at an angle (floors, paths) stay sharp.", 0,
                         "aniso", kAniso, 5, "aniso texture filtering af");
   portSettingsAddChoice("Graphics", "Texture detail",
                         "How sharp textures look in the distance; sharper can shimmer as the camera moves.", 0,
                         "lod_bias", kLodBias, 5, "lod bias mipmap texture sharp");
-  // port/src/aurora/upscale_aurora.c
-  portSettingsAddChoice("Graphics", "Texture upscaling",
-                        "The game's textures made larger by an edge-following filter as they load: smoother lines "
-                        "on paper and signs. More video memory. From the next start.",
-                        PORT_SETTING_NEXT_START, "texture_upscale", kUpscale, 3,
-                        "upscale texture hd enhance resolution filter smooth");
+  // port/src/aurora/upscale_aurora.c: Texture upscaling (texture_upscale) is the HD textures row's "Sharper as they
+  // load" (hd_textures.cpp, settings merge 6)
   portSettingsAddChoice("Graphics", "Supersampling",
                         "Draws the picture several times larger than the window and shrinks it: smoother edges, "
                         "much more work for the graphics card.",
                         0, "supersample", kSupersample, 4, "ssaa anti-aliasing downsample resolution");
   portSettingsAddChoice("Graphics", "Picture filter",
-                        "Over the whole picture. Cut-paper outline: an ink line and a pale cut edge round each "
-                        "shape, as pieces of paper laid on each other. Folding light: the picture on a folded sheet, "
-                        "a slow light moving across its panels.",
+                        "An effect over the whole picture. CRT: an old TV's scan lines. Paper grain: paper fibres "
+                        "over it, a little warmer. Sharpen: crisper edges. Cut-paper outline: an ink line and a pale "
+                        "cut edge round each shape, as pieces of paper laid on each other. Folding light: the picture "
+                        "on a folded sheet, a slow light moving across its panels.",
                         0, "post_filter", kPost, 6,
                         "crt scanlines paper grain sharpen post-processing shader cut paper outline ink fold "
                         "folding light crease");

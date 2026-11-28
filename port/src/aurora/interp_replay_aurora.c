@@ -30,16 +30,18 @@
 #include "driver/camdrv.h"
 #include "mario/mariost.h"
 #include "port/aurora_pc.h"
+#include "port/gxlog.h"
 #include "port/interp_replay.h"
 #include "port/platform.h"
 #include "port/settings.h"
+#include "port/split_screen.h"
 #include "port/stereo.h"
 
 #undef bool
 
 void portShotBeforeCopyDisp(u32 frame); /* shot_aurora.c */
-void portBloomApply(void);      /* bloom_aurora.c */
-void portRtLightingApply(void); /* rt_lighting_aurora.c */
+void portScenePasses(void);           /* dispdrv.c (include/driver/dispdrv.h) */
+void portSceneDepthPasses(void);      /* dispdrv.c */
 
 #define CAM_JUMP 250.0f     /* a camera moving more in one frame cut (as the redraw path) */
 #define MTX_JUMP 300.0f     /* a matrix's translation moving more: a jump, drawn as recorded */
@@ -110,7 +112,6 @@ static int replayWanted(void) {
          * ms slot in Rogueport, against ~2.2 ms for a redraw), so higher
          * frame rates draw their in-between frames by redraw (interp_aurora.c), whose draw code with side effects
          * is kept to once a game frame (portInterpStepsHere, portInterpKeep, the interp audit's scenarios) */
-        const int frames = portInterpFrames();
         static int sAudit = -1;
         if (sAudit < 0) {
             const char* v = getenv("TTYD_INTERP_AUDIT"); /* (interp_audit.c audits the redraw path's draws) */
@@ -119,7 +120,7 @@ static int replayWanted(void) {
         if (sAudit) {
             return 0;
         }
-        return portStereoMode() != PORT_STEREO_OFF && frames <= 1;
+        return portStereoMode() != PORT_STEREO_OFF && !portInterpActive();
     }
     return *sSetting;
 }
@@ -127,11 +128,11 @@ static int replayWanted(void) {
 /* the redraw path drawing in-between frames or a second eye by choice (the automatic mode's), not a test's: its
  * second draws of entries are its design, not a failure of the draw-once check */
 static int redrawByDesign(void) {
-    return sMode < 0 && !portInterpReplayOn() && (portInterpFrames() > 1 || portStereoMode() != PORT_STEREO_OFF);
+    return sMode < 0 && !portInterpReplayOn() && (portInterpActive() || portStereoMode() != PORT_STEREO_OFF);
 }
 
 int portInterpReplayOn(void) {
-    return replayWanted() && (portInterpFrames() > 1 || portStereoMode() != PORT_STEREO_OFF);
+    return replayWanted() && (portInterpActive() || portStereoMode() != PORT_STEREO_OFF);
 }
 
 /* ---- identities and the draw-once check ---- */
@@ -241,14 +242,25 @@ static void drawOnceCount(u32 key, void* callback, void* param, int camera) {
     }
 }
 
+/* Split screen's second view (split_aurora.c) draws the frame's entries again into the other half, by design: its
+ * draws are tagged apart (each pairs with the second view's of the frame before) and not counted as second draws */
+#define TAG_SECOND_VIEW 0x5A170000u
+
 void portInterpEntry(int cameraId, const void* entry, void* callback, void* param) {
+    portGxLogEntry(); /* tests: no draw name carried over from the entry before (port/gxlog.h) */
     const u32 h = hashPtr((uintptr_t)callback, hashPtr((uintptr_t)param, (u32)cameraId));
+    if (portSplitScreenSecondDrawing()) {
+        AuroraRecordTag(((h ^ TAG_SECOND_VIEW) & ~0xFu) | ((u32)cameraId & 0xF));
+        return;
+    }
     drawOnceCount(hashPtr((uintptr_t)entry, 0x5157u), callback, param, cameraId); /* (an entry: its slot this frame) */
     AuroraRecordTag((h & ~0xFu) | ((u32)cameraId & 0xF));
 }
 
 void portInterpCamera(int cameraId) {
-    AuroraRecordTag(TAG_OUTSIDE | ((u32)cameraId & 0xF));
+    portGxLogCamera(cameraId); /* tests: the camera and its view, for the lighting log (port/gxlog.h) */
+    AuroraRecordTag((portSplitScreenSecondDrawing() ? TAG_OUTSIDE ^ TAG_SECOND_VIEW : TAG_OUTSIDE) |
+                    ((u32)cameraId & 0xF));
 }
 
 /* ---- hooks ---- */
@@ -280,8 +292,10 @@ void portInterpHookEnd(int id) {
 static void runHook(int id) {
     switch (id) {
     case PORT_INTERP_HOOK_LIGHT_BLOOM:
-        portRtLightingApply();
-        portBloomApply();
+        portScenePasses(); /* (the depth passes unless the hook below ran them, then bloom: dispdrv.h) */
+        break;
+    case PORT_INTERP_HOOK_DEPTH_PASSES:
+        portSceneDepthPasses(); /* (before a fade on the 3D camera: dispdrv.c portDispPassesBefore) */
         break;
     default:
         break;
@@ -388,7 +402,7 @@ static void statsLine(const Frame* f, double buildUs, double replayUs, int repla
 static int sCopyDispDeferred;
 
 int portInterpReplayDeferCopyDisp(void) {
-    if (sRecording == NULL || (portStereoMode() == PORT_STEREO_OFF && portInterpFrames() <= 1)) {
+    if (sRecording == NULL || (portStereoMode() == PORT_STEREO_OFF && !portInterpActive())) {
         return 0;
     }
     sCopyDispDeferred = 1;

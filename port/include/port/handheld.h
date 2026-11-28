@@ -29,7 +29,9 @@ int portLowMemoryGfx(void);
 /* 1 on a weak computer (under 6 GB or 4 threads or fewer, $TTYD_LOW_END; never a handheld or phone), found by
  * portHandheldConfig: pipelines compile in the background by default (settings_aurora.c) */
 int portLowEndPc(void);
-/* main_aurora.c, after portSettingsLoad: the preset, the first time */
+/* main_aurora.c, after portSettingsLoad: the preset, the first time; on a Raspberry Pi 5 or 4 (not a
+ * handheld: its device tree's brcm,bcm2712 or bcm2711, or $TTYD_RASPBERRY_PI=5/4/0) the Raspberry Pi preset
+ * instead (the costly effects off; 2x inside on a Pi 5, 1x at 30 frames a second on a Pi 4) */
 void portHandheldPreset(void);
 /* vi_aurora.c: each of SDL's events (an SDL_Event*) */
 void portHandheldEvent(const void* sdlEvent);

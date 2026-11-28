@@ -15,7 +15,10 @@
 //   touched or the last gamepad goes away. Connected is not enough: the iOS
 //   Simulator (and some systems) report a gamepad that never sends input.
 // - Left side: a floating analog stick (it centres where the finger lands),
-//   and above it a D-pad (touch_dpad: while a menu is up, always, or never).
+//   and above it a D-pad (touch_dpad: always, or off).
+// - Fixed: nothing on the screen (a menu, a panel, a help box, a dialog) moves, hides, fades or resizes the
+//   controls, and content never moves for them. A tap on a control is the
+//   control's; one elsewhere is the menu's.
 //   Right side: A (large), B, X, Y in the GameCube arrangement, and the
 //   yellow C-stick below and left of B (above the buttons when held upright);
 //   L and R (full presses) in the top corners, Z under R, START at the top,
@@ -73,8 +76,11 @@
 #include "port/practice.h"
 #include "port/pm64_spin.h"
 #include "port/ping.h"
+#include "port/spectate.h"
 #include "port/tr.h"
 #include "port/view.h"
+#include "port/large_text.h"
+#include "port/text_scale.h"
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
@@ -109,6 +115,7 @@ static void portAndroidHapticTap() {
 #endif
 extern "C" int portSettingsOwnsPoint(float x, float y); // port/settings/settings_ui.cpp
 extern "C" void portSettingsToggle(void);                 // port/settings/settings_ui.cpp
+extern "C" int portSettingsPageIsOpen(void);              // port/settings/settings_ui.cpp
 extern "C" void portShotRequest(const char* name);        // port/src/aurora/shot_aurora.c (tests)
 extern "C" void portFrameAdvanceHold(int hold);           // port/src/common/practice_pc.c: the game held
 extern "C" int portFrameAdvanceHeld(void);
@@ -144,10 +151,13 @@ enum Control {
   kPhoto,  // photo mode on and off (port/settings/features/photo_mode.cpp)
   kEdit,   // the layout editor open (and, while it is, Done): not a controller button
   kSpin,   // Paper Mario 64's Spin Dash (port/include/port/pm64_spin.h), as its binding: not a controller button
+  kSprint, // Sprint (walk_boost, gameplus.h): a tap runs, a tap again walks; not a controller button
   kControlCount,
 };
 // a finger on the picture away from the controls: a camera drag, or a tap
 constexpr int kLook = kControlCount;
+// a finger that went down on a menu's picture (its tap the menu's): its moves are a drag there (portMenuDrag)
+constexpr int kMenuDrag = kControlCount + 1;
 
 struct ButtonDef {
   const char* label;
@@ -173,25 +183,33 @@ const ButtonDef kButtons[kControlCount] = {
     {nullptr, 0}, // kPhoto: a camera, drawn
     {nullptr, 0}, // kEdit: a little layout, drawn (editing: Done)
     {nullptr, 0}, // kSpin: a swirl, drawn
+    {nullptr, 0}, // kSprint: a running shoe's speed lines, drawn
 };
 
 u32 sTouchPort = 0; // the game's controller 1 until a seat swap moves the screen's player (portTouchSetPort)
 constexpr float kPi = 3.14159265f;
 
 // Settings (Controls), declared below.
-int* sDpadMode;    // touch_dpad: 0 while a menu is up, 1 always, 2 never
+int* sDpadMode;    // touch_dpad: 2 off; 1 always, and 0 (once "while a menu is up", the old default) always too
 int* sColours;     // touch_colours: the GameCube controller's colours
 int* sPhotoButton; // touch_photo_button: the camera button
 int* sEditButton;  // touch_edit_button: the layout editor's button beside START
 int* sEditHint;    // touch_edit_hint: the editor's one-line hint seen (it shows by itself only the first time)
 
+bool dpadOff() { return sDpadMode != nullptr && *sDpadMode == 2; }
+
 bool editButtonOn() { return sEditButton == nullptr || *sEditButton != 0; }
 
-// the Spin Dash button: there only while the Spin Dash is (the setting on, a Paper Mario ROM linked: pm64_spin.h)
+// the Spin Dash button: there only while the Spin Dash is (the setting on, not Console-accurate: pm64_spin.h)
 bool spinOn() { return portSpinDashOn() != 0; }
 
+// the Sprint button: there while Sprint is on (Settings > Enhancements, walk_boost: on by default)
+bool sprintOn() { return portGameplus("walk_boost") != 0; }
+
 // a control not there at all now, not even in the layout editor (its setting off)
-bool absent(int c) { return (c == kEdit && !editButtonOn()) || (c == kSpin && !spinOn()); }
+bool absent(int c) {
+  return (c == kEdit && !editButtonOn()) || (c == kSpin && !spinOn()) || (c == kSprint && !sprintOn());
+}
 
 struct Circle {
   float x, y, r;
@@ -254,6 +272,7 @@ int sEditSel = -1; // chosen (its panel up); X and Y are chosen as A
 constexpr int kMaxFingers = 10;
 struct Finger {
   SDL_FingerID id;
+  SDL_TouchID touch; // the touch device it came from (the per-frame check: SDL still lists it down)
   int control;   // a Control, or kLook
   bool used;
   bool consumed; // photo mode (or the camera button) took the press: not the game's
@@ -269,11 +288,15 @@ float sStickOriginX, sStickOriginY, sStickX01, sStickY01; // origin and knob off
 float sCX01, sCY01;                                       // the C-stick's tilt (-1..1, y down)
 bool sCRim;                                               // the C-stick at its gate's edge (a haptic notch)
 bool sVisible = true;
+// the circles drawn last (window points: x, y, r) and the frame (sDrawn) they were drawn in: portTouchDiscs
+constexpr int kMaxDiscs = 96;
+float sDiscs[kMaxDiscs][3];
+int sDiscN;
+unsigned sDiscFrame;
 bool sStatusSet;
 bool sMouseInit;
 Uint64 sPressAt[kControlCount]; // the press ring's start (ms)
 float sFade[kControlCount];     // the controls that come and go, drawn this much (0-1)
-Uint64 sMenuSeen;               // a menu was last up (ms): the D-pad stays a moment
 Uint64 sLastDraw;
 
 // The first time the controls show (touch_move_hint): a note for a few
@@ -300,6 +323,13 @@ void readOffsets() {
   // ("v4" on a line of its own after "v3": written with the Spin Dash button, which a file without it gains
   // beside A's cluster; a line no older release reads, so going back to one keeps the "v3" layout)
   const bool v4 = std::strncmp(text, "v3\nv4", 5) == 0 || std::strncmp(text, "v3\r\nv4", 6) == 0;
+  // ("v5" after "v4": written with the icon row at the bottom on a phone too; an older file's moves of the row's
+  // buttons were from their top places, so they start again from the bottom ones)
+  const bool v5 = std::strncmp(text, "v3\nv4\nv5", 8) == 0 || std::strncmp(text, "v3\r\nv4\r\nv5", 10) == 0;
+  // ("v6" after "v5": written with the Sprint button, which a file without it gains beside the partner swap's,
+  // wherever the player put that)
+  const bool v6 =
+      std::strncmp(text, "v3\nv4\nv5\nv6", 11) == 0 || std::strncmp(text, "v3\r\nv4\r\nv5\r\nv6", 14) == 0;
   const bool v3 = std::strncmp(text, "v3", 2) == 0;
   const bool v2 = v3 || std::strncmp(text, "v2", 2) == 0;
   bool any = false;
@@ -348,12 +378,31 @@ void readOffsets() {
                 sOffset[0][kSpin].dx, sOffset[0][kSpin].dy, sOffset[1][kSpin].dx, sOffset[1][kSpin].dy);
     std::fflush(stdout);
   }
+  if (any && !v6) {
+    for (int o = 0; o < 2; o++) {
+      sOffset[o][kSprint].dx = sOffset[o][kSwap].dx;
+      sOffset[o][kSprint].dy = sOffset[o][kSwap].dy;
+    }
+    std::printf("[touch] touch_layout.txt from before the Sprint button: kept, the button beside the partner swap's\n");
+    std::fflush(stdout);
+  }
+  if (any && !v5) {
+    for (int o = 0; o < 2; o++) {
+      for (int c : {kStart, kFast, kMenu, kPhoto, kEdit}) {
+        sOffset[o][c].dx = 0.f;
+        sOffset[o][c].dy = 0.f;
+      }
+    }
+    std::printf("[touch] touch_layout.txt from before the icon row at the bottom: the row's buttons at their new "
+                "places, the rest as it was\n");
+    std::fflush(stdout);
+  }
 }
 
 void writeOffsets() {
   // written whole or not at all (port/settings/file_util.h): a phone's OS killing the app half way leaves
   // the old layout, not a cut-short one
-  std::string text = "v3\nv4\n";
+  std::string text = "v3\nv4\nv5\nv6\n";
   for (int o = 0; o < 2; o++) {
     for (int c = 0; c < kControlCount; c++) {
       const Offset& off = sOffset[o][c];
@@ -414,7 +463,10 @@ void place(Layout& l, float u, const Offset* off, bool legacy = false) {
     return Circle{x + off[c].dx * u, y + off[c].dy * u, r * off[c].scale};
   };
   const float right = sx + sw;
-  const float bottom = sy + sh;
+  // (held upright the thumbs' clusters stand a little up from the edge: the icon row along the very bottom under
+  // them; between the stick and B there is too little room across for it)
+  const float edge = sy + sh;
+  const float bottom = l.portrait ? edge - 0.065f * u : edge;
   const float mid = sx + sw * 0.5f;
   l.c[kA] = at(kA, right - 0.22f * u, bottom - 0.22f * u, 0.085f * u);
   const Circle a = legacy ? l.c[kA] : Circle{right - 0.22f * u, bottom - 0.22f * u, 0.f};
@@ -446,6 +498,9 @@ void place(Layout& l, float u, const Offset* off, bool legacy = false) {
     l.c[kR] = at(kR, a.x + 0.06f * u, a.y - 0.40f * u, 0.085f * u);
     l.c[kZ] = at(kZ, a.x - 0.17f * u, a.y - 0.40f * u, 0.065f * u);
     l.c[kSwap] = at(kSwap, a.x - 0.34f * u, a.y - 0.40f * u, 0.05f * u);
+    // Sprint beside the swap, on the side away from the screen's edge (not in the size unit's fitting, as the Spin
+    // Dash isn't: the controls stay as big as they were)
+    l.c[kSprint] = at(kSprint, a.x - 0.46f * u, a.y - 0.40f * u, 0.05f * u);
     // the row: the camera, fast-forward, START, the settings, the layout editor's button; five a little
     // smaller and closer than four were, so the row is no wider (between the D-pad and the C-stick: a
     // wider one made a 6 in phone's controls smaller)
@@ -462,18 +517,24 @@ void place(Layout& l, float u, const Offset* off, bool legacy = false) {
     l.c[kR] = at(kR, right - 0.16f * u, sy + 0.09f * u, 0.085f * u);
     l.c[kZ] = at(kZ, right - 0.16f * u, sy + 0.22f * u, 0.065f * u);
     l.c[kSwap] = at(kSwap, right - 0.16f * u, sy + 0.34f * u, 0.05f * u);
-    l.c[kStart] = at(kStart, mid, sy + 0.07f * u, 0.05f * u);
-    l.c[kFast] = at(kFast, mid - 0.13f * u, sy + 0.07f * u, 0.05f * u);
-    l.c[kMenu] = at(kMenu, mid + 0.13f * u, sy + 0.07f * u, 0.05f * u);
-    // held upright the top row is narrow (between L and R): the camera under START
-    l.c[kPhoto] = l.portrait ? at(kPhoto, mid, sy + 0.19f * u, 0.05f * u)
-                             : at(kPhoto, mid - 0.26f * u, sy + 0.07f * u, 0.05f * u);
-    // the layout editor's button: after the settings' (upright: under it, beside the camera)
-    l.c[kEdit] = l.portrait ? at(kEdit, mid + 0.13f * u, sy + 0.19f * u, 0.05f * u)
-                            : at(kEdit, mid + 0.26f * u, sy + 0.07f * u, 0.05f * u);
+    l.c[kSprint] = at(kSprint, right - 0.29f * u, sy + 0.34f * u, 0.05f * u); // (Sprint beside the swap, inward)
+    // the row (the camera, fast-forward, START, the settings, the layout editor's button) at the bottom, between
+    // the stick and the buttons, as everywhere else ("The start buttons and that panel should
+    // always be on the bottom"): across the picture's top middle on a phone held sideways it pushed the Start
+    // menu's tabs, the players' bars and the quiz show's title down under it. Sideways the same row as a tablet's,
+    // between the stick and C; upright along the very bottom edge, under the thumbs' clusters (bottom: up from
+    // the edge for it). Inside fits()'s margins, so the size unit stays the one the controls had with the row on top
+    constexpr float kRowStep = 0.105f;
+    const float rowR = (l.portrait ? 0.042f : 0.046f) * u;
+    const float rowY = l.portrait ? edge - 0.056f * u : bottom - 0.07f * u;
+    l.c[kStart] = at(kStart, mid, rowY, rowR);
+    l.c[kFast] = at(kFast, mid - kRowStep * u, rowY, rowR);
+    l.c[kMenu] = at(kMenu, mid + kRowStep * u, rowY, rowR);
+    l.c[kPhoto] = at(kPhoto, mid - 2.f * kRowStep * u, rowY, rowR);
+    l.c[kEdit] = at(kEdit, mid + 2.f * kRowStep * u, rowY, rowR);
     // the D-pad above the stick's place, in the left margin (the picture
-    // stays clear); moved on its own
-    l.c[kDpad] = at(kDpad, sx + 0.25f * u, bottom - 0.62f * u, 0.10f * u);
+    // stays clear); moved on its own. Where it was from the edge (upright, up with the stick it met L)
+    l.c[kDpad] = at(kDpad, sx + 0.25f * u, edge - 0.62f * u, 0.10f * u);
   }
 }
 
@@ -518,7 +579,7 @@ bool fits(const Layout& l, bool report = false, bool spin = false) {
   int n[kControlCount];
   bool ok = true;
   for (int c = 0; c < kControlCount; c++) {
-    n[c] = c == kSpin && !spin ? 0 : discsOf(l, c, d[c]);
+    n[c] = (c == kSpin || c == kSprint) && !spin ? 0 : discsOf(l, c, d[c]);
     for (int i = 0; i < n[c]; i++) {
       const Disc& e = d[c][i];
       if (e.x - e.r < l.area.ctrlX + m || e.x + e.r > l.area.ctrlX + l.area.ctrlW - m ||
@@ -557,16 +618,16 @@ bool fits(const Layout& l, bool report = false, bool spin = false) {
 
 // The control the Spin Dash button touches as laid out (its outline's reach against theirs), -1 none; -2 past
 // the area's edge (tests)
-int spinClash(const Layout& l) {
+int spinClash(const Layout& l, int which = kSpin) {
   Disc s[7];
-  discsOf(l, kSpin, s);
+  discsOf(l, which, s);
   const Disc& p = s[0];
   if (p.x - p.r < l.area.ctrlX || p.x + p.r > l.area.ctrlX + l.area.ctrlW || p.y - p.r < l.area.ctrlY ||
       p.y + p.r > l.area.ctrlY + l.area.ctrlH) {
     return -2;
   }
   for (int c = 0; c < kControlCount; c++) {
-    if (c == kSpin || absent(c)) {
+    if (c == which || absent(c)) {
       continue;
     }
     Disc d[7];
@@ -669,7 +730,14 @@ bool computeLayout(Layout& l) {
       e = kPlainOffset;
     }
     const Offset* kPlain = plain;
-    const bool test = std::getenv("TTYD_TOUCH_DEVICE") != nullptr;
+    bool test = std::getenv("TTYD_TOUCH_DEVICE") != nullptr;
+    if (test) {
+      // (the first frame's area, laid out before the window takes the test device's size, is wider than the
+      // device's: not its layout, nothing to report; the device's own comes a frame later)
+      int dw = 0, dh = 0;
+      test = portTouchDevice(&dw, &dh) && l.area.ctrlX + l.area.ctrlW <= (float)dw + 1.f &&
+             l.area.ctrlY + l.area.ctrlH <= (float)dh + 1.f;
+    }
     float u = std::fmax(want, 1.f);
     // (no smaller than about a third: a screen that small gets them overlapping)
     for (int i = 0; i < 35; i++) {
@@ -692,6 +760,12 @@ bool computeLayout(Layout& l) {
                    2.f * l.c[kSpin].r / portLayoutPointsPerMm(),
                    2.f * std::fmax(1.35f * l.c[kSpin].r, 4.5f * portLayoutPointsPerMm()) / portLayoutPointsPerMm(),
                    spinFits && clash == -1 ? "clear of the other controls" : "TOUCHES another control", clash);
+      const int sprintClash = spinClash(l, kSprint);
+      std::fprintf(stderr, "[touch] sprint button (%s): at %.0f,%.0f, %.1f mm across; %s (%d)\n",
+                   l.portrait ? "upright" : "sideways", l.c[kSprint].x, l.c[kSprint].y,
+                   2.f * l.c[kSprint].r / portLayoutPointsPerMm(),
+                   spinFits && sprintClash == -1 ? "clear of the other controls" : "TOUCHES another control",
+                   sprintClash);
       const float mm = portLayoutPointsPerMm();
       // the smallest round button's reach across (hitTest's: 1.35 of its size), as laid out
       float reach = 1e9f;
@@ -761,6 +835,31 @@ bool sGamepadInUse;
 #endif
 constexpr Sint16 kGamepadDeadZone = 8000;
 SDL_JoystickID sTakeOver; // a controller used since the last draw (0 none): it hides the controls if it is player 1's
+// A keyboard (a Chromebook's, a tablet's keyboard cover, a TV remote's arrows) or a mouse played: the controls
+// hide as for player 1's controller, until the screen is touched again
+bool sKeysInUse;
+bool sMouseTouches; // $TTYD_TOUCH_MOUSE=1 (a Meta Quest's pointer, desktop tests): a click is a touch, not a mouse
+
+// a key of the keyboard's own (letters, digits, Enter, Esc, Space, the arrows, the keypad, Shift, Ctrl...) pressed
+// to play: not the volume, media or Back keys, a held key's repeats, or typing into a text field (the on-screen
+// keyboard's keys come as these too)
+bool playsByKeyboard(const SDL_KeyboardEvent& key) {
+  const bool keyboardKey = (key.scancode >= SDL_SCANCODE_A && key.scancode <= SDL_SCANCODE_KP_PERIOD) ||
+                           (key.scancode >= SDL_SCANCODE_LCTRL && key.scancode <= SDL_SCANCODE_RGUI);
+  SDL_Window* focus = SDL_GetKeyboardFocus();
+  return keyboardKey && !key.repeat && !(focus != nullptr && SDL_TextInputActive(focus));
+}
+
+// the controls are for the player now: no controller of player 1's, keyboard or mouse took them over
+bool touchPlays() {
+  return !sGamepadInUse && !sKeysInUse;
+}
+
+// the full settings page is open over the game (not the layout editor, which the page can open): the page has the
+// screen and every touch, the controls are hidden (its text was under them on a phone)
+bool settingsPageUp() {
+  return portSettingsPageIsOpen() != 0 && !sEditing;
+}
 
 // the controller with that id plays the touch controls' port (port 1, player 1, until a seat swap) now
 bool playsPortOne(SDL_JoystickID which) {
@@ -840,24 +939,16 @@ bool shown(int c) {
     int current = 0;
     return portPartnerWheelList(ids, 7, &current) > 1;
   }
-  case kDpad: {
-    const int mode = sDpadMode != nullptr ? *sDpadMode : 0;
-    if (mode == 1) {
-      return true;
-    }
-    if (mode == 2) {
-      return false;
-    }
-    const Uint64 now = SDL_GetTicks();
-    if (portMenuOpen()) {
-      sMenuSeen = now;
-    }
-    return sMenuSeen != 0 && now - sMenuSeen < 700; // (a moment more: no flicker between menus)
-  }
+  case kDpad:
+    // its setting alone: Always or Off (it came and went with the menus once; nothing on the screen moves or
+    // hides the controls now)
+    return !dpadOff();
   case kPhoto:
-    return (sPhotoButton == nullptr || *sPhotoButton) && (photoOn() || (portPhotoAvailable() && !portMenuOpen()));
+    // where photo mode can be (the field, a battle; not a replay), menu or not
+    return (sPhotoButton == nullptr || *sPhotoButton) && (photoOn() || portPhotoAvailable());
   case kEdit:
   case kSpin:
+  case kSprint:
     return !photoOn(); // (photo mode has the controls)
   default:
     return true;
@@ -1010,6 +1101,10 @@ bool onPicture(const Layout& l, float px, float py) {
 Control hitTest(const Layout& l, float px, float py) {
   Control best = kNone;
   float bestDist = 0.f;
+  // with a selection list up, a control takes a finger on itself only, not the thumb's width around it: on a
+  // landscape phone the controls sit over the picture, and the Start menu's keys beside them (the Settings
+  // home's Modes key by the stick, a page's Back key by the C-stick) took no tap
+  const bool menuUnder = portMenuOpen() && onPicture(l, px, py);
   for (int c = kA; c < kControlCount; c++) {
     if (!shown(c)) {
       continue;
@@ -1023,15 +1118,32 @@ Control hitTest(const Layout& l, float px, float py) {
                         : c == kSpin ? std::fmax(1.35f, 4.5f * std::fmax(portLayoutPointsPerMm(), 1.f) /
                                                             std::fmax(l.c[c].r, 1.f))
                                      : 1.35f;
-    if (d <= reach && (best == kNone || d < bestDist)) {
+    if (d <= (menuUnder ? 1.f : reach) && (best == kNone || d < bestDist)) {
       best = static_cast<Control>(c);
       bestDist = d;
     }
   }
-  if (best == kNone && !offsetOf(kStick).hidden && px < l.stickZoneRight && py > l.stickZoneTop) {
+  const bool pic = onPicture(l, px, py);
+  // a key of a window that takes no C under the C-stick (portMenuKeyZone): the key's tap. The controls are fixed
+  // and the window doesn't move for them; on a phone held sideways C sat on the results screen's Leave, and a tap
+  // on Leave pressed C (B, its other way, stays B)
+  if (best == kCStick && pic &&
+      portMenuKeyInZone((px - l.area.picX) / l.area.picW, (py - l.area.picY) / l.area.picH)) {
+    portMenuTap((px - l.area.picX) / l.area.picW, (py - l.area.picY) / l.area.picH);
+    return kNone;
+  }
+  // the floating stick's zone, unless the tap is on a place a window wants it (portMenuTapZone: a talk's choice,
+  // the name entry's letters, the level-up's blocks; their rows reach into the stick's side of the screen) or a
+  // selection list is up (every row's label starts at the left: a tap on one was a tilt of the stick, and a phone
+  // player's taps on the Multiplayer and Settings rows did nothing). The drawn stick itself (and a thumb's width
+  // around it) still takes a finger: on a landscape phone it sits over the picture, and its tilts move the Start
+  // menu's tabs
+  const bool onStick = std::hypot(px - l.c[kStick].x, py - l.c[kStick].y) <= l.c[kStick].r * (menuUnder ? 1.f : 1.5f);
+  if (best == kNone && !offsetOf(kStick).hidden && px < l.stickZoneRight && py > l.stickZoneTop &&
+      (onStick || !(pic && (portMenuOpen() ||
+                            portMenuTapInZone((px - l.area.picX) / l.area.picW, (py - l.area.picY) / l.area.picH))))) {
     return kStick;
   }
-  const bool pic = onPicture(l, px, py);
   // with a selection list up, a tap on the picture is a tap on its rows; so is one on a place that wants a
   // tap (a paper note's sheet, balloon or choices, the players' bars: portMenuTapZone)
   if (best == kNone && pic &&
@@ -1153,7 +1265,10 @@ void drawCircle(ImDrawList* dl, int c, const Circle& b, const char* text, bool d
   dl->AddCircle(ImVec2(b.x, b.y), r, rgba(t, down ? 240 : 170), 40, 2.0f);
   pressRing(dl, c, b.x, b.y, b.r, t);
   if (text != nullptr) {
-    const float size = std::strlen(text) > 1 ? r * 0.55f : r * 0.95f;
+    // (a word's letters grow with Large text as far as the disc holds them: port/include/port/large_text.h)
+    const float w = std::fmax(ImGui::GetFont()->CalcTextSizeA(1.f, 1e9f, 0.f, text).x, 0.01f);
+    const float size = std::strlen(text) > 1 ? std::fmin(r * 0.55f * portLargeTextScale(), std::fmax(r * 0.55f, 1.6f * r / w))
+                                             : r * 0.95f;
     label(dl, b.x, b.y, size, text, white(225));
   }
 }
@@ -1396,6 +1511,16 @@ void drawIcon(ImDrawList* dl, int c, const Circle& m) {
     dl->PathStroke(ink, 0, th);
     dl->AddCircleFilled(first, th * 0.5f, ink, 10);
     dl->AddCircleFilled(last, th * 0.5f, ink, 10);
+  } else if (c == kSprint) {
+    // running: a chevron forward (>) and three speed lines behind it
+    const float th = std::fmax(r * 0.12f, 1.5f);
+    dl->AddLine(ImVec2(m.x + 0.02f * r, m.y - 0.32f * r), ImVec2(m.x + 0.36f * r, m.y), ink, th);
+    dl->AddLine(ImVec2(m.x + 0.36f * r, m.y), ImVec2(m.x + 0.02f * r, m.y + 0.32f * r), ink, th);
+    for (int i = -1; i <= 1; i++) {
+      const float y = m.y + static_cast<float>(i) * 0.22f * r;
+      const float x0 = m.x - (i == 0 ? 0.50f : 0.40f) * r;
+      dl->AddLine(ImVec2(x0, y), ImVec2(m.x - 0.10f * r, y), ink, th * 0.8f);
+    }
   } else if (c == kPhoto) {
     const ImVec2 b0(m.x - 0.50f * r, m.y - 0.26f * r);
     const ImVec2 b1(m.x + 0.50f * r, m.y + 0.36f * r);
@@ -1691,6 +1816,7 @@ void applyPreset(const Layout& cur, int preset) {
     move(kR, s.x1 - b[kR].x1, s.y0 - b[kR].y0);
     move(kZ, s.x1 - b[kZ].x1, b[kR].y1 + gap - b[kZ].y0);
     move(kSwap, s.x1 - b[kSwap].x1, b[kZ].y1 + gap - b[kSwap].y0);
+    move(kSprint, b[kSwap].x0 - gap - b[kSprint].x1, b[kSwap].cy() - b[kSprint].cy());
     for (int c : {kStart, kFast, kMenu, kPhoto, kEdit}) {
       const bool top = b[c].cy() < s.cy();
       move(c, 0.f, top ? s.y0 - b[c].y0 : s.y1 - b[c].y1);
@@ -1702,6 +1828,7 @@ void applyPreset(const Layout& cur, int preset) {
     move(kR, fg.cx() - b[kR].cx(), fg.y0 - gap - b[kR].y1);
     move(kZ, b[kR].x0 - gap - b[kZ].x1, b[kR].cy() - b[kZ].cy());
     move(kSwap, b[kZ].x0 - gap - b[kSwap].x1, b[kZ].cy() - b[kSwap].cy());
+    move(kSprint, b[kSwap].x0 - gap - b[kSprint].x1, b[kSwap].cy() - b[kSprint].cy());
   } else if (preset == kPresetLeft) {
     const Box lg = unite({kStick, kDpad});
     const Box fg = cluster();
@@ -1713,7 +1840,7 @@ void applyPreset(const Layout& cur, int preset) {
     }
     // the Spin Dash to A's other side, mirrored about it: where the left thumb rolls off A, toward the middle
     move(kSpin, 2.f * (t.c[kA].x - t.c[kSpin].x), 0.f);
-    for (int c : {kL, kR, kZ, kSwap, kStart, kFast, kMenu, kPhoto, kEdit}) {
+    for (int c : {kL, kR, kZ, kSwap, kSprint, kStart, kFast, kMenu, kPhoto, kEdit}) {
       move(c, 2.f * (mid - b[c].cx()), 0.f);
     }
   }
@@ -2176,8 +2303,12 @@ struct UiMetrics {
 
 UiMetrics uiMetrics() {
   const float mm = mmPts();
-  const float h = std::clamp(6.5f * mm, 30.f, 64.f); // (a fingertip's height)
-  return {mm, h, h * 0.42f, h * 0.38f, h * 0.2f};
+  const float finger = std::clamp(6.5f * mm, 30.f, 64.f); // (a fingertip's height)
+  // the letters: the fingertip's, or Paper Cut's text size (the window, Large text, a phone's floor:
+  // port/include/port/text_scale.h) where that is bigger; the buttons then as tall as their letters need
+  const float fs = std::max(finger * 0.42f, portUiTextPx(13.f));
+  const float h = std::max(finger, fs / 0.42f);
+  return {mm, h, fs, h * 0.38f, h * 0.2f};
 }
 
 float uiWidth(const UiMetrics& k, const char* text) { return textExt(k.fs, text).x + 2.f * k.pad; }
@@ -2280,6 +2411,8 @@ const char* controlName(int c) {
     return "Edit layout";
   case kSpin:
     return "Spin Dash";
+  case kSprint:
+    return "Sprint";
   default:
     return "";
   }
@@ -2733,7 +2866,7 @@ void drawMoveHint(ImDrawList* dl, const Layout& l, unsigned frame) {
   const bool pic = l.area.picW > 0.f && l.area.picH > 0.f;
   const float cx = pic ? l.area.picX + l.area.picW * 0.5f : l.area.ctrlX + l.area.ctrlW * 0.5f;
   const float top = pic ? l.area.picY + l.area.picH * 0.22f : l.area.ctrlY + l.area.ctrlH * 0.3f;
-  const float size = std::fmax(0.045f * l.u, 15.f);
+  const float size = std::fmax(0.045f * l.u, portUiTextPx(15.f)); // (Large text, a phone's floor: text_scale.h)
   const float wrap = std::fmax((pic ? l.area.picW : l.area.ctrlW) * 0.6f, 200.f);
   const ImVec2 ext = ImGui::GetFont()->CalcTextSizeA(size, 1e9f, wrap, text);
   const float padX = size * 0.8f;
@@ -2750,9 +2883,31 @@ void drawMoveHint(ImDrawList* dl, const Layout& l, unsigned frame) {
   sHintRect[3] = p1.y;
 }
 
+// tests' fingers (pushed as events, never in SDL's own list of fingers down): the per-frame check
+// (sweepLostFingers) leaves them be; a test's lost finger (TTYD_TOUCH_STUCK) is pushed untracked
+SDL_FingerID sTestFingers[16];
+bool sPushUntracked;
+
+bool testFinger(SDL_FingerID id) {
+  for (SDL_FingerID t : sTestFingers) {
+    if (t != 0 && t == id) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // $TTYD_TOUCH_TEST: scripted touches, pushed as SDL finger events.
 void pushFinger(SDL_EventType type, SDL_FingerID id, float x, float y) {
   SDL_Event e;
+  if (!sPushUntracked && !testFinger(id)) {
+    for (SDL_FingerID& t : sTestFingers) {
+      if (t == 0) {
+        t = id;
+        break;
+      }
+    }
+  }
   SDL_zero(e);
   e.type = type;
   e.tfinger.touchID = 1;
@@ -3080,10 +3235,20 @@ void lookMove(const Layout& l, Finger& f, float px, float py) {
   } else if (portViewMouseLook()) {
     const float k = 400.f / (kDragReach * l.area.picW);
     portViewMouse(dx * k, dy * k);
+  } else {
+    portSpectateDrag(dx / l.area.picW, dy / l.area.picH); // a watcher's free camera (nothing otherwise)
   }
 }
 
-const char* const kDpadModes[3] = {"While a menu is up", "Always", "Off"};
+// touch_dpad keeps its numbers (a settings file from before: 2 off, 1 always, 0 the old "while a menu is up"),
+// shown as two choices
+const char* const kDpadModes[2] = {"Always", "Off"};
+int dpadChoiceGet() { return dpadOff() ? 1 : 0; }
+void dpadChoiceSet(int v) {
+  if (sDpadMode != nullptr) {
+    *sDpadMode = v != 0 ? 2 : 1;
+  }
+}
 
 const bool sAdded = [] {
   sDpadMode = portSettingsDeclare("touch_dpad", 0, 0, 2);
@@ -3092,10 +3257,10 @@ const bool sAdded = [] {
   sMoveHint = portSettingsDeclare("touch_move_hint", 0, 0, 1);
   sEditButton = portSettingsDeclare("touch_edit_button", 1, 0, 1);
   sEditHint = portSettingsDeclare("touch_edit_hint", 0, 0, 1);
-  portSettingsAddChoice("Controls", "On-screen D-pad",
-                        "The cross above the stick, for menus and the shortcuts on the D-pad. While a menu is up, "
-                        "it shows only then.",
-                        0, "touch_dpad", kDpadModes, 3, "touch on-screen dpad d-pad cross arrows");
+  portSettingsAddChoiceOf("Controls", "On-screen D-pad",
+                          "The cross above the stick, for menus and the shortcuts on the D-pad.", 0,
+                          "touch_dpad_choice",
+                          dpadChoiceGet, dpadChoiceSet, kDpadModes, 2, "touch on-screen dpad d-pad cross arrows");
   portSettingsAddToggle("Controls", "GameCube colours",
                         "The on-screen controls in the GameCube controller's colours: a green A, a red B, a purple "
                         "Z, a yellow C-stick. Off: all white.",
@@ -3111,6 +3276,73 @@ const bool sAdded = [] {
 }();
 
 } // namespace
+
+// an up or cancel the controls can't place (hidden, no layout): its finger's control let go all the same
+static void letGoOnUp(const SDL_Event* event) {
+  if (event->type != SDL_EVENT_FINGER_UP && event->type != SDL_EVENT_FINGER_CANCELED) {
+    return;
+  }
+  if (Finger* f = findFinger(event->tfinger.fingerID); f != nullptr && !sEditing) {
+    release(*f);
+    if (sStatusSet) {
+      apply();
+    }
+  }
+}
+
+// Each frame: a finger SDL no longer lists as down (its up never came: another app's overlay over the game, a
+// screen recorder's, took it) is let go, so no control stays held for good (glacial_turks' ch7 report: A and
+// Start dead, the stick fine, through a warp). Tests' pushed fingers are never in SDL's list: left be.
+static void sweepLostFingers() {
+  const Uint64 now = SDL_GetTicks();
+  bool any = false;
+  for (Finger& f : sFingers) {
+    if (!f.used || testFinger(f.id) || now - f.at < 250) {
+      continue;
+    }
+    int count = 0;
+    SDL_Finger** list = SDL_GetTouchFingers(f.touch, &count);
+    bool down = false;
+    for (int i = 0; list != nullptr && i < count; i++) {
+      if (list[i] != nullptr && list[i]->id == f.id) {
+        down = true;
+        break;
+      }
+    }
+    SDL_free(list);
+    if (!down) {
+      std::fprintf(stderr, "[touch] a finger SDL no longer lists let go (control %d)\n", f.control);
+      release(f);
+      any = true;
+    }
+  }
+  if (any && sStatusSet) {
+    apply();
+  }
+}
+
+// $TTYD_TOUCH_STUCK=<frame>:<control>[,<control>...] (tests): on that drawn frame a finger goes down on each
+// control and never comes up, as if its up were lost (pushed untracked, so sweepLostFingers lets it go)
+static void stuckTest(unsigned frame) {
+  static const char* spec = std::getenv("TTYD_TOUCH_STUCK");
+  if (spec == nullptr || frame != static_cast<unsigned>(std::atoi(spec))) {
+    return;
+  }
+  const char* names = std::strchr(spec, ':');
+  for (const char* p = names != nullptr ? names + 1 : ""; *p != '\0';) {
+    char name[16] = {};
+    size_t n = std::strcspn(p, ",");
+    std::snprintf(name, sizeof(name), "%.*s", static_cast<int>(n < 15 ? n : 15), p);
+    sPushUntracked = true;
+    const int ok = portTouchTestControl(name, 1);
+    sPushUntracked = false;
+    std::fprintf(stderr, "[touch] test: a finger lost on %s (frame %u)%s\n", name, frame, ok ? "" : ": no such control");
+    p += n;
+    if (*p == ',') {
+      p++;
+    }
+  }
+}
 
 extern "C" void portTouchReleaseAll(void) {
   for (Finger& f : sFingers) {
@@ -3130,6 +3362,7 @@ extern "C" void portTouchEditLayout(void) {
   portTouchReleaseAll();
   clearStatus();
   sGamepadInUse = false;
+  sKeysInUse = false;
   if (!sOffsetsRead) {
     readOffsets();
   }
@@ -3168,9 +3401,17 @@ extern "C" void portTouchEvent(const SDL_Event* event) {
     sMouseInit = true;
     if (const char* m = std::getenv("TTYD_TOUCH_MOUSE"); m != nullptr && m[0] == '1') {
       SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");
+      sMouseTouches = true;
     }
   }
   switch (event->type) {
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    // a real mouse (a Chromebook's touchpad, a mouse on a tablet): not the clicks SDL makes of touches or a pen
+    if (!sEditing && !sMouseTouches && event->button.which != SDL_TOUCH_MOUSEID &&
+        event->button.which != SDL_PEN_MOUSEID) {
+      sKeysInUse = true;
+    }
+    return;
   case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     // (decided at the next draw: only player 1's controller takes the controls over, a handheld's built-in
     // controls or the first controller paired; another player's, one that joined with Start, leaves them)
@@ -3190,6 +3431,8 @@ extern "C" void portTouchEvent(const SDL_Event* event) {
       } else if (event->key.key == SDLK_RETURN || event->key.key == SDLK_KP_ENTER) {
         finishEditing(true);
       }
+    } else if (!sEditing && playsByKeyboard(event->key)) {
+      sKeysInUse = true; // (hidden at the next draw)
     }
     return;
   case SDL_EVENT_GAMEPAD_AXIS_MOTION:
@@ -3203,9 +3446,13 @@ extern "C" void portTouchEvent(const SDL_Event* event) {
     }
     return;
   case SDL_EVENT_FINGER_DOWN:
-    if (sGamepadInUse) {
+    if (settingsPageUp()) {
+      return; // (the page's own touch: the controls are hidden under it)
+    }
+    if (!touchPlays()) {
       // the screen was touched: the controls come back and this touch counts
       sGamepadInUse = false;
+      sKeysInUse = false;
       sVisible = true;
     }
     break;
@@ -3216,16 +3463,20 @@ extern "C" void portTouchEvent(const SDL_Event* event) {
   case SDL_EVENT_WINDOW_FOCUS_LOST:
   case SDL_EVENT_WINDOW_MINIMIZED:
   case SDL_EVENT_WILL_ENTER_BACKGROUND:
+  case SDL_EVENT_WINDOW_FOCUS_GAINED:  // (and coming back: an up lost while away, under another app's overlay,
+  case SDL_EVENT_DID_ENTER_FOREGROUND: // a screen recorder's, left its control held for good)
     portTouchReleaseAll();
     return;
   default:
     return;
   }
   if (!sVisible) {
+    letGoOnUp(event); // (an up while hidden still lets its control go: dropped, A or Start stayed held for good)
     return;
   }
   Layout l;
   if (!computeLayout(l)) {
+    letGoOnUp(event);
     return;
   }
   int ww = 0;
@@ -3264,6 +3515,9 @@ extern "C" void portTouchEvent(const SDL_Event* event) {
     }
     // on the settings page or the crash notice: theirs (Dear ImGui's)
     const bool page = portSettingsOwnsPoint(px, py) != 0;
+    if (!page && portSpectateTouchAt(px, py)) {
+      return; // a name in a watcher's strip: whom it watches (spectate.cpp)
+    }
     const Control c = page ? kNone : hitTest(l, px, py);
     if (c == kNone) {
       // away from the controls, on the picture or the right side: a camera
@@ -3271,7 +3525,8 @@ extern "C" void portTouchEvent(const SDL_Event* event) {
       if (!page && (onPicture(l, px, py) || px >= l.stickZoneRight)) {
         *f = {};
         f->id = id;
-        f->control = kLook;
+        f->touch = event->tfinger.touchID;
+        f->control = onPicture(l, px, py) && portMenuOpen() ? kMenuDrag : kLook;
         f->used = true;
         f->x0 = f->x = px;
         f->y0 = f->y = py;
@@ -3284,6 +3539,7 @@ extern "C" void portTouchEvent(const SDL_Event* event) {
     }
     *f = {};
     f->id = id;
+    f->touch = event->tfinger.touchID;
     f->control = c;
     f->used = true;
     f->x0 = f->x = px;
@@ -3326,6 +3582,13 @@ extern "C" void portTouchEvent(const SDL_Event* event) {
         portSpeedControl(1);
       } else if (c == kSwap) {
         gPortQuickSwapTouch = 1;
+      } else if (c == kSprint) {
+        // a tap runs, a tap again walks (holding it while the other thumb jumps can't be asked of one hand)
+        f->consumed = true;
+        gPortSprintTouch = gPortSprintTouch != 0 ? 0 : static_cast<int>(sTouchPort) + 1;
+        if (std::getenv("TTYD_TOUCH_DEVICE") != nullptr) {
+          std::fprintf(stderr, "[touch] sprint button: %s (port %u)\n", gPortSprintTouch ? "on" : "off", sTouchPort);
+        }
       } else if (c == kSpin) {
         // the Spin Dash as the binding: this player's, read by the game's next frame (pm64_spin_pc.c)
         portSpinDashTouchHeld(static_cast<int>(sTouchPort));
@@ -3351,6 +3614,8 @@ extern "C" void portTouchEvent(const SDL_Event* event) {
         portPartnerWheelPointer(px, py); // held: the partner wheel's choice (partner_wheel.cpp)
       } else if (f->control == kLook) {
         lookMove(l, *f, px, py);
+      } else if (f->control == kMenuDrag && l.area.picW > 0.f && l.area.picH > 0.f) {
+        portMenuDrag((px - l.area.picX) / l.area.picW, (py - l.area.picY) / l.area.picH);
       }
     } else {
       const Uint64 now = SDL_GetTicks();
@@ -3381,20 +3646,70 @@ extern "C" void portTouchEvent(const SDL_Event* event) {
   apply();
 }
 
+// Tests (portTouchTestStill): the overlay's drawn state, frame by frame, over a watch of N frames with no input.
+// sDrawnSig is what the last draw drew (1: nothing); the watch compares each frame's with its first.
+namespace {
+u64 sDrawnSig = 1;
+int sStillLeft;      // frames of the watch still to see (0: none running)
+int sStillFrames;    // its length
+int sStillChanged;   // frames that drew otherwise than its first
+unsigned sStillFirstChange;
+u64 sStillFirst;
+
+void stillStep(unsigned frame) {
+  if (sStillLeft <= 0) {
+    return;
+  }
+  if (sStillLeft == sStillFrames) {
+    sStillFirst = sDrawnSig;
+  } else if (sDrawnSig != sStillFirst) {
+    if (sStillChanged++ == 0) {
+      sStillFirstChange = frame;
+    }
+  }
+  if (--sStillLeft == 0) {
+    if (sStillChanged == 0 && sStillFirst != 1) {
+      std::fprintf(stderr, "[touch] still: %d frames, the overlay unchanged\n", sStillFrames);
+    } else {
+      std::fprintf(stderr, "[touch] NOT still: %d of %d frames drew otherwise (first at frame %u)%s\n", sStillChanged,
+                   sStillFrames, sStillFirstChange, sStillFirst == 1 ? ", the controls not drawn" : "");
+    }
+  }
+}
+} // namespace
+
 extern "C" void portTouchDraw(void) {
   unsigned& sFrame = sDrawn;
   runTouchTest(++sFrame);
+  stuckTest(sFrame);
+  sweepLostFingers();
   // the Start menu's row (portTouchEditRequest): once its menu has closed
   if (sEditAsked != 0 && ++sEditAsked > 20) {
     sEditAsked = 0;
     portTouchEditLayout();
   }
   decideTakeOver();
-  const bool visible = !sGamepadInUse || sEditing;
+  stillStep(sFrame); // (tests: the frame before's drawn state against the watch's first: portTouchTestStill)
+  sDrawnSig = 1;     // (nothing drawn this frame unless the end of this function says what was)
+  // The controls are fixed: nothing on the screen moves, hides, fades or resizes them (no
+  // avoidance code of any kind; a menu or panel under them sits where it sits). They go only for a
+  // controller of player 1's (or the keyboard), for the full settings page over the game, and in the layout
+  // editor, which is the player's own.
+  // (the full settings page open over the game: hidden while it is, every control let go; back as it closes)
+  const bool visible = (touchPlays() && !settingsPageUp()) || sEditing;
+  static bool sUnderPage;
+  if (touchPlays() && settingsPageUp() != sUnderPage) {
+    sUnderPage = !sUnderPage;
+    std::fprintf(stderr, sUnderPage ? "[touch] hidden under the settings page\n"
+                                    : "[touch] back: the settings page closed\n");
+  }
   if (!visible && sVisible) {
-    // A controller took over: let go of everything and leave port 1 to it.
+    // A controller took over (or the page opened): let go of everything and leave port 1 to it.
     portTouchReleaseAll();
     clearStatus();
+    if (sGamepadInUse) {
+      gPortSprintTouch = 0; // (the Sprint button's run ends with the controls: no button left to end it)
+    }
   }
   sVisible = visible;
   if (!sVisible || ImGui::GetCurrentContext() == nullptr) {
@@ -3425,10 +3740,17 @@ extern "C" void portTouchDraw(void) {
       menuHold = static_cast<float>(held) / static_cast<float>(kMenuHoldMs);
     }
   }
-  // the controls that come and go fade in and out (about a sixth of a second)
+  // the controls that come and go (a setting, photo mode, partners to swap) fade in and out (about a sixth of a
+  // second); one at its mark stays there. (It used to step back down from 1 whenever it was already there, then
+  // up again the next frame: every control dimmed and brightened on alternate frames, by six frames' time a
+  // frame, which a slow frame (the Settings home on a phone) made a plain flicker.)
   for (int c = 0; c < kControlCount; c++) {
     const float to = shown(c) ? 1.f : 0.f;
-    sFade[c] = to > sFade[c] ? std::fmin(sFade[c] + dt * 6.f, 1.f) : std::fmax(sFade[c] - dt * 6.f, 0.f);
+    if (to > sFade[c]) {
+      sFade[c] = std::fmin(sFade[c] + dt * 6.f, to);
+    } else if (to < sFade[c]) {
+      sFade[c] = std::fmax(sFade[c] - dt * 6.f, to);
+    }
   }
   if (std::getenv("TTYD_TOUCH_DEVICE") != nullptr) {
     // (tests: the Spin Dash button coming and going, and where)
@@ -3454,6 +3776,45 @@ extern "C" void portTouchDraw(void) {
   lit[kFast] = lit[kFast] || portSpeedActive();
   lit[kPhoto] = lit[kPhoto] || photoOn();
   lit[kSwap] = lit[kSwap] || gPortPartnerWheelOpen;
+  lit[kSprint] = lit[kSprint] || (gPortSprintTouch != 0 && sprintOn());
+  {
+    // (tests: what this frame draws, every control's place, size, opacity, fade and lit look: portTouchTestStill)
+    u64 h = 1469598103934665603ull;
+    const auto mix = [&h](float v) {
+      h = (h ^ static_cast<u64>(std::lround(v * 256.f))) * 1099511628211ull;
+    };
+    for (int c = 0; c < kControlCount; c++) {
+      const Offset& off = offsetOf(c);
+      mix(l.c[c].x), mix(l.c[c].y), mix(l.c[c].r), mix(sFade[c]), mix(off.alpha), mix(off.hidden ? 1.f : 0.f);
+      mix(lit[c] ? 1.f : 0.f);
+    }
+    mix(sStickActive ? sStickOriginX : 0.f), mix(sStickActive ? sStickOriginY : 0.f), mix(sStickX01), mix(sStickY01);
+    mix(sCX01), mix(sCY01), mix(static_cast<float>(dpadLit)), mix(sEditing ? 1.f : 0.f);
+    mix(static_cast<float>(portSettings()->touchOpacity));
+    sDrawnSig = h | 2u; // (never 1: nothing drawn)
+  }
+  // the UI kit's touch-safe area (portTouchDiscs): the circles drawn now, outside the editor
+  sDiscN = 0;
+  sDiscFrame = sFrame;
+  for (int c = 0; c < kControlCount && !sEditing; c++) {
+    const Offset& off = offsetOf(c);
+    if (off.hidden || off.alpha <= 0.f || (c != kStick && sFade[c] < 0.5f)) {
+      continue;
+    }
+    Disc d[7];
+    Layout at = l;
+    if (c == kStick && sStickActive) {
+      at.c[kStick].x = sStickOriginX;
+      at.c[kStick].y = sStickOriginY;
+    }
+    const int n = discsOf(at, c, d);
+    for (int i = 0; i < n && sDiscN < kMaxDiscs; i++) {
+      sDiscs[sDiscN][0] = d[i].x;
+      sDiscs[sDiscN][1] = d[i].y;
+      sDiscs[sDiscN][2] = d[i].r;
+      sDiscN++;
+    }
+  }
   ImDrawList* dl = ImGui::GetForegroundDrawList();
   if (sEditing) {
     // nothing pressed; the ones held lifted (a little larger) over their shadows
@@ -3529,7 +3890,7 @@ extern "C" void portTouchDraw(void) {
 // Choose player 2's controller may then pick port 0's controller for player 2. Nothing moves a controller to
 // another seat by itself: a controller pressed is player 1's (the controls hide for it)
 extern "C" int portTouchPlayerOne(void) {
-  return sTouchPort == 0 && !sGamepadInUse && !sEditing ? 1 : 0;
+  return sTouchPort == 0 && touchPlays() && !sEditing ? 1 : 0;
 }
 
 // a seat swap took the screen's player to another seat: the touches are that port's now
@@ -3545,10 +3906,32 @@ extern "C" void portTouchSetPort(int port) {
   sGamepadInUse = PADGetIndexForPort(sTouchPort) >= 0; // (a controller there already: it plays, hidden)
 }
 
+// the UI kit's touch-safe area (port/include/port/touch_overlay.h)
+extern "C" int portTouchDiscs(float* xyr, int max) {
+  if (!sVisible || sEditing || sDrawn - sDiscFrame > 2) {
+    return 0; // (not drawn lately: a controller has the controls, or the overlay isn't drawing)
+  }
+  const int n = sDiscN < max ? sDiscN : max;
+  std::memcpy(xyr, sDiscs, sizeof(float) * 3 * static_cast<size_t>(n));
+  return n;
+}
+
 // --- tests: the device flows (port/src/common/flows_pc.c's "dev touch") ---
 
 // the controls are drawn now (no controller took them over, or the layout editor is up)
-extern "C" int portTouchTestShown(void) { return !sGamepadInUse || sEditing ? 1 : 0; }
+// (as drawn: hidden under the full settings page too, so a row can say nothing covers it)
+extern "C" int portTouchTestShown(void) {
+  return (touchPlays() && !settingsPageUp()) || sEditing ? 1 : 0;
+}
+
+// a watch of the overlay over the next frames (1-600): at its end "[touch] still: N frames, the overlay
+// unchanged", or "[touch] NOT still: ..." when any frame drew a control otherwise (a place, a size, an opacity, a
+// fade, a lit look) than the first, or drew none
+extern "C" void portTouchTestStill(int frames) {
+  sStillFrames = sStillLeft = frames < 1 ? 1 : frames > 600 ? 600 : frames;
+  sStillChanged = 0;
+  sStillFirstChange = 0;
+}
 
 extern "C" int portTouchTestEditing(void) { return sEditing ? 1 : 0; }
 
@@ -3564,9 +3947,11 @@ extern "C" int portTouchTestControl(const char* name, int down) {
                 {"y", kY, 0, 0},          {"z", kZ, 0, 0},          {"l", kL, 0, 0},
                 {"r", kR, 0, 0},          {"start", kStart, 0, 0},  {"menu", kMenu, 0, 0},
                 {"swap", kSwap, 0, 0},    {"fast", kFast, 0, 0},    {"photo", kPhoto, 0, 0},
-                {"dpad", kDpad, 0, 0},    {"cstick", kCStick, 0, 0}, {"spin", kSpin, 0, 0},
+                {"dpad", kDpad, 0, 0},    {"cstick", kCStick, 0, 0}, {"spin", kSpin, 0, 0}, {"sprint", kSprint, 0, 0},
                 {"stick-left", kStick, -1, 0},
                 {"stick-right", kStick, 1, 0}, {"stick-up", kStick, 0, -1}, {"stick-down", kStick, 0, 1}};
+  // (a finger of its own per control: a team attack's test holds A and B at once, and one shared finger id
+  // lifted the first as the second came down)
   constexpr SDL_FingerID kId = 3000;
   int ww = 0;
   int wh = 0;
@@ -3582,20 +3967,38 @@ extern "C" int portTouchTestControl(const char* name, int down) {
     const Circle& c = l.c[n.control];
     const float x = c.x / static_cast<float>(ww), y = c.y / static_cast<float>(wh);
     const float mx = x + n.dx * c.r / static_cast<float>(ww), my = y + n.dy * c.r / static_cast<float>(wh);
+    const SDL_FingerID id = kId + static_cast<SDL_FingerID>(n.control);
     if (!down) {
-      pushFinger(SDL_EVENT_FINGER_UP, kId, mx, my);
+      pushFinger(SDL_EVENT_FINGER_UP, id, mx, my);
       return 1;
     }
-    pushFinger(SDL_EVENT_FINGER_DOWN, kId, x, y);
+    pushFinger(SDL_EVENT_FINGER_DOWN, id, x, y);
     if (n.dx != 0.f || n.dy != 0.f) {
-      pushFinger(SDL_EVENT_FINGER_MOTION, kId, mx, my);
+      pushFinger(SDL_EVENT_FINGER_MOTION, id, mx, my);
     }
     return 1;
   }
   return 0;
 }
 
-// a finger at window fraction x, y (a tap on a menu's row, on the picture): down 1, or up 0
+// a finger at window fraction x, y (a tap on a menu's row, on the picture): down 1, up 0, or 2 the finger down
+// moved there (a drag)
 extern "C" void portTouchTestFinger(float x, float y, int down) {
-  pushFinger(down ? SDL_EVENT_FINGER_DOWN : SDL_EVENT_FINGER_UP, 3001, x, y);
+  pushFinger(down == 2 ? SDL_EVENT_FINGER_MOTION : down ? SDL_EVENT_FINGER_DOWN : SDL_EVENT_FINGER_UP, 3001, x, y);
+}
+
+// a control drawn now covers window fraction x, y (a finger there is the control's, not the menu's under it)
+extern "C" int portTouchTestCovered(float x, float y) {
+  float d[kMaxDiscs][3];
+  int ww = 0;
+  int wh = 0;
+  SDL_GetWindowSize(window(), &ww, &wh);
+  const int n = portTouchDiscs(&d[0][0], kMaxDiscs);
+  const float px = x * static_cast<float>(ww), py = y * static_cast<float>(wh);
+  for (int i = 0; i < n; i++) {
+    if ((px - d[i][0]) * (px - d[i][0]) + (py - d[i][1]) * (py - d[i][1]) <= d[i][2] * d[i][2]) {
+      return 1;
+    }
+  }
+  return 0;
 }

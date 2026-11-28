@@ -1575,6 +1575,26 @@ GXTexObj* PORT_HOOKABLE(getWakuTexObj)(s32 id) {
     return &wakuTexObj[id];
 }
 
+#if defined(TARGET_PC) && VERSION > VERSION_DEMO_JP
+#include "port/cosmetics.h"
+/* The game's look for Paper Cut's Dear ImGui pages (port/settings/game_look.cpp): the window frame's texture
+ * (msgWindow.tpl's first: windowDispGX_Waku_col's), 0 before it is loaded */
+int portWakuTexture(PortTexInfo* out) {
+    TEXDescriptor* d;
+    if (!tpl_loaded || winTpl == NULL || out == NULL || (d = TEXGet(winTpl, 0)) == NULL || d->textureHeader == NULL) {
+        return 0;
+    }
+    out->data = d->textureHeader->data;
+    out->width = d->textureHeader->width;
+    out->height = d->textureHeader->height;
+    out->format = (int)d->textureHeader->format;
+    out->tlut = d->CLUTHeader != NULL ? d->CLUTHeader->data : NULL;
+    out->tlutFormat = d->CLUTHeader != NULL ? (int)d->CLUTHeader->format : 0;
+    out->tlutCount = d->CLUTHeader != NULL ? d->CLUTHeader->numEntries : 0;
+    return 1;
+}
+#endif
+
 #ifdef PORT_MODS
 #include "port/hooks/src_driver_windowdrv.inc"
 #endif

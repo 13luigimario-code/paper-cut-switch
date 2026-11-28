@@ -208,7 +208,10 @@ android {
                         // (in full, a pre-release's tag too: the same as the desktop builds of the release)
                         "-DTTYD_PORT_VERSION=${portVersionMatch.matches() ? portVersion : 'dev'}"
                 arguments(*depCacheArgs)
-                targets "ttyd"
+                // libmain.so, and on arm64 libadrenotools' four hook libraries beside it (a GPU driver of the
+                // player's own, port/include/port/gpu_driver.h; TtydActivity.gpuDriverHooks copies them out of the APK)
+                targets(*(["ttyd"] + (abis.every { it == "arm64-v8a" } ?
+                        ["adrenotools", "hook_impl", "main_hook", "file_redirect_hook", "gsl_alloc_hook"] : [])))
             }
         }
     }

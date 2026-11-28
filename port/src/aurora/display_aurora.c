@@ -14,6 +14,7 @@
 #include "port/display.h"
 #include "port/platform.h"
 #include "port/gfx_guard.h"
+#include "port/handheld.h"
 #include "port/flight.h"
 #include "port/picture.h"
 #include "port/settings.h"
@@ -230,17 +231,27 @@ void portDisplayWorkDone(void) {
  * held to the display's refresh (a window promoted to independent flip), and then Aurora's next frame waits for a
  * frame slot until the screen's next refresh: the game's frame came ~7 ms late after each in-between frame, a
  * 1-2 / 15 ms judder in 2 of 10 runs of Rogueport at 120 Hz on a 60 Hz desktop (none in 10 with Immediate). Looked
- * at once a second (the window can move to another display). */
+ * at once a second (the window can move to another display). A change counts once it has held for ABOVE_HOLD
+ * looks in a row: each change of present mode configures the swapchain again, which can show a black frame on
+ * Direct3D 12 (GitHub #86), and a reading that came and went each second flashed the screen each time. The first
+ * look, and vsync turned on, count at once. */
+#define ABOVE_HOLD 3
 static int aboveRefresh(void) {
     static unsigned sCount;
-    static int sAbove;
+    static int sAbove, sLooked, sHeld;
     if (sCount++ % 60 == 0) {
         SDL_Window* w = aurora_get_window();
         const SDL_DisplayID d = w != NULL ? SDL_GetDisplayForWindow(w) : 0;
         const SDL_DisplayMode* m = d != 0 ? SDL_GetCurrentDisplayMode(d) : NULL;
-        const int frames = portInterpFrames();
-        sAbove = m != NULL && m->refresh_rate > 0.f && !portSettings()->vsync && frames > 1 &&
-                 (float)(frames * portFieldRate()) > m->refresh_rate + 1.f;
+        const int above = m != NULL && m->refresh_rate > 0.f && !portSettings()->vsync && portInterpActive() &&
+                          (float)portInterpRate() > m->refresh_rate + 1.f;
+        if (above == sAbove) {
+            sHeld = 0;
+        } else if (!sLooked || portSettings()->vsync || ++sHeld >= ABOVE_HOLD) {
+            sAbove = above;
+            sHeld = 0;
+        }
+        sLooked = 1;
     }
     return sAbove;
 }
@@ -262,6 +273,24 @@ void portDisplayFrame(void) {
         sSuperSet = *sSuper;
         aurora_set_supersample(sSuperSet + 1);
     }
+    {
+        /* anti-aliasing (the msaa field): changed while playing, the scene's targets made again at once
+         * (Aurora's 0094; it does nothing when the count is already that). Not over $TTYD_MSAA or a
+         * handheld's start, which set the count whatever the setting (main_aurora.c, handheld_aurora.c);
+         * Safe graphics holds the field off for the run (safe_graphics.cpp) */
+        static int sMsaaSet = -1;
+        const int want = portSettings()->msaa != 0;
+        if (sMsaaSet < 0) {
+            sMsaaSet = want; /* (the first frame: the start's count is in place) */
+        } else if (want != sMsaaSet) {
+            sMsaaSet = want;
+            if (getenv("TTYD_MSAA") == NULL && !portHandheld()) {
+                aurora_set_msaa(want ? 4 : 1);
+                printf("[display] anti-aliasing %s\n", want ? "4x" : "off");
+                fflush(stdout);
+            }
+        }
+    }
     if (*sPost != sPostSet) {
         sPostSet = *sPost;
         aurora_set_post_filter(portPictureResampleFilter(sPostSet));
@@ -270,8 +299,10 @@ void portDisplayFrame(void) {
     {
         const int vrr = *sVrr != 0 ? 1 : aboveRefresh() ? 2 : 0;
         if (vrr != sVrrSet) {
+            if ((vrr != 0) != (sVrrSet > 0)) {
+                aurora_set_vrr(vrr != 0); /* (the setting and the frame rate's are the same present mode) */
+            }
             sVrrSet = vrr;
-            aurora_set_vrr(sVrrSet != 0);
             if (sVrrSet == 2) {
                 printf("[display] frame rate above the display's refresh with vsync off: each frame presented as it "
                        "comes\n");

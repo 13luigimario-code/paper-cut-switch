@@ -11,6 +11,7 @@
 //    press each button when asked; the mapping is added at once and saved to
 //    <user>/gamecontrollerdb.txt for next time.
 #include "port/file_pc.h"
+#include "../settings_ui.h"
 #include "port/settings.h"
 #include "port/pause_forms.h"
 #include "port/player_menu.h"
@@ -413,7 +414,7 @@ void setupSection(int) {
     if (ImGui::Button(portTrLabel("Skip"))) {
       skip = true;
     }
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Cancel"));
     if (ImGui::Button(portTrLabel("Cancel"))) {
       wizardCancel();
       return;
@@ -433,7 +434,7 @@ void setupSection(int) {
     const char* n = SDL_GetJoystickNameForID(ids[i]);
     ImGui::AlignTextToFramePadding();
     ImGui::Text("%s", n != nullptr ? n : "A controller");
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Set it up"));
     if (ImGui::Button(portTrLabel("Set it up"))) {
       wizardBegin(ids[i]);
     }

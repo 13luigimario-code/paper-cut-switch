@@ -7,6 +7,7 @@
 // none yet.
 #include "port/companion.h"
 #include "port/companion_menu.h"
+#include "port/large_text.h"
 #include "port/offscreen.h"
 #include "port/settings.h"
 #include "port/tr.h"
@@ -632,6 +633,29 @@ void mapPanel(const PortCompanionSnapshot& s) {
   }
 }
 
+// watching an online room (port/include/port/spectate.h): whom to watch, a tap each
+void watchPanel(const PortCompanionSnapshot& s) {
+  cardBegin();
+  heading(T("Watching"));
+  const float w = innerWidth();
+  for (int i = 0; i < s.watchCount && i < 5; i++) {
+    const bool on = i == s.watchPick;
+    ImGui::PushID(i);
+    if (on) {
+      ImGui::PushStyleColor(ImGuiCol_Button, kGold);
+    }
+    if (ImGui::Button(noteText(s.watchNames[i]), ImVec2(w, px(40)))) {
+      portCompanionTap(PORT_COMPANION_TAP_WATCH, i, 0);
+    }
+    if (on) {
+      ImGui::PopStyleColor();
+    }
+    ImGui::PopID();
+  }
+  ImGui::TextDisabled("%s", T("Tap a player to follow them, or the free camera."));
+  cardEnd();
+}
+
 void battlePanel(const PortCompanionSnapshot& s) {
   if (s.scene != 2) {
     cardBegin();
@@ -743,8 +767,10 @@ void drawMenu() {
   const ImVec2 size = ImGui::GetIO().DisplaySize;
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
   dl->AddRectFilledMultiColor(ImVec2(0, 0), size, kNight, kNight, kNight2, kNight2);
-  // the picture, 4:3, as wide as it fits above the buttons
-  const float barH = std::min(px(96), size.y * 0.3f);
+  // the picture, 4:3, as wide as it fits above the buttons (the whole window when they are hidden: the Lab
+  // second_screen_controls, the menu taking the controller and touch itself)
+  const bool buttons = portCompanionButtonsShown() != 0;
+  const float barH = buttons ? std::min(px(96), size.y * 0.3f) : 0.f;
   float w = size.x, h = w * 0.75f;
   if (h > size.y - barH) {
     h = size.y - barH;
@@ -754,8 +780,35 @@ void drawMenu() {
   const ImVec2 p1(p0.x + w, p0.y + h);
   dl->AddImage(reinterpret_cast<ImTextureID>(sMenuTex), p0, p1);
   const ImVec2 m = ImGui::GetIO().MousePos;
-  if (ImGui::IsMouseClicked(0) && m.x >= p0.x && m.x < p1.x && m.y >= p0.y && m.y < p1.y) {
+  const bool inside = m.x >= p0.x && m.x < p1.x && m.y >= p0.y && m.y < p1.y;
+  if (portCompanionTouchMode()) {
+    // the mouse as a finger: pressed, dragged, let go (a tap, or a drag through the list)
+    static bool sDown;
+    static ImVec2 sLast;
+    if (ImGui::IsMouseClicked(0) && inside) {
+      sDown = true;
+      sLast = m;
+      portCompanionMenuTouch(PORT_COMPANION_TOUCH_DOWN, (m.x - p0.x) / w, (m.y - p0.y) / h);
+    } else if (sDown && ImGui::IsMouseReleased(0)) {
+      sDown = false;
+      portCompanionMenuTouch(PORT_COMPANION_TOUCH_UP, (m.x - p0.x) / w, (m.y - p0.y) / h);
+    } else if (sDown && (m.x != sLast.x || m.y != sLast.y)) {
+      sLast = m;
+      portCompanionMenuTouch(PORT_COMPANION_TOUCH_MOVE, (m.x - p0.x) / w, (m.y - p0.y) / h);
+    }
+    // a right click backs out and the wheel steps, as the mouse does in the game's own menus
+    if (ImGui::IsMouseClicked(1) && inside) {
+      portCompanionMenuButton(PORT_COMPANION_BUTTON_B);
+    }
+    const float wheel = ImGui::GetIO().MouseWheel;
+    if (wheel != 0.f && inside) {
+      portCompanionMenuButton(wheel > 0.f ? PORT_COMPANION_BUTTON_UP : PORT_COMPANION_BUTTON_DOWN);
+    }
+  } else if (ImGui::IsMouseClicked(0) && inside) {
     portCompanionMenuTap((m.x - p0.x) / w, (m.y - p0.y) / h);
+  }
+  if (!buttons) {
+    return;
   }
   // under it: L and the arrows on the left, B and A on the right, R between
   const float r = std::min(barH * 0.3f, size.x / 30.f);
@@ -834,6 +887,9 @@ void drawUi() {
       if (ImGui::BeginTabItem(portTrLabel(kTabs[t]), nullptr, select == t ? ImGuiTabItemFlags_SetSelected : 0)) {
         noteText(portTr(kTabs[t]));
         ImGui::BeginChild("page", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+        if (s.watchCount > 0 && t != 2) {
+          watchPanel(s); // (a watcher's: first on the Party and Map tabs)
+        }
         if (t == 0) {
           partyPanel(s);
         } else if (t == 1) {
@@ -858,6 +914,9 @@ void drawWindow() {
   }
   float scale = SDL_GetWindowDisplayScale(sWindow);
   scale = scale > 0.f ? scale : 1.f;
+  // Large text (Accessibility, 1 to 2: port/include/port/large_text.h): the whole page grows with it, letters,
+  // rows, cards and padding together (the fonts are loaded at twice their size, so they stay sharp to 2)
+  scale *= std::clamp(portLargeTextScale(), 1.f, 2.f);
   if (scale != sStyleScale) {
     sStyleScale = scale;
     ImGui::GetStyle() = ImGuiStyle();
@@ -900,12 +959,33 @@ int dualScreen() {
 const bool sAdded = [] {
   portCompanionSetting(); // declared at start, so the launcher's Settings tab has it
   static const char* const kChoices[] = {"Off", "On"};
-  portSettingsAddChoice("Display", "Second screen",
-                        "On a device with a second screen of its own (a dual-screen handheld): the Start menu "
-                        "there, live while you play.",
-                        0, "second_screen", kChoices, 2,
-                        "companion dual screen display thor second start menu party items badges");
-  portSettingsSetShown("second_screen", dualScreen);
+  (void)kChoices;
+  // the Lab second_screen_controls: the menu takes the controller and touch itself, its buttons hidden unless
+  // asked for (portCompanionButtonsShown)
+  portCompanionButtonsShown(); // declared at start
+  // Second screen and its buttons, one choice (settings merge 8): Off, Menu (the buttons hidden: the default),
+  // Menu with buttons. The keys stay as saved: second_screen 0/1, second_screen_buttons 0 hidden / 1 shown
+  static const char* const kScreen[] = {"Off", "Menu", "Menu with buttons"};
+  portSettingsAddChoiceOf("Display", "Second screen",
+                          "On a device with a second screen of its own (a dual-screen handheld): the Start menu "
+                          "there, live while you play. With buttons: the on-screen buttons under it; without, the "
+                          "menu fills the screen and takes the controller (Start) or touch.",
+                          0, "second_screen_menu",
+                          [] {
+                            const int* on = portSettingsFind("second_screen");
+                            const int* buttons = portSettingsFind("second_screen_buttons");
+                            return on == nullptr || *on == 0 ? 0 : buttons != nullptr && *buttons != 0 ? 2 : 1;
+                          },
+                          [](int v) {
+                            if (int* on = portSettingsFind("second_screen")) {
+                              *on = v > 0 ? 1 : 0;
+                            }
+                            if (int* buttons = portSettingsFind("second_screen_buttons"); buttons != nullptr && v > 0) {
+                              *buttons = v == 2 ? 1 : 0;
+                            }
+                          },
+                          kScreen, 3, "companion dual screen display thor second start menu buttons touch controller");
+  portSettingsSetShown("second_screen_menu", dualScreen);
   return true;
 }();
 #endif

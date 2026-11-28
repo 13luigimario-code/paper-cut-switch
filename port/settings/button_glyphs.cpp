@@ -240,7 +240,8 @@ std::vector<uint8_t> drawButtonGlyph(const GlyphSpec& g, int w, int h) {
     }
     cv.fill(hex(0x46454F), [&](float x, float y) { return roundBox(x, y, cx, cy, hw, hh, r); });
     cv.fill(shade(hex(0xF4F2EC), dim), [&](float x, float y) { return roundBox(x, y, cx, cy, hw - m * 0.04f, hh - m * 0.04f, r * 0.8f); });
-    text(cv, label.c_str(), cx, cy, g.textScale > 0.f ? m * g.textScale : label.size() <= 1 ? m * 0.4f : m * 0.3f, ink);
+    text(cv, label.c_str(), cx, cy, g.textScale > 0.f ? m * g.textScale : label.size() <= 1 ? m * 0.46f : label.size() == 2 ? m * 0.4f : m * 0.34f,
+         ink); // (its letters as big as the cap holds: "SPC" and "ENT" are read at a help line's size)
     return cv.rgba8();
   }
 
@@ -376,7 +377,9 @@ std::vector<uint8_t> drawButtonGlyph(const GlyphSpec& g, int w, int h) {
                         std::fabs(roundBox(x, y, cx + s * 0.35f, cy + s * 0.3f, s * 0.75f, s * 0.6f, t)) - t);
       });
     } else {
-      menuLines(cv, cx, cy, hh * 0.55f, m * 0.022f, c);
+      // (lines as thick as the pill is tall allows: at m * 0.022 they were under a pixel where the game's text
+      // draws its Start picture, a capital's height, and the pill showed blank)
+      menuLines(cv, cx, cy, hh * 0.55f, hh * 0.12f, c);
     }
   } else if (g.face == GlyphFace::Other) {
     text(cv, g.label != nullptr ? g.label : "?", cx, cy, hh * 0.9f, c);

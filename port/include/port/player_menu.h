@@ -3,8 +3,9 @@
  *
  * The bars: a row of four along the picture's bottom edge, 1P to 4P, each a quarter of the width (inside
  * the safe area, at every aspect ratio and window size), in seat order; a player's in their colour with
- * their number, face and character, a free seat's a quiet one saying how to join ("Open" online), so the
- * row never shifts as players come and go. Up in a calm field whenever more than one plays (or online
+ * their number, face and character, a free (unused) seat's nearly nothing, a faint "{PADSTART} to join" ("Open"
+ * online, an empty seat of the room), so the row never shifts as players come and go; a join fades that bar
+ * in and a leave back out (the kit's open timing, port/ui_kit.h), and the row fades in and out as a whole. Up in a calm field whenever more than one plays (or online
  * co-op, or a controller is there to join). A player's card rises from their bar; their notes (joined,
  * "1P has the menu", "Paused by", a controller away) are said in it. While player 1's Start menu is up on
  * this screen the row goes to the top edge, and only for a note (its help box is along the bottom).
@@ -15,7 +16,8 @@
  * pause is everyone's). Players 2-4's Start opens a small menu of their own instead, a panel at
  * their side of the picture; nothing pauses, the others play on, and their character stands still
  * while it is open (their controller's input is the menu's, the game gets nothing pressed; a tap on their bar too):
- *   Character        a strip of the partners: left and right pick one at once (not in Brothers mode: Luigi)
+ *   Character        a strip of the partners, each with its Paper Mario 64 partners and Pixls after it (a ROM or
+ *                    Super Paper Mario linked): left and right pick one at once (not in Brothers mode: Luigi)
  *   Who's who        ask for another seat (a request online; on one computer at the calm moment),
  *                    and answer another player's request
  *   Emotes           a wheel of the game's bubbles over their character ("!", "?", "...", dizzy, grumpy,
@@ -23,6 +25,7 @@
  *   Your controls    their controller's buttons (online, on a touch screen: the touch layout)
  *   Your screen      online: options of their own picture only (widescreen, HUD and text size,
  *                    less flashing or shaking, captions)
+ *   Multiplayer...   online: the Start menu's Multiplayer page (and Settings), nothing else of it
  *   Leave session    online: leave the room (A twice)
  * No items: the bag is player 1's. It never opens player 1's menu, never pauses or takes another
  * player's input, and closes by itself on a room change, a scene (a moment without Mario's
@@ -55,11 +58,25 @@ void portPlayerMenuJoined(int player);
    that player's place as this one does (open, page, cursors, the quick wheel, a swap asked, emotes) */
 #define PORT_PLAYER_MENU_CARD 8
 void portPlayerMenuCard(unsigned char* out);
+/* A co-op guest's card's Multiplayer... (its game is player 2-4's, so its Start is the card): win_main.c opens the
+   Start menu on the Multiplayer page for it (Peek: asked in the last second; Poll: taken, once), and win_root.c
+   gives that menu only the Multiplayer and Settings tabs (TabsOnly: a guest's game not playing Mario), so a guest
+   still has the room's code and link, Leave, See-through players and Copy diagnostics; nothing of the bag */
+int portPlayerMenuGuestStartPeek(void);
+int portPlayerMenuGuestStartPoll(void);
+int portPlayerMenuGuestTabsOnly(void);
+/* win_main.c: a watcher's Start (trg: the menu's buttons pressed this frame) opens its Start menu on the
+   Multiplayer page, Multiplayer and Settings only (said in the log); 0 not a watcher's Start */
+int portPlayerMenuWatcherStart(unsigned trg);
 /* that controller port's (0-3) menu is open; any open (or a quick emote wheel up) */
 int portPlayerMenuOpen(int port);
 int portPlayerMenuAny(void);
 /* anything in the cards' row at the bottom (any game's card, a join note, "1P has the menu") */
 int portPlayerMenuBottomUp(void);
+/* how far up from the picture's bottom edge (2D units, of 480) the tallest card in sight reaches, 0 none */
+float portPlayerMenuCardsReach(void);
+/* a player's card was drawn over this 2D rect (y0 < y1, y up) this frame or the last: a name tag there hides */
+int portPlayerMenuCardCovers(float x0, float y0, float x1, float y1);
 /* the players' bars are up this frame (a row of four, 1P to 4P, along the bottom: a seat each, a free one
    saying how to join; at the top edge while player 1's Start menu is up, for a note only) */
 int portPlayerMenuBarsUp(void);
@@ -70,12 +87,22 @@ int portPlayerMenuStartMenuUp(void);
 /* second_player_pc.c for it: player 1..3's (controller port) character: a partner (1-7,
    PARTY_MEMBER_GOOMBELLA...), another follower (its member id), -1 Luigi (Brothers mode), 0 none */
 int portCoopCharacterOf(int port);
-/* and the Paper Mario 64 partner (port/pm64.h, 1-8) that character is drawn as, 0 none */
+/* and the Paper Mario 64 partner (port/pm64.h, 1-8) that character is drawn as, 0 none; the Super Paper Mario Pixl
+   (port/spm.h, 1-13), 0 none; either as one look (port/spm.h's: 1-8 PM64, PORT_LOOK_PIXL + i a Pixl, 0 its own: what
+   a co-op host sends its guests) */
 int portCoopPm64Of(int port);
-/* a Character strip entry: a partner (1-7), or a Paper Mario 64 partner p (1-8, port/pm64.h: a copy of its TTYD
-   counterpart, drawn as p) */
+int portCoopPixlOf(int port);
+int portCoopLookOf(int port);
+/* a Character strip entry: a partner (1-7), a Paper Mario 64 partner p (1-8, port/pm64.h: a copy of its TTYD
+   counterpart, drawn as p), or a Pixl i (1-13, port/spm.h: on its partner, drawn as i). The Partner wheel's ids
+   (PM64_WHEEL_BASE + p, PORT_PIXL_WHEEL_BASE + i) */
 #define PORT_STRIP_PM64(p) (8 + (p))
-#define PORT_STRIP_PM64_OF(id) ((id) > 8 ? (id) - 8 : 0)
+#define PORT_STRIP_PM64_OF(id) ((id) > 8 && (id) <= 16 ? (id) - 8 : 0)
+#define PORT_STRIP_PIXL(i) (17 + (i))
+#define PORT_STRIP_PIXL_OF(id) ((id) > 17 && (id) <= 17 + 13 ? (id) - 17 : 0)
+/* a player's one-frame mark in their controller's analogA (player_menu_pc.c: an emote, a pick): 0xD0 and up (the
+   second screen's taps are 0xC0 to 0xCF, on controller 1) */
+#define PORT_PLAYER_MENU_MARK(a) (((unsigned)(a) & 0xFFu) >= 0xD0u)
 /* the Character strip: entry id for the player of port (1-3): not offered, free (a partner Mario has, or a
    Paper Mario 64 partner that has joined with it, even while another player has it), free to borrow (lent:
    none Mario has is free), another player's, or this player's own */

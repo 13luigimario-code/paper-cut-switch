@@ -33,8 +33,14 @@ extern "C" {
 void portMemGuardStart(const char* userPath);
 /* in a Dear ImGui frame (the settings page's overlays, the launcher's loop) */
 void portMemGuardFrame(void);
+/* ending on purpose (port/include/port/quit.h): its record's clean exit written now, not at atexit */
+void portMemGuardQuit(void);
 /* the last run's record says the system closed it while on screen (the Safe graphics offer, safe_graphics.h) */
 int portMemGuardClosedOnScreen(void);
+/* This device is short of memory for a memory-hungry extra (the stylish turn replay, turn_replay.h): under
+ * 4 GB (the guard's lowest tier, SDL_GetSystemRAM or $TTYD_MEM_GUARD_RAM, any device), or the guard has
+ * stepped this run down (a memory warning, little room left, or video memory ran out). Sticky for the run. */
+int portMemGuardLow(void);
 
 #ifdef __cplusplus
 }

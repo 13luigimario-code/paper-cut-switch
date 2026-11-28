@@ -29,12 +29,15 @@
 #include <SDL3/SDL_timer.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "port/aurora_pc.h"
 #include "port/platform.h"
 #include "port/practice.h"
+#include "port/remake_tiers.h"
 #include "port/replay.h"
 #include "port/scene_skip.h"
 #include "port/settings.h"
 #include "port/speed.h"
+#include "port/thermal.h"
 #include "port/toggles.h"
 #include "driver/dispdrv.h"
 #include <stdint.h>
@@ -46,6 +49,7 @@ extern DispEntry* pDispWork;
 
 static int sSaving;
 static int sUndrawn;      /* this game frame isn't drawn */
+static int sGridUndrawn;  /* (for a frame rate not a multiple of the game's: portInterpOffGrid) */
 static int sSinceDrawn = 1, sDrawFrames = 1;
 static unsigned sFrame;
 
@@ -66,16 +70,22 @@ static int onBattery(void) {
 static void update(void) {
     static Uint64 sNext;
     const Uint64 now = SDL_GetTicks();
+    /* a hot phone (port/thermal.h): its step 2 is the saver's; any change applies the display settings again */
+    const int hotChanged = portThermalPoll();
     int saving;
-    if (now < sNext) {
+    if (now < sNext && !hotChanged) {
         return;
     }
-    sNext = now + CHECK_MS;
-    saving = *mode() == 2 || (*mode() == 1 && onBattery());
-    if (saving != sSaving) {
+    if (now >= sNext) {
+        sNext = now + CHECK_MS;
+    }
+    saving = *mode() == 2 || (*mode() == 1 && onBattery()) || portThermalStep() >= PORT_THERMAL_STEP_SAVER;
+    if (saving != sSaving || hotChanged) {
+        if (saving != sSaving) {
+            printf("[battery] saver %s\n", saving ? "on" : "off");
+            fflush(stdout);
+        }
         sSaving = saving;
-        printf("[battery] saver %s\n", saving ? "on" : "off");
-        fflush(stdout);
         portSettingsApply();
     }
 }
@@ -126,7 +136,7 @@ static int newDrawPass(void) {
 }
 
 int portBatterySkipDraw(void) {
-    static int sFast = -1;
+    static int sFast = -1, sGridTest = -1;
     int skip;
     const int newPass = newDrawPass(); /* (every frame: the set kept for the next) */
     if (sFast < 0) {
@@ -145,6 +155,16 @@ int portBatterySkipDraw(void) {
     if (!skip && portPacingFastBehind(sSinceDrawn)) {
         skip = 1; /* fast-forward held back by the screen: the game frames keep the clock's pace (vi_aurora.c) */
     }
+    if (sGridTest < 0) {
+        const char* v = getenv("TTYD_TEST_GRID_UNDRAWN"); /* (tests: on in $TTYD_FAST's lockstep too) */
+        sGridTest = v != NULL && v[0] == '1';
+    }
+    if (!skip && portInterpOffGrid() && (!portLockstep() || sGridTest) && !portReplayActive() &&
+        !portSpeedActive() && !portFrameAdvanceHeld()) {
+        skip = 3; /* a frame rate not a multiple of the game's: this frame starts between two of the display's
+                     frames, and the in-between frames around it are shown in its place (interp_aurora.c, #117); never
+                     where every frame is drawn alike ($TTYD_FAST runs, online, replays: their runs match 60 Hz's) */
+    }
     if (skip && newPass) {
         skip = 0; /* a pass made once (newDrawPass) */
         if (portSceneSkipUndrawn()) {
@@ -159,6 +179,10 @@ int portBatterySkipDraw(void) {
         portPacingCaughtUp();
         skip = 1;
     }
+    sGridUndrawn = skip == 3;
+    if (skip == 3) {
+        skip = 1;
+    }
     if (skip) {
         sSinceDrawn++;
     } else {
@@ -170,7 +194,11 @@ int portBatterySkipDraw(void) {
 }
 
 int portBatteryUndrawn(void) {
-    return sUndrawn;
+    return sUndrawn && !portInterpInBetween(); /* (the in-between frames shown for an undrawn one are drawn) */
+}
+
+int portBatteryGridUndrawn(void) {
+    return sUndrawn && sGridUndrawn;
 }
 
 int portDrawFrames(void) {
@@ -178,7 +206,8 @@ int portDrawFrames(void) {
 }
 
 const char* portBatteryFramerate(const char* framerate) {
-    return sSaving ? "60" : framerate;
+    /* (and a hot phone: each in-between frame is a whole frame's work) */
+    return sSaving || portThermalStep() >= PORT_THERMAL_STEP_LIGHTER ? "60" : framerate;
 }
 
 int portBatteryResolution(int resolution) {

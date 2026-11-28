@@ -219,10 +219,8 @@ static int offForRun(const char* key, int safe) {
     if (v == NULL || *v == safe) {
         return 0;
     }
-    if (!portSettingsExtraHeld(key)) { /* (held already, the memory guard's: the player's value kept) */
-        portSettingsExtraSaveAs(key, 1, *v);
-    }
-    *v = safe;
+    /* (held already, the memory guard's: the player's value kept; changed by the player after: theirs, saved) */
+    portSettingsExtraHoldRun(key, safe);
     return 1;
 }
 
@@ -247,6 +245,10 @@ static void stepDown(float intervalMs) {
         }
         if (offForRun("bloom", 0)) {
             NOTE("bloom");
+        }
+        /* Remaster's full-screen loops (remaster.cpp): the colours and shadows cost next to nothing, kept */
+        if (offForRun("remaster_ssao", 0) | offForRun("remaster_dof", 0) | offForRun("remaster_rim", 0)) {
+            NOTE("ambient occlusion, depth of field and rim light");
         }
         if (offForRun("post_filter", 0)) {
             NOTE("post filter");

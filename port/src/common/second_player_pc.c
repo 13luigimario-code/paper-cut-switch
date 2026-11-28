@@ -51,8 +51,11 @@
 #include "party/party_move.h"
 #include "version.h"
 #include "party/party_yoshi.h"
+#include "port/ui_kit.h"
+#include "port/coop_mobj_hit.h"
 #include "port/gameplus.h"
 #include "port/text_fit.h"
+#include "port/text_scale.h"
 #include "port/settings.h"
 #include "port/tips.h"
 #include "system.h"
@@ -63,6 +66,7 @@
 #include "port/tr.h"
 #include "port/statesync.h"
 #include "port/online_status.h"
+#include "port/online_end.h"
 #include "port/replay.h"
 #include "port/platform.h"
 #include "port/view.h"
@@ -76,7 +80,12 @@
 #include "port/dungeon_master.h"
 #include "port/player_menu.h"
 #include "port/pm64.h"
+#include "port/spm.h" /* the Pixls as a co-op player's look (portSpmPixlSlotLook) */
 #include "port/coop_camera.h"
+#include "port/split_screen.h"
+#include "port/hud.h"
+#include "port/luigi.h"
+#include "port/spectate.h"
 #include <dolphin/pad.h>
 #include <math.h>
 #include <stdio.h>
@@ -203,7 +212,16 @@ static int rawPad(int player) {
         return 0;
     }
     if (player == 1) {
-        return 1;
+        /* controller 2 is there only when a test asks for it: $TTYD_P2_PRESS or an input script's "pad 2"
+           (portInputHasAny), or $TTYD_PAD2=1 (one plugged in that presses nothing). It used to count as there
+           in every headless run: with co-op on it was seated ("Player 2 joined"), so the partner's battle menu
+           and messages waited on a controller nobody held */
+        static int sAsked = -1;
+        if (sAsked < 0) {
+            const char* v = getenv("TTYD_PAD2");
+            sAsked = v != NULL && atoi(v) != 0;
+        }
+        return sAsked || portInputHasAny(1);
     }
     /* (controllers 3 and 4: a test's scripted ones, $TTYD_P3_PRESS / $TTYD_P4_PRESS or an input script's
        "pad 3" / "pad 4" from its first press: input_pc.c's portInputVirtualAt) */
@@ -242,11 +260,26 @@ static int padHere(int player);
 static int sCompanion[2]; /* players 3 and 4's companions (the field's, below) */
 static int sOwnFollower;
 static int sLent2; /* player 2's lent partner while Mario has none (a follower form, 0 none chosen) */
-/* each helper's (HELPERS: 0 player 2's lent partner, 1 player 3's companion, 2 player 4's) Paper Mario 64 pick
- * on the Character strip (port/pm64.h): a PM64 partner drawn on its host's companion (a copy: it takes nobody's
- * partner, and two of the same may be out), -1 the TTYD partner's own look picked, 0 the party's look. From the
- * players' input alone, as the companions are (the same in every game online); portPm64SlotLook draws it. */
-static int sPm64Look[3];
+/* each helper's (HELPERS: 0 player 2's lent partner, 1 player 3's companion, 2 player 4's) look picked on the
+ * Character strip, a look as port/spm.h's (portPartnerLooks): a Paper Mario 64 partner (1-8, port/pm64.h) or a Super
+ * Paper Mario Pixl (PORT_LOOK_PIXL + i, port/spm.h) drawn on its host's companion (a copy: it takes nobody's partner,
+ * and two of the same may be out), -1 the TTYD partner's own look picked, 0 the party's look. From the players'
+ * input alone, as the companions are (the same in every game online); portPm64SlotLook and portSpmPixlSlotLook
+ * draw it. */
+static int sLook[3];
+
+/* a look's (sLook's) partner: a Paper Mario 64 partner's host, a Pixl's; 0 none */
+static int lookHost(int look) {
+    if (look > PORT_LOOK_PIXL) {
+        return portSpmPixlHost(look - PORT_LOOK_PIXL);
+    }
+    return look > 0 && look < PM64_PARTNER_COUNT ? portPm64PartnerHost(look) : 0;
+}
+
+/* a look on the strip can be picked now: the Paper Mario 64 partners or the Pixl party on */
+static int looksActive(void) {
+    return portPm64PartnersActive() || portSpmPixlPartyOn();
+}
 /* a shared battle of "sync what matters" (port/statesync.h): its players 3 and 4's companions,
  * the same in every game (A's choice: the partner each had out in their own game, if A's party
  * has it, else another), in place of this game's field's */
@@ -284,7 +317,7 @@ static int partnerOwner(const BattleUnit* unit) {
             const PartyEntry* follower = partyGetPtr(marioGetExtraPartyId());
             form = follower != NULL ? follower->currentMemberId : 0;
         }
-        if (sPm64Look[k + 1] > 0 && !(sBattleSet && portStateSyncSharedBattle())) {
+        if (sLook[k + 1] > 0 && !(sBattleSet && portStateSyncSharedBattle())) {
             /* (not in a shared battle: a look picked on one computer only would split who plays the partner) */
             continue; /* (a Paper Mario 64 partner's copy: the turns stay the party's partner's) */
         }
@@ -565,6 +598,15 @@ static int helperKept(int h) {
     return !(h == 0 && portBrothersOn()) && seatKept(h + 1);
 }
 
+/* the host online: helper h's seat is a linked guest's, its controller fresh or not. A guest's controller late a
+   while (COOP_PAD_STALE_MS: a loaded machine, a slow link) is not its player gone: only the link's end frees the
+   seat. Before, the lapse counted as "not played now": helperSync dropped its taken state, the host's game walked it
+   back to Mario as a follower, the guest's game took that word at the next epoch (seatFree 0: snapped to the host's
+   place each frame), and "following, stuck" put it at Mario's side (csR5 mp_online_colours_4p: Flurrie) */
+static int helperOnline(int h) {
+    return !(h == 0 && portBrothersOn()) && portStateSyncCoopSeatTaken(h + 2);
+}
+
 int portCoopPlayers(void) {
     int n = 1, p;
     for (p = 1; p < 4; p++) {
@@ -625,7 +667,7 @@ static void helperSync(int h) {
     Helper* help = &sHelp[h];
     PartyEntry* party = helperParty(h);
     const int member = party != NULL ? party->currentMemberId : 0;
-    const int seated = helperHere(h);
+    const int seated = helperHere(h) || helperOnline(h); /* (a guest's late controller: still theirs) */
     if ((const void*)party == help->entry && member == help->member && seated == help->seated) {
         return;
     }
@@ -819,9 +861,10 @@ static void interact(int h, PartyEntry* party) {
         return;
     }
     if (mobj != NULL) {
-        printf("[coop] player %d's character hits '%s'\n", h + 2, mobj->name);
-        fflush(stdout);
-        mobjRunEvent(mobj, (EvtWord*)mobj->event);
+        /* (as Mario's own A or hammer would: the object's own sequence, its checks with it; port/coop_mobj_hit.h) */
+        char who[40];
+        snprintf(who, sizeof(who), "player %d's character", h + 2);
+        portCoopMobjHit(mobj, PORT_COOP_HIT_ANY, who);
     }
 }
 
@@ -855,10 +898,11 @@ int portCoopGuestHit(int h, const char* name, float x, float y, float z) {
         mobj->position.y - y <= -20.0f || hypotf(mobj->position.x - x, mobj->position.z - z) > REACH + 20.0f) {
         return 0;
     }
-    printf("[coop] player %d's character hits '%s' (its own game's B)\n", h + 2, mobj->name);
-    fflush(stdout);
-    mobjRunEvent(mobj, (EvtWord*)mobj->event);
-    return 1;
+    {
+        char who[64];
+        snprintf(who, sizeof(who), "player %d's character (its own game's B)", h + 2);
+        return portCoopMobjHit(mobj, PORT_COOP_HIT_ANY, who);
+    }
 }
 
 /* The partner's player's field ability's text (Goombella's Tattle, X from player 2): that player reads it
@@ -941,7 +985,7 @@ static int partnerInUse(int member, int exceptHelper) {
     for (h = 0; h < HELPERS; h++) {
         const PartyEntry* party = helperParty(h);
         int id;
-        if (h == exceptHelper || party == NULL || sPm64Look[h] > 0) {
+        if (h == exceptHelper || party == NULL || sLook[h] > 0) {
             continue; /* (a Paper Mario 64 partner's copy takes nobody's) */
         }
         id = party->currentMemberId;
@@ -965,9 +1009,9 @@ static int companionTaken(int member, int h) {
     if (partnerInUse(member, h)) {
         return 1;
     }
-    return (h != 0 && lendsToPlayer2() && sLent2 == form && sPm64Look[0] <= 0) ||
-           (h != 1 && seatKept(2) && sCompanion[0] == form && sPm64Look[1] <= 0) ||
-           (h != 2 && seatKept(3) && sCompanion[1] == form && sPm64Look[2] <= 0);
+    return (h != 0 && lendsToPlayer2() && sLent2 == form && sLook[0] <= 0) ||
+           (h != 1 && seatKept(2) && sCompanion[0] == form && sLook[1] <= 0) ||
+           (h != 2 && seatKept(3) && sCompanion[1] == form && sLook[2] <= 0);
 }
 
 /* a partner Mario has is free for this helper: then no lent one */
@@ -989,8 +1033,8 @@ static int companionOk(int h, int form) {
         return 0;
     }
     member = PARTNER_OF(form);
-    if (sPm64Look[h] > 0 && portPm64PartnerHost(sPm64Look[h]) == member) {
-        /* a Paper Mario 64 partner's copy: anyone's, met with its host or (before) lent by the lent rules */
+    if (sLook[h] > 0 && lookHost(sLook[h]) == member) {
+        /* a Paper Mario 64 partner's or a Pixl's copy: anyone's, met with its host or (before) lent by the lent rules */
         return partyChkJoin((PartyId)member) || !joinedFree(h);
     }
     return !companionTaken(member, h) && (partyChkJoin((PartyId)member) || !joinedFree(h));
@@ -1295,8 +1339,8 @@ static int tintedHelper(int h, PartyEntry* party) {
     }
     for (o = 0; o < HELPERS; o++) {
         if (o != h && partnerOfEntry(helperParty(o)) == member) {
-            if ((sPm64Look[h] > 0) != (sPm64Look[o] > 0)) {
-                return sPm64Look[h] > 0; /* (the one drawn as a Paper Mario 64 partner is the copy) */
+            if ((sLook[h] > 0) != (sLook[o] > 0)) {
+                return sLook[h] > 0; /* (the one drawn as a Paper Mario 64 partner or a Pixl is the copy) */
             }
             return o < h; /* (the later one of the two is the copy) */
         }
@@ -1451,7 +1495,7 @@ static void pickCompanion(int h, int form) {
  * not the story's follower) */
 static void nextCompanionPressed(int h) {
     if (h >= 0 && h < HELPERS) {
-        sPm64Look[h] = 0; /* (the next one in the party's own look) */
+        sLook[h] = 0; /* (the next one in the party's own look) */
     }
     if (h == 0 && partyGetPtr(PORT_PARTY_SLOT_LENT) != NULL) {
         pickCompanion(0, nextCompanion(0, sLent2));
@@ -1462,7 +1506,7 @@ static void nextCompanionPressed(int h) {
     }
 }
 
-/* --- the Paper Mario 64 partners' copies (sPm64Look) --- */
+/* --- the Paper Mario 64 partners' copies (sLook) --- */
 
 /* the helper's companion (a follower form) as chosen: player 2's lent one, players 3 and 4's */
 static int companionForm(int h) {
@@ -1482,22 +1526,25 @@ static PartyEntry* ownCompanion(int h) {
     return party != NULL && party->currentMemberId == companionForm(h) ? party : NULL;
 }
 
-/* each frame: a pick that no longer fits goes (the partners off, another companion, Mario's own partner out
- * for player 2), and every party slot's look for the draw (port/pm64.h) */
+/* each frame: a pick that no longer fits goes (the partners or the Pixls off, another companion, the Pixl no longer
+ * there, Mario's own partner out for player 2), and every party slot's look for the draw (port/pm64.h, port/spm.h) */
 static void lookFrame(void) {
     int looks[PORT_PARTY_SLOTS] = {0};
+    int partyPixl[PORT_PARTY_SLOTS] = {0}; /* (a companion in the party's look: its place's Pixl, as a PM64 look is) */
     int h, slot;
     for (h = 0; h < HELPERS; h++) {
-        const int p = sPm64Look[h];
+        const int p = sLook[h];
         const PartyEntry* party;
-        if (p != 0 && (!portPm64PartnersActive() || !coopOn() ||
-                       (p > 0 && FOLLOWER_FORM(portPm64PartnerHost(p)) != companionForm(h)) ||
+        if (p != 0 && (!looksActive() || !coopOn() ||
+                       (p > 0 && FOLLOWER_FORM(lookHost(p)) != companionForm(h)) ||
+                       (p > 0 && p < PORT_LOOK_PIXL && !portPm64PartnersActive()) ||
+                       (p > PORT_LOOK_PIXL && !portSpmPixlAvailable(p - PORT_LOOK_PIXL)) ||
                        (h == 0 && partyGetPtr(marioGetPartyId()) != NULL))) {
-            sPm64Look[h] = 0;
+            sLook[h] = 0;
         }
-        if (sPm64Look[h] != 0 && (party = ownCompanion(h)) != NULL && party->currentSlotId >= 0 &&
-            party->currentSlotId < PORT_PARTY_SLOTS) {
-            looks[(int)party->currentSlotId] = sPm64Look[h];
+        if ((party = ownCompanion(h)) != NULL && party->currentSlotId >= 0 && party->currentSlotId < PORT_PARTY_SLOTS) {
+            looks[(int)party->currentSlotId] = sLook[h];
+            partyPixl[(int)party->currentSlotId] = sLook[h] == 0 ? portSpmPixlOnHost(partnerOfEntry(party)) : 0;
         }
     }
     for (h = 0; h < HELPERS; h++) {
@@ -1511,10 +1558,29 @@ static void lookFrame(void) {
             (party = helperParty(h)) != NULL && partnerOfEntry(party) != 0 && party->currentSlotId >= 0 &&
             party->currentSlotId < PORT_PARTY_SLOTS) {
             looks[(int)party->currentSlotId] = look > 0 ? look : -1;
+            partyPixl[(int)party->currentSlotId] = 0;
         }
     }
     for (slot = 0; slot < PORT_PARTY_SLOTS; slot++) {
-        portPm64SlotLook(slot, looks[slot]);
+        const int l = looks[slot];
+        /* (a Pixl on a slot: no Paper Mario 64 look there, and the other way round) */
+        portPm64SlotLook(slot, l > 0 && l < PORT_LOOK_PIXL ? l : l != 0 ? -1 : 0);
+        portSpmPixlSlotLook(slot, l > PORT_LOOK_PIXL ? l - PORT_LOOK_PIXL : l != 0 ? -1 : partyPixl[slot]);
+    }
+    {
+        /* each player's character's look as it changes, in the field (the rows': a pick worn, kept over a load) */
+        static int sSaid[HELPERS];
+        for (h = 0; h < HELPERS && coopOn() && seqGetSeq() == SEQ_GAME && !gp->inBattle; h++) {
+            const int c = portCoopCharacterOf(h + 1), l = c > 0 ? portCoopLookOf(h + 1) : 0;
+            if (c > 0 && l != sSaid[h]) {
+                sSaid[h] = l;
+                printf("[coop] player %d's look: %d on partner %d (%s)\n", h + 2, l, c,
+                       l > PORT_LOOK_PIXL ? portSpmPixlName(l - PORT_LOOK_PIXL)
+                       : l > 0             ? portPm64PartnerName(l)
+                                           : "its own");
+                fflush(stdout);
+            }
+        }
     }
 }
 
@@ -1524,16 +1590,65 @@ int portCoopPm64Of(int port) {
     PartyEntry* party;
     int member, look = 0;
     if (h >= 0 && h < HELPERS && portStateSyncSeatCharacter(port + 1, &look) != PORT_STATESYNC_NO_CHARACTER) {
-        return look > 0 ? look : 0; /* (a co-op guest: the host's game's) */
+        return look > 0 && look < PM64_PARTNER_COUNT ? look : 0; /* (a co-op guest: the host's game's) */
     }
     if (h < 0 || h >= HELPERS || (port == 1 && portBrothersOn()) || (party = helperParty(h)) == NULL ||
         (member = partnerOfEntry(party)) == 0 || !portPm64PartnersActive()) {
         return 0;
     }
-    if (ownCompanion(h) == party && sPm64Look[h] != 0) {
-        return sPm64Look[h] > 0 && portPm64PartnerHost(sPm64Look[h]) == member ? sPm64Look[h] : 0;
+    if (ownCompanion(h) == party && sLook[h] != 0) {
+        return sLook[h] > 0 && sLook[h] < PM64_PARTNER_COUNT && portPm64PartnerHost(sLook[h]) == member ? sLook[h] : 0;
     }
     return portPm64PartnerOn(member); /* (the party's look) */
+}
+
+/* and the Pixl (port/spm.h) */
+int portCoopPixlOf(int port) {
+    const int h = port - 1;
+    PartyEntry* party;
+    int member, look = 0;
+    if (h >= 0 && h < HELPERS && portStateSyncSeatCharacter(port + 1, &look) != PORT_STATESYNC_NO_CHARACTER) {
+        return look > PORT_LOOK_PIXL ? look - PORT_LOOK_PIXL : 0; /* (a co-op guest: the host's game's) */
+    }
+    if (h < 0 || h >= HELPERS || (port == 1 && portBrothersOn()) || (party = helperParty(h)) == NULL ||
+        (member = partnerOfEntry(party)) == 0 || !portSpmPixlPartyOn()) {
+        return 0;
+    }
+    if (ownCompanion(h) == party && sLook[h] != 0) {
+        return sLook[h] > PORT_LOOK_PIXL && portSpmPixlHost(sLook[h] - PORT_LOOK_PIXL) == member
+                   ? sLook[h] - PORT_LOOK_PIXL
+                   : 0;
+    }
+    /* (the party's look: the partner out with Mario wears its place's, a companion of its own draws it too; the
+       story's follower is itself) */
+    return ownCompanion(h) == party || party == partyGetPtr(marioGetPartyId()) ? portSpmPixlOnHost(member) : 0;
+}
+
+int portCoopLookOf(int port) {
+    const int pm = portCoopPm64Of(port), px = pm > 0 ? 0 : portCoopPixlOf(port);
+    return pm > 0 ? pm : px > 0 ? PORT_LOOK_PIXL + px : 0;
+}
+
+/* the strip's Pixl k for the player of port (1-3): after its partner, once it is with the party (the party's own
+ * rules: the Pixls on, Super Paper Mario linked, its partner joined: portSpmPixlAvailable). A copy for a companion,
+ * anyone's; player 2's partner itself wears it, as the Partner wheel does. Never lent: its partner has joined. */
+static int pixlPickState(int port, int k) {
+    const int h = port - 1, host = portSpmPixlHost(k);
+    int hostState;
+    if (h < 0 || h >= HELPERS || host == 0 || (h == 0 && portBrothersOn()) || !portSpmPixlAvailable(k)) {
+        return PORT_STRIP_NONE;
+    }
+    if (portCoopCharacterOf(port) == host && portCoopPixlOf(port) == k && portCoopPm64Of(port) == 0) {
+        return PORT_STRIP_MINE;
+    }
+    if (h == 0 && partyGetPtr(PORT_PARTY_SLOT_LENT) == NULL) {
+        hostState = portCoopPickState(port, host);
+        if (hostState == PORT_STRIP_NONE) {
+            return PORT_STRIP_NONE;
+        }
+        return hostState == PORT_STRIP_TAKEN ? PORT_STRIP_TAKEN : PORT_STRIP_FREE;
+    }
+    return PORT_STRIP_FREE;
 }
 
 /* the strip's Paper Mario 64 partner p for the player of port (1-3): after its host, whenever it has joined
@@ -1571,11 +1686,14 @@ int portCoopPickState(int port, int id) {
         return PORT_STRIP_PM64_OF(id) < PM64_PARTNER_COUNT ? pm64PickState(port, PORT_STRIP_PM64_OF(id))
                                                            : PORT_STRIP_NONE;
     }
+    if (PORT_STRIP_PIXL_OF(id) > 0) {
+        return PORT_STRIP_PIXL_OF(id) <= PORT_SPM_PIXLS ? pixlPickState(port, PORT_STRIP_PIXL_OF(id)) : PORT_STRIP_NONE;
+    }
     if (h < 0 || h >= HELPERS || member < PARTY_MEMBER_GOOMBELLA || member > PARTY_MEMBER_MS_MOWZ ||
         (h == 0 && portBrothersOn())) {
         return PORT_STRIP_NONE;
     }
-    if (portCoopCharacterOf(port) == member && portCoopPm64Of(port) == 0) {
+    if (portCoopCharacterOf(port) == member && portCoopPm64Of(port) == 0 && portCoopPixlOf(port) == 0) {
         return PORT_STRIP_MINE;
     }
     if (h == 0 && partyGetPtr(PORT_PARTY_SLOT_LENT) == NULL) {
@@ -1602,7 +1720,7 @@ int portCoopPickState(int port, int id) {
 int portCoopPartnerPlayer(int member) {
     int h;
     for (h = 0; h < HELPERS; h++) {
-        if (sPm64Look[h] <= 0 && partnerOfEntry(helperParty(h)) == member) {
+        if (sLook[h] <= 0 && partnerOfEntry(helperParty(h)) == member) {
             return h == 0 && !helperKept(0) ? 1 : h + 2;
         }
     }
@@ -1613,30 +1731,38 @@ int portCoopPartnerPlayer(int member) {
  * entry (a partner, or PORT_STRIP_PM64: a Paper Mario 64 partner, on its host); 0 when it isn't free */
 static int pickPressed(int h, int id) {
     const int state = portCoopPickState(h + 1, id);
-    const int p = PORT_STRIP_PM64_OF(id), member = p > 0 ? portPm64PartnerHost(p) : id;
+    const int p = PORT_STRIP_PM64_OF(id), px = PORT_STRIP_PIXL_OF(id);
+    const int member = p > 0 ? portPm64PartnerHost(p) : px > 0 ? portSpmPixlHost(px) : id;
+    const int look = p > 0 ? p : px > 0 ? PORT_LOOK_PIXL + px : 0;
     if (state != PORT_STRIP_FREE && state != PORT_STRIP_LENT) {
         printf("[coop] player %d's pick of %s %d: not free (%d)\n", h + 2,
-               p > 0 ? "Paper Mario 64 partner" : "partner", p > 0 ? p : member, state);
+               p > 0 ? "Paper Mario 64 partner" : px > 0 ? "Pixl" : "partner", p > 0 ? p : px > 0 ? px : member, state);
         fflush(stdout);
         return 0;
     }
     if (p > 0) {
         printf("[coop] player %d picks Paper Mario 64 partner %d (%s, on partner %d%s)\n", h + 2, p,
                portPm64PartnerName(p), member, state == PORT_STRIP_LENT ? ", lent" : "");
+    } else if (px > 0) {
+        printf("[coop] player %d picks Pixl %d (%s, on partner %d%s)\n", h + 2, px, portSpmPixlName(px), member,
+               h == 0 && partyGetPtr(PORT_PARTY_SLOT_LENT) == NULL ? ": the partner wears it" : ", a copy");
     } else {
         printf("[coop] player %d picks partner %d\n", h + 2, member);
     }
     fflush(stdout);
     if (h == 0 && partyGetPtr(PORT_PARTY_SLOT_LENT) == NULL) {
         /* player 2's partner is the party's own: it wears the pick, as the Partner wheel's does (its look,
-           field ability and battle moves with it; the TTYD partner picked: themselves again) */
-        if (portPm64PartnersActive()) {
+           field ability and battle moves with it; the TTYD partner picked: themselves again, the Pixl worn off
+           too: portPartnerLookWear, the Party tab's and the wheel's own) */
+        if (px > 0 || portSpmPixlOnHost(member) > 0) {
+            portPartnerLookWear(member, look); /* (a Pixl on or off: the place's whole look) */
+        } else if (portPm64PartnersActive()) {
             portPm64PartnerWear(member, p);
         }
         portQuickSwapPickCoop(member);
         return 1;
     }
-    sPm64Look[h] = p > 0 ? p : portPm64PartnersActive() ? -1 : 0;
+    sLook[h] = look != 0 ? look : looksActive() ? -1 : 0;
     if (companionForm(h) == FOLLOWER_FORM(member) && ownCompanion(h) != NULL) {
         return 1; /* (that partner out already: only its look changes) */
     }
@@ -1768,7 +1894,7 @@ int portCoopGuestSwap(int h, int member) {
     if (!companionOk(h, member)) {
         return 0;
     }
-    sPm64Look[h] = 0;
+    sLook[h] = 0;
     if (companionForm(h) != member || ownCompanion(h) == NULL) {
         pickCompanion(h, member);
     }
@@ -1881,11 +2007,12 @@ static void guestActs(int h, int p, u32 shouldersNew) {
     }
     pick = portPlayerMenuTakePick(p);
     if (pick > 0) {
-        const int pm = PORT_STRIP_PM64_OF(pick), was = party->currentMemberId;
-        const int member = pm > 0 ? portPm64PartnerHost(pm) : pick;
+        const int pm = PORT_STRIP_PM64_OF(pick), px = PORT_STRIP_PIXL_OF(pick), was = party->currentMemberId;
+        const int member = pm > 0 ? portPm64PartnerHost(pm) : px > 0 ? portSpmPixlHost(px) : pick;
         if (portStateSyncCoopAct(PORT_COOP_ACT_PICK, NULL, pick, was, at.x, at.y, at.z, party->targetDir) && pm <= 0 &&
-            member >= 1 && member <= 7) {
-            /* (a partner of the game's own: here at once; a Paper Mario 64 one's look comes with the host's word) */
+            px <= 0 && member >= 1 && member <= 7) {
+            /* (a partner of the game's own: here at once; a Paper Mario 64 one's or a Pixl's look comes with the
+               host's word) */
             if (h == 0 && partyGetPtr(PORT_PARTY_SLOT_LENT) == NULL && member != was) {
                 guestPartnerTo(member);
             } else if (h > 0 && FOLLOWER_FORM(member) != was) {
@@ -2203,8 +2330,10 @@ int portCoopPartnerWalk(PartyEntry* party) {
     float mag, out;
     int roams;
     const int h = helperOf(party);
-    if (!coopOn() || h < 0 || !helperHere(h)) {
-        /* (Brothers mode: the second player walks Luigi, brothers_pc.c) */
+    if (!coopOn() || h < 0 || !(helperHere(h) || helperOnline(h))) {
+        /* (Brothers mode: the second player walks Luigi, brothers_pc.c. An online guest's seat with its controller
+           late is still walked here: where its own game's reports put it, else standing (its stick read as let go,
+           fieldRoute), never the game's follow walk back to Mario) */
         return 0;
     }
     help = &sHelp[h];
@@ -2593,6 +2722,7 @@ extern BinaryFontHeader* pfh; /* fontmgr.c: the font, NULL until the logos load 
 static struct {
     const char* text; /* English (portTrGame at drawing) */
     int age;
+    int made; /* text already the game's (portCoopNoticeMade): drawn as it is */
 } sNotice;
 
 /* a player's tag over whom they play: "1P" (red) over Mario, "2P" (blue)
@@ -2601,13 +2731,34 @@ static struct {
 static float sTagX[1 + HELPERS], sTagY[1 + HELPERS];
 static int sTags; /* the tags placed this frame (tagDisp), so one never covers another */
 
-static void tag(const Vec* top, const char* text, GXColor color) {
+#ifdef TTYD_BACKEND_AURORA
+int portSettingsIsOpen(void); /* port/settings/settings_ui.cpp */
+#endif
+
+/* the settings page (F1) over the game: the notice waits under it */
+static int settingsPageUp(void) {
+#ifdef TTYD_BACKEND_AURORA
+    return portSettingsIsOpen();
+#else
+    return 0;
+#endif
+}
+
+static void tag(const Vec* top, const char* text, GXColor color, int view) {
     Vec screen;
     float w;
+    const float g = portUiGameScaleK(0.7f, 0.95f); /* (the tag's letters with Large text, text_scale.h) */
     int k, moved = 1, tries = 0;
-    getScreenPoint((Vec*)top, &screen);
-    if (portViewMirrored()) {
-        screen.x = -screen.x; /* mirror mode: the picture, not the 2D layer, is flipped */
+    if (portSplitScreenShown()) {
+        /* split screen: in its player's view (0 Mario's, 1 the others'), none when out of that half */
+        if (!portSplitScreenPoint(view, top, &screen)) {
+            return;
+        }
+    } else {
+        getScreenPoint((Vec*)top, &screen);
+        if (portViewMirrored()) {
+            screen.x = -screen.x; /* mirror mode: the picture, not the 2D layer, is flipped */
+        }
     }
     /* two characters in one place (Brothers mode's Luigi with player 3's companion behind him: his "2P"
        was under its "3P"): the later tag a line higher */
@@ -2628,9 +2779,200 @@ static void tag(const Vec* top, const char* text, GXColor color) {
     FontDrawStart_alpha(color.a);
     FontDrawEdge();
     FontDrawColor(color);
-    FontDrawScale(0.7f);
-    w = FontGetMessageWidth(text) * 0.7f;
-    FontDrawString(screen.x - w * 0.5f, screen.y + 18.0f, text);
+    FontDrawScale(0.7f * g); /* (Large text and a phone's floor: text_scale.h) */
+    w = FontGetMessageWidth(text) * 0.7f * g;
+    {
+        /* under a notice: lifted to stand on its top edge (it was cut in half, "1P" peeking out under "Same rules
+           as yours."; hidden, Mario had no tag while the notice was up). Behind a player's card: hidden (the
+           card is in front of the field; "2P" stuck out past its top corner) */
+        float over;
+        if (portUiNoticeCovers(screen.x - w * 0.5f, screen.y, screen.x + w * 0.5f, screen.y + 18.0f * g, &over)) {
+            screen.y = over + 2.0f;
+        }
+        if (portPlayerMenuCardCovers(screen.x - w * 0.5f, screen.y, screen.x + w * 0.5f, screen.y + 18.0f * g) ||
+            portUiDialogCovers(screen.x - w * 0.5f, screen.y, screen.x + w * 0.5f, screen.y + 18.0f * g)) {
+            return; /* (behind a dialog too: they stood on the online join window's text) */
+        }
+    }
+    FontDrawString(screen.x - w * 0.5f, screen.y + 18.0f * g, text);
+}
+
+/* Split screen (port/include/port/split_screen.h): each view's players and their HP, at the top of its half
+ * (player 1's under its status bar, which stands in that view while split: once the whole frame's, its HP rows
+ * reached into the other view and covered 2P's line there), in their colours:
+ * player 1's HP in its status bar alone, "2P HP 5/10" and so on in the other view (Luigi's own HP in Brothers mode; a
+ * partner's from the bag's records). */
+static void splitLine(int view, int row, int player, int hp, int maxHp) {
+    char text[48];
+    const int vertical = portSplitScreenVertical(), side = portSplitScreenSide(view);
+    const float edge = 304.0f * portWidescreenEdgeScale();
+    float x = vertical ? (float)side * edge * 0.5f : 0.0f;
+    float y, w;
+    const float k = portUiGameScaleK(0.7f, 0.95f); /* (the line's letters with Large text, text_scale.h) */
+    GXColor c = playerGX(player, 0.0f);
+#ifdef TTYD_BACKEND_AURORA
+    const char* hpWord = portTrGame("HP");
+#else
+    const char* hpWord = "HP"; /* (the headless build has no translations) */
+#endif
+    if (hp >= 0) {
+        snprintf(text, sizeof(text), "%dP  %s %d/%d", player + 1, hpWord, hp, maxHp);
+    } else {
+        snprintf(text, sizeof(text), "%dP", player + 1);
+    }
+    FontDrawStart_alpha(0xFF);
+    FontDrawEdge();
+    FontDrawColor(c);
+    FontDrawScale(0.7f * k); /* (Large text and a phone's floor: text_scale.h) */
+    w = FontGetMessageWidth(text) * 0.7f * k;
+    if (view != 0) {
+        /* (the other view: under its bar, player 2's, port/hud.h portHudIsSplitBar: its rows' foot open, at the
+           HUD's size, as player 1's line once stood under the game's) */
+        const PouchData* pouch = pouchGetPtr();
+        const float rows = pouch != NULL && pouch->starPowersObtained ? 240.0f - (208.0f - 96.0f) : 240.0f - (208.0f - 84.0f);
+        y = (!vertical && side < 0 ? 0.0f : 240.0f) - rows * gPortHudStatusScale - 4.0f;
+    } else {
+        /* player 1's view: under its status bar (the old fixed 240 - 92 as the least: the bar's place even while
+           it is away); in the lower view the bar stands as far down as the half */
+        const float clear = portUiTopClearOver(x - w * 0.5f - 8.0f, x + w * 0.5f + 8.0f, 4.0f);
+        y = (clear < 240.0f - 92.0f ? clear : 240.0f - 92.0f) - (!vertical && side < 0 ? 240.0f : 0.0f);
+    }
+    y -= 20.0f * k * (float)row;
+    FontDrawString(x - w * 0.5f, y, text);
+}
+
+#ifdef TTYD_BACKEND_AURORA
+/* the split bar's rows (port/hud.h PortHudSplitBar rowFace): Brothers mode's Luigi on top, Mario's own face under */
+static void luigiBarRows(int row) {
+    portLuigiFaceForce(row == 0 ? PORT_PLAY_AS_LUIGI : -1);
+}
+#endif
+
+/* the other view's status bar's player (port/hud.h portCoopSplitBar): the first seat there, as its HP line was;
+   -1 none (no one, or no face for the character: a line, as before) */
+/* the bar's top row for a character (portCoopCharacterOf's: -1 Luigi, 1-7 a party member): 0 none (no face for it) */
+static int barFor(int id, int luigi, PortHudSplitBar* out) {
+    const PouchData* pouch = pouchGetPtr();
+    memset(out, 0, sizeof(*out));
+    if (pouch == NULL) {
+        return 0;
+    }
+    if (luigi || id == -1) {
+#ifdef TTYD_BACKEND_AURORA
+        int fp;
+        portBrothersGetStats(&out->hp, &fp);
+        out->maxHp = portBrothersLuigiPartner() ? portBrothersPartnerMaxHp() : pouch->maximumHP;
+        out->rowFace = luigiBarRows;
+        return 1;
+#else
+        return 0; /* (no faces to swap: the line) */
+#endif
+    }
+    if (id >= 1 && id <= 7) {
+        out->party = id;
+        out->hp = pouch->partyData[id].currentHP;
+        out->maxHp = pouch->partyData[id].maximumHP;
+        return 1;
+    }
+    return 0;
+}
+
+static int splitBarHelper(PortHudSplitBar* out) {
+    int h;
+    if (pouchGetPtr() == NULL) {
+        return -1;
+    }
+    for (h = 0; h < HELPERS; h++) {
+        const int luigi = h == 0 && portBrothersOn();
+        if (luigi ? !seatKept(1) : !(coopOn() && helperKept(h))) {
+            continue;
+        }
+        return barFor(portCoopCharacterOf(h + 1), luigi, out) ? h : -1;
+    }
+    return -1;
+}
+
+int portCoopSplitBar(PortHudSplitBar* out) {
+    return splitBarHelper(out) >= 0;
+}
+
+/* Online (port/hud.h portCoopViewBar): whose screen this is. A co-op guest playing another seat than Mario's
+ * (the partner, Luigi, a companion): its own; a watcher following a player other than the host (spectate): that
+ * player's. 0 Mario's (the game's bar as it is: the host, a guest playing Mario, the free camera). */
+static int viewPlayer(void) {
+    if (portStateSyncWatcher()) {
+        const int p = portSpectateOn() ? portSpectateFollowed() : 1;
+        return p >= 2 && p <= 4 ? p : 0;
+    }
+    if (portStateSyncCoopGuest() && portStateSyncCoopPart(portStateSyncMe()) != PORT_COOP_PART_MARIO) {
+        const int seat = portStateSyncSeatOf(portStateSyncMe());
+        return seat >= 2 && seat <= 4 ? seat : 0;
+    }
+    return 0;
+}
+
+int portCoopViewBar(PortHudSplitBar* out) {
+    const int p = viewPlayer();
+    int id;
+    if (p == 0) {
+        return 0;
+    }
+    id = portStateSyncWorldSeatCharacter(p);
+    if (id == PORT_STATESYNC_NO_CHARACTER || id == 0) {
+        return 0;
+    }
+    return barFor(id, 0, out);
+}
+
+void portCoopSplitBarShown(int split, int hp, int maxHp, int marioHp, int marioMaxHp) {
+    static int sSaid[2][5] = {{-1, -1, -1, -1, -1}, {-1, -1, -1, -1, -1}};
+    PortHudSplitBar bar;
+    const int player = split ? splitBarHelper(&bar) + 2 : (portCoopViewBar(&bar) ? viewPlayer() : 0);
+    const int now[5] = {player * 1000 + bar.party + (bar.rowFace != NULL ? 100 : 0), hp, maxHp, marioHp, marioMaxHp};
+    char face[24];
+    if (player < 2 || memcmp(now, sSaid[split != 0], sizeof(now)) == 0) {
+        return;
+    }
+    memcpy(sSaid[split != 0], now, sizeof(now));
+    if (bar.rowFace != NULL) {
+        snprintf(face, sizeof(face), "Luigi's");
+    } else {
+        snprintf(face, sizeof(face), "partner %d's", bar.party);
+    }
+    printf(split ? "[split] player %d's bar in their view: %s face, HP %d/%d; Mario's under it, HP %d/%d\n"
+                 : "[online] this screen's bar is player %d's: %s face, HP %d/%d; Mario's under it, HP %d/%d\n",
+           player, face, hp, maxHp, marioHp, marioMaxHp);
+    fflush(stdout);
+}
+
+static void splitHud(void) {
+    const PouchData* pouch = pouchGetPtr();
+    PortHudSplitBar bar;
+    int h, row = 0;
+    const int barH = splitBarHelper(&bar);
+    if (pouch == NULL) {
+        return;
+    }
+    /* (player 1's view: its status bar is its HUD, Mario's HP there once; a "1P HP" line under it showed it
+       twice, review. The other view's first player has the same bar in theirs, portStatusWinDispSplit: the
+       rest, players 3 and 4, a line each under it) */
+    for (h = 0; h < HELPERS; h++) {
+        const int luigi = h == 0 && portBrothersOn();
+        int hp = -1, maxHp = 0, id;
+        if (h == barH || (luigi ? !seatKept(1) : !(coopOn() && helperKept(h)))) {
+            continue;
+        }
+        id = portCoopCharacterOf(h + 1);
+        if (luigi || id == -1) {
+            int fp;
+            portBrothersGetStats(&hp, &fp);
+            maxHp = pouch->maximumHP; /* (his as high as Mario's) */
+        } else if (id >= 1 && id <= 7) {
+            hp = pouch->partyData[id].currentHP;
+            maxHp = pouch->partyData[id].maximumHP;
+        }
+        splitLine(1, row++, h + 1, hp, maxHp);
+    }
 }
 
 /* The game's font draws each letter with two of the game's random numbers
@@ -2649,8 +2991,11 @@ static void tagDisp(CameraId camId, void* param) {
     (void)param;
     sTags = 0;
     top = mario->position;
-    top.y += 52.0f; /* above his cap */
-    tag(&top, "1P", playerGX(0, 0.0f));
+    /* just above his cap: his height (rotOfs.y is half of it) and a little (52 over his feet left a gap of about
+       his head's height, so near the camera the tag floated alone, review: under gor_01's market table, read
+       as over no one) */
+    top.y += mario->rotOfs.y > 10.0f && mario->rotOfs.y < 40.0f ? 2.0f * mario->rotOfs.y + 4.0f : 44.0f;
+    tag(&top, "1P", playerGX(0, 0.0f), 0);
     for (h = 0; h < HELPERS; h++) {
         /* (Brothers mode: "2P" over Luigi, bright while player 2 walks him) */
         const int luigi = h == 0 && portBrothersOn();
@@ -2663,73 +3008,51 @@ static void tagDisp(CameraId camId, void* param) {
         top.y = party->position.y + party->dispOfs.y + party->height + 8.0f;
         top.z = party->position.z + party->dispOfs.z;
         color.a = (luigi ? portBrothersDriven() : sHelp[h].free) ? 0xFF : 0x70;
-        tag(&top, kTags[h], color);
+        tag(&top, kTags[h], color, color.a == 0xFF); /* (split screen: the others' view while walked, else Mario's) */
+    }
+    if (portSplitScreenShown()) {
+        splitHud();
     }
     portRandSetState(seed);
 }
 
-static void noticeDraw(void) {
-#ifdef TTYD_BACKEND_AURORA
-    const char* text = portTrGame(sNotice.text);
-#else
-    const char* text = sNotice.text; /* the headless build has no translations */
-#endif
-    const int left = NOTICE_FRAMES - sNotice.age;
-    const u8 alpha = left < 30 ? (u8)(0xFF * left / 30) : 0xFF;
-    const float maxW = 560.0f; /* inside the 4:3 picture, a little in from its edges */
-    char lines[2][160];
-    int count = 1, i;
-    snprintf(lines[0], sizeof(lines[0]), "%s", text);
-    lines[1][0] = '\0';
-    if (FontGetMessageWidth(text) * 0.75f > maxW) {
-        /* two lines, broken at the space nearest the middle (a translation runs longer) */
-        const int len = (int)strlen(lines[0]);
-        int at = -1, k;
-        for (k = 0; k < len; k++) {
-            if (lines[0][k] == ' ' && (at < 0 || abs(k - len / 2) < abs(at - len / 2))) {
-                at = k;
-            }
-        }
-        if (at > 0) {
-            snprintf(lines[1], sizeof(lines[1]), "%s", lines[0] + at + 1);
-            lines[0][at] = '\0';
-            count = 2;
-        }
+/* a character on the screen (feet to head, the 2D units) inside a low notice's band (its foot at foot, about 52
+   high and 340 wide about the middle) */
+static int standsInBand(const Vec* feet, float height, float foot) {
+    Vec top = *feet, a, b;
+    top.y += height;
+    getScreenPoint((Vec*)feet, &a);
+    getScreenPoint(&top, &b);
+    if (portViewMirrored()) {
+        a.x = -a.x;
     }
-    FontDrawStart_alpha(alpha);
-    FontDrawEdge();
-    FontDrawColor((GXColor){0xFF, 0xFF, 0xFF, alpha});
-    for (i = 0; i < count; i++) {
-        float scale = 0.75f, w = FontGetMessageWidth(lines[i]) * scale;
-        portTextFit("notice-line", lines[i], w, maxW, 1);
-        if (w > maxW) {
-            scale *= maxW / w; /* still too wide (no space to break at): smaller */
-            w = maxW;
-        }
-        FontDrawScale(scale);
-        /* (above the cards' row while a card or join note is there: the guest's "Playing together" line ran under
-           its own 2P note, the multiplayer walkthrough) */
-        FontDrawString(-w * 0.5f, (portPlayerMenuBottomUp() ? -40.0f : count == 2 ? -138.0f : -150.0f) - i * 22.0f,
-                       lines[i]);
-    }
+    return fabsf(a.x) < 170.0f + 16.0f && b.y > foot && a.y < foot + 52.0f;
 }
 
-static void noticeDisp(CameraId camId, void* param) {
-    const u32 seed = portRandState(); /* (the game's random numbers: tagDisp's) */
-    (void)camId;
-    (void)param;
-    if (sNotice.text == NULL) {
-        /* gone since it was queued: a save state (or rewind) put back a frame whose draw list
-         * had it, after this notice (here, not in the state) had ended */
-        return;
+/* the low notice would stand over Mario or a character a player walks (the notices that come as players join:
+   "Same rules as yours." over the two who had just met) */
+static int noticeOverPlayers(float foot) {
+    const MarioWork* mario = marioGetPtr();
+    int h;
+    if (mario == NULL) {
+        return 0;
     }
-    noticeDraw();
-    portRandSetState(seed);
+    if (standsInBand(&mario->position, 50.0f, foot)) {
+        return 1;
+    }
+    for (h = 0; h < HELPERS; h++) {
+        const PartyEntry* party = h == 0 && portBrothersOn() ? portBrothersFieldLuigi() : helperParty(h);
+        if (party != NULL && standsInBand(&party->position, party->height > 0.0f ? party->height : 40.0f, foot)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void notice(const char* english) {
     sNotice.text = english;
     sNotice.age = 0;
+    sNotice.made = 0;
     printf("[coop] %s\n", english);
     fflush(stdout);
 }
@@ -2737,6 +3060,24 @@ static void notice(const char* english) {
 /* the same notice for online play's news (statesync_*.c) */
 void portCoopNotice(const char* english) {
     notice(english);
+}
+
+/* the same for a text already made the game's (a translated format filled in with a name: "Watching %s."); not
+   looked up again to translate (it has no table entry: the tests' untranslated list had every name's) */
+void portCoopNoticeMade(const char* shown) {
+    notice(shown);
+    sNotice.made = 1;
+}
+
+/* this game left the room (statesync_coop_pc.inc's coopLeave): a notice still waiting is the room's news ("Same
+   rules as yours.", a join's) and stale now; it was held under the settings page the Leave was pressed on and came
+   up once the page closed (r42 online_leave_settings) */
+void portCoopNoticeDrop(void) {
+    if (sNotice.text != NULL) {
+        printf("[coop] notice dropped (this game left the room): %s\n", sNotice.text);
+        fflush(stdout);
+        sNotice.text = NULL;
+    }
 }
 
 /* each frame, before the partner's own: the notices, a joining or leaving
@@ -2761,6 +3102,24 @@ static void seenFrame(void) {
        a step behind: never "left", only the link's end is) */
     const int has = seatKept(1);
     int k;
+    {
+        /* this game was a co-op guest and has left the room: the seats it saw empty are its own leaving, not
+           another player's ("Player 2 left: the partner follows Mario." on the screen of the guest who left,
+           r40 online_leave_settings). Taken quietly for the next ten seconds */
+        static int sWasGuest, sQuiet;
+        const int guest = portStateSyncCoopGuest();
+        if (sWasGuest && !guest) {
+            sQuiet = 600;
+        }
+        sWasGuest = guest;
+        if (sQuiet > 0) {
+            sQuiet--;
+            sHad = has;
+            for (k = 0; k < 2; k++) {
+                sHadMore[k] = coopOn() && seatKept(k + 2);
+            }
+        }
+    }
     if (fieldControl() && !sHinted && !portStateSyncOn()) {
         for (k = 1; k < PAD_MAX_CONTROLLERS; k++) {
             if (portCoopUnseated(k)) {
@@ -2807,15 +3166,34 @@ static void seenFrame(void) {
     }
     /* (an online game can end before the logos load the font: the notice waits for it) */
     if (sNotice.text != NULL && pfh != NULL) {
-        if (portPlayerMenuStartMenuUp()) {
-            /* (held while player 1's Start menu is up on this screen: its help box is where it goes) */
+        if (portPlayerMenuStartMenuUp() || settingsPageUp()) {
+            /* (held while player 1's Start menu is up on this screen: its help box is where it goes; and under
+               the settings page, read whole once it's closed) */
         } else if (++sNotice.age >= NOTICE_FRAMES) {
             sNotice.text = NULL;
         } else if (!gp->inBattle) {
-            dispEntry(CAMERA_2D, 903.0f, 1, noticeDisp, NULL);
+            /* the game's window and font, opening and closing as its windows (port/ui_kit.h); above the cards'
+               row while a card or join note is there (the guest's "Playing together" line ran under its own 2P
+               note, the multiplayer walkthrough) */
+            const char* text = sNotice.made ? sNotice.text : portUiGameText(sNotice.text);
+            const float overCards = -240.0f + portPlayerMenuCardsReach() + 8.0f;
+            const float foot = portPlayerMenuBottomUp() ? (overCards > -70.0f ? overCards : -70.0f) : PORT_UI_BOTTOM;
+            if (noticeOverPlayers(foot)) {
+                /* (over a player's character there: at the top instead, under the HUD's rows. r62_mpfix5: "Same
+                   rules as yours." and "... is unstable" sat over Mario and Goombella) */
+                portUiPostNotice("coop", PORT_UI_AT_TOP, 0, text);
+            } else if (portPlayerMenuBottomUp()) {
+                /* (clear of the tallest card up: its two rows of buttons reached over the line. The y is the
+                   notice's foot, ui_kit.h: a card's top is -240 + its reach, and the foot stands 8 over it) */
+                portUiPostNoticeY("coop", foot, 0, text);
+            } else {
+                portUiPostNotice("coop", PORT_UI_AT_BOTTOM, 0, text);
+            }
         }
     }
-    if ((portCoopPlayers() > 1 || anyHeld()) && fieldControl()) {
+    /* (not under an online window: a co-op guest's field stays free while one is up, and the tags peeked out
+       beside it) */
+    if ((portCoopPlayers() > 1 || anyHeld()) && fieldControl() && !portOnlineNoticeUp() && !portOnlineEndUp()) {
         dispEntry(CAMERA_2D, 902.0f, 1, tagDisp, NULL);
     }
 }
@@ -3415,6 +3793,16 @@ int portCoopWhere(int print) {
                  portCoopPlayers(), guest, watcher, partner != NULL ? (int)partner->currentMemberId : 0,
                  m != NULL ? m->position.x : 0.0f, m != NULL ? m->position.y : 0.0f, m != NULL ? m->position.z : 0.0f,
                  m != NULL ? (int)m->currMotionId : -1);
+    /* (a co-op guest just back in the field from a battle or a room's load: its hidden Mario is put where the host's
+       is a frame or more later, after the follow sees the host's place; c60-102's guest said "settled" at the
+       battle's return place, 449 units off. The calls come once a frame while a where waits) */
+    {
+        static int sFieldCalls;
+        sFieldCalls = seq == SEQ_GAME && !inBattle ? sFieldCalls + 1 : 0;
+        if (guest && !print && sFieldCalls < 45 && seq == SEQ_GAME && !inBattle) { /* (a where that waits) */
+            MP_UNSETTLED("just back in the field (%d frames)", sFieldCalls);
+        }
+    }
     if (portOnlineJoinStepNow() > PORT_JOIN_NONE && portOnlineJoinStepNow() < PORT_JOIN_DONE) {
         /* (a join's steps still running: a guest joined at the title is in the field of the idle demo, dmo_00, for
            a frame before the host's room; "settled" there was taken for the end of the join: nm51f l51-051) */

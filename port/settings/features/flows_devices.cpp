@@ -3,6 +3,7 @@
 // same SDL events, so Aurora's controller ports, the join rules and the touch controls' take-over see a
 // real controller), keyboard keys pushed through SDL's event queue, and the touch controls' fingers
 // (port/touch/touch_overlay.cpp). Nothing here runs without a script asking for it.
+#include "port/layout.h"
 #include "port/menu_buttons.h"
 #include "port/settings.h"
 #ifdef PORT_TOUCH_OVERLAY
@@ -13,7 +14,9 @@
 #include <aurora/aurora.h>
 #include <dolphin/pad.h>
 
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 extern "C" int portInputHomePort(void); // input_pc.c: the keyboard's and touch controls' port
@@ -22,6 +25,12 @@ namespace {
 
 constexpr int kPads = 4;
 SDL_Joystick* sJoy[kPads + 1]; // (1-4)
+// a test pad's stick as a worn or a GameCube controller's reads (portFlowsPadSet's skew= and gate=)
+struct StickModel {
+  int skewX, skewY; // where the stick rests, percent off centre
+  int gate;         // the eight-cornered gate's reach, percent (0 none)
+};
+StickModel sModel[kPads + 1];
 
 bool named(const char* a, const char* b) { return std::strcmp(a, b) == 0; }
 
@@ -69,6 +78,13 @@ int nativeOf(int n, const char* key) {
                {"dright", PAD_BUTTON_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT}};
   if (named(key, "back")) {
     return SDL_GAMEPAD_BUTTON_BACK; // (not a GameCube button: the controller's own)
+  }
+  if (named(key, "share")) {
+    return SDL_GAMEPAD_BUTTON_MISC1; // (Share / Capture: the Ping binding's own by default)
+  }
+  if (named(key, "rstick") || named(key, "lstick")) {
+    // the sticks pressed in (not GameCube buttons: Sprint's, the right one, by default)
+    return named(key, "rstick") ? SDL_GAMEPAD_BUTTON_RIGHT_STICK : SDL_GAMEPAD_BUTTON_LEFT_STICK;
   }
   // the button labelled B on this pad (an Xbox pad's right one, a Switch pad's bottom one): menus' back, the one
   // rule (port/include/port/menu_buttons.h); "confirm" the one labelled A
@@ -172,8 +188,14 @@ extern "C" void portFlowsPadDetach(int n) {
   SDL_DetachVirtualJoystick(id);
 }
 
-// KEYS (GameCube names joined with '+': a b x y z l r start dup ddown dleft dright, back, and left right up
-// down for the stick at full tilt) held (down 1) or let go (0) on test pad n. 0 when a key is unknown
+// KEYS (GameCube names joined with '+': a b x y z l r start dup ddown dleft dright, back, share, left right up
+// down for the stick and cleft cright cup cdown for the C-stick at full tilt) held (down 1) or let go (0) on test pad n. 0 when a key is unknown
+//
+// A stick that isn't a new controller's (stick calibration's tests, port/include/port/stick_cal.h): lx=P ly=P
+// (the stick) and cx=P cy=P (the C-stick) put an axis at P percent of its travel (-100..100, y up) while held;
+// skew=PX:PY makes test pad n's stick rest PX, PY percent off centre and gate=P gives both its sticks an
+// eight-cornered gate that reaches P percent (a GameCube controller's, a worn stick's): both stay until set
+// again (skew=0:0, gate=0), and every stick key after them, the named directions too, goes through them.
 extern "C" int portFlowsPadSet(int n, const char* keys, int down) {
   if (n < 1 || n > kPads || sJoy[n] == nullptr) {
     return 0;
@@ -181,12 +203,44 @@ extern "C" int portFlowsPadSet(int n, const char* keys, int down) {
   char list[64];
   std::snprintf(list, sizeof(list), "%s", keys);
   int ok = 1;
+  StickModel& model = sModel[n];
+  float want[2][2] = {{0.f, 0.f}, {0.f, 0.f}}; // the stick's and the C-stick's x, y asked for, percent, y up
+  bool touched[2] = {false, false}, raw[2] = {false, false};
   for (char* k = std::strtok(list, "+"); k != nullptr; k = std::strtok(nullptr, "+")) {
     const Sint16 full = down ? SDL_JOYSTICK_AXIS_MAX : 0, fullNeg = down ? SDL_JOYSTICK_AXIS_MIN : 0;
+    int px = 0, py = 0;
+    if (std::sscanf(k, "skew=%d:%d", &px, &py) == 2) {
+      model.skewX = px;
+      model.skewY = py;
+      touched[0] = true;
+      continue;
+    }
+    if (std::sscanf(k, "gate=%d", &px) == 1) {
+      model.gate = px > 0 && px < 100 ? px : 0;
+      touched[0] = touched[1] = true;
+      continue;
+    }
+    if ((k[0] == 'l' || k[0] == 'c') && (k[1] == 'x' || k[1] == 'y') && k[2] == '=') {
+      const int st = k[0] == 'c' ? 1 : 0;
+      want[st][k[1] == 'y' ? 1 : 0] = down ? static_cast<float>(std::atoi(k + 3)) : 0.f;
+      touched[st] = raw[st] = true;
+      continue;
+    }
+    if (named(k, "left") || named(k, "right") || named(k, "up") || named(k, "down")) {
+      want[0][named(k, "up") || named(k, "down") ? 1 : 0] = !down ? 0.f : named(k, "left") || named(k, "down") ? -100.f : 100.f;
+      touched[0] = true;
+    } else if (named(k, "cleft") || named(k, "cright") || named(k, "cup") || named(k, "cdown")) {
+      want[1][named(k, "cup") || named(k, "cdown") ? 1 : 0] = !down ? 0.f : named(k, "cleft") || named(k, "cdown") ? -100.f : 100.f;
+      touched[1] = true;
+    }
     if (named(k, "left") || named(k, "right")) {
       SDL_SetJoystickVirtualAxis(sJoy[n], SDL_GAMEPAD_AXIS_LEFTX, named(k, "left") ? fullNeg : full);
     } else if (named(k, "up") || named(k, "down")) {
       SDL_SetJoystickVirtualAxis(sJoy[n], SDL_GAMEPAD_AXIS_LEFTY, named(k, "up") ? fullNeg : full);
+    } else if (named(k, "cleft") || named(k, "cright")) {
+      SDL_SetJoystickVirtualAxis(sJoy[n], SDL_GAMEPAD_AXIS_RIGHTX, named(k, "cleft") ? fullNeg : full);
+    } else if (named(k, "cup") || named(k, "cdown")) {
+      SDL_SetJoystickVirtualAxis(sJoy[n], SDL_GAMEPAD_AXIS_RIGHTY, named(k, "cup") ? fullNeg : full);
     } else if (named(k, "l") || named(k, "r")) {
       SDL_SetJoystickVirtualAxis(sJoy[n], named(k, "l") ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,
                                  down ? SDL_JOYSTICK_AXIS_MAX : SDL_JOYSTICK_AXIS_MIN);
@@ -195,6 +249,39 @@ extern "C" int portFlowsPadSet(int n, const char* keys, int down) {
     } else {
       ok = 0;
     }
+  }
+  // a stick given by percent, or one of a pad with a skew or a gate: written whole, through them (over what
+  // the named directions wrote above)
+  for (int st = 0; st < 2; st++) {
+    const bool skewed = st == 0 && (model.skewX != 0 || model.skewY != 0);
+    if (!touched[st] || !(raw[st] || skewed || model.gate != 0)) {
+      continue;
+    }
+    float x = want[st][0], y = want[st][1];
+    const float m = std::sqrt(x * x + y * y);
+    if (model.gate != 0 && m > 0.f) {
+      // the gate's edge this way: corners every 45 degrees at gate percent, straight between
+      const float kHalf = 0.39269908f;
+      float a = std::atan2(y, x);
+      if (a < 0.f) {
+        a += 6.2831853f;
+      }
+      const float edge = static_cast<float>(model.gate) * std::cos(kHalf) / std::cos(std::fmod(a, 2.f * kHalf) - kHalf);
+      if (m > edge) {
+        x *= edge / m;
+        y *= edge / m;
+      }
+    }
+    if (skewed) {
+      x += static_cast<float>(model.skewX);
+      y += static_cast<float>(model.skewY);
+    }
+    auto axis = [](float percent) {
+      const float v = percent * 327.67f;
+      return static_cast<Sint16>(v < -32767.f ? -32767.f : v > 32767.f ? 32767.f : v);
+    };
+    SDL_SetJoystickVirtualAxis(sJoy[n], st == 0 ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX, axis(x));
+    SDL_SetJoystickVirtualAxis(sJoy[n], st == 0 ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY, axis(-y)); // (SDL's y is down)
   }
   return ok;
 }
@@ -209,7 +296,14 @@ extern "C" int portFlowsKey(const char* key, int down) {
     const char* name;
     SDL_Scancode sc;
   } kRaw[] = {{"esc", SDL_SCANCODE_ESCAPE}, {"enter", SDL_SCANCODE_RETURN}, {"tab", SDL_SCANCODE_TAB},
-              {"f1", SDL_SCANCODE_F1},      {"backspace", SDL_SCANCODE_BACKSPACE}};
+              {"f1", SDL_SCANCODE_F1},      {"backspace", SDL_SCANCODE_BACKSPACE},
+              // (the Settings tab's sub-tabs: Page Up and Page Down, or Shift with the arrow keys themselves, whatever
+              // the stick is bound to: dev key shift+arrowright)
+              {"pageup", SDL_SCANCODE_PAGEUP}, {"pagedown", SDL_SCANCODE_PAGEDOWN}, {"shift", SDL_SCANCODE_LSHIFT},
+              {"arrowleft", SDL_SCANCODE_LEFT}, {"arrowright", SDL_SCANCODE_RIGHT},
+              // (the arrow keys themselves on the full settings page: "down" is the stick's first key, S by default,
+              // which Dear ImGui's lists never move by; grad_practice_lag_in_keys)
+              {"arrowup", SDL_SCANCODE_UP}, {"arrowdown", SDL_SCANCODE_DOWN}};
   for (const auto& r : kRaw) {
     if (named(key, r.name)) {
       pushKey(r.sc, down != 0);
@@ -259,6 +353,89 @@ extern "C" int portFlowsKey(const char* key, int down) {
   return 0;
 }
 
+// letters typed on the keyboard (SDL's text input, as a real keyboard's typing gives it: what the Start menu's
+// on-screen keyboards read, port/settings/features/menu_typing.cpp): 0 when there is no window
+extern "C" int portFlowsText(const char* text) {
+  static char sText[8][64]; // (SDL keeps the pointer until the event is read: a few kept in turn)
+  static int sNext;
+  SDL_Window* w = aurora_get_window();
+  if (w == nullptr || text == nullptr) {
+    return 0;
+  }
+  char* keep = sText[sNext];
+  sNext = (sNext + 1) % 8;
+  std::snprintf(keep, sizeof(sText[0]), "%s", text);
+  SDL_Event e{};
+  e.type = SDL_EVENT_TEXT_INPUT;
+  e.text.windowID = SDL_GetWindowID(w);
+  e.text.text = keep;
+  return SDL_PushEvent(&e) ? 1 : 0;
+}
+
+// the game's 2D units (608 x 480 about the middle at 4:3, y up; wider with widescreen) -> window fraction, as the
+// pointer is read back (port/src/common/menu_tap_pc.c pointerAt; the picture's place: port/layout.h)
+extern "C" float portWidescreenEdgeScale(void);
+extern "C" int portFlowsGameToWindow(float gx, float gy, float* fx, float* fy) {
+  PortLayout l;
+  SDL_Window* w = aurora_get_window();
+  int ww = 0, wh = 0;
+  if (w == nullptr || !SDL_GetWindowSize(w, &ww, &wh) || ww <= 0 || wh <= 0 || !portLayoutGet(&l) ||
+      l.picW <= 0.f || l.picH <= 0.f) {
+    return 0;
+  }
+  const float nx = gx / (608.0f * portWidescreenEdgeScale()) + 0.5f;
+  const float ny = 0.5f - gy / 480.0f;
+  *fx = (l.picX + nx * l.picW) / static_cast<float>(ww);
+  *fy = (l.picY + ny * l.picH) / static_cast<float>(wh);
+  return 1;
+}
+
+// the mouse moved to window fraction x, y with no button, as SDL gives a real mouse's: 0 without a window
+extern "C" int portFlowsMouseMove(float x, float y) {
+  SDL_Window* w = aurora_get_window();
+  int ww = 0, wh = 0;
+  if (w == nullptr || !SDL_GetWindowSize(w, &ww, &wh) || ww <= 0 || wh <= 0) {
+    return 0;
+  }
+  SDL_Event m{};
+  m.type = SDL_EVENT_MOUSE_MOTION;
+  m.motion.timestamp = SDL_GetTicksNS();
+  m.motion.windowID = SDL_GetWindowID(w);
+  m.motion.which = 0; // (a mouse's, not a touch's)
+  m.motion.x = x * static_cast<float>(ww);
+  m.motion.y = y * static_cast<float>(wh);
+  return SDL_PushEvent(&m) ? 1 : 0;
+}
+
+// the mouse's LEFT (button 1), MIDDLE (2) or RIGHT (3) button down (1) or up (0) at window fraction x, y, as SDL gives a
+// real mouse's (the pointer moved there first): 0 without a window
+extern "C" int portFlowsMouse(float x, float y, int button, int down) {
+  SDL_Window* w = aurora_get_window();
+  int ww = 0, wh = 0;
+  if (w == nullptr || !SDL_GetWindowSize(w, &ww, &wh) || ww <= 0 || wh <= 0) {
+    return 0;
+  }
+  SDL_Event m{};
+  m.type = SDL_EVENT_MOUSE_MOTION;
+  m.motion.windowID = SDL_GetWindowID(w);
+  m.motion.x = x * static_cast<float>(ww);
+  m.motion.y = y * static_cast<float>(wh);
+  SDL_PushEvent(&m);
+  SDL_Event e{};
+  e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+  e.button.timestamp = SDL_GetTicksNS();
+  e.button.windowID = SDL_GetWindowID(w);
+  e.button.which = 0; // (a mouse's, not a touch's SDL_TOUCH_MOUSEID)
+  e.button.button =
+      static_cast<Uint8>(button == 2 ? SDL_BUTTON_MIDDLE : button == 3 ? SDL_BUTTON_RIGHT
+                         : button == 4 ? SDL_BUTTON_X1 : SDL_BUTTON_LEFT); // (4: the side button, the back one)
+  e.button.down = down != 0;
+  e.button.clicks = 1;
+  e.button.x = m.motion.x;
+  e.button.y = m.motion.y;
+  return SDL_PushEvent(&e) ? 1 : 0;
+}
+
 // the touch controls: -1 none in this build, else drawn now (1) or hidden (0)
 extern "C" int portFlowsTouchShown(void) {
 #ifdef PORT_TOUCH_OVERLAY
@@ -267,6 +444,18 @@ extern "C" int portFlowsTouchShown(void) {
   return -1;
 #endif
 }
+
+// the touch controls watched over the next frames (portTouchTestStill): 0 in a build without them
+extern "C" int portFlowsTouchStill(int frames) {
+#ifdef PORT_TOUCH_OVERLAY
+  portTouchTestStill(frames);
+  return 1;
+#else
+  (void)frames;
+  return 0;
+#endif
+}
+
 
 extern "C" int portSettingsPageIsOpen(void); // settings_ui.cpp
 
@@ -286,7 +475,19 @@ extern "C" int portFlowsEditor(int open) {
 #endif
 }
 
-// a finger on touch control NAME (portTouchTestControl), or (NAME null) at window fraction x, y: 0 none
+// a touch control drawn now covers window fraction x, y (0 in a build without them)
+extern "C" int portFlowsTouchCovered(float x, float y) {
+#ifdef PORT_TOUCH_OVERLAY
+  return portTouchTestCovered(x, y);
+#else
+  (void)x;
+  (void)y;
+  return 0;
+#endif
+}
+
+// a finger on touch control NAME (portTouchTestControl), or (NAME null) at window fraction x, y (down 2: the
+// finger down moved there): 0 none
 extern "C" int portFlowsTouch(const char* name, float x, float y, int down) {
 #ifdef PORT_TOUCH_OVERLAY
   if (name == nullptr) {

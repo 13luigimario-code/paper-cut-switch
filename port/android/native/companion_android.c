@@ -89,6 +89,27 @@ JNIEXPORT void JNICALL Java_dev_ttyd_port_TtydCompanion_menuButton(JNIEnv* env, 
     portCompanionMenuButton(button);
 }
 
+/* The Lab second_screen_controls: a finger down (0), moved (1), lifted (2) on the picture (0-1 across). */
+JNIEXPORT void JNICALL Java_dev_ttyd_port_TtydCompanion_menuTouch(JNIEnv* env, jclass cls, jint phase, jfloat x, jfloat y) {
+    (void)env;
+    (void)cls;
+    portCompanionMenuTouch(phase, x, y);
+}
+
+/* Touch as presses, moves and lifts (the Lab on); else taps. */
+JNIEXPORT jboolean JNICALL Java_dev_ttyd_port_TtydCompanion_touchMode(JNIEnv* env, jclass cls) {
+    (void)env;
+    (void)cls;
+    return portCompanionTouchMode() != 0;
+}
+
+/* The buttons under the picture shown (port/companion.h's portCompanionButtonsShown). */
+JNIEXPORT jboolean JNICALL Java_dev_ttyd_port_TtydCompanion_buttonsShown(JNIEnv* env, jclass cls) {
+    (void)env;
+    (void)cls;
+    return portCompanionButtonsShown() != 0;
+}
+
 /* Tests: $TTYD_COMPANION_ANY_DISPLAY=1 (env.txt) takes any second display that
  * can show a presentation, such as the emulator's (not built in), for
  * tools/port/android_dualscreen_test.py. */

@@ -67,6 +67,11 @@ unsigned portMenuButtonsAsOwn(int port, unsigned buttons);
  * are given to the game as the controller's own confirm, back and third (the game's A, B and X), before
  * the input is recorded or sent (a replay or an online battle plays them as they were): the "menu layer".
  * In the field and in battle's actions the bindings are as they are (the hammer stays where it is).
+ * A controller's confirm or back that gives none of the game's face buttons (the player bound the game's A, B,
+ * X and Y away from it, Controls > Bindings) still confirms or backs out in every menu: the layer gives it the
+ * game's A or B there, in place of what it gives in the field, so no binding takes the way out of a menu away;
+ * so does one that gives the same face button as the other (one of the game's buttons on both). A button held
+ * while its part changes (Swap confirm and back or Menu confirm pressed with it) gives nothing until let go.
  *
  * A menu marks itself up each frame it reads its buttons (portMenuMark: the Start menu and its pages, the
  * game's lists, shops, choices, the file select, name entry, the battle menus, Paper Cut's pages, the
@@ -85,6 +90,9 @@ void portMenuMark(unsigned ports); /* ports: a mask, bit p port p */
 void portMenuMarkText(unsigned ports);
 int portMenuLayerOn(int port);
 int portMenuLayerPictures(int port); /* on for a menu, not a message alone: the pictures follow it */
+/* a menu (not a message alone) marked for any port in the last two frames, the layer on or not
+ * ($TTYD_MENU_LAYER_OFF): the port's toasts wait while one is up (achievements_pc.c) */
+int portMenuUpAny(void);
 void portMenuLayerFrame(void); /* DEMOPadRead, once a frame before portMenuPadLayer */
 struct PADStatus;
 void portMenuPadLayer(struct PADStatus* pad); /* DEMOPadRead (Aurora): the layer applied */

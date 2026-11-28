@@ -31,11 +31,13 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 ALLOW = os.path.join(REPO, "tests", "port", "interp_audit_allow.txt")
-# helpers a write is put down to the caller of (the draw that used them)
+# helpers a write is put down to the caller of (the draw that used them). _NLG_*: the C runtime's own memcpy/memmove
+# (vcruntime's, no symbol of its own in the .pdb: named after the export before it, "_NLG_Return2+0x4f0"), under
+# qqsort's swaps (fin060r's interp_audit_* rows)
 HELPER = re.compile(r"^(memmove|memcpy|memset|_?_?mem\w*|PSMTX\w*|PSVEC\w*|MTX\w*|C_MTX\w*|GX\w*|qqsort|str\w*|"
-                    r"\w*printf\w*|0[0-9a-f]+)$")
+                    r"\w*printf\w*|_NLG_\w*|0[0-9a-f]+)$")
 NET = re.compile(r"^\[interp-audit\] net (writer|global) (.*)$")
-HELPER_RX = r"(?:mem\w*|PSMTX\w*|PSVEC\w*|MTX\w*|C_MTX\w*|GX\w*|qqsort|str\w*|\w*printf\w*|0[0-9a-f]+)"
+HELPER_RX = r"(?:mem\w*|PSMTX\w*|PSVEC\w*|MTX\w*|C_MTX\w*|GX\w*|qqsort|str\w*|\w*printf\w*|_NLG_\w*|0[0-9a-f]+)"
 
 
 def key_of(kind, rest):
@@ -140,7 +142,7 @@ def main():
             m = NET.match(line)
             if m:
                 seen.setdefault(key_of(m.group(1), m.group(2)), (log, line))
-            elif line.startswith("[interp-audit] net check incomplete"):
+            elif line.startswith(("[interp-audit] net check incomplete", "[interp-audit] net check unnamed")):
                 incomplete.append(log)
     bad = {k: v for k, v in seen.items() if not any(fnmatch.fnmatchcase(k, p) for p in allow)}
     if a.all:
@@ -149,7 +151,7 @@ def main():
     for k in sorted(bad):
         print(f"FAIL {k}\n     {bad[k][1]}\n     in {bad[k][0]}")
     for log in incomplete:
-        print(f"FAIL net check incomplete in {log}")
+        print(f"FAIL net check incomplete (too many pages, or no .pdb beside the exe: names unjudgeable) in {log}")
     if not seen:
         print(f"FAIL no net line in {logs} logs: was TTYD_INTERP_AUDIT=1 set, at a frame rate above 60?")
     print(f"interp_audit_check: {len(seen)} sites in {logs} logs, {len(bad)} not allowed")

@@ -45,6 +45,10 @@ void portTextureUpscaleStart(void);
 /* The factor now (0 off, 1 2x, 2 4x), for the textures loaded from here on (the memory guard's step down,
  * port/include/port/mem_guard.h: the caches flushed after, so they load again at it). */
 void portTextureUpscaleSet(int choice);
+/* An RGBA8 picture (width x height) taken up 2x or 4x (factor) into out (its size times factor squared) with the
+ * same filter as the game's textures: the launcher's disc banner where the disc has no larger picture
+ * (port/settings/launcher_ui.cpp). */
+void portUpscaleRgba(const unsigned char* rgba, unsigned width, unsigned height, unsigned factor, unsigned char* out);
 /* Each presented frame (display_aurora.c), with its work time: the upscaling's work logged ($TTYD_UPSCALE_LOG). */
 void portTextureUpscaleFrame(float workMs);
 /* The frame loop (vi_aurora.c): once a game or in-between frame is begun
@@ -58,9 +62,7 @@ void portDisplayFrame(void);
  * in ms. Returns how many. */
 int portPerfOverlay(void);
 int portPerfSamples(float* interval, float* work, int max);
-/* port/settings/features/perf_overlay.cpp: drawn with the settings page's
- * overlays (ImGui), when on. */
-void portPerfOverlayDraw(void);
+/* (drawn by port/settings/features/perf_overlay.cpp, a poster of the UI kit's: its graph item, port/ui_kit.h) */
 /* The input display (setting input_display: 0 off, 1-4 a corner TL TR BL BR;
  * port/src/common/input_display_pc.c): controller chan as the game last read
  * it, its buttons (PAD_BUTTON_*), the stick and C-stick (x, y, x, y) and the

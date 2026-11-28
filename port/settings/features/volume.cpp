@@ -7,10 +7,12 @@
 // game and the launcher: F9 quieter, F10 louder (Shift: a step of 1), F3 mute,
 // with a bar shown on the screen for a moment.
 #include "port/bindings.h"
+#include "port/text_scale.h"
 #include "port/overlay_place.h"
 #include "port/pause_forms.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -222,9 +224,10 @@ const char* formAct(int id, int dir) {
 
 const PortPauseForm kForm = {"Audio", "Volume", formRows, formAct};
 
-// The bar on the screen after a volume key: the speaker, the level and its percentage.
-void drawBar(int pageOpen) {
-  if (sShownAt == 0 || pageOpen) {
+// The notice at the top after a volume key: "Volume 95%", or Muted (the game's window, port/ui_kit.h; posted in
+// the game's frame; a bare "95%" didn't say what it was)
+void drawBar() {
+  if (sShownAt == 0) {
     return;
   }
   const Uint64 age = SDL_GetTicks() - sShownAt;
@@ -233,30 +236,14 @@ void drawBar(int pageOpen) {
     sShownAt = 0;
     return;
   }
-  const float alpha = age < kShow ? 1.f : 1.f - static_cast<float>(age - kShow) / kFade;
   const PortSettings* s = portSettings();
   const int* mute = portSettingsFind("mute");
   const bool muted = mute != nullptr && *mute != 0;
-  const ImVec2 display = ImGui::GetIO().DisplaySize;
-  const float u = std::max(1.f, std::min(display.x, display.y) / 480.f); // scale with the window
-  const ImVec2 size(220.f * u, 44.f * u);
-  const ImVec2 at((display.x - size.x) * 0.5f, portOverlayTopClear(display.y * 0.1f, display.x, display.y, 8.f * u)); // (under the HUD's rows)
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
-  const auto a = [&](int v) { return static_cast<int>(v * alpha); };
-  dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), IM_COL32(20, 20, 24, a(200)), 10.f * u);
-  const ImU32 fg = IM_COL32(255, 255, 255, a(muted ? 140 : 240));
-  drawSpeaker(dl, ImVec2(at.x + 24.f * u, at.y + size.y * 0.5f), 26.f * u, s->volume, muted, fg);
-  const float x0 = at.x + 48.f * u, x1 = at.x + size.x - 56.f * u, y = at.y + size.y * 0.5f, th = 6.f * u;
-  dl->AddRectFilled(ImVec2(x0, y - th * 0.5f), ImVec2(x1, y + th * 0.5f), IM_COL32(255, 255, 255, a(60)), th);
-  if (s->volume > 0) {
-    dl->AddRectFilled(ImVec2(x0, y - th * 0.5f), ImVec2(x0 + (x1 - x0) * s->volume / 100.f, y + th * 0.5f), fg, th);
+  if (muted) {
+    portUiPostNotice("volume", PORT_UI_AT_TOP, PORT_UI_ENGLISH, "Muted");
+  } else {
+    portUiPostNotice("volume", PORT_UI_AT_TOP, 0, portUiGameFormat("Volume %d%%", s->volume));
   }
-  char text[16];
-  std::snprintf(text, sizeof(text), muted ? "Muted" : "%d%%", s->volume);
-  ImFont* font = ImGui::GetFont();
-  const float fs = 16.f * u;
-  const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.f, text);
-  dl->AddText(font, fs, ImVec2(at.x + size.x - 12.f * u - ts.x, y - ts.y * 0.5f), fg, text);
 }
 
 // the volume's bindings (Controls > Bindings; F9 down, F10 up, F3 mute): dir
@@ -305,7 +292,7 @@ struct VolumeSettings {
     portSettingsAddSection("Audio", "Volume", nullptr, 0, mixerSection,
                            "sound loud quiet mute master music bgm songs sfx sound effects ambience environment "
                            "background focus f9 f10 f3 keys");
-    portSettingsAddOverlay(drawBar, nullptr);
+    portUiAddPoster(drawBar);
     portPauseAddForm(&kForm);
     portBindingsSetHandler(PORT_BIND_VOLUME_DOWN, [](int, int repeat) { return volumeKey(-1, repeat); });
     portBindingsSetHandler(PORT_BIND_VOLUME_UP, [](int, int repeat) { return volumeKey(1, repeat); });

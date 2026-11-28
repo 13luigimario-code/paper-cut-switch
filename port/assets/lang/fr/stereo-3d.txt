@@ -21,8 +21,8 @@ Anaglyphe (rouge-cyan)
 Anaglyph (green-magenta)
 Anaglyphe (vert-magenta)
 
-Draws the game for two eyes: for a 3D TV or monitor, a phone in a VR viewer, a headset's virtual screen or coloured 3D glasses. Side by side and Top and bottom keep each eye's shape; the (half) modes squeeze each eye into half the screen, as 3D TVs expect (set the TV to the same 3D mode). The HUD and menus stay at screen depth. The scene is drawn twice, about doubling the graphics card's work; ray-traced lighting is off while it is on.
-Dessine le jeu pour deux yeux : pour une télé ou un écran 3D, un téléphone dans un visiocasque VR, l'écran virtuel d'un casque ou des lunettes 3D colorées. Côte à côte et Haut et bas gardent la forme de chaque œil ; les modes (moitié) serrent chaque œil dans la moitié de l'écran, comme l'attendent les télés 3D (réglez la télé sur le même mode 3D). L'interface et les menus restent à la profondeur de l'écran. La scène est dessinée deux fois, environ le double de travail pour la carte graphique ; l'éclairage par lancer de rayons est coupé pendant ce temps.
+Draws the game for two eyes: for a 3D TV or monitor, a phone in a VR viewer, a headset's virtual screen or coloured 3D glasses. Side by side and Top and bottom keep each eye's shape; the (half) modes squeeze each eye into half the screen, as 3D TVs expect (set the TV to the same 3D mode). The HUD and menus stay at screen depth. The scene is drawn twice, about doubling the graphics card's work; soft shadows and bounce light are off while it is on.
+Dessine le jeu pour deux yeux : pour une télé ou un écran 3D, un téléphone dans un visiocasque VR, l'écran virtuel d'un casque ou des lunettes 3D colorées. Côte à côte et Haut et bas gardent la forme de chaque œil ; les modes (moitié) serrent chaque œil dans la moitié de l'écran, comme l'attendent les télés 3D (réglez la télé sur le même mode 3D). L'interface et les menus restent à la profondeur de l'écran. La scène est dessinée deux fois, environ le double de travail pour la carte graphique ; les ombres douces et la lumière rebondie sont coupées pendant ce temps.
 
 3D depth
 Profondeur 3D

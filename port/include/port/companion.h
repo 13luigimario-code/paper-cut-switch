@@ -100,6 +100,10 @@ typedef struct PortCompanionSnapshot {
     int orderCount;   /* who acts this phase, in order */
     char order[PORT_COMPANION_ORDER][PORT_COMPANION_NAME];
     int orderActive;  /* the one acting (-1: none) */
+    /* watching an online room (port/include/port/spectate.h): whom it can follow (the players, then the free
+       camera; 0: not watching) and the one followed */
+    int watchCount, watchPick;
+    char watchNames[5][PORT_COMPANION_NAME];
 } PortCompanionSnapshot;
 
 /* The companion is on: on Android its setting ("second_screen", on by
@@ -131,12 +135,14 @@ enum {
     PORT_COMPANION_TAP_SORT = 5,    /* arg: pouchSortItem's mode (the second screen's Start menu sorted) */
     /* From 6 on a tap takes no target, and portCompanionTapValue's value can be more than a byte: */
     PORT_COMPANION_TAP_FORM = 6,    /* value: a Start menu form's row acted on (pause_settings_aurora.c's) */
-    PORT_COMPANION_TAP_WARP = 7,    /* value: the warp map's room << 16 | its way in + 1 (0: the safe spawn) */
+    /* 7: retired (the second screen's warp map warp, 0.5.x); kept unused so the numbers after it stay */
     PORT_COMPANION_TAP_TRAVEL = 8,  /* value: fast travel's way in (portAreaExits) */
     PORT_COMPANION_TAP_MAIL = 9,    /* arg: a letter read (its mail id) */
     PORT_COMPANION_TAP_PICK = 10,   /* value: a party game's pick << 16 | its arg (port/together.h) */
     PORT_COMPANION_TAP_YOSHI = 11,  /* arg: Yoshi's colour (0-6, the Wardrobe's row) */
     PORT_COMPANION_TAP_ASK = 12,    /* arg: PORT_COMPANION_ASK_* */
+    PORT_COMPANION_TAP_WATCH = 13,  /* arg: whom a watcher watches (the snapshot's watchNames): this game's own
+                                       view, taken at once (portSpectatePick), never the controller's input */
 };
 enum {
     PORT_COMPANION_ASK_MAILBOX = 1,  /* the Mailbox SP into the pouch, as the Start menu's opening adds it */
@@ -175,6 +181,36 @@ int portCompanionPortTap(int kind, unsigned value);
 /* gameplus_pc.c portQuickSwapPoll: the partner tapped this frame (0: none). */
 int portCompanionPartner(void);
 
+/* The controller on the second screen's menu (the Lab "second_screen_controls", docs/SECOND_SCREEN_MENU.md):
+ * with the second screen's menu live, Start (or a D-pad shortcut) in the field doesn't open the game's own
+ * Start menu over the field: the game holds still as under it (win_main.c's state PORT_WIN_SECOND_SCREEN) and
+ * controller 1's input drives the second screen's menu instead; Start, or B on its tab row, gives it back,
+ * and so does a choice that closes the Start menu (an item used, a partner chosen).
+ * win_main.c, where the Start menu would open: nonzero when it goes to the second screen instead. */
+#define PORT_WIN_SECOND_SCREEN 50
+int portCompanionFocusWanted(void);
+/* The hand-over begun (page: the D-pad shortcut's tab, 1-4, the second screen's menu opened on it; -1 Start:
+ * where it is). */
+void portCompanionFocusBegin(int page);
+/* win_main.c's state PORT_WIN_SECOND_SCREEN, each frame: this frame's buttons (winMain's, with the D-pad as
+ * directions) passed to the second screen's menu, its choices done as at state 0; returns 0 to stay, -1 to
+ * give the controller back (state 3), or a partner (1-7) to switch to (state 100). */
+int portCompanionFocusFrame(unsigned trg, unsigned rep, unsigned dirTrg, unsigned dirRep);
+/* The controller is on the second screen's menu now. */
+int portCompanionFocused(void);
+/* companion_menu_aurora.c, in its frame: the controller's keys this frame (8, as portCompanionMenuKey's);
+ * 0 when not focused. */
+int portCompanionFocusKeys(unsigned* keys);
+/* companion_menu_aurora.c: the controller given back (B on its tab row, a choice made); the page the
+ * hand-over asked for, once (-1: none). */
+void portCompanionFocusLeave(void);
+int portCompanionFocusPage(void);
+/* The on-screen buttons under the second screen's menu: shown (1) without the Lab, else as the setting
+ * "second_screen_buttons" says (0 hidden by default: the menu takes the controller and touch itself). */
+int portCompanionButtonsShown(void);
+/* The presenters take touch as presses, moves and lifts (portCompanionMenuTouch) rather than taps: the Lab. */
+int portCompanionTouchMode(void);
+
 /* The desktop's presenter (port/settings/features/companion.cpp; nothing on
  * Android and iOS): every SDL event first, nonzero for one of its window's
  * (used there, for no one else); each presented frame (vi_aurora.c), the
@@ -187,6 +223,9 @@ void portCompanionShutdown(void);
  * UTF-8 without its tags, on one line; with lines, a new page (<p>) starts a
  * new line. */
 void portCompanionUtf8(const char* game, char* out, int size, int lines);
+/* The same for text of a given release's encoding (jp: Shift-JIS, else Latin-1): another disc's text
+ * (port/include/port/dual_text.h). */
+void portCompanionUtf8As(const char* game, char* out, int size, int lines, int jp);
 
 #ifdef __cplusplus
 }

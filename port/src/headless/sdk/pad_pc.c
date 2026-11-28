@@ -1,5 +1,7 @@
 /* Controllers via the platform backend. */
 #include <dolphin.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "port/platform.h"
 
@@ -20,7 +22,19 @@ u32 PADRead(PADStatus* status) {
     return 0;
 }
 
-void PADControlMotor(s32 chan, u32 command) {}
+/* No motors here: $TTYD_RUMBLE_LOG logs each command the game sends, as the
+ * Aurora build does (portPADControlMotor, settings_aurora.c). */
+void PADControlMotor(s32 chan, u32 command) {
+    static int sLog = -1;
+    if (sLog < 0) {
+        sLog = getenv("TTYD_RUMBLE_LOG") != NULL;
+    }
+    if (sLog) {
+        printf("[rumble] port %d: %s (headless: no motor)\n", (int)chan,
+               command == PAD_MOTOR_RUMBLE ? "rumble" : command == PAD_MOTOR_STOP_HARD ? "hard stop" : "stop");
+        fflush(stdout);
+    }
+}
 
 /* PADClamp as Aurora's (extern/aurora lib/dolphin/pad/pad.cpp, the SDK's
  * clamp regions): the dead zone taken off and the stick scaled into the

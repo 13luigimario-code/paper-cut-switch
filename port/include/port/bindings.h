@@ -36,7 +36,7 @@ extern "C" {
 
 enum PortBindAction {
     PORT_BIND_SETTINGS,      /* F1, Back: the settings page */
-    PORT_BIND_FAST_FORWARD,  /* Tab, the right stick pressed in: held (or toggles, as the setting says) */
+    PORT_BIND_FAST_FORWARD,  /* Tab, Back + the right stick pressed in: held (or toggles, as the setting says) */
     PORT_BIND_FF_TOGGLE,     /* none: fast-forward on and off */
     PORT_BIND_REWIND,        /* Backspace (rewind_key), Back + B (or rewind_pad's old choice): held */
     PORT_BIND_PHOTO,         /* P, both sticks pressed in */
@@ -50,16 +50,25 @@ enum PortBindAction {
     PORT_BIND_VOLUME_DOWN,   /* F9 */
     PORT_BIND_VOLUME_UP,     /* F10 */
     PORT_BIND_MUTE,          /* F3 */
-    PORT_BIND_QUICK_SWAP,    /* Q, the left stick pressed in: held (polled) */
-    PORT_BIND_WALK_BOOST,    /* Left Shift, the right stick pressed in (walk_boost_key/_pad): held (polled) */
+    PORT_BIND_QUICK_SWAP,    /* V, the left stick pressed in: held (polled) */
+    PORT_BIND_WALK_BOOST,    /* Sprint: Left Shift, the right stick pressed in (walk_boost_key/_pad): held (polled) */
     PORT_BIND_PING,          /* G, Share/Capture: co-op pings, held to aim (polled per player, port/include/port/ping.h) */
     PORT_BIND_LUA_CONSOLE,   /* F4: Lua mods' console (port/settings/features/lua_console.cpp) */
     PORT_BIND_PARTNER_HINT,  /* H, Back + A: the partner says where to go next (port/include/port/qol.h) */
     PORT_BIND_LAUNCHER,      /* F2, Back + Start: Back to the launcher's question (port/include/port/launcher_back.h) */
-    PORT_BIND_NOTE_READ,     /* C, LB / L1: opens the paper note Mario stands at (polled, player 1's; the game's L,
-                                which Mario doesn't use in the field, does it too: port/include/port/notes.h) */
+    PORT_BIND_NOTE_READ,     /* C, LB / L1: tapped, opens the paper note Mario stands at (A opens the one he faces);
+                                held, the notes' quick wheel (polled, player 1's; the game's L, which Mario doesn't use
+                                in the field, does it too, but for a tap with the Spin Dash on: port/include/port/notes.h) */
     PORT_BIND_SPIN_DASH,     /* Z: Paper Mario 64's Spin Dash (polled per player; a tap of the game's L, a controller's
-                                left trigger, does it too, where no paper note is near: port/include/port/pm64_spin.h) */
+                                left trigger, does it too, a paper note nearby or not: port/include/port/pm64_spin.h) */
+    PORT_BIND_ITEM_WHEEL,    /* I: the item wheel, held (polled, player 1's; the game's R held, a controller's right
+                                trigger, does it too: port/include/port/item_wheel.h) */
+    PORT_BIND_REMAKE_LOOK,   /* none: the remake's look and the GameCube's, live (port/include/port/remake_toggle.h;
+                                a controller's way: the Start menu's Settings front page, or a combo bound here) */
+    PORT_BIND_AC_AUTO,       /* none: automatic action commands on and off (port/include/port/gameplus.h
+                                portAcAutoToggle; GitHub #89; the Start menu's Settings, Accessibility, too) */
+    PORT_BIND_TEX_DUMP,      /* T: the scene's textures saved as PNGs for a texture pack (port/include/port/
+                                texture_packs.h; the Start menu's Mods > Texture pack list too) */
     PORT_BIND_COUNT
 };
 
@@ -102,6 +111,10 @@ const char* portBindingsPadNameGame(int action);
 int portBindingsWhat(int action, int row, int pad, int* a, int* b);
 /* A game row's key or second key (player 1's keyboard) held now (port/include/port/menu_buttons.h). */
 int portBindingsGameKeyHeld(int row);
+/* Tests: an input script's held "key NAME" on one of the game's keys put into controller 1 (pad: that one
+ * PADStatus) after the script's step, as the keyboard gives it (input_pc.c's applyScript, Aurora). */
+struct PADStatus;
+void portBindingsApplyTestKeys(struct PADStatus* pad);
 
 /* The Start menu's bindings page (port/src/aurora/pause_bindings_aurora.c),
  * player 1's, in the game's windows and font. Rows: the game's buttons and

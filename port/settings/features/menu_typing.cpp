@@ -72,8 +72,8 @@ void tick(int) {
 } // namespace
 
 extern "C" void portMenuTypingFrame(void) {
-  if (!kDesktop) {
-    return;
+  if (!kDesktop && !SDL_HasKeyboard()) {
+    return; // (a phone or tablet: the page's own keys on screen; a keyboard attached (Bluetooth) types too)
   }
   sAsked = SDL_GetTicks();
   setOn(true);

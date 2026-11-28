@@ -32,3 +32,12 @@ extern "C" int portMenuFrames(int frames) {
   const int n = frames / divisor;
   return n < 1 ? 1 : n;
 }
+
+// an easing's divisor (the cursor hand's and the sort menu's: a fourth of the way a frame), at the same speed:
+// Instant 1, the hand where its tab is at once (it lagged behind the tabs, left alone over the field a frame as
+// the menu closed)
+extern "C" float portMenuEase(float n) {
+  const int choice = sChoice != nullptr ? *sChoice : 0;
+  const float e = n / (choice == 2 ? 8.0f : choice == 1 ? 2.0f : 1.0f);
+  return e < 1.0f ? 1.0f : e;
+}

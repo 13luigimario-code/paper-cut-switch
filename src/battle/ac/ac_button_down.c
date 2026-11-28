@@ -11,6 +11,9 @@
 #include <string.h>
 #include "icon_ids.h"
 #include "libc_decls.h"
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_actrack.h"
+#endif
 // FAKE: ac_button_down.c calls iconDispGx through this prototype (the types it was compiled with) instead of the one in driver/icondrv.h; same registers, behaviour-identical.
 typedef void (*IconDispGxS32S32Fn)(Vec*, s32, s32, f32);
 
@@ -303,7 +306,21 @@ static void actionCommandDisp(s32 unused, f32 x, f32 y) {
     f32 by;
     f32 lx = bx - 40.0f;
     Vec pos = {0.0f, 0.0f, -2.0f};
+#ifdef TARGET_PC
+    /* the buttons' spacing: the game's 48 for its rows of up to 5; a longer row (the Paper Mario 64 Tidal Wave's
+       13) closer together, so its last buttons and the bar's end stay on the 2D's 4:3 picture (at 48 they ran
+       off its right side: the 11th to 13th buttons and the bar's end unseen) */
+    f32 step = 48.0f;
+    if (work->actionCommands.params[2] > 8) {
+        step = (264.0f + 200.0f) / (f32)(work->actionCommands.params[2] - 1);
+        end = (s32)(((f32)(work->actionCommands.params[2] - 1) * step + 80.0f) / 16.0f + 0.5f);
+    }
+#endif
     by = 70.0f + y;
+#ifdef TTYD_BACKEND_AURORA
+    /* the remake's gauge frame for the bar (port/remake_actrack.h); the game's pieces otherwise */
+    if (!portRemakeAcTrackDisp(lx, lx + 16.0f * (f32)(end > 1 ? end : 1), by)) {
+#endif
     pos.x = lx;
     pos.y = by;
     iconDispGx(&pos, ICON_DISP_2D, ICON_08F, 1.0f);
@@ -323,6 +340,9 @@ static void actionCommandDisp(s32 unused, f32 x, f32 y) {
         pos3.y = by;
         iconDispGx(&pos3, ICON_DISP_2D, ICON_090, 1.0f);
     }
+#ifdef TTYD_BACKEND_AURORA
+    }
+#endif
     if ((work->actionCommands.acFlags) & 1) {
         for (count = 0, j = 0; count < (work->actionCommands.params[2]); count++, j += 4) {
             if (!p->pressed[j >> 2]) {
@@ -388,12 +408,20 @@ static void actionCommandDisp(s32 unused, f32 x, f32 y) {
 
         if (p->pressed[j >> 2]) {
             Vec pos4 = {0.0f, 0.0f, 0.0f};
+#ifdef TARGET_PC
+            pos4.x = bx + (f32)i * step;
+#else
             pos4.x = bx + ((f32)off);
+#endif
             pos4.y = by;
             PCCALL(((IconDispGxS32S32Fn)iconDispGx)(&pos4, size, a, 1.0f), iconDispGx(&pos4, size, a, 1.0f));
         } else {
             Vec pos5 = {0.0f, 0.0f, 0.0f};
+#ifdef TARGET_PC
+            pos5.x = bx + (f32)i * step;
+#else
             pos5.x = bx + ((f32)off);
+#endif
             pos5.y = by;
             PCCALL(((IconDispGxS32S32Fn)iconDispGx)(&pos5, size, b, 1.0f), iconDispGx(&pos5, size, b, 1.0f));
         }

@@ -10,11 +10,13 @@
 // lets each go. Aurora keeps which controller is in
 // which port (saved with its mappings); a seat is given by Start or a pick.
 #include "port/menu_buttons.h"
+#include "../settings_ui.h"
 #include "port/brothers.h"
 #include "port/pause_forms.h"
 #include "port/together.h"
 #include "port/players.h"
 #include "port/pm64.h"
+#include "port/spm.h"
 #include "port/statesync.h"
 #include "port/player_menu.h"
 #include "port/settings.h"
@@ -250,6 +252,10 @@ const char* partOf(int seat, bool game = false) {
   if (pm64 > 0 && (game ? portPm64PartnerGameName(pm64) : portPm64PartnerName(pm64)) != nullptr) {
     return game ? portPm64PartnerGameName(pm64) : portPm64PartnerName(pm64);
   }
+  const int pixl = portCoopPixlOf(seat - 1);
+  if (pixl > 0 && portSpmPixlName(pixl)[0] != '\0') {
+    return portSpmPixlName(pixl); // (a Pixl copy: its name as the menus show it, the linked disc's)
+  }
   if (character >= 1 && character <= 7) {
     return kNames[character];
   }
@@ -309,7 +315,7 @@ void playersSection(int) {
       ImGui::Indent();
       if (sChoosing == port) {
         ImGui::TextUnformatted(portTr(kChoosingLabel[port]));
-        ImGui::SameLine();
+        portui::sameLineOrSmallButton(portTrLabel("Cancel##coop"));
         if (ImGui::SmallButton(portTrLabel("Cancel##coop"))) {
           sChoosing = 0;
         }

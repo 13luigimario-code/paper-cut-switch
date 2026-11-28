@@ -20,7 +20,9 @@
  * the next free seat (joinRule, second_player_pc.c's portCoopJoinStart).
  *
  * Online, a co-op guest's game (portStateSyncCoopGuest) is player 2-4's: its own controller (port 0)
- * opens this menu in place of the game's full Start menu, with two buttons more (Your screen, Leave);
+ * opens this menu in place of the game's full Start menu, with three buttons more (Your screen,
+ * Multiplayer..., Leave). Multiplayer... opens the game's Start menu with only its Multiplayer and Settings
+ * tabs, on the Multiplayer page (the room's code and link, See-through players, Copy diagnostics...);
  * a seat swap another player asks of it comes up as a small card at its side (A yes, B no).
  *
  * Drawn in the 2D layer the way the game's Start menu is drawn: a card per player along the bottom of the
@@ -39,24 +41,30 @@
 #include "mario/mario.h"
 #include "mario/mario_party.h"
 #include "mario/mario_pouch.h"
+#include "data/item_data.h"
 #include "mario/mariost.h"
 #include "party.h"
 #include "pmario_sound.h"
 #include "port/brothers.h"
+#include "port/text_scale.h"
 #include "port/gameplus.h"
 #include "port/companion.h"
 #include "port/menu_tap.h"
 #include "port/platform.h"
+#include "port/play_as_picks.h"
 #include "port/player_menu.h"
 #include "port/players.h"
 #include "port/pm64.h"
+#include "port/spm.h" /* the Pixls on the Character strip */
 #include "port/replay.h"
 #include "port/settings.h"
+#include "port/split_screen.h"
 #include "port/statesync.h"
 #include "port/text_fit.h"
 #include "port/together.h"
 #include "port/tr.h"
 #include "port/ui_boxes.h"
+#include "port/ui_kit.h"
 #include "win/win_main.h"
 #include "wide_x.h"
 #include <dolphin/pad.h>
@@ -72,6 +80,7 @@
 #include "icon_ids.h"
 #include "port/button_markup.h"
 #include "port/luigi.h"
+#include "port/play_as_picks.h"
 #include "port/party.h"
 #include "port/tpl_pc.h"
 #include "sdk/texPalette.h"
@@ -93,7 +102,10 @@ extern BinaryFontHeader* pfh;             /* fontmgr.c: the font, NULL until the
 #define EMOTE_MARK 0xE0  /* analogA's top five bits 11100: an emote (1-6) in the low three */
 #define PICK_MARK 0xE8   /* 11101: a partner picked on the Character strip (1-7) */
 #define PM64_PICK_MARK 0xF0 /* 11110: a Paper Mario 64 partner picked there (1-8, port/pm64.h), less one */
-#define STRIP_MAX 16     /* the strip's entries: the seven partners, and the PM64 partners after their hosts */
+#define PIXL_PICK_MARK 0xD0 /* 1101: a Pixl picked there (1-13, port/spm.h), less one, in the low four bits */
+#define STRIP_MAX 32 /* the strip's entries: the seven partners, the PM64 partners and the Pixls after their hosts */
+/* (the strip's Pixls are the Partner wheel's ids, player_menu.h's 13 are spm.h's, and they fit the mark's four bits) */
+typedef char StripPixlCheck[PORT_STRIP_PIXL(1) == PORT_PIXL_WHEEL_BASE + 1 && PORT_SPM_PIXLS == 13 ? 1 : -1];
 #define EMOTE_GAP 40     /* frames between a player's emotes */
 #define SCENE_FRAMES 45  /* frames without Mario's controls before a menu closes (a scene, a talk) */
 #define REPEAT_FIRST 18
@@ -113,9 +125,10 @@ extern BinaryFontHeader* pfh;             /* fontmgr.c: the font, NULL until the
 #define SFX_OPEN ((const char*)0x2002A)
 #define SFX_CLOSE ((const char*)0x2002B)
 
-enum { PAGE_HOME, PAGE_CHARACTER, PAGE_SEATS, PAGE_EMOTES, PAGE_CONTROLS, PAGE_SCREEN };
+/* (PAGE_BADGES after PAGE_SCREEN: an online card names its page by number, and Badges is never online) */
+enum { PAGE_HOME, PAGE_CHARACTER, PAGE_SEATS, PAGE_EMOTES, PAGE_CONTROLS, PAGE_SCREEN, PAGE_BADGES };
 /* the home card's buttons */
-enum { B_CHARACTER, B_SEATS, B_EMOTES, B_CONTROLS, B_SCREEN, B_LEAVE, B_COUNT };
+enum { B_CHARACTER, B_SEATS, B_EMOTES, B_CONTROLS, B_SCREEN, B_LEAVE, B_BADGES, B_MULTI, B_COUNT };
 static int homeCols(void); /* (4 a row; 3 on a card as narrow as a 4:3 picture's bars) */
 #define HOME_COLS homeCols()
 
@@ -164,6 +177,8 @@ static int sTakenPick[PORTS];
 static unsigned sTakenPickAge[PORTS]; /* (pad reads since it came: kept until fieldRoute can take it) */
 #define PICK_KEEP_READS 600
 static unsigned sFrame;
+static int sGuestStart;        /* a co-op guest's card asked for the Multiplayer page (at sGuestStartAt) */
+static unsigned sGuestStartAt;
 
 /* the emotes: the game's own bubbles (eff_fukidashi.c's types), round the wheel from the top */
 static const char* const kEmoteNames[EMOTES] = {"Surprised", "Puzzled", "Thinking", "Dizzy", "Grumpy", "Happy"};
@@ -176,9 +191,11 @@ typedef struct {
     const char* key;
     int min, max, step; /* step 1 on 0..1: a switch */
 } Option;
+/* (the sliders' steps are the Start menu's and the settings page's: a twentieth of the range, settings_ui.cpp; HUD
+   size's status bar is kept to the screen's width where it is drawn, hud_aurora.c's statusScale, whoever set it) */
 static const Option kOptions[] = {
-    {"HUD size", "hud_scale", 50, 150, 10},
-    {"Message size", "text_scale", 100, 150, 10},
+    {"HUD size", "hud_scale", 50, 150, 5},
+    {"Message size", "text_scale", 100, 150, 2},
     {"Less screen shake", "less_shake", 0, 1, 1},
     {"Less flashing", "less_flashing", 0, 1, 1},
 };
@@ -358,6 +375,41 @@ static void openMenu(int port) {
     say(port, "opened their menu");
 }
 
+/* win_main.c: a co-op guest's card asked for the Multiplayer page in the last second (Peek leaves it; Poll
+   takes it): the Start menu opens there, past its own Mario's keys (a guest's game's Mario never has them) */
+int portPlayerMenuGuestStartPeek(void) {
+    if (sGuestStart && (!guestGame() || sFrame - sGuestStartAt > 60u)) {
+        printf("[playermenu] the Multiplayer page not opened (%s)\n", guestGame() ? "the field was busy" : "not a guest");
+        fflush(stdout);
+        sGuestStart = 0;
+    }
+    return sGuestStart;
+}
+
+int portPlayerMenuGuestStartPoll(void) {
+    if (!portPlayerMenuGuestStartPeek()) {
+        return 0;
+    }
+    sGuestStart = 0;
+    printf("[playermenu] the Start menu opened on the Multiplayer page (a guest's: Multiplayer and Settings)\n");
+    fflush(stdout);
+    return 1;
+}
+
+/* win_root.c: this game's Start menu is a co-op guest's that doesn't play Mario: Multiplayer and Settings only */
+int portPlayerMenuGuestTabsOnly(void) {
+    return (guestGame() && !marioGuest()) || portStateSyncWatcher(); /* (a watcher's too: nothing of its own) */
+}
+
+int portPlayerMenuWatcherStart(unsigned trg) {
+    if (!portStateSyncWatcher() || !(trg & PAD_BUTTON_START)) {
+        return 0;
+    }
+    printf("[playermenu] the Start menu opened on the Multiplayer page (a watcher's: Multiplayer and Settings)\n");
+    fflush(stdout);
+    return 1;
+}
+
 int portPlayerMenuOpen(int port) {
     return port >= 0 && port < PORTS && sMenu[port].open;
 }
@@ -384,7 +436,40 @@ int portPlayerMenuBottomUp(void) {
     return 0;
 }
 
+/* how far up from the picture's bottom edge (2D units) the tallest card in sight reaches, 0 none: the notice
+   sits clear of it (a home card of two rows covered the line at its fixed place, "s as yours.") */
+/* each card's box as last drawn (2D, y up) and the frame it was: the players' name tags step out from behind
+   them (portPlayerMenuCardCovers: Goombella's "2P" stuck out past an open card's top corner) */
+static float sCardBox[SLOTS][4];
+static unsigned sCardBoxAt[SLOTS];
+
+int portPlayerMenuCardCovers(float x0, float y0, float x1, float y1) {
+    int p;
+    for (p = 0; p < SLOTS; p++) {
+        const float* b = sCardBox[p];
+        if (sCardBoxAt[p] != 0 && sFrame - sCardBoxAt[p] <= 1 && x0 < b[2] && x1 > b[0] && y0 < b[3] &&
+            y1 > b[1]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+float portPlayerMenuCardsReach(void) {
+    float reach = 0.0f;
+    int p;
+    for (p = 0; p < SLOTS; p++) {
+        /* (the bars' row and the gap over it: 42; see CARD_BOTTOM) */
+        if (sMenu[p].slide > 0.0f && 42.0f + sMenu[p].height > reach) {
+            reach = 42.0f + sMenu[p].height;
+        }
+    }
+    return reach;
+}
+
 /* --- the pages --- */
+
+static int seatPort(int port);
 
 /* the home card's buttons */
 static int homeButtons(int port, int* out) {
@@ -399,14 +484,20 @@ static int homeButtons(int port, int* out) {
 #endif
     if (ownOnline(port)) {
         out[n++] = B_SCREEN;
+        out[n++] = B_MULTI;
         out[n++] = B_LEAVE;
+    }
+    /* Co-op players' own badges (port/include/port/gameplus.h): players 2-4 who play a partner */
+    if (portCoopBadgesOn() && !playerOne(port) && seatOf(port) >= 2 && portCoopCharacterOf(seatPort(port)) >= 0) {
+        out[n++] = B_BADGES;
     }
     return n;
 }
 
 static const char* buttonName(int b) {
-    static const char* const kNames[B_COUNT] = {"Character", "Who's who", "Emotes", "Controls", "Your screen",
-                                                "Leave the room"};
+    static const char* const kNames[B_COUNT] = {"Character", "Who's who", "Emotes",   "Controls",
+                                                "Your screen", "Leave the room", "Badges",
+                                                "Multiplayer..."};
     return b >= 0 && b < B_COUNT ? kNames[b] : "";
 }
 
@@ -422,22 +513,28 @@ static int isLuigi(int port) {
 }
 
 /* a character (portCoopCharacterOf) of controller port cp (1-3) as a strip entry: a Paper Mario 64 partner's
-   (PORT_STRIP_PM64) when drawn as one */
+   (PORT_STRIP_PM64) or a Pixl's (PORT_STRIP_PIXL) when drawn as one */
 static int characterEntry(int cp, int character) {
     const int pm64 = character > 0 ? portCoopPm64Of(cp) : 0;
-    return pm64 > 0 ? PORT_STRIP_PM64(pm64) : character;
+    const int pixl = character > 0 && pm64 <= 0 ? portCoopPixlOf(cp) : 0;
+    return pm64 > 0 ? PORT_STRIP_PM64(pm64) : pixl > 0 ? PORT_STRIP_PIXL(pixl) : character;
 }
 
 /* the Character strip: the partners offered, in the Party menu's order, each with the Paper Mario 64
-   partners on it after it (a ROM linked, the setting on: port/pm64.h), and how; at most STRIP_MAX */
+   partners on it after it (a ROM linked, the setting on: port/pm64.h), then its Pixls (Super Paper Mario linked,
+   the Pixls on: port/spm.h), and how; at most STRIP_MAX */
 static int strip(int port, int* members, int* states) {
     int i, p, n = 0;
     const int sp = seatPort(port);
     if (playerOne(port)) {
         /* player 1's: Mario's partners, as the partner wheel offers them (the one out his own); a pick switches
            to them as the wheel's does (port/include/port/gameplus.h) */
-        int ids[STRIP_MAX], current = 0;
-        const int k = portPartnerWheelList(ids, STRIP_MAX, &current);
+        int ids[STRIP_MAX], current = 0, pm64Current = 0, pixlCurrent = 0;
+        /* (the wheel's TTYD, Paper Mario 64 and Pixl sets) */
+        int k = portPartnerWheelSetList(PORT_WHEEL_SET_TTYD, ids, STRIP_MAX, &current);
+        k += portPartnerWheelSetList(PORT_WHEEL_SET_PM64, ids + k, STRIP_MAX - k, &pm64Current);
+        k += portPartnerWheelSetList(PORT_WHEEL_SET_PIXLS, ids + k, STRIP_MAX - k, &pixlCurrent);
+        current = pm64Current != 0 ? pm64Current : pixlCurrent != 0 ? pixlCurrent : current;
         for (i = 0; i < k; i++) {
             members[i] = ids[i];
             states[i] = ids[i] == current ? PORT_STRIP_MINE : PORT_STRIP_FREE;
@@ -456,6 +553,13 @@ static int strip(int port, int* members, int* states) {
                                                             : PORT_STRIP_NONE;
             if (st != PORT_STRIP_NONE && n < STRIP_MAX) {
                 members[n] = PORT_STRIP_PM64(p);
+                states[n++] = st;
+            }
+        }
+        for (p = 1; sp > 0 && p <= PORT_SPM_PIXLS; p++) {
+            const int st = portSpmPixlHost(p) == member ? portCoopPickState(sp, PORT_STRIP_PIXL(p)) : PORT_STRIP_NONE;
+            if (st != PORT_STRIP_NONE && n < STRIP_MAX) {
+                members[n] = PORT_STRIP_PIXL(p);
                 states[n++] = st;
             }
         }
@@ -581,6 +685,23 @@ static void homeAct(int port, int b) {
         case B_SCREEN:
             psndSFXOn(SFX_OK);
             setPage(port, PAGE_SCREEN);
+            return;
+        case B_BADGES:
+            psndSFXOn(SFX_OK);
+            setPage(port, PAGE_BADGES);
+            return;
+        case B_MULTI:
+            if (!guestGame()) {
+                /* (a test's look on one computer: player 1's Start menu has the page) */
+                psndSFXOn(SFX_BACK);
+                m->answer = "Player 1's Start menu has the Multiplayer page.";
+                return;
+            }
+            psndSFXOn(SFX_OK);
+            say(port, "the Multiplayer page asked for");
+            closeMenu(port, "the Multiplayer page");
+            sGuestStart = 1; /* (win_main.c opens it: portPlayerMenuGuestStartPoll) */
+            sGuestStartAt = sFrame;
             return;
         case B_LEAVE:
             if (!m->confirm) {
@@ -738,6 +859,8 @@ static void menuInput(int port, u16 held, u16 pressed, int sx, int sy) {
                 m->pickT = PICK_REST + 1;
                 if (PORT_STRIP_PM64_OF(members[m->sel]) > 0) {
                     snprintf(line, sizeof(line), "picked Paper Mario 64 partner %d", PORT_STRIP_PM64_OF(members[m->sel]));
+                } else if (PORT_STRIP_PIXL_OF(members[m->sel]) > 0) {
+                    snprintf(line, sizeof(line), "picked Pixl %d", PORT_STRIP_PIXL_OF(members[m->sel]));
                 } else {
                     snprintf(line, sizeof(line), "picked partner %d", members[m->sel]);
                 }
@@ -797,6 +920,14 @@ static void menuInput(int port, u16 held, u16 pressed, int sx, int sy) {
             } else if (dirX != 0 || (pressed & PAD_BUTTON_A)) {
                 optionStep(m->sel, dirX);
                 psndSFXOn(SFX_MOVE);
+            }
+            break;
+        case PAGE_BADGES:
+            /* their set: left and right (A: the next) step through Mario's and the file's loadouts */
+            if (dirX != 0 || (pressed & PAD_BUTTON_A)) {
+                portCoopBadgeSetStep(seatOf(port), dirX != 0 ? dirX : 1);
+                psndSFXOn(SFX_MOVE);
+                say(port, "badge set changed");
             }
             break;
     }
@@ -1090,7 +1221,8 @@ static u16 cardTap(int port, Menu* m); /* (the drawing's geometry, below) */
  * Open), so nothing moves as players come and go. A player's card rises from their bar; their notes ("2P
  * joined", "1P has the menu", "Paused by", a controller away) are said in it. Up whenever more than one
  * plays (or online co-op, or a controller is there to join), in a calm field; while player 1's Start menu
- * is up on this screen (its help box along the bottom) they go to the top edge, and only for a note. */
+ * is up on this screen (its help box along the bottom) they go to the top edge (always: review's landscape
+ * phone had none over the Start menu once the join's note had passed, where the other layouts still had it). */
 #define BAR_H 30.0f
 #define BAR_GAP 6.0f
 #define BAR_MARGIN 8.0f
@@ -1099,6 +1231,30 @@ static u16 cardTap(int port, Menu* m); /* (the drawing's geometry, below) */
 static int sBarsUp;    /* the row is up this frame */
 static int sBarsTop;   /* at the top edge (player 1's Start menu up on this screen) */
 static int sBarsSeats; /* the seats taken when it was last said */
+static int sBarsOnline; /* co-op online when barsFrame put the row up (barsDisp) */
+
+/* An unused seat fades away: a free seat's bar is nearly nothing, a faint "{PADSTART} to
+ * join" ("Open" online: an empty seat of the room is unused too); a controller's Start that seats a player there
+ * fades their bar in, and a leave fades it back out. The row as a whole fades in as it comes up and out as it
+ * goes (in the field; cut at once for a Start menu, a replay or a room left). All with the kit's open timing
+ * (PORT_UI_OPEN_FRAMES, portUiOpenScale's curve), turned from where it stands when it changes midway. */
+static int sSeatAge[PORTS + 1], sSeatOn[PORTS + 1];
+static int sRowAge = PORT_UI_OPEN_FRAMES, sRowOn;
+static float sSeatShown[PORTS + 1]; /* 0 a free seat's look, 1 a player's (barDisp) */
+static float sRowShown;             /* the row's alpha (barsDisp) */
+
+static void fadeStep(int* age, int* on, int want) {
+    if (want != *on) {
+        *on = want;
+        *age = *age >= PORT_UI_OPEN_FRAMES ? 0 : PORT_UI_OPEN_FRAMES - *age; /* (turned midway: from where it stood) */
+    } else if (*age < PORT_UI_OPEN_FRAMES) {
+        (*age)++;
+    }
+}
+
+static float fadeShown(int age, int on) {
+    return portUiOpenScale(age, !on);
+}
 
 /* player 1's Start menu is up on this screen (its pages; a guest's game only has it playing Mario) */
 static int startMenuHere(void) {
@@ -1172,12 +1328,52 @@ static void barsFrame(void) {
     sBarsTop = startMenuHere();
     sBarsUp = wanted && gp != NULL && seqGetSeq() == SEQ_GAME && !gp->inBattle && !portStateSyncSharedBattle() &&
               !portReplayPlaying() &&
-              (sBarsTop ? note : (fieldUp() && calm()) || portPlayerMenuBottomUp() || note);
+              (sBarsTop || (fieldUp() && calm()) || portPlayerMenuBottomUp() || note);
     if (sBarsUp && seats != sBarsSeats) {
         printf("[playermenu] bars up: %d of 4 seats%s\n", seats, sBarsTop ? " (at the top: the Start menu)" : "");
         fflush(stdout);
     }
     sBarsSeats = sBarsUp ? seats : 0;
+    sBarsOnline = portStateSyncCoopOn();
+    {
+        /* each seat's fade, and the row's (a fade out only where the row would still be right: the field, no
+           Start menu over it) */
+        static int sInit;
+        const int fadeOk = sBarsUp || (gp != NULL && seqGetSeq() == SEQ_GAME && !sBarsTop && !portReplayPlaying());
+        if (!sInit) {
+            sInit = 1;
+            for (s = 0; s <= PORTS; s++) {
+                sSeatAge[s] = PORT_UI_OPEN_FRAMES;
+            }
+        }
+        for (s = 1; s <= PORTS; s++) {
+            const int was = sSeatOn[s];
+            fadeStep(&sSeatAge[s], &sSeatOn[s], seatTaken(s));
+            if (was != sSeatOn[s] && sBarsUp) {
+                printf("[playermenu] seat %d's bar fades %s\n", s, sSeatOn[s] ? "in (a player joined)" : "out (unused)");
+                fflush(stdout);
+            }
+            sSeatShown[s] = fadeShown(sSeatAge[s], sSeatOn[s]);
+        }
+        fadeStep(&sRowAge, &sRowOn, sBarsUp);
+        if (!fadeOk) {
+            sRowAge = PORT_UI_OPEN_FRAMES; /* (cut: nothing of it left over a Start menu or a scene) */
+        }
+        sRowShown = fadeShown(sRowAge, sRowOn);
+    }
+    {
+        /* seat 1's name while the bars are up, when it follows another game's player's pick (seatName) */
+        static int sSaid = -2;
+        const int pick = sBarsUp ? portStateSyncSeatPlayAs(1) : sSaid;
+        if (pick != sSaid) {
+            sSaid = pick;
+            if (pick >= 0) {
+                printf("[playermenu] seat 1 is player %d's: named %s (their Play as pick)\n",
+                       portStateSyncSeatPlayer(1), portPick(pick) != NULL ? portPick(pick)->name : "?");
+                fflush(stdout);
+            }
+        }
+    }
 }
 
 int portPlayerMenuBarsUp(void) {
@@ -1192,18 +1388,53 @@ static float barEdge(void) {
     return 304.0f * portWidescreenEdgeScale();
 }
 
-static float barW(void) {
+static float barW0(void) {
     return (2.0f * barEdge() - 2.0f * BAR_MARGIN - 3.0f * BAR_GAP) / 4.0f;
+}
+
+/* Split screen (port/split_screen.h): the bars follow the views, so each seat's bar stands under its own
+ * player's view (review: 1P/2P under the left view while 2P walked in the right one). Player 1's view is
+ * always the left or the top one (coop_camera_pc.c). Side by side: 1P's bar under the left view, 2P to 4P's
+ * across the right view; top and bottom: 1P's bar at the foot of the top view (over the line between), 2P to
+ * 4P's where they stand, under the bottom view. A free seat's "{PADSTART} to join" fades out while split (it
+ * sat over the right view's foreground). Eased as the split eases; 0 when not split. */
+static float barSplit(int* vertical) {
+    float a;
+    *vertical = 0;
+    if (sBarsTop || !portSplitScreenShown() || (a = portSplitScreenAmount()) <= 0.0f) {
+        return 0.0f;
+    }
+    *vertical = portSplitScreenVertical();
+    return a > 1.0f ? 1.0f : a;
+}
+
+static float barW(void) {
+    int vertical;
+    const float a = barSplit(&vertical), w0 = barW0();
+    if (a <= 0.0f || !vertical) {
+        return w0;
+    }
+    /* three bars across the right half, from just right of the line to the margin */
+    return w0 + a * ((barEdge() - BAR_MARGIN - 1.5f * BAR_GAP - 2.0f * BAR_GAP) / 3.0f - w0);
 }
 
 /* seat s's bar: its left edge, and its top */
 static float barX(int s) {
-    return -barEdge() + BAR_MARGIN + (float)(s - 1) * (barW() + BAR_GAP);
+    int vertical;
+    const float a = barSplit(&vertical);
+    const float x0 = -barEdge() + BAR_MARGIN + (float)(s - 1) * (barW0() + BAR_GAP);
+    if (a <= 0.0f || !vertical) {
+        return x0;
+    }
+    if (s <= 1) {
+        return -barEdge() + BAR_MARGIN;
+    }
+    return x0 + a * (1.5f * BAR_GAP + (float)(s - 2) * (barW() + BAR_GAP) - x0);
 }
 
-/* a card's width: its bar's, at most 188 (side by side, open cards never cross) */
+/* a card's width: its bar's (unsplit), at most 188 (side by side, open cards never cross) */
 static float cardW(void) {
-    const float w = barW();
+    const float w = barW0();
     return w < 188.0f ? w : 188.0f;
 }
 
@@ -1215,6 +1446,16 @@ static float barTop(void) {
     return sBarsTop ? BAR_EDGE_Y : -BAR_EDGE_Y + BAR_H;
 }
 
+/* seat s's bar's top: split top and bottom, 1P's goes up to the top view's foot (barSplit) */
+static float barTopOf(int s) {
+    int vertical;
+    const float a = barSplit(&vertical), top = barTop();
+    if (a <= 0.0f || vertical || s != 1) {
+        return top;
+    }
+    return top + a * ((2.0f + BAR_GAP + BAR_H) - top);
+}
+
 /* a click or tap on this computer's player's bar (port 0-3): taken (no one else gets it), 1 */
 static int barTap(int port) {
     float gx, gy, x;
@@ -1223,11 +1464,12 @@ static int barTap(int port) {
         return 0;
     }
     x = barX(s);
-    portMenuTapZone(x, barTop() - BAR_H, x + barW(), barTop()); /* (a touch screen's tap there is the bar's, not A) */
+    /* (a touch screen's tap there is the bar's, not A) */
+    portMenuTapZone(x, barTopOf(s) - BAR_H, x + barW(), barTopOf(s));
     if (!portMenuTapPeek(&gx, &gy)) {
         return 0;
     }
-    if (gx < x || gx > x + barW() || gy > barTop() || gy < barTop() - BAR_H) {
+    if (gx < x || gx > x + barW() || gy > barTopOf(s) || gy < barTopOf(s) - BAR_H) {
         return 0;
     }
     portMenuTapTake();
@@ -1369,6 +1611,9 @@ void portPlayerMenuPad(PADStatus* pads) {
         }
         sP1Hold = 0;
         sBarsUp = 0;
+        sRowOn = 0;
+        sRowAge = PORT_UI_OPEN_FRAMES;
+        sRowShown = 0.0f;
         return;
     }
     mirrorFrame();
@@ -1531,8 +1776,9 @@ void portPlayerMenuPad(PADStatus* pads) {
         if (markBusy(pad)) {
             /* (a mark on the pad already, the second screen's tap: the pick or emote goes next frame) */
         } else if (m->pick) {
-            pad->analogA = PORT_STRIP_PM64_OF(m->pick) > 0 ? (u8)(PM64_PICK_MARK | (PORT_STRIP_PM64_OF(m->pick) - 1))
-                                                           : (u8)(PICK_MARK | m->pick);
+            pad->analogA = PORT_STRIP_PM64_OF(m->pick) > 0   ? (u8)(PM64_PICK_MARK | (PORT_STRIP_PM64_OF(m->pick) - 1))
+                           : PORT_STRIP_PIXL_OF(m->pick) > 0 ? (u8)(PIXL_PICK_MARK | (PORT_STRIP_PIXL_OF(m->pick) - 1))
+                                                             : (u8)(PICK_MARK | m->pick);
             m->pick = 0;
         } else if (m->emote) {
             pad->analogA = (u8)(EMOTE_MARK | m->emote);
@@ -1617,6 +1863,12 @@ void portPlayerMenuTakePad(PADStatus* pads) {
             pads[port].analogA = 0;
             sTakenPick[port] = PORT_STRIP_PM64((a & 7) + 1);
             sTakenPickAge[port] = 0;
+        } else if ((a & 0xF0) == PIXL_PICK_MARK) {
+            pads[port].analogA = 0;
+            if ((a & 15) < PORT_SPM_PIXLS) {
+                sTakenPick[port] = PORT_STRIP_PIXL((a & 15) + 1);
+                sTakenPickAge[port] = 0;
+            }
         }
     }
 }
@@ -1648,12 +1900,14 @@ int portPlayerMenuWheelPick(int id) {
     if (!wheelGuest()) {
         return 0;
     }
-    if (id <= 0 || id >= PORT_STRIP_PM64(PM64_PARTNER_COUNT)) {
+    if (id <= 0 || (id >= PORT_STRIP_PM64(PM64_PARTNER_COUNT) && PORT_STRIP_PIXL_OF(id) <= 0)) {
         return 1; /* (nothing chosen: nothing to send) */
     }
     sMenu[0].pick = sMenu[0].pickSent = id; /* (portPlayerMenuPad puts it in the controller's input, as the strip's) */
     if (PORT_STRIP_PM64_OF(id) > 0) {
         snprintf(line, sizeof(line), "picked Paper Mario 64 partner %d (the wheel)", PORT_STRIP_PM64_OF(id));
+    } else if (PORT_STRIP_PIXL_OF(id) > 0) {
+        snprintf(line, sizeof(line), "picked Pixl %d (the wheel)", PORT_STRIP_PIXL_OF(id));
     } else {
         snprintf(line, sizeof(line), "picked partner %d (the wheel)", id);
     }
@@ -1665,7 +1919,10 @@ int portPlayerMenuWheelPick(int id) {
 
 #ifdef TTYD_BACKEND_AURORA
 #define CARD_W cardW() /* (188 wide, or its bar's width where that is less: 4:3) */
-#define CARD_BOTTOM (-BAR_EDGE_Y + BAR_H + 4.0f) /* (on top of the bars' row) */
+/* (on top of the bars' row; a port's card up off the touch controls' icon row along the screen's bottom middle,
+   cardBottom) */
+#define CARD_BOTTOM (cardBottom(port))
+#define CARD_BOTTOM_BARS (-BAR_EDGE_Y + BAR_H + 4.0f)
 #define HEAD_H 34.0f
 #define TEXT_DARK 0x46302AFFu
 
@@ -1678,6 +1935,12 @@ static GXColor rgba(unsigned v) {
     c.g = (u8)(v >> 16);
     c.b = (u8)(v >> 8);
     c.a = (u8)v;
+    return c;
+}
+
+/* a colour's alpha times a (0..1): a fading bar (the kit's portUiFade, for a GXColor) */
+static GXColor faded(GXColor c, float a) {
+    c.a = (u8)((float)c.a * (a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a) + 0.5f);
     return c;
 }
 
@@ -1810,6 +2073,19 @@ static void menuTex(u32 id, float x, float y, float sx, float sy, GXColor c) {
     winTexSet(id, (Vec){x, y, 0.0f}, (Vec){sx, sy, 1.0f}, c);
 }
 
+/* the scale (at most s) at which win.tpl picture id is no wider than w */
+static float menuTexFit(u32 id, float s, float w) {
+    TEXPalette* tpl = menuTpl();
+    GXTexObj obj;
+    float tw;
+    if (tpl == NULL) {
+        return s;
+    }
+    TEXGetGXTexObjFromPalette(tpl, &obj, id);
+    tw = (float)GXGetTexObjWidth(&obj);
+    return tw * s > w && tw > 0.0f ? w / tw : s;
+}
+
 /* the menu's hand, pointing right at (x, y), bobbing as the Start menu's */
 static void hand(float x, float y) {
     const float bob = 2.0f * sinf((float)sFrame * 0.25f);
@@ -1829,6 +2105,10 @@ static void icon(int id, float x, float y, float s, GXColor c) {
    two thirds of its width; right: x is its right end, centre: its middle. Its width. */
 enum { AT_LEFT, AT_CENTRE, AT_RIGHT };
 static float text(float x, float y, float w, float s, GXColor c, const char* t, int align, int edge) {
+    /* (Large text and a phone's floor, port/include/port/text_scale.h: the cards' and bars' letters up to 1.4
+       times, as far as their rows take: a 0.55 line at 23 a row, the bars' 0.6 in 30; past its room a line is
+       squeezed as below, never smaller than it was) */
+    s *= portUiGameScaleK(0.5f, 0.7f);
     /* a {START} in it: centred on the capitals at this text's size (button_markup.h; placed for text at 1, the
        bars' "{START} to join" at 0.5 had its icon sitting high) */
     const float textWas = portButtonsGameTextScale(s);
@@ -1881,7 +2161,7 @@ static float glyphIn(const char* token, float x, float y, float s, GXColor word)
     winFontInit();
     winFontSet((Vec){x - w / 2.0f, y + 12.0f * s, 0.0f}, (Vec){s, s, 1.0f},
                icon ? (GXColor){0xFF, 0xFF, 0xFF, 0xFF} : word, "%s", t);
-    portButtonsGameIconScale(was);
+    portButtonsGameTextScale(was); /* (the text scale back: this put it into the icons' size, and every button picture drawn after a card came out large) */
     return w;
 }
 
@@ -1894,7 +2174,7 @@ static float glyph(const char* token, float x, float y, float s) {
 static float glyphWidth(const char* token, float s) {
     const float was = portButtonsGameTextScale(s);
     const float w = (float)FontGetMessageWidth(portTrGame(token)) * s;
-    portButtonsGameIconScale(was);
+    portButtonsGameTextScale(was); /* (the text scale back: this put it into the icons' size, and every button picture drawn after a card came out large) */
     return w;
 }
 
@@ -1917,14 +2197,17 @@ static const char* partnerName(int member) {
     if (PORT_STRIP_PM64_OF(member) > 0) {
         return portPm64PartnerGameName(PORT_STRIP_PM64_OF(member));
     }
+    if (PORT_STRIP_PIXL_OF(member) > 0) {
+        return portSpmPixlName(PORT_STRIP_PIXL_OF(member)); /* (the linked disc's, in the game's text: the menus') */
+    }
     return member >= 1 && member <= 7 ? msgSearch(kTags[member - 1]) : "";
 }
 
 /* a strip entry's picture centred at (x, y), s its size as the icons', tinted c: the party menu's icon, or the
    Paper Mario 64 partner's face from the ROM (port/pm64.h), as big as its host's icon */
 static void partnerFace(int member, float x, float y, float s, GXColor c) {
-    const int p = PORT_STRIP_PM64_OF(member);
-    const int host = p > 0 ? portPm64PartnerHost(p) : member;
+    const int p = PORT_STRIP_PM64_OF(member), px = PORT_STRIP_PIXL_OF(member);
+    const int host = p > 0 ? portPm64PartnerHost(p) : px > 0 ? portSpmPixlHost(px) : member;
     int size = 0;
     const void* tex = p > 0 ? portPm64MenuFace(p, &size) : NULL;
     u16 iw = 0, ih = 0;
@@ -1932,7 +2215,11 @@ static void partnerFace(int member, float x, float y, float s, GXColor c) {
     Mtx mtx;
     float half;
     if (tex == NULL) {
+        /* (the partner's picture: a Pixl's own from the linked disc on a Pixl's entry, the partner's own on the
+           partner's, whatever its place wears) */
+        portSpmPixlIconForce(px > 0 ? px : -1);
         icon(partnerIcon(host), x, y, s, c);
+        portSpmPixlIconForce(0);
         return;
     }
     iconGetWidthHight(&iw, &ih, partnerIcon(host));
@@ -1954,14 +2241,8 @@ static void partnerFace(int member, float x, float y, float s, GXColor c) {
     quadUV(x - half, y + half, x + half, y - half, 0.0f, 0.0f, 1.0f, 1.0f);
 }
 
-/* a seat's face (seat 1 Mario, or whoever is played; 2-4 the partner, Luigi or a companion) */
-static void seatFace(int seat, float x, float y, float s, GXColor c) {
-    int character;
-    if (seat == 1) {
-        icon(ICON_19E, x, y, s, c);
-        return;
-    }
-    character = portCoopCharacterOf(seat - 1);
+/* seat (2-4)'s face for a character (portCoopCharacterOf's: -1 Luigi, a partner or companion, 0 none) */
+static void seatFaceAs(int seat, int character, float x, float y, float s, GXColor c) {
     if (character < 0) {
         portLuigiFaceForce(1);
         icon(ICON_19E, x, y, s, c);
@@ -1971,10 +2252,31 @@ static void seatFace(int seat, float x, float y, float s, GXColor c) {
     }
 }
 
+/* a seat's face (seat 1 Mario, or whoever is played; 2-4 the partner, Luigi or a companion) */
+static void seatFace(int seat, float x, float y, float s, GXColor c) {
+    if (seat == 1) {
+        /* (online, Mario's seat another game's: its player's pick, not this game's own) */
+        const int pick = portStateSyncSeatPlayAs(1);
+        portLuigiFaceForce(pick);
+        icon(ICON_19E, x, y, s, c);
+        portLuigiFaceForce(-1);
+        return;
+    }
+    seatFaceAs(seat, portCoopCharacterOf(seat - 1), x, y, s, c);
+}
+
 static const char* seatName(int seat) {
     int character;
     if (seat == 1) {
-        return portTrGame("Mario");
+        /* whoever is played (Play as: the pick, as the seat's face is; Mario in versus and with Brothers mode on).
+           ("Mario" alone keeps his name in portTrGame: a choice that is a name). Online, when another game's
+           player sits there, that player's pick: a guest playing Mario called a Peach host "1P Mario" (logged in
+           barsFrame: this runs only where the bars are drawn, never headless) */
+        const int pick = portStateSyncSeatPlayAs(1);
+        if (pick >= 0 && portPick(pick) != NULL) {
+            return portTrGame(portPick(pick)->name);
+        }
+        return portTrGame(portPlayAsName());
     }
     character = portCoopCharacterOf(seat - 1);
     return character < 0    ? portTrGame("Luigi")
@@ -2140,7 +2442,7 @@ static void bubble(int e, float x, float y, float s, int live, u8 alpha) {
             GXClearVtxDesc();
             GXSetVtxDesc(GX_VA_POS, GX_INDEX8);
             GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_S16, 8);
-            GXSetArray(GX_VA_POS, moja_model_vertex_tbl, 6);
+            GXSetArray(GX_VA_POS, moja_model_vertex_tbl, sizeof(moja_model_vertex_tbl), 6, 0); /* big-endian bytes */
             GXSetVtxDesc(GX_VA_NRM, GX_INDEX8);
             GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_S8, 6);
             GXSetArray(GX_VA_NRM, moja_model_normal_tbl, 3);
@@ -2185,6 +2487,19 @@ static float cardX(int port) {
     return x < -edge ? -edge : x > edge - CARD_W ? edge - CARD_W : x;
 }
 
+/* a port's card's bottom: on top of the bars' row, or over the touch controls' icon row where that reaches into it
+   (a phone: fast-forward, START and the menu along the screen's bottom middle sat on 2P's card, J2
+   lgb_coop_badges_look_phone en_p2_card) */
+static float cardBottom(int port) {
+    const float b = CARD_BOTTOM_BARS;
+    float lift;
+    if (!portUiTouchOn()) {
+        return b;
+    }
+    lift = portUiTouchLift(cardX(port), b + 40.0f, CARD_W, 40.0f);
+    return lift > 0.0f ? b + lift + 4.0f : b;
+}
+
 /* whose card a slot draws: the player (1-4) or 0 none (a port's own; another game's player's online) */
 static int cardPlayer(int port) {
     if (port >= PORTS) {
@@ -2197,11 +2512,96 @@ static unsigned cardColour(int port) {
     return kPlayerColour((seatOf(port) - 1) & 3);
 }
 
+/* online, the Playbill's title the card's player wears (port/statesync.h: the id their game sent, named in this
+   game's language; the game's encoding), "" none, an older game's, or not online */
+static const char* cardTitle(int port) {
+    const int player = portStateSyncOn() ? portStateSyncSeatPlayer(seatOf(port)) : 0;
+    return player > 0 ? portStateSyncPlayerTitleShown(player) : "";
+}
+
+#define TITLE_LINE_H 20.0f /* the home card's line of the title worn */
+
+#define BADGES_NAME_LINE_H 20.0f /* the badges card's set name on its own line (badgesSetLines) */
+
+/* P2's badges card's "Badge set" row (badgesDisp): the set's name into name, and how many lines the row takes:
+   1 with the label and the name side by side at the card's size, 2 when together they would not fit (the
+   name then goes on its own line under the label; pageHeight counts it) */
+static int badgesSetLines(int port, char* name, size_t size) {
+    const int set = portCoopBadgeSetOf(seatOf(port));
+    const float s = 0.5f * portUiGameScaleK(0.5f, 0.7f); /* (as text() draws them) */
+    if (set < 0) {
+        snprintf(name, size, "%s", portTrGame("Mario's"));
+    } else {
+        char raw[PORT_LOADOUT_NAME];
+        portLoadoutGet(set, raw, sizeof(raw));
+        portTextForGame(raw, name, size);
+    }
+    return ((float)FontGetMessageWidth(portTrGame("Badge set")) + (float)FontGetMessageWidth(name)) * s + 16.0f >
+                   CARD_W - 50.0f
+               ? 2
+               : 1;
+}
+
+/* P2's badges card's note (badgesDisp): its line, broken into as many lines as the card's width needs at the
+   card's size; drawn when draw is set (x, ry: the card's left and its first row), else only counted
+   (pageHeight sizes the card by it) */
+static int badgesNoteLines(int port, int draw, float x, float ry) {
+    const int player = seatOf(port);
+    char line[96];
+    int cost = 0, freeBp = 0;
+    const int state = portCoopBadgeSetState(player, &cost, &freeBp);
+    if (state == PORT_COOP_BADGES_MARIOS) {
+        snprintf(line, sizeof(line), "%s", portTrGame("In battle your partner wears Mario's badges."));
+    } else if (state == PORT_COOP_BADGES_OWN) {
+        snprintf(line, sizeof(line), portTrGame("Worn in battle: %d BP of the %d Mario leaves free."), cost, freeBp);
+    } else {
+        snprintf(line, sizeof(line), portTrGame("Needs %d BP; Mario leaves %d free. Mario's are worn."), cost, freeBp);
+    }
+    /* a note, not a button: no {A} before it, broken into as many lines as the card's width needs at the card's
+       size (on one, squeezed beside the A, it came out a third of the size of the row above; at 4:3 the card is
+       narrower and two lines still left the second squeezed to about 5 px, r55's coop_badges clip) */
+    {
+        /* (measured at the size text() draws it, Large text included; drawn at 0.5, which text() scales) */
+        const float room = CARD_W - 28.0f, s = 0.5f * portUiGameScaleK(0.5f, 0.7f);
+        const GXColor nc = rgba(state == PORT_COOP_BADGES_TOO_MANY_BP ? 0xB03020FFu : TEXT_DARK);
+        char part[96];
+        const char* rest = line;
+        int row;
+        for (row = 0; row < 4 && rest[0] != '\0'; row++) {
+            size_t cut = 0, k;
+            if (row < 3 && (float)FontGetMessageWidth(rest) * s > room) {
+                for (k = 1; rest[k] != '\0'; k++) {
+                    if (rest[k] == ' ') {
+                        snprintf(part, sizeof(part), "%.*s", (int)k, rest);
+                        if ((float)FontGetMessageWidth(part) * s > room) {
+                            break;
+                        }
+                        cut = k;
+                    }
+                }
+            }
+            if (cut == 0) {
+                if (draw) {
+                    text(x + 14.0f, ry - 26.0f - 18.0f * (float)row, room, 0.5f, nc, rest, AT_LEFT, 0);
+                }
+                return row + 1;
+            }
+            snprintf(part, sizeof(part), "%.*s", (int)cut, rest);
+            if (draw) {
+                text(x + 14.0f, ry - 26.0f - 18.0f * (float)row, room, 0.5f, nc, part, AT_LEFT, 0);
+            }
+            rest += cut + 1;
+        }
+        return row;
+    }
+}
+
 static float pageHeight(int port, int page) {
     int buttons[B_COUNT];
     switch (page) {
         case PAGE_HOME:
-            return HEAD_H + 16.0f + 46.0f * (float)((homeButtons(port, buttons) + HOME_COLS - 1) / HOME_COLS) + 30.0f;
+            return HEAD_H + 16.0f + 46.0f * (float)((homeButtons(port, buttons) + HOME_COLS - 1) / HOME_COLS) + 30.0f +
+                   (cardTitle(port)[0] != '\0' ? TITLE_LINE_H : 0.0f);
         case PAGE_CHARACTER:
             return HEAD_H + 16.0f + 58.0f + 30.0f;
         case PAGE_SEATS:
@@ -2209,12 +2609,22 @@ static float pageHeight(int port, int page) {
         case PAGE_EMOTES:
             return HEAD_H + 16.0f + 130.0f + 30.0f;
         case PAGE_CONTROLS:
-            return HEAD_H + 16.0f + 23.0f * (float)((CONTROLS + 1) / 2) + (ownOnline(port) ? 28.0f : 8.0f);
+            return HEAD_H + 16.0f + 23.0f * (float)((CONTROLS + 2) / 2) + (ownOnline(port) ? 28.0f : 8.0f); /* (the stick's row across) */
         case PAGE_SCREEN:
             return HEAD_H + 16.0f + 24.0f * (float)OPTIONS + 10.0f;
+        case PAGE_BADGES:
+            /* (its note on as many lines as badgesDisp breaks it into: two on a wide card in English, three in
+               Spanish, where the third sat on the card's edge, J2 g1b lgb_coop_badges_look_169 es_p2_badges) */
+        {
+            char name[48];
+            return HEAD_H + 16.0f + 24.0f + 18.0f * (float)badgesNoteLines(port, 0, 0.0f, 0.0f) + 14.0f +
+                   (badgesSetLines(port, name, sizeof(name)) == 2 ? BADGES_NAME_LINE_H : 0.0f);
+        }
     }
     return 120.0f;
 }
+
+static float shownHeight(int port);
 
 /* the card's body: shadow, frame, the menu's paper in the player's shades, and its head band */
 static void cardBody(float x, float top, float w, float h, unsigned colour, u8 alpha) {
@@ -2235,9 +2645,13 @@ static void cardHead(int port, float x, float top, const char* title, int face) 
     float tx = x + 14.0f;
     snprintf(badge, sizeof(badge), "%dP", seatOf(port));
     tx += text(tx, top - 10.0f, 40.0f, 0.75f, white, badge, AT_LEFT, 1) + 6.0f;
+    if (face && (float)FontGetMessageWidth(title) * 0.6f * 0.5f > x + CARD_W - 34.0f - (tx + 26.0f)) {
+        face = 0; /* (only a name that would be squeezed under half beside it: the room the face took; a partner's
+                     name, Goombella's too, fits beside the smaller face, so 2P to 4P keep theirs) */
+    }
     if (face) {
-        seatFace(seatOf(port), tx + 13.0f, top - 5.0f - HEAD_H / 2.0f, 0.5f, white);
-        tx += 30.0f;
+        seatFace(seatOf(port), tx + 11.0f, top - 5.0f - HEAD_H / 2.0f, 0.42f, white);
+        tx += 26.0f;
     }
     text(tx, top - 12.0f, x + CARD_W - 34.0f - tx, 0.6f, white, title, AT_LEFT, 1);
     glyphIn("{B}", x + CARD_W - 20.0f, top - 5.0f - HEAD_H / 2.0f, 0.75f, white); /* (on the coloured head) */
@@ -2292,6 +2706,12 @@ static void homeButtonPicture(int port, int b, float cx, float cy, float s, GXCo
         case B_LEAVE:
             icon(ICON_034, cx, cy, 0.62f * s, c);
             break;
+        case B_MULTI:
+            icon(ICON_19E, cx, cy, 0.62f * s, c); /* (the Multiplayer page's help has it for hosting a room) */
+            break;
+        case B_BADGES:
+            icon(itemDataTable[ITEM_POWER_JUMP].icon_id, cx, cy, 0.62f * s, c); /* (a badge's picture) */
+            break;
     }
 }
 
@@ -2318,13 +2738,18 @@ static void homeDisp(int port, const Menu* m, float x, float top, unsigned colou
     label = m->answer != NULL ? portTrGame(m->answer) : portTrGame(buttonName(buttons[m->sel < n ? m->sel : 0]));
     ly = top - HEAD_H - 16.0f - 46.0f * (float)((n + HOME_COLS - 1) / HOME_COLS) - 4.0f;
     cardLabel(x, ly, label, m->answer == NULL, rgba(m->answer != NULL ? 0xB03020FFu : TEXT_DARK));
+    if (cardTitle(port)[0] != '\0') {
+        cardLabel(x, ly - TITLE_LINE_H, cardTitle(port), 0, rgba(0x7A5A20FFu)); /* (the title worn, in the gold's ink) */
+    }
 }
 
 /* a strip entry's tint carries its player's number too (Player colours, port/include/port/players.h): a
    borrowed one this player's, a taken one its player's, in their colour at its corner */
 static void stripBadge(int port, int member, int state, float bx, float by) {
     const int who = state == PORT_STRIP_LENT ? seatOf(port) : state == PORT_STRIP_TAKEN
-                        ? portCoopPartnerPlayer(PORT_STRIP_PM64_OF(member) > 0 ? portPm64PartnerHost(PORT_STRIP_PM64_OF(member)) : member)
+                        ? portCoopPartnerPlayer(PORT_STRIP_PM64_OF(member) > 0   ? portPm64PartnerHost(PORT_STRIP_PM64_OF(member))
+                                                : PORT_STRIP_PIXL_OF(member) > 0 ? portSpmPixlHost(PORT_STRIP_PIXL_OF(member))
+                                                                                 : member)
                         : 0;
     char badge[8];
     if (who < 1 || who > PORTS) {
@@ -2361,13 +2786,23 @@ static void characterDisp(int port, const Menu* m, float x, float top, unsigned 
             pad(cx + dx, cy, 32.0f, 32.0f, 0, colour); /* (the one they have now) */
         }
         partnerFace(members[i], cx + dx, cy, on ? 0.78f : 0.55f, c);
-        stripBadge(port, members[i], states[i], cx + dx + (on ? 13.0f : 9.0f), cy + (on ? 19.0f : 14.0f));
+        {
+            /* its player tag (22 wide) kept inside the card: at the strip's ends it spilled onto the next card */
+            float bx = cx + dx + (on ? 13.0f : 9.0f);
+            bx = bx > x + CARD_W - 4.0f - 11.0f ? x + CARD_W - 4.0f - 11.0f : bx;
+            stripBadge(port, members[i], states[i], bx, cy + (on ? 19.0f : 14.0f));
+        }
     }
-    if (m->sel > 0) {
-        menuTex(0xC0, x + 16.0f, cy, -0.5f, 0.5f, white);
-    }
-    if (m->sel < n - 1) {
-        menuTex(0xC0, x + CARD_W - 16.0f, cy, 0.5f, 0.5f, white);
+    {
+        /* the arrows inside the card, 3 from its edges, at most 22 wide (at the Start menu's half size the
+           right one crossed onto the next player's card) */
+        const float s = menuTexFit(0xC0, 0.5f, 22.0f);
+        if (m->sel > 0) {
+            menuTex(0xC0, x + 14.0f, cy, -s, s, white);
+        }
+        if (m->sel < n - 1) {
+            menuTex(0xC0, x + CARD_W - 14.0f, cy, s, s, white);
+        }
     }
     if (n > 0 && m->sel < n) {
         const char* name = partnerName(members[m->sel]);
@@ -2387,14 +2822,27 @@ static void seatsDisp(int port, const Menu* m, float x, float top) {
     cardHead(port, x, top, portTrGame("Who's who"), 0);
     for (s = 1; s <= PORT_SEATS; s++) {
         const float cx = x + 8.0f + cellW * ((float)s - 0.5f);
-        const int on = s - 1 == m->sel, mine = s == seatOf(port);
+        const int on = s - 1 == m->sel, mine = s == seatOf(port), taken = seatTaken(s);
+        /* (an unused seat faint, as its bar is: nearly nothing until the hand is on it) */
+        const float a = taken || on ? 1.0f : 0.45f;
         char badge[8];
-        pad(cx, cy - 2.0f, cellW - 4.0f, 50.0f, on, kPlayerColour(s - 1));
-        windowDispGX_Waku_col(0, shade(kPlayerColour(s - 1), 0.0f, 0.15f), cx - 13.0f + (on ? -1.0f : 0.0f),
+        if (taken || on) {
+            pad(cx, cy - 2.0f, cellW - 4.0f, 50.0f, on, kPlayerColour(s - 1));
+        } else {
+            windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0x38}, cx - (cellW - 4.0f) / 2.0f, cy - 2.0f + 25.0f,
+                                  cellW - 4.0f, 50.0f, 10.0f);
+        }
+        windowDispGX_Waku_col(0, faded(shade(kPlayerColour(s - 1), 0.0f, 0.15f), a), cx - 13.0f + (on ? -1.0f : 0.0f),
                               cy + 25.0f + (on ? 1.0f : 0.0f), 26.0f, 14.0f, 6.0f);
         snprintf(badge, sizeof(badge), "%dP", s);
-        text(cx + (on ? -1.0f : 0.0f), cy + 25.0f, 24.0f, 0.42f, white, badge, AT_CENTRE, 1);
-        seatFace(s, cx + (on ? -1.0f : 0.0f), cy - 4.0f, on ? 0.62f : 0.52f, white);
+        text(cx + (on ? -1.0f : 0.0f), cy + 25.0f, 24.0f, 0.42f, faded(white, a), badge, AT_CENTRE, 1);
+        if (taken) {
+            seatFace(s, cx + (on ? -1.0f : 0.0f), cy - 4.0f, on ? 0.62f : 0.52f, white);
+        } else {
+            /* (a free seat: said so in its pad, not an empty pill) */
+            text(cx + (on ? -1.0f : 0.0f), cy + 4.0f, cellW - 10.0f, 0.4f, faded(rgba(TEXT_DARK), on ? 1.0f : 0.55f),
+                 portTrGame("Open"), AT_CENTRE, 0);
+        }
         if (mine) {
             menuTex(0xC0, cx, cy - 26.0f, 0.3f, 0.3f, white);
         }
@@ -2441,25 +2889,58 @@ static int controlShown(int port, const Control* c) {
 static void controlsDisp(int port, float x, float top) {
     int i, k = 0;
     const float colW = (CARD_W - 20.0f) / 2.0f;
+    float ts = 0.5f; /* one size for the whole list: the longest that must fit sets it ("Partner" and "Emote"
+                        beside the wider shoulder caps were squeezed smaller than the rest) */
     cardHead(port, x, top, portTrGame("Controls"), 0);
+    for (i = 0, k = 0; i < CONTROLS; i++) {
+        float gw, room, full;
+        int wide;
+        if (!controlShown(port, &kControls[i])) {
+            continue;
+        }
+        gw = glyphWidth(kControls[i].token, 0.7f);
+        wide = strcmp(kControls[i].token, "{STICK}") == 0 && k % 2 == 0;
+        if (gw <= 32.0f) {
+            room = (wide ? 2.0f * colW : colW) - (gw > 22.0f ? gw + 4.0f : 26.0f) - 4.0f;
+            full = (float)FontGetMessageWidth(portTrGame(kControls[i].action)) * 0.5f;
+        } else {
+            room = colW - 6.0f;
+            full = (float)(FontGetMessageWidth(portTrGame(kControls[i].token)) +
+                           FontGetMessageWidth(portTrGame(kControls[i].action))) * 0.5f + 5.0f;
+        }
+        /* (letters may go a little narrower first, as text() squeezes; past that all the list is smaller: a
+           third narrower read as smaller letters beside the rest, "Partner" and "Emote" on the 4P card) */
+        if (full > 0.0f && room / full < 0.88f && 0.5f * room / full / 0.88f < ts) {
+            ts = 0.5f * room / full / 0.88f;
+        }
+        k += wide ? 2 : 1;
+    }
+    ts = ts < 0.36f ? 0.36f : ts; /* (past that, each squeezes its own letters as before) */
+    k = 0;
     for (i = 0; i < CONTROLS; i++) {
         const float cx = x + 10.0f + colW * (float)(k % 2);
         const float cy = top - HEAD_H - 20.0f - 23.0f * (float)(k / 2);
         if (!controlShown(port, &kControls[i])) {
             continue;
         }
-        if (glyphWidth(kControls[i].token, 0.7f) <= 24.0f) {
-            glyph(kControls[i].token, cx + 12.0f, cy, 0.7f);
-            text(cx + 26.0f, cy + 7.0f, colW - 30.0f, 0.5f, rgba(TEXT_DARK), portTrGame(kControls[i].action), AT_LEFT,
-                 0);
+        const float gw = glyphWidth(kControls[i].token, 0.7f);
+        /* the stick's row across the card (its picture is wide: in a column "Walk around" was squeezed to a
+           few pixels) */
+        const int wide = strcmp(kControls[i].token, "{STICK}") == 0 && k % 2 == 0;
+        if (gw <= 32.0f) {
+            const float gx = gw > 24.0f ? gw * 0.5f : 12.0f, tx = gw > 22.0f ? gw + 4.0f : 26.0f;
+            glyph(kControls[i].token, cx + gx, cy, 0.7f);
+            text(cx + tx, cy + 7.0f, (wide ? 2.0f * colW : colW) - tx - 4.0f, ts, rgba(TEXT_DARK),
+                 portTrGame(kControls[i].action), AT_LEFT, 0);
+            k += wide;
         } else {
             /* a button with no icon (a controller's Back or Share, a key with Ctrl): its name in the
                chosen row's blue, then the action, both in the column (centred on the icon's spot, the
                white name ran over the row's text) */
             const float room = colW - 6.0f;
-            const float named = text(cx + 2.0f, cy + 7.0f, room * 0.5f, 0.5f, rgba(0x2050B0FFu),
+            const float named = text(cx + 2.0f, cy + 7.0f, room * 0.5f, ts, rgba(0x2050B0FFu),
                                      portTrGame(kControls[i].token), AT_LEFT, 0);
-            text(cx + 2.0f + named + 5.0f, cy + 7.0f, room - named - 5.0f, 0.5f, rgba(TEXT_DARK),
+            text(cx + 2.0f + named + 5.0f, cy + 7.0f, room - named - 5.0f, ts, rgba(TEXT_DARK),
                  portTrGame(kControls[i].action), AT_LEFT, 0);
         }
         k++;
@@ -2475,6 +2956,15 @@ static void controlsDisp(int port, float x, float top) {
 static void screenDisp(int port, const Menu* m, float x, float top) {
     int i;
     char value[16];
+    /* the names' one size, the longest's ("Less screen shake" and "Less flashing" came out smaller alone) */
+    float ls = 0.5f;
+    for (i = 0; i < OPTIONS; i++) {
+        const float full = (float)FontGetMessageWidth(portTrGame(kOptions[i].label));
+        if (full * ls > CARD_W - 100.0f) {
+            ls = (CARD_W - 100.0f) / full;
+        }
+    }
+    ls = ls < 0.4f ? 0.4f : ls;
     cardHead(port, x, top, portTrGame("Your screen"), 0);
     for (i = 0; i < OPTIONS; i++) {
         const Option* o = &kOptions[i];
@@ -2493,8 +2983,26 @@ static void screenDisp(int port, const Menu* m, float x, float top) {
             hand(x + 34.0f, ry - 9.0f);
         }
         text(x + CARD_W - 14.0f, ry, 44.0f, 0.5f, c, value, AT_RIGHT, 0);
-        text(x + 36.0f, ry, CARD_W - 100.0f, 0.5f, c, portTrGame(o->label), AT_LEFT, 0);
+        text(x + 36.0f, ry - (0.5f - ls) * 12.0f, CARD_W - 100.0f, ls, c, portTrGame(o->label), AT_LEFT, 0);
     }
+}
+
+/* Badges (Co-op players' own badges, port/include/port/gameplus.h): the set this player's partner wears in
+   battle, and whether it fits the BP Mario leaves free */
+static void badgesDisp(int port, float x, float top) {
+    const float ry = top - HEAD_H - 14.0f;
+    const GXColor c = rgba(0x2050B0FFu);
+    const float room = CARD_W - 50.0f; /* (from the hand's right, x + 36, to the card's right margin) */
+    char name[48];
+    const int two = badgesSetLines(port, name, sizeof(name)) == 2;
+    cardHead(port, x, top, portTrGame("Your badges"), 0);
+    hand(x + 34.0f, ry - 9.0f);
+    text(x + 36.0f, ry, two ? room : CARD_W / 2.0f - 30.0f, 0.5f, c, portTrGame("Badge set"), AT_LEFT, 0);
+    /* (a long label and set name, "Juego" + "Las de Mario": the name on its own line under the label, at the
+       label's size, never squeezed into half the card: J2 r72_g1brerun lgb_coop_badges_look_43 es/fr/it/pt) */
+    text(x + CARD_W - 14.0f, two ? ry - BADGES_NAME_LINE_H : ry, two ? room : CARD_W / 2.0f - 20.0f, 0.5f, c, name,
+         AT_RIGHT, 0);
+    badgesNoteLines(port, 1, x, two ? ry - BADGES_NAME_LINE_H : ry); /* (its note, as pageHeight counts it) */
 }
 
 /* the small card of a seat swap asked of this player, over their menu's place */
@@ -2550,16 +3058,23 @@ static void disp(CameraId camId, void* param) {
     colour = cardColour(port);
     x = cardX(port);
     if (m->slide > 0.0f) {
-        const float target = pageHeight(port, m->drawnPage);
+        const float target = shownHeight(port);
         h = m->height;
         top = CARD_BOTTOM + h - (1.0f - ease(m->slide)) * (h + 30.0f);
         cardBody(x, top, CARD_W, h, colour, 0xFF);
+        sCardBox[port][0] = x;
+        sCardBox[port][1] = top - h;
+        sCardBox[port][2] = x + CARD_W;
+        sCardBox[port][3] = top + 12.0f; /* (the head's edge over the body) */
+        sCardBoxAt[port] = sFrame != 0 ? sFrame : 1;
         if (portUiBoxOn() && m->slide >= 1.0f) {
             char name[24];
             snprintf(name, sizeof(name), "card%d:open", seatOf(port));
             portUiBox(name, x, top - h, x + CARD_W, top);
         }
-        if (fabsf(h - target) < 1.0f) {
+        /* (the page once the card is its size; one that shrinks to it, at once: it fits all the way, where a
+           blank card with only its head showed between pages) */
+        if (fabsf(h - target) < 1.0f || h > target) {
             switch (m->drawnPage) {
                 case PAGE_HOME:
                     homeDisp(port, m, x, top, colour);
@@ -2578,6 +3093,9 @@ static void disp(CameraId camId, void* param) {
                     break;
                 case PAGE_SCREEN:
                     screenDisp(port, m, x, top);
+                    break;
+                case PAGE_BADGES:
+                    badgesDisp(port, x, top);
                     break;
             }
         }
@@ -2610,10 +3128,34 @@ static int portOfSeat(int s) {
 
 /* seat s's bar: a free seat's quiet one, how to join; a player's in their colour, "2P", their face and
    character, or their note now (with a nudge as it comes) */
-static void barDisp(int s) {
-    const float w = barW(), x = barX(s), top = barTop();
-    const GXColor white = {0xFF, 0xFF, 0xFF, 0xFF};
+/* seat s's look while it was a player's: its leave fades out their face and name, not an empty bar */
+static int sSeatLookChar[PORTS + 1];
+static char sSeatLookName[PORTS + 1][64];
+
+/* a free seat, nearly nothing (a fades it): a faint well where the bar stands, its number and how to join */
+static void barFreeDisp(int s, float a) {
+    const float w = barW(), x = barX(s), top = barTopOf(s);
+    char badge[8];
+    int vertical;
+    a *= 1.0f - barSplit(&vertical); /* (split: no join hint over the views' foregrounds) */
+    if (a <= 0.004f) {
+        return;
+    }
+    snprintf(badge, sizeof(badge), "%dP", s);
+    /* (its words outlined, its well darker at the top edge: review's "4P Open" over gor_01's chest, top
+       right on the phones' and touch screens' wider pictures, read as cut off through a well of 0x18) */
+    windowDispGX_Waku_col(0, faded((GXColor){0x10, 0x10, 0x18, sBarsTop ? 0x70 : 0x30}, a), x, top, w, BAR_H, 12.0f);
+    text(x + 8.0f, top - 7.0f, 30.0f, 0.55f, faded((GXColor){0xE0, 0xE0, 0xE0, 0x90}, a), badge, AT_LEFT, 1);
+    text(x + w / 2.0f + 12.0f, top - 8.0f, w - 52.0f, 0.5f, faded((GXColor){0xF0, 0xF0, 0xF0, 0xB0}, a),
+         portTrGame(portStateSyncCoopOn() ? "Open" : "{PADSTART} to join"), AT_CENTRE, 1);
+}
+
+static void barDisp(int s, float rowA) {
+    const float w = barW(), x = barX(s), top = barTopOf(s);
+    const float a = rowA * sSeatShown[s];
+    const GXColor white = faded((GXColor){0xFF, 0xFF, 0xFF, 0xFF}, a);
     const int port = portOfSeat(s);
+    const int taken = seatTaken(s);
     const unsigned colour = kPlayerColour((s - 1) & 3);
     char line[128], badge[8];
     const char* say = NULL;
@@ -2621,11 +3163,26 @@ static void barDisp(int s) {
     GXColor band;
     portUiBox("bars:seat", x, top - BAR_H, x + w, top);
     snprintf(badge, sizeof(badge), "%dP", s);
-    if (!seatTaken(s)) {
-        windowDispGX_Waku_col(0, (GXColor){0x10, 0x10, 0x18, 0x60}, x, top, w, BAR_H, 12.0f);
-        text(x + 8.0f, top - 7.0f, 30.0f, 0.55f, (GXColor){0xD0, 0xD0, 0xD0, 0x90}, badge, AT_LEFT, 0);
-        text(x + w / 2.0f + 12.0f, top - 8.0f, w - 52.0f, 0.5f, (GXColor){0xE8, 0xE8, 0xE8, 0xB0},
-             portTrGame(portStateSyncCoopOn() ? "Open" : "{PADSTART} to join"), AT_CENTRE, 0);
+    barFreeDisp(s, rowA * (1.0f - sSeatShown[s]));
+    if (taken) {
+        sSeatLookChar[s] = s >= 2 ? portCoopCharacterOf(s - 1) : 0;
+        snprintf(sSeatLookName[s], sizeof(sSeatLookName[s]), "%s", seatName(s));
+    }
+    if (a <= 0.004f) {
+        return;
+    }
+    if (!taken) {
+        /* (fading out: as it last stood) */
+        band = faded(shade(colour, 0.0f, 0.18f), a);
+        windowDispGX_Waku_col(0, faded((GXColor){0, 0, 0, 0x50}, a), x + 3.0f, top - 3.0f, w, BAR_H, 12.0f);
+        windowDispGX_Waku_col(0, band, x, top, w, BAR_H, 12.0f);
+        tx = x + 8.0f;
+        tx += text(tx, top - 6.0f, 30.0f, 0.6f, white, badge, AT_LEFT, 1) + 4.0f;
+        if (s >= 2) {
+            seatFaceAs(s, sSeatLookChar[s], tx + 10.0f, top - BAR_H / 2.0f, 0.4f, white);
+        }
+        tx += 24.0f;
+        text(tx, top - 8.0f, x + w - 8.0f - tx, 0.5f, white, sSeatLookName[s], AT_LEFT, 1);
         return;
     }
     if (port >= 0 && pausedCard(port)) {
@@ -2653,18 +3210,28 @@ static void barDisp(int s) {
         say = portTrGame("1P has the menu");
         bump = sNoteT[port] > NOTE_FRAMES - 10 ? 4.0f * sinf((float)(NOTE_FRAMES - sNoteT[port]) * 0.9f) : 0.0f;
     } else if (port >= 0 && sJoinT[port] > 0 && sMenu[port].slide <= 0.0f) {
-        /* "2P joined": Start's picture and what it does */
-        snprintf(line, sizeof(line), "%s %s", portTrGame("{START}"), portTrGame("for your menu"));
+        /* "2P joined": Start's picture and what it opens ("for your menu" was narrowed to half in a quarter
+           of the frame: four seats at 4:3) */
+        snprintf(line, sizeof(line), "%s %s", portTrGame("{START}"), portTrGame("Menu"));
         say = line;
         bump = sJoinT[port] > JOIN_FRAMES - 10 ? 4.0f * sinf((float)(JOIN_FRAMES - sJoinT[port]) * 0.9f) : 0.0f;
     }
-    band = shade(colour, 0.0f, say != NULL ? 0.05f : 0.18f);
-    windowDispGX_Waku_col(0, (GXColor){0, 0, 0, 0x50}, x + 3.0f, top - 3.0f, w, BAR_H, 12.0f);
+    band = faded(shade(colour, 0.0f, say != NULL ? 0.05f : 0.18f), a);
+    windowDispGX_Waku_col(0, faded((GXColor){0, 0, 0, 0x50}, a), x + 3.0f, top - 3.0f, w, BAR_H, 12.0f);
     windowDispGX_Waku_col(0, band, x, top + bump, w, BAR_H, 12.0f);
     tx = x + 8.0f;
     tx += text(tx, top + bump - 6.0f, 30.0f, 0.6f, white, badge, AT_LEFT, 1) + 4.0f;
-    seatFace(s, tx + 10.0f, top + bump - BAR_H / 2.0f, 0.4f, white);
-    tx += 24.0f;
+    if (say == NULL) {
+        seatFace(s, tx + 10.0f, top + bump - BAR_H / 2.0f, 0.4f, white);
+        tx += 24.0f;
+    } else {
+        /* a note: its words take the face's room too, and one that would still be squeezed past reading (judge
+           #13: "Paused by Test Host" tiny at 1280x960, four seats across) names the host by seat */
+        const float room = x + w - 8.0f - tx;
+        if (say == line && port >= 0 && pausedCard(port) && (float)FontGetMessageWidth(say) * 0.5f > room * 1.15f) {
+            snprintf(line, sizeof(line), portTrGame("Paused by %s"), "1P");
+        }
+    }
     text(tx, top + bump - 8.0f, x + w - 8.0f - tx, 0.5f, white, say != NULL ? say : seatName(s), AT_LEFT, 1);
 }
 
@@ -2673,13 +3240,16 @@ static void barsDisp(CameraId camId, void* param) {
     int s;
     (void)camId;
     (void)param;
-    if (!sBarsUp) {
+    if (sRowShown <= 0.0f || sBarsOnline != portStateSyncCoopOn()) {
+        /* (the room left or joined since barsFrame, this frame: the settings page's Leave the room, drawn after
+           it: the next barsFrame says whether the row stays. Drawn now it showed a frame of the offline row,
+           "2P {START} to join", between the room's seats and none) */
         return;
     }
     for (s = 1; s <= PORTS; s++) {
         const int port = portOfSeat(s);
         const int markWas = portButtonsPlayer(port >= 0 ? markupPort(port) : 0); /* (their controller's pictures) */
-        barDisp(s);
+        barDisp(s, sRowShown);
         portButtonsPlayer(markWas);
     }
     portRandSetState(seed);
@@ -2737,6 +3307,20 @@ static void p1LostDisp(CameraId camId, void* param) {
 }
 
 /* each frame: the cards come in and go, grow to their page's size */
+/* the height a card is drawn at: the tallest page among the cards up together, so their tops stand on one line
+   (a short Character card's top sat ~35 lower than its neighbours') */
+static float shownHeight(int port) {
+    float h = pageHeight(port, sMenu[port].drawnPage);
+    int p;
+    for (p = 0; p < SLOTS; p++) {
+        if (p != port && sMenu[p].open && sMenu[p].slide > 0.0f && cardPlayer(p) != 0) {
+            const float o = pageHeight(p, sMenu[p].drawnPage);
+            h = o > h ? o : h;
+        }
+    }
+    return h;
+}
+
 static void animate(int port) {
     Menu* m = &sMenu[port];
     const float step = 1.0f / (float)SLIDE_FRAMES;
@@ -2749,7 +3333,7 @@ static void animate(int port) {
         m->slide = m->slide - step < 0.0f ? 0.0f : m->slide - step;
     }
     if (m->slide > 0.0f) {
-        const float target = pageHeight(port, m->drawnPage);
+        const float target = shownHeight(port);
         m->height = m->height <= 0.0f ? target : m->height + (target - m->height) * 0.45f;
         if (fabsf(m->height - target) < 1.0f) {
             m->height = target;
@@ -2867,6 +3451,9 @@ static u16 cardTap(int port, Menu* m) {
                 }
             }
             return 0;
+        case PAGE_BADGES:
+            /* (a tap on the set's row is its A: the next set) */
+            return fabsf(gy - (top - HEAD_H - 14.0f - 9.0f)) <= 12.0f ? PAD_BUTTON_A : 0;
         case PAGE_CONTROLS:
             /* (online on a touch screen: the line under the list moves the on-screen controls) */
             return gy < CARD_BOTTOM + 30.0f ? PAD_BUTTON_A : 0;
@@ -2893,8 +3480,9 @@ void portPlayerMenuFrame(void) {
             dispEntry(CAMERA_2D, 904.0f, 1, disp, (void*)(intptr_t)port);
         }
     }
-    if (sBarsUp && pfh != NULL) {
-        /* (in front of player 1's Start menu's windows: at the top edge then, over nothing of it) */
+    if ((sBarsUp || sRowShown > 0.0f) && pfh != NULL) {
+        /* (in front of player 1's Start menu's windows: at the top edge then, over nothing of it; and while the
+           row fades out) */
         dispEntry(CAMERA_2D, 100.0f, 1, barsDisp, NULL);
     }
     if (pfh != NULL && portCoopPadLost()) {

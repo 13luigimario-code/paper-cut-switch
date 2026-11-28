@@ -11,6 +11,7 @@
 //                the right stick pressed in L, Start
 // The GameCube D-pad is left without a button either way: the game hardly uses it.
 #include "port/bindings.h"
+#include "../settings_ui.h"
 #include "port/pause_forms.h"
 #include "port/settings.h"
 #include "port/tr.h"
@@ -233,11 +234,11 @@ void section(int) {
   const char* kPorts[] = {portTr("Player 1"), portTr("Player 2"), portTr("Player 3"), portTr("Player 4")};
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.f);
   ImGui::Combo("##one_handed_player", &sPort, kPorts, 4);
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Left hand##one_handed"));
   if (ImGui::Button(portTrLabel("Left hand##one_handed"))) {
     sDone = apply(u32(sPort), kLeft) ? "Set for the left hand." : "No controller is this player.";
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Right hand##one_handed"));
   if (ImGui::Button(portTrLabel("Right hand##one_handed"))) {
     sDone = apply(u32(sPort), kRight) ? "Set for the right hand." : "No controller is this player.";
   }

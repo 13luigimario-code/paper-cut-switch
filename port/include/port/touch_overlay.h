@@ -31,12 +31,21 @@ int portTouchPlayerOne(void);
  * to another seat (portInputSwapPorts, port/include/port/platform.h). */
 void portTouchSetPort(int port);
 
+/* The controls drawn now as circles in window points (x, y, r each, at most max), for the UI kit's touch-safe
+ * area (port/include/port/ui_kit.h portUiTouchRight...): 0 while they aren't drawn (a controller has them, the
+ * layout editor is up). */
+int portTouchDiscs(float* xyr, int max);
+
 /* Tests (the device flows, port/src/common/flows_pc.c): the controls drawn now; a finger on a control by
  * name ("a", "start", "stick-right", ...: 0 none such), or at a window fraction, through SDL's event queue. */
 int portTouchTestShown(void);
 int portTouchTestEditing(void); /* the layout editor is open */
 int portTouchTestControl(const char* name, int down);
-void portTouchTestFinger(float x, float y, int down);
+void portTouchTestFinger(float x, float y, int down); /* down 2: moved there (a drag) */
+int portTouchTestCovered(float x, float y);           /* a control drawn now covers that window fraction */
+/* a watch of the next frames (1-600) with no input: "[touch] still: N frames, the overlay unchanged" at its end,
+ * or "[touch] NOT still: ..." when a frame drew a control otherwise (place, size, opacity, fade, lit look) */
+void portTouchTestStill(int frames);
 
 #ifdef __cplusplus
 }

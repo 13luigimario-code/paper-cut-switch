@@ -89,6 +89,22 @@ enum {
     PORT_COMPANION_BUTTON_Z, /* the sort menu (items, badges, the Journal's logs) */
 };
 void portCompanionMenuButton(int button);
+/* Touch (the Lab "second_screen_controls", portCompanionTouchMode): a finger down, moved, lifted at (nx, ny),
+ * 0-1 across the picture. A lift without a drag is a tap: on the tab row's page, it enters the page and
+ * selects the row under it; on the tabs from a page, it goes back to them; on a row, it selects it, and on the
+ * selected one it is A. A drag up or down steps through the list under it (the finger's way), across it turns
+ * the page, the tabs or the partners. */
+enum { PORT_COMPANION_TOUCH_DOWN = 0, PORT_COMPANION_TOUCH_MOVE, PORT_COMPANION_TOUCH_UP };
+void portCompanionMenuTouch(int phase, float nx, float ny);
+/* The menu ran a moment ago (its frame, the field free): Start can hand the controller to it. */
+int portCompanionMenuLive(void);
+/* In its frame (the game's menu code): a tap is being carried into the page it opened (portMenuPoint gives
+ * 2, a move, at its place for a few frames: rows select, never confirm), and a page that goes a level in for
+ * it says so (portCompanionMenuDrilled: the carry goes on into that level). */
+int portCompanionMenuCarrying(void);
+void portCompanionMenuSetCarrying(int on);
+void portCompanionMenuDrilled(void);
+int portCompanionMenuTakeDrilled(void);
 /* Tests: the next picture written as NAME.png in $TTYD_SHOT_DIR (Aurora). */
 void portCompanionMenuShot(const char* name);
 /* The graphics guard's watchdog (port/gfx_guard.h): the live menu held for the run (the presenter's own

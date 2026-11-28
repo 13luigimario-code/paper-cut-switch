@@ -4,6 +4,9 @@
 #include "battle/battle_unit.h"
 #include "evt/evt_cmd.h"
 #include "driver/animdrv.h"
+#ifdef TARGET_PC
+#include "port/remake_movie.h"
+#endif
 
 #include "driver/dispdrv.h"
 #include "stdlib.h"
@@ -38,6 +41,11 @@
 #include "evt/evt_story.h"
 #include "driver/casedrv.h"
 #include "driver/mapdrv.h"
+#ifdef TARGET_PC
+#include <stdio.h>
+#include <stdlib.h>
+#include "port/bedecode.h"
+#endif
 
 typedef struct Flower {
     s16 state;
@@ -788,6 +796,12 @@ EVT_BEGIN(clouda_nakama)
     WAIT_WHILE(GF(0))
     WAIT_MS(1000)
     // The door opens and Flurrie floats out with a wink as rose petals bloom.
+#ifdef TARGET_PC
+    // Paper Cut: with the remake's look on, its movie of her entrance plays over the room meanwhile (the room's
+    // own scene runs on under it, so she, the doors and the lights end where they always do), then its rose
+    // petals over the room (port/remake_movie.h).
+    CALL(evt_port_movie_start, STRING("evt_madame_flurrie_c01"), 0, LW(12))
+#endif
     CALL(evt_cam3d_evt_set, 110, 128, 307, 250, 110, 5, 1000, 11)
     WAIT_MS(1000)
     CALL(evt_party_set_dir, 1, 90, -1)
@@ -834,6 +848,12 @@ EVT_BEGIN(clouda_nakama)
         END_LOOP
     END_INLINE_EVENT
     WAIT_MS(1000)
+#ifdef TARGET_PC
+    IF_INT_EQUAL(LW(12), 1)
+        CALL(evt_port_movie_wait)
+        CALL(evt_port_movie_start, STRING("evt_madame_flurrie_c02"), PORT_MOVIE_KEY_BLUE | PORT_MOVIE_NO_BLACK, LW(12))
+    END_IF
+#endif
     // The petals fade, the lights return and the mirror ball goes back up.
     SET_VALUE(GW(0), 1)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("hika_"), MAPOBJ_FLAG_HIDE)
@@ -1426,6 +1446,18 @@ static void flower_disp(CameraId camera, void* param) {
     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
     GXSetNumTexGens(1);
     GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
+#ifdef TARGET_PC
+    {
+        /* texture_0 is written as u32 words; on a little-endian host each word's bytes are reversed in memory,
+           and GX reads the texels as GameCube-order bytes: the rose petals decoded as noise (GitHub #101).
+           Put them in GameCube order once, before the first draw (as eff_nozle.c's display lists) */
+        static BOOL swapped;
+        if (!swapped) {
+            swapped = TRUE;
+            portSwap32Run(texture_0, sizeof(texture_0) / sizeof(texture_0[0]));
+        }
+    }
+#endif
     GXInitTexObj(&tex, texture_0, 101, 92, GX_TF_CMPR, GX_CLAMP, GX_CLAMP, GX_FALSE);
     GXInitTexObjLOD(&tex, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
     GXLoadTexObj(&tex, GX_TEXMAP0);
@@ -1488,7 +1520,23 @@ EVT_END()
  * replaces the inner door's exit with touch_door until STORY_STG2_08,
  * spawns cloud_toujou at STORY_STG2_03_02 and hides "hika_".
  */
+#ifdef TARGET_PC
+/* (test hook: $TTYD_TEST_ROSES=1 starts Flurrie's rose petals (flower_event) on entering the room, for the row
+   that shows them: tests/port/testpass/gfx_win_04_roses.json, GitHub #101) */
+static USER_FUNC(port_test_roses) {
+    (void)event;
+    (void)isFirstCall;
+    if (getenv("TTYD_TEST_ROSES") != NULL) {
+        printf("[roses] test hook: Flurrie's rose petals started\n");
+        evtEntry(flower_event, 0, 0);
+    }
+    return EVT_RETURN_DONE;
+}
+#endif
 EVT_BEGIN(win_04_init_evt)
+#ifdef TARGET_PC
+    CALL(port_test_roses)
+#endif
 #if VERSION >= VERSION_JP
     SET_VALUE(GSWF(GSWF_LOG_MAP_WIN_ROUTE_SHOWN), 1)
 #endif

@@ -28,7 +28,9 @@
 #include "port/savestate.h"
 #include "port/settings.h"
 #include "port/speed.h"
+#include "port/story_test.h"
 #include "port/tr.h"
+#include "port/menu_tap.h" // portMenuVirtualHeld: the touch controls' buttons, never masked here
 
 #include "../button_glyphs.h"
 #include "../launcher_shot.h"
@@ -55,6 +57,8 @@ extern "C" void portShotRequest(const char* name); // (the same: a test's named 
 extern "C" int portWarpSettled(void);      // trace_pc.c (the same)
 extern "C" int portLauncherTestAddPending(void); // launcher_ui.cpp
 extern "C" int portInputHomePort(void);          // input_pc.c (port/platform.h, C only)
+extern "C" int portPauseBindingsIsOpen(unsigned* frames); // pause_bindings_aurora.c (port/pause_bindings.h, game types)
+extern "C" void portSettingsShowTab(const char* tab);     // settings_ui.cpp: the page's tab shown next
 
 namespace {
 
@@ -157,19 +161,29 @@ int pad2Value(const Bind& b) {
 }
 
 // A controller binding in a setting: -1 none, a button (0-31), or two (the
-// first + 1 in bits 5-9). -2: the old setting's choice (rewind_pad, walk_boost_pad).
-constexpr int kPadNone = -1, kPadLegacy = -2;
+// first + 1 in bits 5-9), or a trigger (or stick) direction: kPadAxis + axis * 2
+// + 1 for its negative side (GitHub #110: an 8BitDo's ZL is an axis, no button).
+// -2: the old setting's choice (rewind_pad, walk_boost_pad).
+constexpr int kPadNone = -1, kPadLegacy = -2, kPadAxis = 2048, kPadMax = 4095;
 constexpr int combo(int first, int second) { return ((first + 1) << 5) | second; }
 Bind padBind(int v) {
   if (v < 0) {
     return {};
   }
+  if (v >= kPadAxis) {
+    return Bind{Bind::Axis, (v - kPadAxis) / 2, (v & 1) ? -1 : 1};
+  }
   const int first = (v >> 5) - 1, second = v & 31;
   return first >= 0 ? Bind{Bind::Combo, first, second} : Bind{Bind::Button, second, 0};
 }
 int padValue(const Bind& b) {
-  return b.type == Bind::Button ? b.a : b.type == Bind::Combo ? combo(b.a, b.b) : kPadNone;
+  return b.type == Bind::Button ? b.a
+         : b.type == Bind::Combo ? combo(b.a, b.b)
+         : b.type == Bind::Axis  ? kPadAxis + b.a * 2 + (b.b < 0 ? 1 : 0)
+                                 : kPadNone;
 }
+// the two triggers: an action's controller binding can be one (pulled past halfway: pressed)
+bool isTrigger(int axis) { return axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER; }
 
 // The game's buttons and stick directions. Keys: WASD and the arrows move,
 // Space is A; clear of Paper Cut's own keys. The D-pad, which the game hardly
@@ -226,7 +240,8 @@ struct ActionRow {
 constexpr int kBack = SDL_GAMEPAD_BUTTON_BACK;
 const ActionRow kActions[PORT_BIND_COUNT] = {
     {"settings", "Settings (open, close)", kPress, SDL_SCANCODE_F1, SDL_GAMEPAD_BUTTON_BACK},
-    {"fast_forward", "Fast-forward", kHold, SDL_SCANCODE_TAB, SDL_GAMEPAD_BUTTON_RIGHT_STICK},
+    // (Back + the right stick pressed in: the stick alone is Sprint's, walk_boost below, on by default since 0.6.0)
+    {"fast_forward", "Fast-forward", kHold, SDL_SCANCODE_TAB, combo(kBack, SDL_GAMEPAD_BUTTON_RIGHT_STICK)},
     {"ff_toggle", "Fast-forward on and off", kPress, 0, kPadNone},
     {"rewind", "Rewind (held)", kHold, SDL_SCANCODE_BACKSPACE, kPadLegacy, "rewind_key"},
     {"photo", "Photo mode", kPress, SDL_SCANCODE_P, combo(SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK)},
@@ -240,20 +255,39 @@ const ActionRow kActions[PORT_BIND_COUNT] = {
     {"volume_down", "Volume down", kPress, SDL_SCANCODE_F9, kPadNone},
     {"volume_up", "Volume up", kPress, SDL_SCANCODE_F10, kPadNone},
     {"mute", "Mute", kPress, SDL_SCANCODE_F3, kPadNone},
-    {"quick_swap", "Partner quick-swap", kPolled, SDL_SCANCODE_Q, SDL_GAMEPAD_BUTTON_LEFT_STICK},
-    {"walk_boost", "Walk-speed boost", kPolled, -1, kPadLegacy},
+    // (V: Q is the game's Z, and a key of the game's wins over an action's without modifiers (actionKeyHeld), so
+    // Q never swapped. No two default keys share one: tools/port/pad_parity.py, and $TTYD_BINDINGS_PARITY=1)
+    {"quick_swap", "Partner quick-swap", kPolled, SDL_SCANCODE_V, SDL_GAMEPAD_BUTTON_LEFT_STICK},
+    // (Sprint: Left Shift and the right stick pressed in, the old Boost key's and button's first choices; touch: the
+    // Sprint button)
+    {"walk_boost", "Sprint", kPolled, -1, kPadLegacy},
     {"ping", "Co-op ping (hold to aim)", kPolled, SDL_SCANCODE_G, SDL_GAMEPAD_BUTTON_MISC1},
     {"lua_console", "Lua console", kPress, SDL_SCANCODE_F4, kPadNone},
     {"partner_hint", "Partner hint", kPress, SDL_SCANCODE_H, combo(kBack, SDL_GAMEPAD_BUTTON_SOUTH)},
     // (Back + Start: as many games have it; it asks first. A Linux handheld's Select + Start still quits:
     // PortMaster's own exit, handheld_aurora.c)
     {"launcher", "Back to the launcher", kPress, SDL_SCANCODE_F2, combo(kBack, SDL_GAMEPAD_BUTTON_START)},
-    // (the left shoulder: no game button in the controllers' defaults, the game's L being the left trigger;
-    // held about half a second where no note is near: the notes' quick wheel, notes_aurora.c)
-    {"notes_read", "Read a paper note", kPolled, SDL_SCANCODE_C, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
+    // (the left shoulder: no game button in the controllers' defaults, the game's L being the left trigger, which
+    // does it too. By default (0.5.1's way) pressed by a note: it opens; held about half a second where none is near:
+    // the notes' quick wheel. With "Read paper notes with A" on: tapped, the note in reach opens (A opens the one
+    // Mario faces; with the Spin Dash on, a tap of L spins), held, a note nearby or not, the wheel: notes_aurora.c)
+    {"notes_read", "Paper notes (tap: read; hold: wheel)", kPolled, SDL_SCANCODE_C, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
     // (Paper Mario 64's Z: the Z key, free. A controller's way is the game's L, its left trigger, which Mario doesn't
-    // use in the field: tapped where no note is near, a hold being the notes' quick wheel: pm64_spin_pc.c)
+    // use in the field: tapped where no paper note is near (with "Read paper notes with A" on, a note nearby or not),
+    // a hold being the notes' quick wheel: pm64_spin_pc.c; touch: the Spin Dash button, a swirl)
     {"spin_dash", "Spin Dash", kPolled, SDL_SCANCODE_Z, kPadNone},
+    // (a controller's way is the game's Z, free in the field, and the game's R until Mario has the Paper Curse (then R
+    // is Paper Mode's): held, item_wheel_pc.c)
+    {"item_wheel", "Item wheel (hold)", kPolled, SDL_SCANCODE_I, kPadNone},
+    // (no key or button by default: an Experimental showing-off switch, bound by those who want one; its handler,
+    // remake_toggle.cpp's, does nothing while no remake look is on)
+    {"remake_look", "Remake look (on, off)", kPress, 0, kPadNone},
+    // (none by default, as GitHub #89 asked for a button of the player's choosing: gameplus_pc.c's portAcAutoToggle)
+    {"ac_auto", "Automatic action commands (on, off)", kPress, 0, kPadNone},
+    // (T for texture: texture_packs.cpp's handler saves what the scene draws as PNGs, for a pack; a controller's way
+    // is Back + LB (input parity: it was keyboard-only), and the Start menu's Games and mods > Texture pack list
+    // row by a controller, a click or a tap)
+    {"tex_dump", "Dump the scene's textures", kPress, SDL_SCANCODE_T, combo(kBack, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)},
 };
 // Where a player without the key finds each action (a controller's or a touch screen's way to it besides a
 // binding): every action has a controller binding by default or one of these (tools/port/pad_parity.py checks
@@ -261,27 +295,32 @@ const ActionRow kActions[PORT_BIND_COUNT] = {
 const char* const kMenuWay[PORT_BIND_COUNT] = {
     "touch: the settings button, a three-finger tap",
     "touch: the fast-forward button",
-    "Settings > Gameplay: Fast-forward (held or on and off); touch: the fast-forward button",
-    "Settings > Gameplay: Rewind (on) and Controls > Bindings",
+    "Settings > Helpers > Fast-forward stays on (held or on and off); touch: the fast-forward button",
+    "Settings > Helpers > Rewind (on) and Controls > Bindings",
     "touch: the camera button",
     "Photo mode: A takes the picture (touch: the camera button)",
-    "Settings > Practice > Save states: Save",
-    "Settings > Practice > Save states: Load",
-    "Settings > Practice > Frame advance",
-    "Settings > Practice > Frame advance",
+    "Settings > Tools > Save states: Save",
+    "Settings > Tools > Save states: Load",
+    "Settings > Tools > Frame advance",
+    "Settings > Tools > Frame advance",
     "Start menu > Settings > Accessibility > Message log; Settings > Accessibility > Message log",
     "Settings > Display > Window",
     "Settings > Audio > Volume",
     "Settings > Audio > Volume",
     "Settings > Audio > Volume: Mute everything",
     "touch: the partner button",
-    "Controls > Bindings",
+    "Settings > Helpers > Sprint; touch: the Sprint button",
     "touch: a tap on the picture",
-    "Settings > Mods > Lua mods: Open the Lua console",
-    "Settings > Enhancements > Ask your partner: Where to next?",
+    "Settings > Games and mods > Lua mods: Open the Lua console",
+    "Settings > Adventure > Ask your partner: Where to next?",
     "Settings > General > Back to the launcher; Start menu > Settings > General",
-    "touch: a tap on the note; hold the touch L for the quick wheel",
-    "the game's L tapped (a controller's left trigger; touch: the L button), where no paper note is near",
+    "the game's L by the note (touch: the L button, or a tap on the note); hold it elsewhere for the quick wheel",
+    "the game's L tapped (a controller's left trigger; touch: the L button), where no paper note is near; touch: the "
+    "Spin Dash button",
+    "the game's R held in the field (a controller's right trigger; touch: the R button held)",
+    "Start menu > Settings: the Remake look button (touch: a tap on it), with a remake look on",
+    "Start menu > Settings > Accessibility: Action commands: attacks, and guards (touch: a tap on them)",
+    "Start menu > Settings > Games and mods > Texture pack list: Dump this scene's textures",
 };
 
 // the old settings' choices (gameplus2.cpp, rewind.cpp), for -1 and kPadLegacy
@@ -303,6 +342,10 @@ struct ActionSettings {
 ActionSettings sSet[PORT_BIND_COUNT];
 int* sKey2[kGameRowCount];
 int* sPad2[kGameRowCount][4]; // per player: the game rows' second controller button (pad2Bind)
+// per player: a game button's first controller binding when it is a trigger or stick direction (pad2Bind; -1 none).
+// Aurora's button mappings take buttons only, so Z, A, Start... on a trigger live here, read while Aurora has no
+// button for that row (GitHub #110: Z on ZL took the second slot only). L and R keep theirs in Aurora's trigger axes.
+int* sPadAx[kGameRowCount][4];
 int* sDigital[4]; // per player: the triggers digital
 
 // a game row's short name in settings and profiles ("a", "dpad_up": its key2 setting's)
@@ -321,9 +364,9 @@ const bool sDeclared = [] {
     std::snprintf(name, sizeof(name), "bind_%s_key2", a.id);
     sSet[i].key2 = portSettingsDeclare(name, 0, 0, kKeyMax);
     std::snprintf(name, sizeof(name), "bind_%s_pad", a.id);
-    sSet[i].pad = portSettingsDeclare(name, a.pad, kPadLegacy, 1023);
+    sSet[i].pad = portSettingsDeclare(name, a.pad, kPadLegacy, kPadMax);
     std::snprintf(name, sizeof(name), "bind_%s_pad2", a.id);
-    sSet[i].pad2 = portSettingsDeclare(name, kPadNone, kPadNone, 1023);
+    sSet[i].pad2 = portSettingsDeclare(name, kPadNone, kPadNone, kPadMax);
   }
   for (int i = 0; i < kGameRowCount; i++) {
     sKey2[i] = portSettingsDeclare(kGameRows[i].key2, kGameRows[i].key2Default, PAD_KEY_INVALID, SDL_SCANCODE_COUNT - 1);
@@ -331,6 +374,8 @@ const bool sDeclared = [] {
       char name[48];
       std::snprintf(name, sizeof(name), "pad2_%s_p%d", rowId(i), p + 1);
       sPad2[i][p] = portSettingsDeclare(name, -1, -1, 127);
+      std::snprintf(name, sizeof(name), "padax_%s_p%d", rowId(i), p + 1);
+      sPadAx[i][p] = portSettingsDeclare(name, -1, -1, 127);
     }
   }
   for (int p = 0; p < 4; p++) {
@@ -440,6 +485,21 @@ u16 triggerAxis(u16 padButton) {
   return padButton == PAD_TRIGGER_L ? PAD_AXIS_TRIGGER_L : padButton == PAD_TRIGGER_R ? PAD_AXIS_TRIGGER_R : 0xFFFF;
 }
 
+// a game button's first binding on a trigger or stick direction (sPadAx): only while Aurora has no button for it
+// (a button given since, a controller's defaults or the printed letters put back, wins)
+Bind mainAxis(u32 port, int row) {
+  const GameRow& r = kGameRows[row];
+  if (port >= 4 || r.axis || triggerAxis(r.target) != 0xFFFF) {
+    return {};
+  }
+  const PADButtonMapping* m = buttonMap(port, r.target);
+  if (m != nullptr && buttonValid(m->nativeButton)) {
+    return {};
+  }
+  const Bind b = pad2Bind(*sPadAx[row][port]);
+  return b.type == Bind::Axis && b.a >= 0 && b.a < SDL_GAMEPAD_AXIS_COUNT ? b : Bind{};
+}
+
 Bind gamePad(u32 port, int row) {
   const GameRow& r = kGameRows[row];
   if (r.axis) {
@@ -461,8 +521,9 @@ Bind gamePad(u32 port, int row) {
     if (t != nullptr && axisValid(*t)) {
       return Bind{Bind::Axis, t->nativeAxis.nativeAxis, t->nativeAxis.sign};
     }
+    return {};
   }
-  return {};
+  return mainAxis(port, row);
 }
 
 void setGamePad(u32 port, int row, const Bind& b, bool save = true) {
@@ -484,6 +545,13 @@ void setGamePad(u32 port, int row, const Bind& b, bool save = true) {
     PADButtonMapping n = *m;
     n.nativeButton = b.type == Bind::Button ? static_cast<u32>(b.a) : PAD_NATIVE_BUTTON_INVALID;
     PADSetButtonMapping(port, n);
+    if (triggerAxis(r.target) == 0xFFFF && port < 4) {
+      // Z, A, Start... on a trigger or stick direction: ours (mainAxis), Aurora's button cleared above
+      *sPadAx[row][port] = b.type == Bind::Axis ? pad2Value(b) : -1;
+      if (save) {
+        portSettingsSave();
+      }
+    }
     if (triggerAxis(r.target) != 0xFFFF) {
       // L or R: on a button, or on an axis (its analog value and, past the click point, the button)
       if (PADAxisMapping* t = axisMap(port, triggerAxis(r.target))) {
@@ -661,6 +729,31 @@ bool gameButtonIs(SDL_Gamepad* pad, int button) {
   return false;
 }
 
+// the same for a trigger or stick direction (an action on a trigger gives way while it is one of the game's, as
+// one on a button does): a stick or trigger row's or L's and R's (Aurora's axes), Z's or another's (mainAxis), a
+// second binding's
+bool gameAxisIs(SDL_Gamepad* pad, int axis, int sign) {
+  for (u32 port = 0; pad != nullptr && port < 4; port++) {
+    const s32 index = PADGetIndexForPort(port);
+    if (index < 0 || PADGetSDLGamepadForIndex(static_cast<u32>(index)) != pad) {
+      continue;
+    }
+    for (int i = 0; i < kGameRowCount; i++) {
+      const Bind m = gamePad(port, i), s = pad2Bind(*sPad2[i][port]);
+      if ((m.type == Bind::Axis && m.a == axis && m.b == sign) || (s.type == Bind::Axis && s.a == axis && s.b == sign)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// a trigger or stick direction pulled past halfway
+bool axisHeld(SDL_Gamepad* p, int axis, int sign) {
+  return p != nullptr && axis >= 0 && axis < SDL_GAMEPAD_AXIS_COUNT &&
+         SDL_GetGamepadAxis(p, SDL_GamepadAxis(axis)) * sign >= 16384;
+}
+
 std::vector<SDL_Gamepad*> gamepads() {
   std::vector<SDL_Gamepad*> v;
   int count = 0;
@@ -724,8 +817,13 @@ std::string bindName(const Bind& b, GlyphStyle st, bool game = false) {
   auto tr = [game](const char* s) { return std::string(game ? portTrGame(s) : portTr(s)); };
   switch (b.type) {
   case Bind::Key: {
+    // a word key in the menu language ("Space", "Enter": key-names.txt), its name as keyboards print it
+    // ("Enter", not SDL's "Return"); letters and symbols as they are
     const char* n = SDL_GetScancodeName(static_cast<SDL_Scancode>(b.a));
-    return modsName(b.b, game) + (n != nullptr && n[0] != '\0' ? n : "?");
+    if (n != nullptr && std::strcmp(n, "Return") == 0) {
+      n = "Enter";
+    }
+    return modsName(b.b, game) + (n != nullptr && n[0] != '\0' ? (std::strlen(n) > 1 ? tr(n) : std::string(n)) : "?");
   }
   case Bind::Button: return tr(nativeButtonLabel(st, static_cast<u32>(b.a), 0));
   case Bind::Combo: {
@@ -778,13 +876,11 @@ bool cellTakes(const Cell& c, const Bind& b) {
     return b.type == Bind::Key && (c.group == kGroupAction || b.b == 0);
   }
   if (c.group == kGroupAction) {
-    return b.type == Bind::Button || b.type == Bind::Combo;
+    return b.type == Bind::Button || b.type == Bind::Combo || (b.type == Bind::Axis && isTrigger(b.a) && b.b > 0);
   }
-  if (c.col == 3) {
-    return b.type == Bind::Button || b.type == Bind::Axis;
-  }
-  const GameRow& r = kGameRows[c.row];
-  return b.type == Bind::Button || (b.type == Bind::Axis && (r.axis || triggerAxis(r.target) != 0xFFFF));
+  // (a game row's first or second: a button, or any stick or trigger direction; Z, A... on one read by mainAxis,
+  // GitHub #110)
+  return b.type == Bind::Button || b.type == Bind::Axis;
 }
 
 void cellSet(const Cell& c, const Bind& b) {
@@ -1079,6 +1175,13 @@ void pollCapture() {
           return;
         }
       }
+      // a trigger pulled: the answer at once (a controller whose ZL and ZR are axes, no buttons: GitHub #110)
+      for (int ax : {SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER}) {
+        if (axisHeld(p, ax, 1)) {
+          finish(sCap.cell, Bind{Bind::Axis, ax, 1});
+          return;
+        }
+      }
     }
     return;
   }
@@ -1127,6 +1230,8 @@ struct PadState {
   int holding[SDL_GAMEPAD_BUTTON_COUNT];  // the Hold action this button pressed (-1 none)
   int deferred[SDL_GAMEPAD_BUTTON_COUNT]; // the Press action waiting for this button's release (-1)
   bool comboUsed[SDL_GAMEPAD_BUTTON_COUNT];
+  bool axisDown[SDL_GAMEPAD_AXIS_COUNT];  // a trigger pulled past halfway, as last seen (axisActions)
+  int axisHolding[SDL_GAMEPAD_AXIS_COUNT]; // the Hold action a trigger pressed (-1 none)
 };
 std::vector<PadState> sPads;
 struct ActiveCombo {
@@ -1146,6 +1251,8 @@ PadState& padState(SDL_JoystickID id) {
   std::fill(std::begin(s.holding), std::end(s.holding), -1);
   std::fill(std::begin(s.deferred), std::end(s.deferred), -1);
   std::fill(std::begin(s.comboUsed), std::end(s.comboUsed), false);
+  std::fill(std::begin(s.axisDown), std::end(s.axisDown), false);
+  std::fill(std::begin(s.axisHolding), std::end(s.axisHolding), -1);
   sPads.push_back(s);
   return sPads.back();
 }
@@ -1180,6 +1287,13 @@ void releaseAll() {
       }
       s.holding[b] = s.deferred[b] = -1;
       s.comboUsed[b] = false;
+    }
+    for (int x = 0; x < SDL_GAMEPAD_AXIS_COUNT; x++) {
+      if (s.axisHolding[x] >= 0) {
+        call(s.axisHolding[x], 0, 0);
+      }
+      s.axisHolding[x] = -1;
+      // (a trigger still held when the controls come back is no fresh press: axisActions waits for its release)
     }
   }
   for (const ActiveCombo& c : sCombos) {
@@ -1264,6 +1378,47 @@ int buttonDown(SDL_JoystickID id, int b) {
     }
   }
   return used ? 1 : 0;
+}
+
+// each frame: Press and Hold actions on a trigger (an axis has no down and up events of its own): pulled past
+// halfway, pressed; back under a quarter, let go. Held actions (Spin Dash...) read it in actionPadHeld.
+void axisActions() {
+  for (SDL_Gamepad* gp : gamepads()) {
+    PadState& st = padState(SDL_GetGamepadID(gp));
+    for (int ax : {SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER}) {
+      const int v = SDL_GetGamepadAxis(gp, SDL_GamepadAxis(ax));
+      const bool down = st.axisDown[ax] ? v >= 8192 : v >= 16384;
+      if (down == st.axisDown[ax]) {
+        continue;
+      }
+      st.axisDown[ax] = down;
+      if (!down) {
+        if (st.axisHolding[ax] >= 0) {
+          call(st.axisHolding[ax], 0, 0);
+          st.axisHolding[ax] = -1;
+        }
+        continue;
+      }
+      if (portBindingsCapturing()) {
+        continue; // (the answer to a question, not a press)
+      }
+      for (int a = 0; a < PORT_BIND_COUNT; a++) {
+        const Bind p0 = actionPad(a, 0), p1 = actionPad(a, 1);
+        const bool mine = (p0.type == Bind::Axis && p0.a == ax && p0.b > 0) || (p1.type == Bind::Axis && p1.a == ax && p1.b > 0);
+        if (!mine || !allowed(a) || kActions[a].kind == kPolled || (!sPageOpen && gameAxisIs(gp, ax, 1))) {
+          continue;
+        }
+        if (SDL_getenv("TTYD_PADBIND_TEST") != nullptr) {
+          std::printf("[padbind] trigger %d pressed: %s\n", ax, kActions[a].id);
+          std::fflush(stdout);
+        }
+        call(a, 1, 0);
+        if (kActions[a].kind == kHold) {
+          st.axisHolding[ax] = a;
+        }
+      }
+    }
+  }
 }
 
 int buttonUp(SDL_JoystickID id, int b) {
@@ -1568,7 +1723,7 @@ void pendingPopup() {
     ImGui::SetTooltip(portTr("%s gets %s."), cellRowName(sPending.other),
                       sPending.had.type == Bind::None ? portTr("(none)") : bindName(sPending.had, st).c_str());
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Keep both"));
   if (ImGui::Button(portTrLabel("Keep both"))) {
     cellSet(sPending.cell, sPending.want);
     ImGui::CloseCurrentPopup();
@@ -1606,6 +1761,7 @@ void resetAll() {
     *sDigital[sPlayer] = 0;
     for (int i = 0; i < kGameRowCount; i++) {
       *sPad2[i][sPlayer] = -1;
+      *sPadAx[i][sPlayer] = -1;
     }
   }
   portSettingsSave();
@@ -1643,7 +1799,7 @@ void controllerExtras() {
   if (!haveController(port)) {
     return;
   }
-  ImGui::SeparatorText(portTr("Sticks and triggers"));
+  portui::dottedHeading(portTr("Sticks and triggers"));
   bool changed = false;
   bool swapped = stickSwapped(port);
   if (ImGui::Checkbox(portTrLabel("Swap the sticks"), &swapped)) {
@@ -1978,10 +2134,10 @@ bool loadProfile(const std::string& file, int port, bool controllerOnly) {
         *sSet[a].key2 = std::clamp(v, 0, kKeyMax);
       }
       if (find(id + "_pad", &v)) {
-        *sSet[a].pad = std::clamp(v, kPadNone, 1023);
+        *sSet[a].pad = std::clamp(v, kPadNone, kPadMax);
       }
       if (find(id + "_pad2", &v)) {
-        *sSet[a].pad2 = std::clamp(v, kPadNone, 1023);
+        *sSet[a].pad2 = std::clamp(v, kPadNone, kPadMax);
       }
     }
   }
@@ -2238,19 +2394,19 @@ void profilesUi() {
   ImGui::EndDisabled();
   ImGui::SameLine();
   bool openName = false;
-  if (ImGui::Button(portTrLabel("Save as..."))) {
+  if (portui::button(portTrLabel("Save as..."))) {
     sNameMode = 1;
     std::snprintf(sNameBuf, sizeof(sNameBuf), "%s", chosen ? sProfiles[sPageChosen].name.c_str() : "");
     openName = true;
   }
   ImGui::SameLine();
   ImGui::BeginDisabled(!chosen);
-  if (ImGui::Button(portTrLabel("Rename...")) && chosen) {
+  if (portui::button(portTrLabel("Rename...")) && chosen) {
     sNameMode = 2;
     std::snprintf(sNameBuf, sizeof(sNameBuf), "%s", sProfiles[sPageChosen].name.c_str());
     openName = true;
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Delete##profile"));
   if (ImGui::Button(portTrLabel("Delete##profile")) && chosen) {
     ImGui::OpenPopup("##bind_delete");
   }
@@ -2301,7 +2457,7 @@ void profilesUi() {
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Cancel##profile"));
     if (ImGui::Button(portTrLabel("Cancel##profile"))) {
       ImGui::CloseCurrentPopup();
     }
@@ -2454,7 +2610,7 @@ void section(int) {
       sCap = {};
     }
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Reset all"));
   if (ImGui::Button(portTrLabel("Reset all"))) {
     resetAll();
   }
@@ -2509,6 +2665,24 @@ void section(int) {
   }
   // beside them: the question and the way out of it with a controller alone, while asking (in place of the
   // hint, so nothing below moves and the cell asked about stays where it was)
+  // (and for the mouse and touch, which have no third button or Escape: None and Cancel, small buttons as tall as
+  // the text, so nothing moves while they show)
+  if (sCap.cell.group >= 0) {
+    const Cell asked = sCap.cell;
+    if (ImGui::SmallButton(portTrLabel("None##ask"))) {
+      cancelCapture();
+      cellSet(asked, Bind{});
+      if (SDL_getenv("TTYD_PADBIND_TEST") != nullptr) {
+        std::printf("[padbind] None clicked in the question: cell %d,%d,%d cleared\n", asked.group, asked.row, asked.col);
+        std::fflush(stdout);
+      }
+    }
+    portui::sameLineOrSmallButton(portTrLabel("Cancel##ask"));
+    if (ImGui::SmallButton(portTrLabel("Cancel##ask"))) {
+      cancelCapture();
+    }
+    ImGui::SameLine();
+  }
   ImGui::PushStyleColor(ImGuiCol_Text, sCap.cell.group >= 0 ? ImVec4(0.55f, 0.20f, 0.05f, 1.f)
                                                             : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
   // (a key's: Escape, the one key that leaves it, never the game's B or Start keys a controller's {BACK} and
@@ -2541,7 +2715,7 @@ void section(int) {
     ImGui::TextDisabled("%s", portTr("The keyboard plays as player 1."));
   }
   controllerExtras();
-  ImGui::SeparatorText(portTr("Paper Cut's actions"));
+  portui::dottedHeading(portTr("Paper Cut's actions"));
   // rows tall enough for their buttons, clear of the header and of each other
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(ImGui::GetFontSize() * 0.3f, ImGui::GetFontSize() * 0.25f));
   if (ImGui::BeginTable("##actions", 4, flags)) {
@@ -2597,6 +2771,7 @@ void tick(int pageOpen) {
     sPopupShown = false;
   }
   pollCapture();
+  axisActions();
   watchControllers();
   testFrame();
   padTestFrame();
@@ -2738,7 +2913,7 @@ bool actionKeyHeld(int action) {
       (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantTextInput) || portMenuTyping();
   for (int col = 0; col < 2 && keys != nullptr && !typing; col++) {
     const Bind k = keyValueBind(actionKey(action, col));
-    if (k.type != Bind::Key || k.a >= count || !keys[k.a]) {
+    if (k.type != Bind::Key || k.a >= count || (!keys[k.a] && !portStoryTestKeyHeld(k.a))) {
       continue;
     }
     if (k.b == 0 ? !gameKeyIs(k.a) : (modsOf(SDL_GetModState()) & k.b) == k.b) {
@@ -2756,6 +2931,9 @@ bool actionPadHeld(int action, SDL_Gamepad* gp) {
       return true;
     }
     if (p.type == Bind::Combo && held(gp, p.a) && held(gp, p.b)) {
+      return true;
+    }
+    if (p.type == Bind::Axis && axisHeld(gp, p.a, p.b) && !gameAxisIs(gp, p.a, p.b)) {
       return true;
     }
   }
@@ -2800,7 +2978,10 @@ extern "C" int portBindingsPadUsableOn(int action, int port) {
   if (gp == nullptr) {
     return 0;
   }
-  return p.type == Bind::Combo || (p.type == Bind::Button && !gameButtonIs(gp, p.a)) ? 1 : 0;
+  return p.type == Bind::Combo || (p.type == Bind::Button && !gameButtonIs(gp, p.a)) ||
+                 (p.type == Bind::Axis && !gameAxisIs(gp, p.a, p.b))
+             ? 1
+             : 0;
 }
 
 extern "C" const char* portBindingsKeyName(int action) {
@@ -2882,6 +3063,83 @@ extern "C" int portBindingsGameKeyHeld(int row) {
   const s32 k1 = gameKey(row);
   const int k2 = *sKey2[row];
   return (k1 > 0 && k1 < count && keys[k1]) || (k2 > 0 && k2 < count && keys[k2]) ? 1 : 0;
+}
+
+// Tests: an input script's "key NAME" held (story_test_aurora.c's portStoryTestKeyHeld) on one of the game's keys
+// (either column), into controller 1 as the keyboard gives it: the script's own steps write controller 1 whole
+// every frame (input_pc.c's applyScript), which wiped the keyboard's game buttons and stick (Space, E, D...) while
+// the actions' keys (C, Z: read by their features) still came through. Called after the script's step.
+extern "C" void portBindingsApplyTestKeys(PADStatus* pad) {
+  int sx = 0, sy = 0, cx = 0, cy = 0;
+  for (int i = 0; i < kGameRowCount; i++) {
+    const s32 k1 = gameKey(i);
+    const int k2 = *sKey2[i];
+    if (!(k1 > 0 && portStoryTestKeyHeld(k1)) && !(k2 > 0 && portStoryTestKeyHeld(k2))) {
+      continue;
+    }
+    const GameRow& r = kGameRows[i];
+    if (!r.axis) {
+      pad->button |= r.target;
+      if (r.target == PAD_TRIGGER_L) {
+        pad->triggerLeft = 255;
+      } else if (r.target == PAD_TRIGGER_R) {
+        pad->triggerRight = 255;
+      } else if (r.target == PAD_BUTTON_A) {
+        pad->analogA = 255;
+      } else if (r.target == PAD_BUTTON_B) {
+        pad->analogB = 255;
+      }
+      continue;
+    }
+    switch (r.target) {
+    case PAD_AXIS_LEFT_X_POS: sx++; break;
+    case PAD_AXIS_LEFT_X_NEG: sx--; break;
+    case PAD_AXIS_LEFT_Y_POS: sy++; break;
+    case PAD_AXIS_LEFT_Y_NEG: sy--; break;
+    case PAD_AXIS_RIGHT_X_POS: cx++; break;
+    case PAD_AXIS_RIGHT_X_NEG: cx--; break;
+    case PAD_AXIS_RIGHT_Y_POS: cy++; break;
+    case PAD_AXIS_RIGHT_Y_NEG: cy--; break;
+    default: break;
+    }
+  }
+  if (sx != 0 || sy != 0) { // (as the keyboard's stick: 100 across, the same speed diagonally)
+    const float k = sx != 0 && sy != 0 ? 0.7071f : 1.f;
+    pad->stickX = static_cast<s8>(sx * 100 * k);
+    pad->stickY = static_cast<s8>(sy * 100 * k);
+  }
+  if (cx != 0 || cy != 0) {
+    const float k = cx != 0 && cy != 0 ? 0.7071f : 1.f;
+    pad->substickX = static_cast<s8>(cx * 100 * k);
+    pad->substickY = static_cast<s8>(cy * 100 * k);
+  }
+  // $TTYD_BINDINGS_PARITY=1 (tests): what a script's keys do, as it changes: "[bindings] keys: Z down (Q)",
+  // "[bindings] keys: quick_swap up ()" (the game's buttons and Paper Cut's actions, with the script's keys held)
+  static const bool sKeyLog = SDL_getenv("TTYD_BINDINGS_PARITY") != nullptr;
+  if (sKeyLog) {
+    static bool sGame[kGameRowCount], sAct[PORT_BIND_COUNT];
+    std::string held; // (the script's keys held: "Z down (Q)")
+    for (int sc = 1; sc < SDL_SCANCODE_COUNT; sc++) {
+      if (portStoryTestKeyHeld(sc)) {
+        held += (held.empty() ? "" : " ") + bindName(keyBind(sc), GlyphStyle::Keyboard);
+      }
+    }
+    for (int i = 0; i < kGameRowCount; i++) {
+      const bool now = !kGameRows[i].axis && (pad->button & kGameRows[i].target) != 0;
+      if (now != sGame[i]) {
+        sGame[i] = now;
+        std::printf("[bindings] keys: %s %s (%s)\n", kGameRows[i].name, now ? "down" : "up", held.c_str());
+      }
+    }
+    for (int a = 0; a < PORT_BIND_COUNT; a++) {
+      const bool now = actionKeyHeld(a);
+      if (now != sAct[a]) {
+        sAct[a] = now;
+        std::printf("[bindings] keys: %s %s (%s)\n", kActions[a].id, now ? "down" : "up", held.c_str());
+      }
+    }
+    std::fflush(stdout);
+  }
 }
 
 extern "C" void portBindingsClear(int row, int col) {
@@ -3161,8 +3419,10 @@ void clampStick(s8* x, s8* y, float dx, float dy) {
 
 void applySecondButtons(u32 port, SDL_Gamepad* gp, PADStatus& st) {
   float sx = 0.f, sy = 0.f, cx = 0.f, cy = 0.f;
-  for (int i = 0; i < kGameRowCount; i++) {
-    const Bind b = pad2Bind(*sPad2[i][port]);
+  // (each row's second binding, and a game button's first on a trigger or stick direction: mainAxis, GitHub #110)
+  for (int k = 0; k < kGameRowCount * 2; k++) {
+    const int i = k % kGameRowCount;
+    const Bind b = k < kGameRowCount ? pad2Bind(*sPad2[i][port]) : mainAxis(port, i);
     float v = 0.f;
     if (b.type == Bind::Button) {
       v = held(gp, b.a) ? 1.f : 0.f;
@@ -3204,6 +3464,14 @@ void applySecondButtons(u32 port, SDL_Gamepad* gp, PADStatus& st) {
 } // namespace
 
 extern "C" void portKeyboardApplyPad(PADStatus* pad) {
+  // tests ($TTYD_TEST_STUCK_COMBO=1): a controller's combo read held for good on port 1, as a pad whose buttons
+  // stick would (glacial_turks' ch7 report): A and Start taken out as its mask() takes them, the touch
+  // controls' own kept as below
+  static const bool sStuckCombo = std::getenv("TTYD_TEST_STUCK_COMBO") != nullptr;
+  if (sStuckCombo) {
+    const u16 keep = static_cast<u16>(portMenuVirtualHeld(0));
+    pad[0].button &= static_cast<u16>(~((PAD_BUTTON_A | PAD_BUTTON_START) & ~keep));
+  }
   // second buttons, then combos' buttons
   for (u32 port = 0; port < 4; port++) {
     const s32 index = PADGetIndexForPort(port);
@@ -3214,13 +3482,16 @@ extern "C" void portKeyboardApplyPad(PADStatus* pad) {
     if (pad[port].err == PAD_ERR_NONE) {
       applySecondButtons(port, gp, pad[port]);
     }
-    // a controller button's game button (and its second button's) taken out of what the game reads
+    // a controller button's game button (and its second button's) taken out of what the game reads; never the
+    // touch controls' (pad is Aurora's merged read: a combo stuck held on a pad nobody plays took the screen's
+    // A and Start away for good, the stick still the game's: glacial_turks' ch7 report)
+    const u16 touchHeld = static_cast<u16>(portMenuVirtualHeld(static_cast<int>(port)));
     auto mask = [&](int nb) {
       u32 count = 0;
       const PADButtonMapping* maps = PADGetButtonMappings(port, &count);
       for (u32 i = 0; maps != nullptr && i < count; i++) {
         if (maps[i].nativeButton == static_cast<u32>(nb)) {
-          pad[port].button &= static_cast<u16>(~maps[i].padButton);
+          pad[port].button &= static_cast<u16>(~(maps[i].padButton & ~touchHeld));
           if (maps[i].padButton == PAD_TRIGGER_L) {
             pad[port].triggerLeft = 0;
           } else if (maps[i].padButton == PAD_TRIGGER_R) {
@@ -3231,7 +3502,7 @@ extern "C" void portKeyboardApplyPad(PADStatus* pad) {
       for (int i = 0; i < kGameRowCount; i++) { // (a second button that is one of the combo's)
         const Bind b = pad2Bind(*sPad2[i][port]);
         if (b.type == Bind::Button && b.a == nb && !kGameRows[i].axis) {
-          pad[port].button &= static_cast<u16>(~kGameRows[i].target);
+          pad[port].button &= static_cast<u16>(~(kGameRows[i].target & ~touchHeld));
         }
       }
     };
@@ -3354,6 +3625,36 @@ void parityList() {
     }
   }
   std::printf("[bindings] parity: %d actions, %d without a controller way\n", PORT_BIND_COUNT, missing);
+  // the default keys: no two on one key (a game key's action never fires: actionKeyHeld), as pad_parity.py checks
+  struct Owner {
+    int key;
+    const char* name;
+  };
+  std::vector<Owner> owners;
+  for (int i = 0; i < kGameRowCount; i++) {
+    owners.push_back({kGameRows[i].key, kGameRows[i].name});
+    owners.push_back({kGameRows[i].key2Default, kGameRows[i].name});
+  }
+  for (int a = 0; a < PORT_BIND_COUNT; a++) {
+    const Bind k = actionDefault(a, 0);
+    owners.push_back({k.type == Bind::Key ? k.a : 0, kActions[a].id});
+  }
+  int keys = 0, shared = 0;
+  for (size_t i = 0; i < owners.size(); i++) {
+    if (owners[i].key <= 0) {
+      continue;
+    }
+    keys++;
+    for (size_t j = 0; j < i; j++) {
+      if (owners[j].key == owners[i].key) {
+        std::printf("[bindings] parity: default key %s is %s's and %s's\n",
+                    bindName(keyBind(owners[i].key), GlyphStyle::Keyboard).c_str(), owners[j].name, owners[i].name);
+        shared++;
+        break;
+      }
+    }
+  }
+  std::printf("[bindings] parity: %d default keys, %d shared\n", keys, shared);
   std::fflush(stdout);
 }
 
@@ -3625,12 +3926,19 @@ void padTestFrame() {
   static ImGuiID sStickFrom, sStickTo; // (xbox:stick)
   static int sStickMoves;
   static Uint64 sStickHeldSince;
+  static ImVec2 sStickFromAt; // (where the cursor was at the first push)
+  static ImGuiID sStepIds[7]; // (xbox:steps: the cursor at the start and after each push)
+  static int sStepPush;
+  static bool sStepBad;
+  static bool sStepOther, sStepWasIn; // (xbox:steps on another page than Bindings; the cursor was in its list)
+  static int sStepTries; // (Down pushes to reach the strip, before the one into the list)
   // (where the cursor is: the ids, and its window's scroll)
   auto stickWhere = [] {
     const ImGuiContext& g = *ImGui::GetCurrentContext();
-    char b[160];
-    std::snprintf(b, sizeof(b), " (from %08x to %08x, now %08x; scroll %.0f of %.0f)", sStickFrom, sStickTo, g.NavId,
-                  g.NavWindow != nullptr ? g.NavWindow->Scroll.y : -1.f,
+    char b[200];
+    const ImRect r = g.NavWindow != nullptr ? g.NavWindow->NavRectRel[0] : ImRect();
+    std::snprintf(b, sizeof(b), " (from %08x at %.0f,%.0f to %08x, now %08x at %.0f,%.0f; scroll %.0f of %.0f)", sStickFrom,
+                  sStickFromAt.x, sStickFromAt.y, sStickTo, g.NavId, r.Min.x, r.Min.y, g.NavWindow != nullptr ? g.NavWindow->Scroll.y : -1.f,
                   g.NavWindow != nullptr ? g.NavWindow->ScrollMax.y : -1.f);
     return std::string(b);
   };
@@ -3649,6 +3957,19 @@ void padTestFrame() {
       std::printf("[padbind] press of %d lost: %s (connected %d)\n", b, SDL_GetError(), int(SDL_JoystickConnected(joy)));
       std::fflush(stdout);
     }
+  };
+  // (xbox:steps: a push down or up by the left stick, or by the D-pad for xbox:steps:dpad; let go)
+  auto stepPush = [&](bool down) {
+    if (std::strstr(kind, ":dpad") != nullptr) {
+      btn(down ? SDL_GAMEPAD_BUTTON_DPAD_DOWN : SDL_GAMEPAD_BUTTON_DPAD_UP, true);
+    } else {
+      SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFTY, down ? SDL_JOYSTICK_AXIS_MAX : SDL_JOYSTICK_AXIS_MIN);
+    }
+  };
+  auto stepLetGo = [&] {
+    SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFTY, 0);
+    btn(SDL_GAMEPAD_BUTTON_DPAD_DOWN, false);
+    btn(SDL_GAMEPAD_BUTTON_DPAD_UP, false);
   };
   auto name = [](const Bind& b) { return b.type == Bind::None ? std::string("(none)") : bindName(b, styleFor(0)); };
   auto say = [](const std::string& s) {
@@ -3679,6 +4000,362 @@ void padTestFrame() {
     sTries = 0;
     return false;
   };
+  if (step >= 300 && step < 500) { // (500 on: <kind>:trigger's, below)
+    // <kind>:pause: the Start menu's Bindings page (port/src/aurora/pause_bindings_aurora.c) with the controller
+    // alone, every press the virtual controller's: Start, the Settings tab, Controls, Bindings...; A's button
+    // asked for and given the right shoulder (the controller's confirm then gives none of the game's face
+    // buttons: confirm still confirms, the menu layer's), B's button asked for and left with Start held, A's row
+    // reset with the page's X; the game's button on the controller's back cleared with the page's Y, then back
+    // still backs out (the page closed) and confirm opens it again; Swap confirm and back on, then back and confirm
+    // swapped (the page closed and opened again), and off again with the other button, Reset all, and back out. "[padbind] pause: ..." lines; the page's own
+    // "[rebind] menu: ..." lines.
+    static int sOp, sMoves, sBackRow = -1;
+    static bool sDown;
+    static unsigned sSeen;
+    auto faceOf = [](int native) {
+      for (int r = 0; r < 4; r++) {
+        const Bind b = gamePad(0, r);
+        if (b.type == Bind::Button && b.a == native) {
+          return r;
+        }
+      }
+      return -1;
+    };
+    // the controller button that gives the page's face button (0-3: A B X Y) now: confirm and back always give A
+    // and B in a menu (moved there, or given by the layer when bound away); X and Y where the layer puts them
+    auto pageButton = [&](int face) {
+      const int conf = portMenuRoleButton(PORT_MENU_CONFIRM, 0), bk = portMenuRoleButton(PORT_MENU_BACK, 0);
+      if (face == 0 || face == 1) {
+        return face == 0 ? conf : bk;
+      }
+      int to[4] = {0, 1, 2, 3};
+      if (!portMenuLayerMap(0, to)) {
+        for (int i = 0; i < 4; i++) {
+          to[i] = i;
+        }
+      }
+      for (int i = 0; i < 4; i++) {
+        const Bind b = gamePad(0, i);
+        if (to[i] == face && b.type == Bind::Button && b.a != conf && b.a != bk) {
+          return b.a;
+        }
+      }
+      return -1;
+    };
+    auto open = [&] {
+      unsigned frames = 0;
+      const int flag = portPauseBindingsIsOpen(&frames);
+      const bool on = flag != 0 && frames != sSeen;
+      sSeen = frames;
+      return on;
+    };
+    enum Op { PRESS, HOLD, NAV_BACK_ROW, CHECK };
+    enum Token { T_CONFIRM = -1, T_BACK = -2, T_X = -3, T_Y = -4 };
+    struct Step {
+      Op op;
+      int arg; // PRESS / HOLD: a controller button or a Token; CHECK: which
+    };
+    static const Step kSteps[] = {
+        {PRESS, SDL_GAMEPAD_BUTTON_START},       {CHECK, 0},
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},  {PRESS, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},  {PRESS, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},  {PRESS, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},  {PRESS, T_CONFIRM},
+        {PRESS, T_CONFIRM},                      {CHECK, 1}, // the page open
+        {PRESS, T_CONFIRM},                      {CHECK, 2}, // A's button asked for
+        {PRESS, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}, {CHECK, 3}, // A's button the right shoulder
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_DOWN},   {PRESS, T_CONFIRM},
+        {CHECK, 4},                              // B's button asked for: confirm still confirms
+        {HOLD, SDL_GAMEPAD_BUTTON_START},        {CHECK, 5}, // left with Start held
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},     {PRESS, T_X},
+        {CHECK, 6},                              // A's row reset
+        {NAV_BACK_ROW, 0},                       {PRESS, T_Y},
+        {CHECK, 7},                              // the game's button on back cleared
+        {PRESS, T_BACK},                         {CHECK, 8}, // back still backs out
+        {PRESS, T_CONFIRM},                      {CHECK, 9}, // confirm opens it again
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},     {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},     {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},     {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},     {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},     {PRESS, T_CONFIRM}, // Swap confirm and back: on
+        {CHECK, 10},
+        {PRESS, T_BACK},                         {CHECK, 14}, // swapped: back (confirm's old button) backs out
+        {PRESS, T_CONFIRM},                      {CHECK, 15}, // and confirm (back's old one) opens it again
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},     {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},     {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},     {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},     {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},     // Swap confirm and back again
+        {PRESS, T_CONFIRM},                      {CHECK, 11}, // off again, with the other button
+        {PRESS, SDL_GAMEPAD_BUTTON_DPAD_UP},     {PRESS, T_CONFIRM}, // Reset all
+        {CHECK, 12},
+        {PRESS, T_BACK},                         {CHECK, 13}, // backed out
+    };
+    constexpr int kCount = sizeof(kSteps) / sizeof(kSteps[0]);
+    const Cell aPadCell{kGroupGame, 0, 2}, bPadCell{kGroupGame, 1, 2};
+    if (sOp >= kCount) {
+      resetAll();
+      portSettingsSave();
+      say("pause: done");
+      std::fflush(stdout);
+      std::_Exit(0);
+    }
+    const Step& s = kSteps[sOp];
+    auto resolve = [&](int arg) { return arg >= 0 ? arg : pageButton(-arg - 1); };
+    switch (s.op) {
+    case PRESS:
+    case HOLD: {
+      // (let go: the button pressed, whatever the token gives now: a press of Swap confirm and back changes it)
+      static int sPressed = -1;
+      const int b = sDown ? sPressed : resolve(s.arg);
+      sPressed = b;
+      if (b < 0) {
+        say("pause: NO controller button for the page's " + std::string(1, "ABXY"[-s.arg - 1]));
+        sOp = kCount;
+        break;
+      }
+      btn(b, !sDown);
+      sDown = !sDown;
+      if (sDown) {
+        next = now + (s.op == HOLD ? 1400 : 120);
+      } else {
+        next = now + 450;
+        sOp++;
+      }
+      break;
+    }
+    case NAV_BACK_ROW: {
+      // to the row of the game's face button on the controller's back (the page's rows: A at 1, B 2, X 3, Y 4)
+      if (sBackRow < 0) {
+        sBackRow = faceOf(portMenuRoleButton(PORT_MENU_BACK, 0));
+        sMoves = 0;
+        say("pause: the controller's back gives the game's " +
+            (sBackRow >= 0 ? std::string(1, "ABXY"[sBackRow]) : std::string("(nothing)")));
+        if (sBackRow < 0) {
+          sOp = kCount;
+          break;
+        }
+      }
+      if (sMoves < sBackRow) { // (from A's row, where the reset left the cursor)
+        btn(SDL_GAMEPAD_BUTTON_DPAD_DOWN, !sDown);
+        sDown = !sDown;
+        next = now + (sDown ? 120 : 450);
+        sMoves += sDown ? 0 : 1;
+        break;
+      }
+      sOp++;
+      break;
+    }
+    case CHECK: {
+      std::string line = "pause: ";
+      switch (s.arg) {
+      case 0: line += "Start pressed"; break;
+      case 1: line += std::string("the Bindings page ") + (open() ? "open" : "NOT open"); break;
+      case 2: line += std::string("A's button ") + (sCap.cell == aPadCell ? "asked for" : "NOT asked for"); break;
+      case 3:
+        line += "A's button " + name(cellGet(aPadCell)) +
+                (faceOf(portMenuRoleButton(PORT_MENU_CONFIRM, 0)) < 0 ? "; confirm gives none of the game's face buttons"
+                                                                      : "; confirm STILL gives a face button");
+        break;
+      case 4: line += std::string("B's button ") + (sCap.cell == bPadCell ? "asked for (confirm confirms)" : "NOT asked for"); break;
+      case 5: line += std::string("Start held: ") + (sCap.cell.group < 0 ? "question left" : "STILL asking"); break;
+      case 6: line += "A's row reset: A's button " + name(cellGet(aPadCell)); break;
+      case 7:
+        line += std::string("the game's ") + "ABXY"[sBackRow & 3] + " button " +
+                name(cellGet(Cell{kGroupGame, sBackRow, 2})) +
+                (faceOf(portMenuRoleButton(PORT_MENU_BACK, 0)) < 0 ? "; back gives none of the game's face buttons"
+                                                                   : "; back STILL gives a face button");
+        break;
+      case 8: line += std::string("back pressed: the page ") + (open() ? "STILL open" : "closed"); break;
+      case 9: line += std::string("confirm pressed: the page ") + (open() ? "open again" : "NOT open"); break;
+      case 10: line += std::string("Swap confirm and back ") + (portMenuSwapped() ? "on" : "NOT on"); break;
+      case 11: line += std::string("Swap confirm and back ") + (!portMenuSwapped() ? "off (with the other button)" : "STILL on"); break;
+      case 12:
+        line += std::string("Reset all: the game's ") + "ABXY"[sBackRow & 3] + " button " +
+                name(cellGet(Cell{kGroupGame, sBackRow, 2})) + ", A's " + name(cellGet(aPadCell));
+        break;
+      case 13: line += std::string("back pressed: the page ") + (open() ? "STILL open" : "closed"); break;
+      case 14: line += std::string("swapped: back pressed: the page ") + (open() ? "STILL open" : "closed"); break;
+      case 15: line += std::string("swapped: confirm pressed: the page ") + (open() ? "open again" : "NOT open"); break;
+      default: break;
+      }
+      say(line);
+      next = now + 300;
+      sOp++;
+      break;
+    }
+    }
+    return;
+  }
+  if (step >= 500) {
+    // <kind>:trigger (GitHub #110: a controller whose ZL and ZR are axes, an 8BitDo's): the right trigger asked
+    // for as Z's first controller binding through the page's cursor (the question: R's, swapped), then what the
+    // game reads with it pulled and let go, and the profile's line; the left trigger as the Spin Dash's first
+    // (L's: swapped), held and let go; the left trigger as the Remake look's second, pressed in play (the page
+    // closed). "[padbind] trigger: ..." lines.
+    const Cell zPad{kGroupGame, 4, 2}, lPad{kGroupGame, 5, 2}, rPad{kGroupGame, 6, 2};
+    const Cell spinPad{kGroupAction, PORT_BIND_SPIN_DASH, 2};
+    SDL_Gamepad* gp = SDL_GetGamepadFromID(SDL_GetJoystickID(joy));
+    static bool sOk, sAsked;
+    auto gameReads = [&] {
+      PADStatus s{};
+      s.err = PAD_ERR_NONE;
+      applySecondButtons(0, gp, s);
+      return s.button;
+    };
+    auto answer = [&](const Cell& c, int axis) {
+      // (the question up and armed: the press that chose it let go)
+      if (waitAsking(c) || (sCap.cell == c && !sCap.armed)) {
+        return false;
+      }
+      say(std::string("trigger: ") + cellRowName(c) + "'s button " + (sCap.cell == c ? "asked for" : "NOT asked for"));
+      SDL_SetJoystickVirtualAxis(joy, axis, SDL_JOYSTICK_AXIS_MAX);
+      return true;
+    };
+    // (a loaded machine's frames come slower than the steps' times: the question waited for up to 3 s, and after
+    // the Swap for it gone, before what it did is read)
+    auto waitQuestion = [&](bool up) {
+      static int sTries;
+      if (sPopupShown != up && ++sTries < 30) {
+        next = now + 100;
+        return true;
+      }
+      sTries = 0;
+      return false;
+    };
+    switch (step) {
+    case 500: sView = 1; sTestFocus = zPad; after(400); break;
+    case 501:
+      say("trigger: before: Z " + name(cellGet(zPad)) + ", R " + name(cellGet(rPad)) + ", L " + name(cellGet(lPad)));
+      btn(ok, true);
+      after(150);
+      break;
+    case 502: btn(ok, false); after(300); break;
+    case 503:
+      if (answer(zPad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
+        after(200);
+      }
+      break;
+    case 504: SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MIN); after(400); break;
+    case 505:
+      if (waitQuestion(true)) {
+        break;
+      }
+      say(std::string("trigger: the right trigger as Z's: ") +
+          (sPopupShown ? "the question (" + std::string(cellRowName(sPending.other)) + "'s)" : "no question"));
+      sOk = sPopupShown;
+      if (sOk) {
+        btn(ok, true); // Swap
+      }
+      after(150);
+      break;
+    case 506:
+      if (sOk) {
+        btn(ok, false);
+      }
+      after(400);
+      break;
+    case 507:
+      if (waitQuestion(false)) {
+        break;
+      }
+      say("trigger: Z's button " + name(cellGet(zPad)) + ", R's " + name(cellGet(rPad)) +
+          (sPopupShown ? " (question still up)" : ""));
+      SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MAX);
+      after(250);
+      break;
+    case 508: {
+      const u16 b = gameReads();
+      const std::string prof = profileText("test", 0);
+      say(std::string("trigger: the right trigger pulled: the game's Z ") + ((b & PAD_TRIGGER_Z) ? "pressed" : "NOT pressed") +
+          ", R " + ((b & PAD_TRIGGER_R) ? "STILL pressed" : "not pressed") + "; the profile's " +
+          (prof.find("pad_z=" + std::to_string(64 + SDL_GAMEPAD_AXIS_RIGHT_TRIGGER * 2) + "\n") != std::string::npos
+               ? "pad_z the trigger"
+               : "pad_z NOT the trigger"));
+      SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
+      after(250);
+      break;
+    }
+    case 509:
+      say(std::string("trigger: the right trigger let go: the game's Z ") +
+          ((gameReads() & PAD_TRIGGER_Z) ? "STILL pressed" : "let go"));
+      // (the right trigger pulled with no question up is the page's next tab: back to Controls first, or the
+      // question asked below is dropped with the Bindings section not drawn)
+      portSettingsShowTab("Controls");
+      after(400);
+      break;
+    case 510:
+      if (!sAsked) {
+        ask(spinPad); // (the page's own question for the Spin Dash's controller cell)
+        sAsked = true;
+        next = now + 300;
+        break;
+      }
+      if (answer(spinPad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER)) {
+        after(200);
+      }
+      break;
+    case 511: SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN); after(400); break;
+    case 512:
+      if (waitQuestion(true)) {
+        break;
+      }
+      say(std::string("trigger: the left trigger as the Spin Dash's: ") +
+          (sPopupShown ? "the question (" + std::string(cellRowName(sPending.other)) + "'s)" : "no question"));
+      sOk = sPopupShown;
+      if (sOk) {
+        btn(ok, true); // Swap
+      }
+      after(150);
+      break;
+    case 513:
+      if (sOk) {
+        btn(ok, false);
+      }
+      after(400);
+      break;
+    case 514:
+      if (waitQuestion(false)) {
+        break;
+      }
+      say("trigger: the Spin Dash's button " + name(cellGet(spinPad)) + ", L's " + name(cellGet(lPad)) +
+          (sPopupShown ? " (question still up)" : ""));
+      SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MAX);
+      after(250);
+      break;
+    case 515:
+      say(std::string("trigger: the left trigger pulled: the Spin Dash ") +
+          (portBindingsHeldOn(PORT_BIND_SPIN_DASH, 0) ? "held" : "NOT held"));
+      SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
+      after(250);
+      break;
+    case 516:
+      say(std::string("trigger: the left trigger let go: the Spin Dash ") +
+          (portBindingsHeldOn(PORT_BIND_SPIN_DASH, 0) ? "STILL held" : "let go"));
+      *sSet[PORT_BIND_REMAKE_LOOK].pad2 = padValue(Bind{Bind::Axis, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 1});
+      btn(back, true); // the page closed: in play
+      after(150);
+      break;
+    case 517: btn(back, false); after(600); break;
+    case 518:
+      say(std::string("trigger: back: the page ") + (sPageOpen ? "STILL open" : "closed"));
+      SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MAX); // ("trigger 4 pressed")
+      after(300);
+      break;
+    case 519: SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN); after(300); break;
+    default:
+      resetAll();
+      for (int i = 0; i < kGameRowCount; i++) {
+        *sPadAx[i][0] = -1;
+      }
+      portSettingsSave();
+      say(std::string("trigger: after Reset all: Z ") + name(cellGet(zPad)) + ", the Spin Dash " + name(cellGet(spinPad)));
+      say("trigger: done");
+      std::fflush(stdout);
+      std::_Exit(0);
+    }
+    return;
+  }
   switch (step) {
   case 0: {
     struct Kind {
@@ -3762,8 +4439,23 @@ void padTestFrame() {
       kind = nullptr;
       return;
     }
+    if (std::strstr(kind, ":steps") != nullptr) {
+      step = 120; // (xbox:steps: three stick pushes down, three up, one row each, below)
+      next = now + 300;
+      break;
+    }
     if (std::strstr(kind, ":stick") != nullptr) {
       step = 100; // (xbox:stick: the cursor moved with the left stick alone, below)
+      next = now + 300;
+      break;
+    }
+    if (std::strstr(kind, ":pause") != nullptr) {
+      step = 300; // (<kind>:pause: the Start menu's Bindings page with the controller alone, above)
+      next = now + 600;
+      break;
+    }
+    if (std::strstr(kind, ":trigger") != nullptr) {
+      step = 500; // (<kind>:trigger: Z and the Spin Dash on a trigger as their first binding, GitHub #110: below)
       next = now + 300;
       break;
     }
@@ -3975,6 +4667,9 @@ void padTestFrame() {
   case 101:
     ImGui::GetIO().KeyRepeatDelay = 5.f; // (a slow frame on a busy machine is no repeat: one push, one move)
     sStickFrom = ImGui::GetCurrentContext()->NavId;
+    if (ImGui::GetCurrentContext()->NavWindow != nullptr) {
+      sStickFromAt = ImGui::GetCurrentContext()->NavWindow->NavRectRel[0].Min;
+    }
     SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFTY, SDL_JOYSTICK_AXIS_MAX);
     sStickHeldSince = now;
     after(0);
@@ -4046,6 +4741,156 @@ void padTestFrame() {
     after(300);
     break;
   case 110:
+    say("done");
+    std::fflush(stdout);
+    std::_Exit(0);
+  // xbox:steps: three pushes of the left stick down, then three up, each let go before the next: every push moves
+  // the cursor one row (the rows going up are the rows going down, in reverse), on the Bindings page or any other
+  // list the launcher's Settings tab shows ($TTYD_SETTINGS_TAB)
+  case 120:
+    ImGui::GetIO().KeyRepeatDelay = 5.f; // (a slow frame on a busy machine is no repeat: one push, one move)
+    sStepPush = 0;
+    sStepBad = false;
+    sStepOther = ImGui::GetFrameCount() - sLastDrawn > 2;
+    if (!sStepOther) {
+      sView = 1;
+      sTestFocus = aPad; // (the controller's cells)
+    } else {
+      btn(SDL_GAMEPAD_BUTTON_DPAD_DOWN, true); // (another page: a first press shows the cursor, on the page's panel)
+    }
+    after(200);
+    break;
+  case 121: btn(SDL_GAMEPAD_BUTTON_DPAD_DOWN, false); after(400); break;
+  case 122: // (another page: confirm goes into the page's panel, onto its strip of pages)
+    if (!sStepOther) {
+      step = 124;
+      break;
+    }
+    if (ImGui::GetCurrentContext()->NavWindow == nullptr ||
+        std::strcmp(ImGui::GetCurrentContext()->NavWindow->Name, "launcher") != 0) {
+      step = 130; // (the game's own settings page: the cursor on its strip already)
+      break;
+    }
+    btn(ok, true);
+    after(150);
+    break;
+  case 123: btn(ok, false); after(500); step = 130; break;
+  case 124: // a push
+    if (sStepPush == 0) {
+      sStepIds[0] = ImGui::GetCurrentContext()->NavId;
+    }
+    sStickFrom = ImGui::GetCurrentContext()->NavId;
+    sStickMoves = 0;
+    stepPush(sStepPush < 3);
+    sStickHeldSince = now;
+    after(0);
+    break;
+  case 125: // held until the cursor moves (up to two seconds), then let go; its moves counted every frame
+  case 126: { // and for 400 ms after (a second step a frame late counts too)
+    const ImGuiID at = ImGui::GetCurrentContext()->NavId;
+    if (at != sStickFrom) {
+      sStickFrom = at;
+      sStickMoves++;
+    }
+    if (step == 125) {
+      if (sStickMoves == 0 && now - sStickHeldSince < 2000) {
+        break;
+      }
+      stepLetGo();
+      sStickHeldSince = now;
+      step++;
+      break;
+    }
+    if (now - sStickHeldSince < 400) {
+      break;
+    }
+    sStepIds[++sStepPush] = at;
+    const ImGuiWindow* w = ImGui::GetCurrentContext()->NavWindow;
+    char line[160];
+    std::snprintf(line, sizeof(line), "steps: push %d %s: %d move%s (now %08x at y %.0f)", sStepPush,
+                  sStepPush <= 3 ? "down" : "up", sStickMoves, sStickMoves == 1 ? "" : "s", at,
+                  w != nullptr ? w->NavRectRel[0].Min.y : -1.f);
+    say(line);
+    sStepBad = sStepBad || sStickMoves != 1;
+    step = sStepPush < 6 ? 124 : 127;
+    break;
+  }
+  case 127: {
+    // up retraces down: push 4 lands where push 2 did, 5 where 1 did, 6 at the start (a skipped row going down
+    // shows here as an up push landing on a row the down pushes never did)
+    bool back = sStepIds[4] == sStepIds[2] && sStepIds[5] == sStepIds[1] && sStepIds[6] == sStepIds[0];
+    for (int i = 0; i < 3; i++) {
+      back = back && sStepIds[i] != sStepIds[i + 1] && sStepIds[i] != 0;
+    }
+    say(std::string("steps: ") + (back && !sStepBad ? "one row per push, down and up" : "NOT one row per push"));
+    if (sStepOther) {
+      step = 140; // (then Up from the first row: back on the strip, and Down again)
+      break;
+    }
+    step = 150;
+    break;
+  }
+  // (another page) Down from the strip of pages: into the list, on its first row
+  case 130:
+  case 140:
+  case 143: {
+    const bool down = step != 140;
+    const ImGuiWindow* w = ImGui::GetCurrentContext()->NavWindow;
+    if (step == 130 && sStepTries == 0) {
+      say(std::string("steps: the cursor in ") + (w != nullptr ? w->Name : "no window") + ", at the page's top");
+    }
+    sStepWasIn = w != nullptr && std::strstr(w->Name, "/tab_") != nullptr;
+    stepPush(down);
+    sStickHeldSince = now;
+    after(0);
+    break;
+  }
+  case 131:
+  case 141:
+  case 144: { // held until the cursor goes into the list (or out of it), up to two seconds
+    const ImGuiWindow* w = ImGui::GetCurrentContext()->NavWindow;
+    const bool in = w != nullptr && std::strstr(w->Name, "/tab_") != nullptr;
+    if (in == sStepWasIn && now - sStickHeldSince < 2000) {
+      break;
+    }
+    stepLetGo();
+    after(400);
+    break;
+  }
+  case 132:
+  case 145:
+  case 142: {
+    const ImGuiWindow* w = ImGui::GetCurrentContext()->NavWindow;
+    const bool in = w != nullptr && std::strstr(w->Name, "/tab_") != nullptr;
+    char line[200];
+    std::snprintf(line, sizeof(line), " (%s, at y %.0f)", w != nullptr ? w->Name : "no window",
+                  w != nullptr ? w->NavRectRel[0].Min.y : -1.f);
+    if (step == 132 && !in && sStepTries++ < 2) { // (confirm put the cursor over the strip: Down onto it first)
+      say(std::string("steps: Down onto the strip") + line);
+      step = 130;
+      after(300);
+      step--;
+      break;
+    }
+    if (step == 142) {
+      say(std::string("steps: Up from the first row: ") + (!in && w != nullptr ? "back on the strip" : "NOT back on the strip") + line);
+    } else {
+      say(std::string(step == 132 ? "steps: Down from the strip: " : "steps: Down from the strip again: ") +
+          (in ? "into the rows" : "NOT into the rows") + line);
+    }
+    if (step == 132) {
+      step = 124; // (the six pushes, from the first row)
+    } else if (step == 142) {
+      step = 143;
+    } else {
+      step = 150;
+    }
+    after(300);
+    step--; // (after() counts one on)
+    break;
+  }
+  case 150:
+    ImGui::GetIO().KeyRepeatDelay = 0.275f; // (Dear ImGui's own)
     say("done");
     std::fflush(stdout);
     std::_Exit(0);

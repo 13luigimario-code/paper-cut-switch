@@ -16,6 +16,9 @@
 #include "port/button_markup.h"
 #include "port/menu_buttons.h"
 #include "port/settings.h"
+#ifdef PORT_TOUCH_OVERLAY
+#include "port/touch_overlay.h"
+#endif
 #include "../button_glyphs.h"
 
 #include <SDL3/SDL.h>
@@ -49,7 +52,7 @@ constexpr u16 kPadButtons[8] = {PAD_BUTTON_A,  PAD_BUTTON_B,  PAD_BUTTON_X,  PAD
                                 PAD_TRIGGER_Z, PAD_TRIGGER_L, PAD_TRIGGER_R, PAD_BUTTON_START};
 
 int* sChoice;
-// the last input: 0 none yet, 1 the keyboard, 2 a controller (sPadStyle, once one is used)
+// the last input: 0 none yet, 1 the keyboard, 2 a controller (sPadStyle, once one is used), 3 the screen (a finger)
 int sLastInput;
 bool sPadSeen;
 GlyphStyle sPadStyle = GlyphStyle::Xbox;
@@ -149,6 +152,11 @@ bool wantedStyle(GlyphStyle* out) {
 #if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
     if (sLastInput != 1) {
       return false; // touch: the on-screen buttons are the GameCube's
+    }
+#endif
+#ifdef PORT_TOUCH_OVERLAY
+    if (sLastInput != 1 && portTouchPlayerOne()) {
+      return false; // (a touch build on a computer, its on-screen controls playing: their GameCube buttons, not "SPC")
     }
 #endif
     *out = GlyphStyle::Keyboard;
@@ -502,7 +510,7 @@ void update() {
     return;
   }
   clear();
-  sImages.reserve(64); // the pixels stay where Aurora was told they are
+  sImages.reserve(128); // the pixels stay where Aurora was told they are
   setGlyphFont(portFontBold, portFontBold_size);
   for (int b = 0; b < 8; b++) {
     for (int pressed = 0; pressed < 2; pressed++) {
@@ -532,6 +540,64 @@ void update() {
       }
     }
   }
+  // the C-stick's picture (the help box's "more text" mark on Paper Cut's pages and the game's, the lists'
+  // scroll mark): the controller's right stick, so a yellow GameCube C never stands beside Xbox buttons. A
+  // keyboard keeps the game's (its four keys don't fit one picture).
+  if (style != GlyphStyle::Keyboard && style != GlyphStyle::GameCube) {
+    const void* data[8];
+    int w[8], h[8];
+    const int n = portButtonIconTextures(8, 0, data, w, h, 8);
+    for (int i = 0; i < n; i++) {
+      if (data[i] == nullptr || w[i] <= 0 || h[i] <= 0) {
+        continue;
+      }
+      GlyphSpec g;
+      g.style = style;
+      g.face = GlyphFace::RightStick;
+      const int W = std::min(w[i] * 4, 256), H = std::min(h[i] * 4, 256);
+      sImages.push_back(Image{glyphOf(g, W, H), {}});
+      Image& img = sImages.back();
+      img.reg = aurora::texture::register_replacement(
+          aurora::texture::TexturePointerKey{data[i]},
+          aurora::texture::RawTextureReplacement{
+              .bytes = img.pixels,
+              .width = static_cast<uint32_t>(W),
+              .height = static_cast<uint32_t>(H),
+              .mipCount = 1,
+              .gxFormat = GX_TF_RGBA8_PC,
+              .label = "Button prompts",
+          },
+          aurora::texture::ReplacementOptions{.priority = -1});
+    }
+  }
+  // the lists' "Z Sort" mark (icondrv.c's button 9: a GameCube Z of its own, which the Z button's pictures
+  // above never reached): the Z of the controller (or its key), as every other prompt
+  if (style != GlyphStyle::GameCube) {
+    const void* data[8];
+    int w[8], h[8];
+    const int n = portButtonIconTextures(9, 0, data, w, h, 8);
+    for (int i = 0; i < n; i++) {
+      if (data[i] == nullptr || w[i] <= 0 || h[i] <= 0) {
+        continue;
+      }
+      GlyphSpec g = specs[4]; // (Z, released)
+      g.pressed = false;
+      const int W = std::min(w[i] * 4, 256), H = std::min(h[i] * 4, 256);
+      sImages.push_back(Image{glyphOf(g, W, H), {}});
+      Image& img = sImages.back();
+      img.reg = aurora::texture::register_replacement(
+          aurora::texture::TexturePointerKey{data[i]},
+          aurora::texture::RawTextureReplacement{
+              .bytes = img.pixels,
+              .width = static_cast<uint32_t>(W),
+              .height = static_cast<uint32_t>(H),
+              .mipCount = 1,
+              .gxFormat = GX_TF_RGBA8_PC,
+              .label = "Button prompts",
+          },
+          aurora::texture::ReplacementOptions{.priority = -1});
+    }
+  }
   sApplied = key;
 }
 
@@ -559,6 +625,9 @@ int inputEvent(const void* ev) {
   switch (e->type) {
   case SDL_EVENT_KEY_DOWN:
     sLastInput = 1;
+    break;
+  case SDL_EVENT_FINGER_DOWN:
+    sLastInput = 3;
     break;
   case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
   case SDL_EVENT_GAMEPAD_AXIS_MOTION:
@@ -623,7 +692,41 @@ bool buttonPromptsAnyPad(GlyphStyle* style) {
   return true;
 }
 
+// player 1's prompts are a keyboard's key caps now (a page whose keys type letters words its help for them)
+extern "C" int portButtonsKeyboardShown(void) {
+  GlyphStyle style;
+  return wantedStyle(&style) && style == GlyphStyle::Keyboard;
+}
+
 extern "C" int portPadIconTex(unsigned iconId, void* texObj) {
+  if (iconId >= PORT_ICON_GC_BASE && iconId < PORT_ICON_GC_BASE + 16) {
+    // the GameCube's own pictures whatever the prompts show (the Bindings page's game buttons: the
+    // buttons themselves, not what they're bound to), drawn once
+    static PortIcons sGc;
+    const unsigned i = iconId - PORT_ICON_GC_BASE;
+    if (sGc.tex[i] == nullptr) {
+      const void* data[1] = {nullptr};
+      int w[1] = {0}, h[1] = {0};
+      if (portButtonIconTextures(static_cast<int>(i >> 1), static_cast<int>(i & 1u), data, w, h, 1) == 0 ||
+          w[0] <= 0 || h[0] <= 0) {
+        return 0; // (the icon sheet not in yet: the game's picture this frame)
+      }
+      setGlyphFont(portFontBold, portFontBold_size);
+      GlyphSpec g;
+      g.style = GlyphStyle::GameCube;
+      g.face = static_cast<GlyphFace>(static_cast<int>(GlyphFace::GcA) + static_cast<int>(i >> 1));
+      g.pressed = (i & 1u) != 0;
+      const int W = std::min(w[0] * 4, 256) & ~3, H = std::min(h[0] * 4, 256) & ~3;
+      sGc.tex[i] = tiled(sGc.pixels, glyphOf(g, W, H), W, H);
+      sGc.w[i] = W;
+      sGc.h[i] = H;
+    }
+    GXTexObj* obj = static_cast<GXTexObj*>(texObj);
+    GXInitTexObj(obj, sGc.tex[i], static_cast<u16>(sGc.w[i]), static_cast<u16>(sGc.h[i]), GX_TF_RGBA8, GX_CLAMP,
+                 GX_CLAMP, GX_FALSE);
+    GXInitTexObjLOD(obj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    return 1;
+  }
   if (iconId < PORT_ICON_PAD_BASE || iconId >= PORT_ICON_PAD_BASE + PORT_ICON_PAD_COUNT) {
     return 0;
   }

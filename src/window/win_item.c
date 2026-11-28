@@ -3,11 +3,21 @@
 /* the Start menu's statics in a block of their own, the second screen's menu's while it runs (port/companion_section.h) */
 #define PORT_SECTION_MENU
 #include "port/companion_section.h"
+#ifdef TARGET_PC
+static void winPageScissor(float x, float y, float w, float h); /* (below) */
+#endif
+#include "port/labs.h"
 #include "port/companion_menu.h"
 #endif
 #include "port_hook.h"
 #include "version.h"
 #include "pc_call.h"
+#ifdef TARGET_PC
+#include "port/ui_kit.h" /* the page arrows moved in off the touch controls */
+#define WIN_ARROWS_X(x, top, bottom) portUiTouchColumnX(x, top, bottom)
+#else
+#define WIN_ARROWS_X(x, top, bottom) x
+#endif
 #include "win/win_main.h"
 #include "win/win_party.h"
 #include "driver/msgdrv.h"
@@ -36,10 +46,35 @@
 #endif
 #ifdef TARGET_PC
 #include "port/companion.h"
+#include "port/statesync.h" /* a co-op guest playing Mario: the item used in the host's game too */
 #include <stdio.h>
 #include "port/gameplus.h"
 #include "port/menu_tap.h"
 #include "port/qol.h"
+#ifdef TTYD_BACKEND_AURORA
+#include "port/menu_search.h" /* Y: find an item */
+#include "port/pause_forms.h"
+#include "port/letters.h" /* the Mailbox SP: letters from friends first */
+/* the "{Y} Find" hint's place on the page: left of the Z sort hint */
+#define WIN_ITEM_FIND_X (-140.0f)
+#define WIN_ITEM_FIND_Y (-82.0f)
+/* Paper Cut's key on the page, "Item wheel..." (port/include/port/gametabs3.h; the plan's "meet it there": the
+ * wheel is made of this tab's items): A, a click or a tap opens the wheel's Options window (port/include/port/
+ * pou.h: its switch first, its options, All settings). Nothing of the page's own moves for it.
+ * The game's page: in the left column under Important Things (whose button ends at y + 57; the list's window
+ * starts at x - 150), like a third, smaller button. The remake's page: on the column's third plate (Base_lock: the
+ * remake's mail, empty here), centred. Up from Items or down from Important Things puts the hand on it. */
+#include "port/gametabs3.h"
+#include "port/pou.h"
+#include "port/settings.h"
+#define WIN_ITEM_S3_X (-282.0f)   /* the game's page: its left */
+#define WIN_ITEM_S3_TOP 40.0f     /* its top */
+#define WIN_ITEM_S3_LEAST 96.0f   /* its width: its words', from this ... */
+#define WIN_ITEM_S3_MOST 126.0f   /* ... to this (the list's window, less a gap) */
+#define WIN_ITEM_S3_RM_H 19.0f    /* the remake's page: its height on the plate */
+static s32 sItemS3Chosen; /* the hand on it (state 0), not on a category */
+static s32 sItemS3PouWas; /* its Options window was up last frame: the press that closed it is not the page's */
+#endif
 #endif
 // FAKE: win_item.c calls pouchSetHP through this prototype (the types it was compiled with) instead of the one in mario/mario_pouch.h; same registers, behaviour-identical.
 typedef void (*PouchSetHPS32Fn)(s32);
@@ -263,6 +298,351 @@ void PORT_HOOKABLE(winItemInit)(WindowWork* w) {
 #endif
 }
 
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_icons.h"
+#include "port/tr.h"
+/* Remake menus and windows: the Gear page in the remake's own layout (ui/menu/MainMenu_Item, read at run time:
+   port/src/aurora/remake_labels_aurora.c portRemakeMenuBox, page 2) with Btn_Select_Item rows. The categories in
+   their column at the left (the game's two; the remake's third place, its mail, under its lock), the list's panel,
+   its rows two to a row on Lct_Item00 / 01 / 02's places (Lct_KeyItem* for the Important Things), the count and the
+   sort hint on the foot bar. The game's cursor, pages and scroll stay; only the places are the remake's, and the
+   hand, the pointer and the touch rows follow them. */
+#define WIN_ITEM_ROW "ui/cmn/Btn_Select_Item.bfres.zst"
+#define WIN_ITEM_PAGE_ROWS 5 /* (the game's page: ten items, two to a row) */
+
+/* the list's grid for mode (the page unslid): the first row's left item's origin (its Ctrl), the step to the right
+   item and the step down a row; 0 none */
+static int winItemRemakeGrid(s32 mode, f32* x, f32* y, f32* dx, f32* dy) {
+    f32 a0, b0, a1, b1, c0, d0, c1, d1, e0, f0, e1, f1;
+    if (!portRemakeItemPageOn() || !portRemakeMenuBox(2, mode ? "Lct_KeyItem00" : "Lct_Item00", 0.0f, &a0, &b0, &a1, &b1) ||
+        !portRemakeMenuBox(2, mode ? "Lct_KeyItem01" : "Lct_Item01", 0.0f, &c0, &d0, &c1, &d1) ||
+        !portRemakeMenuBox(2, mode ? "Lct_KeyItem02" : "Lct_Item02", 0.0f, &e0, &f0, &e1, &f1)) {
+        return 0;
+    }
+    *x = a0;
+    *y = b0;
+    *dx = c0 - a0;
+    *dy = b0 - f0;
+    return 1;
+}
+
+/* a row's button box (Btn_Default) for a row whose origin is (x, y) */
+static int winItemRemakeButton(f32 x, f32 y, f32* x0, f32* y0, f32* x1, f32* y1) {
+    return portRemakeUnitBox(WIN_ITEM_ROW, "Btn_Default", x, y, x0, y0, x1, y1);
+}
+
+/* the hand on the list's item i (on its page; the page unslid): Btn_Select_Item's Lct_C_ */
+static int winItemRemakeHand(s32 mode, s32 i, f32* hx, f32* hy) {
+    f32 x, y, dx, dy, x0, y0, x1, y1;
+    if (!winItemRemakeGrid(mode, &x, &y, &dx, &dy)) {
+        return 0;
+    }
+    x += (f32)(i % 10 % 2) * dx;
+    y -= (f32)(i % 10 / 2) * dy;
+    if (!portRemakeUnitBox(WIN_ITEM_ROW, "Lct_C_", x, y, &x0, &y0, &x1, &y1)) {
+        return 0;
+    }
+    *hx = x0;
+    *hy = y0;
+    return 1;
+}
+
+/* a category's box (0 Items, 1 Important Things: Txt_Item / Txt_KeyItem; the page unslid by px) */
+static int winItemRemakeCat(s32 mode, f32 px, f32* x0, f32* y0, f32* x1, f32* y1) {
+    return portRemakeMenuBox(2, mode ? "Txt_KeyItem" : "Txt_Item", px, x0, y0, x1, y1);
+}
+
+/* the hand on category mode: Lct_C_Category, moved from the Items' place (Select's) to mode's */
+static int winItemRemakeCatHand(s32 mode, f32* hx, f32* hy) {
+    f32 a0, b0, a1, b1, c0, d0, c1, d1, s0, t0, s1, t1;
+    if (!portRemakeItemPageOn() || !portRemakeMenuBox(2, "Lct_C_Category", 0.0f, &a0, &b0, &a1, &b1) ||
+        !winItemRemakeCat(0, 0.0f, &c0, &d0, &c1, &d1) || !winItemRemakeCat(mode, 0.0f, &s0, &t0, &s1, &t1)) {
+        return 0;
+    }
+    *hx = a0;
+    *hy = b0 + ((t0 + t1) - (d0 + d1)) / 2.0f;
+    return 1;
+}
+
+/* the pointer on the remake's page (state 0 the categories, 10 the list); 1 when it took the mouse (the game's
+   rows are not asked then) */
+static int winItemRemakeMouse(WindowWork* w) {
+    f32 x, y, dx, dy, x0, y0, x1, y1, c0, d0, c1, d1, e0, f0, e1, f1;
+    s32 cnt;
+    if (!winItemRemakeGrid(w->item.mode, &x, &y, &dx, &dy) || !winItemRemakeButton(x, y, &x0, &y0, &x1, &y1)) {
+        return 0;
+    }
+    if (w->item.state == 0) {
+        if (winItemRemakeCat(0, 0.0f, &c0, &d0, &c1, &d1) && winItemRemakeCat(1, 0.0f, &e0, &f0, &e1, &f1)) {
+            if (portWinMouse(&w->item.mode, 0, 2, c0, (d0 + d1) / 2.0f, 0.0f, (d0 + d1) / 2.0f - (f0 + f1) / 2.0f, 1,
+                             c1 - c0, d1 - d0, SFX_NAME_WORD(0x20005))) {
+                w->buttonTrg |= PAD_BUTTON_A;
+            } else if (portRemakeMenuBox(2, w->item.mode ? "Bg_KeyItem" : "Bg_Item", 0.0f, &c0, &d0, &c1, &d1) &&
+                       portWinMouseIn(c0, d0 < d1 ? d0 : d1, c1, d0 < d1 ? d1 : d0)) {
+                w->buttonTrg |= PAD_BUTTON_A; /* (a click on the list: into it, as A on its button) */
+            }
+        }
+    } else if (w->item.state == 10) {
+        cnt = (w->item.mode == 0 ? pouchGetHaveItemCnt() : w->item.skipCount) - w->item.page[w->item.mode] * 10;
+        if (portWinMouse(&w->item.cursor[w->item.mode], w->item.page[w->item.mode] * 10, cnt < 10 ? cnt : 10, x0,
+                         (y0 + y1) / 2.0f, dx, dy, 2, x1 - x0, y1 - y0, SFX_NAME_WORD(0x20035))) {
+            w->buttonTrg |= PAD_BUTTON_A;
+        }
+    }
+    /* a click on the sort hint (the foot bar's key words): Z */
+    if ((w->item.state == 0 || w->item.state == 10) &&
+        portRemakeMenuBox(2, w->item.mode ? "Txt_Key_KeyItem" : "Txt_Key_Item", 0.0f, &c0, &d0, &c1, &d1) &&
+        portWinClickIn(c1 - 220.0f * portRemakeMenuK(), d0 < d1 ? d0 : d1, c1, d0 < d1 ? d1 : d0)) {
+        w->buttonTrg |= PAD_TRIGGER_Z;
+    }
+    return 1;
+}
+
+static void winItemDispRemake(WindowWork* w, s32 n) {
+    static const GXColor kW = {0xFF, 0xFF, 0xFF, 0xFF};
+    const f32 px = w->menu[n].x, k = portRemakeMenuK();
+    const s32 mode = w->item.mode;
+    const s32 cnt = mode == 0 ? pouchGetHaveItemCnt() : w->item.skipCount;
+    const BOOL inPage = w->item.state != 2001 && w->item.state != 2002;
+    unsigned char ink[4] = {0x00, 0x00, 0x00, 0xFF}, grey[4] = {0x80, 0x80, 0x80, 0xFF}, word[4];
+    f32 gx, gy, dx, dy, x0, y0, x1, y1, a0, b0, a1, b1, top, bottom, scrollRows, shift = 0.0f;
+    char buf[16];
+    s32 i;
+
+    /* in the layout's depth order: the list's panel and its rows, the panel's top shadow, the foot bar, the
+       categories' column with the chosen card and the words, the lock, the sheet (its openings over them all), the
+       chosen category's nob over the sheet */
+    portRemakeMenuPic(2, mode ? 29 : 28, mode ? "Bg_KeyItem" : "Bg_Item", px);
+    /* the rows, scrolled as the game's list (its pages 190 apart, five rows each), between the scissor's top and
+       the foot bar */
+    if (winItemRemakeGrid(mode, &gx, &gy, &dx, &dy) && inPage) {
+        top = 240.0f;
+        bottom = -240.0f;
+        if (portRemakeMenuBox(2, "Lct_ScissorTop", px, &a0, &b0, &a1, &b1)) {
+            top = b0;
+        }
+        if (portRemakeMenuBox(2, mode ? "BaseKey_KeyItem" : "BaseKey_Item", px, &a0, &b0, &a1, &b1)) {
+            bottom = b0 > b1 ? b0 : b1;
+        }
+        top = top > 240.0f ? 240.0f : top;
+        bottom = bottom < -240.0f ? -240.0f : bottom;
+        if (top > bottom) {
+#ifdef TARGET_PC
+            winPageScissor(0, (u32)(240.0f - top), 0x260, (u32)(top - bottom)); /* (fitted with the menu over the help box) */
+#else
+            GXSetScissor(0, (u32)(240.0f - top), 0x260, (u32)(top - bottom));
+#endif
+        }
+        portRemakeUnitColour(WIN_ITEM_ROW, "Mt_Txt_", ink);
+        scrollRows = w->item.scroll[mode] / 190.0f * (f32)WIN_ITEM_PAGE_ROWS;
+        for (i = 0; i < cnt; i++) {
+            const s32 id = mode == 0 ? pouchHaveItem(i) : w->item.skip[i];
+            const BOOL off = mode == 0 && !(itemDataTable[id].usable_locations & 4);
+            const BOOL chosen = w->item.state == 10 && i == w->item.cursor[mode];
+            const f32 rx = px + gx + (f32)(i % 2) * dx, ry = gy - ((f32)(i / 2) - scrollRows) * dy;
+            if (ry - dy > top || ry + dy < bottom) {
+                continue;
+            }
+            if (portRemakeUnitBox(WIN_ITEM_ROW, chosen ? "Btn_Select" : "Btn_Default", rx, ry, &x0, &y0, &x1, &y1)) {
+                portRemakeMenuPicture3(chosen ? (off ? 39 : 37) : (off ? 38 : 36), x0, y0, x1, y1, 0.1f);
+            }
+            if (portRemakeUnitBox(WIN_ITEM_ROW, "Icon", rx, ry, &x0, &y0, &x1, &y1)) {
+                const f32 s = (x1 - x0) / 40.0f * (mode == 0 ? 1.0f : 0.83f);
+                if (off) {
+                    winIconGrayInit();
+                } else {
+                    winIconInit();
+                }
+                winIconSet(itemDataTable[id].icon_id, (Vec){(x0 + x1) / 2.0f, (y0 + y1) / 2.0f, 0.0f}, (Vec){s, s, s}, kW);
+            }
+            if (portRemakeUnitBox(WIN_ITEM_ROW, "Txt_", rx, ry, &x0, &y0, &x1, &y1)) {
+                portRemakeMenuBoxText(x0, y0, x1, y1, -1, 42.0f, 0, off ? grey : ink, msgSearch(itemDataTable[id].name));
+            }
+        }
+        GXSetScissor(0, 0, 0x260, 0x1E0);
+    }
+    portRemakeMenuPic(2, 40, mode ? "Sheet_Sdw_KeyItem" : "Sheet_Sdw_Item", px);
+    /* the foot bar: the count (Items: of the bag's room) and the sort hint */
+    portRemakeMenuPic(2, mode ? 35 : 34, mode ? "BaseKey_KeyItem" : "BaseKey_Item", px);
+    if (mode == 0) {
+        sprintf(buf, "%d", (int)cnt);
+        portRemakeMenuText(2, "Txt_ItemNum_00", "Mt_Txt_ItemNum_00", px, 1, 50.0f, 1, buf);
+        sprintf(buf, "/%d", pouchCheckItem(ITEM_STRANGE_SACK) ? 20 : portHeldItemBase());
+        portRemakeMenuText(2, "Txt_ItemNum_01", "Mt_Txt_ItemNum_01", px, 1, 40.0f, 1, buf);
+    }
+    if (portRemakeMenuBox(2, mode ? "Txt_Key_KeyItem" : "Txt_Key_Item", px, &x0, &y0, &x1, &y1)) {
+        const char* msg = msgSearch("msg_menu_sort_narabikae");
+        f32 ww;
+        word[0] = word[1] = word[2] = word[3] = 0xFF;
+        portRemakeMenuColour(2, mode ? "Mt_Txt_Key_KeyItem" : "Mt_Txt_Key_Item", word);
+        portRemakeMenuBoxText(x0, y0, x1, y1, 1, 34.0f, 0, word, msg);
+        ww = (f32)FontGetMessageWidth(msg) * 0.8f * 34.0f * k / 24.0f;
+        winIconInit();
+        winIconSet(ICON_217, (Vec){x1 - ww - 16.0f, (y0 + y1) / 2.0f - 6.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, kW);
+    }
+    /* the categories: their column, the chosen one's card, their words, the lock on the mail's place */
+    portRemakeMenuPic(2, 30, "Bg_Common", px);
+    if (inPage && winItemRemakeCat(0, px, &a0, &b0, &a1, &b1) && winItemRemakeCat(mode, px, &x0, &y0, &x1, &y1)) {
+        shift = ((y0 + y1) - (b0 + b1)) / 2.0f;
+        if (portRemakeMenuBox(2, "Select_Film", px, &a0, &b0, &a1, &b1)) {
+            portRemakeMenuPicture(31, a0, b0 + shift, a1, b1 + shift);
+        }
+    }
+    portRemakeMenuText(2, "Txt_Item", "Mt_Txt_Item", px, 0, 44.0f, 0, portTrGame("Items"));
+    portRemakeMenuText(2, "Txt_KeyItem", "Mt_Txt_KeyItem", px, 0, 44.0f, 0, portTrGame("Important Things"));
+    portRemakeMenuPic(2, 33, "Base_lock", px);
+    portRemakeMenuPic(2, 27, "Sheet_Item", px);
+    if (inPage && portRemakeMenuBox(2, "Select_Nob", px, &a0, &b0, &a1, &b1)) {
+        portRemakeMenuPicture(32, a0, b0 + shift, a1, b1 + shift);
+    }
+    /* the game's page arrows at the panel's right edge */
+    if (portRemakeMenuBox(2, mode ? "Bg_KeyItem" : "Bg_Item", px, &x0, &y0, &x1, &y1)) {
+        const f32 ax = x1 - 14.0f, hi = y0 > y1 ? y0 : y1, lo = y0 > y1 ? y1 : y0;
+        if (w->item.page[mode] > 0) {
+            winTexInit(*w->res->data);
+            winTexSet(0x17, (Vec){ax, hi + 4.0f, 0.0f}, (Vec){-1.0f, -1.0f, -1.0f}, kW);
+            winIconInit();
+            winIconSet(ICON_07E, (Vec){ax, hi - 12.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, kW);
+        }
+        if (cnt > w->item.page[mode] * 10 + 10) {
+            winTexInit(*w->res->data);
+            winTexSet(0x17, (Vec){ax, lo + 8.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, kW);
+            winIconInit();
+            winIconSet(ICON_080, (Vec){ax, lo + 24.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, kW);
+        }
+    }
+    /* Mr. L's books over it all, as the game's */
+    if (w->item.bookX < 320.0f && w->item.bookY > -240.0f) {
+        winBookGX(w, 0, w->item.bookX, w->item.bookY);
+    }
+}
+
+/* the "{Y} Find" hint's place (its left and top, the page unslid): on the remake's page on the foot bar, left of
+   the sort hint (Txt_Key_Item / _KeyItem: its word right-aligned, the button's picture 16 left of it), in white as
+   it, clear of the rows scrolling by; else the game's page's place. 1 on the remake's foot bar */
+static int winItemFindPlace(s32 mode, f32* dx, f32* dy) {
+    f32 x0, y0, x1, y1, ww, fw;
+    *dx = WIN_ITEM_FIND_X;
+    *dy = WIN_ITEM_FIND_Y;
+    if (!portRemakeItemPageOn() || !portRemakeMenuBox(2, mode ? "Txt_Key_KeyItem" : "Txt_Key_Item", 0.0f, &x0, &y0, &x1, &y1)) {
+        return 0;
+    }
+    ww = (f32)FontGetMessageWidth(msgSearch("msg_menu_sort_narabikae")) * 0.8f * 34.0f * portRemakeMenuK() / 24.0f;
+    fw = (f32)FontGetMessageWidth(portTrGame("{Y} Find")) * 0.7f;
+    *dx = (x0 > x1 ? x0 : x1) - ww - 16.0f - 44.0f - fw;
+    *dy = (y0 + y1) / 2.0f + 9.0f;
+    return 1;
+}
+
+/* the Item wheel key's box (the page unslid: left, top, width, height) and its words; 0 while Settings shows no
+ * Item wheel row (its feature hidden) */
+static int winItemS3Key(f32* x, f32* top, f32* kw, f32* kh, const char** t) {
+    /* (asked a few times a frame: looked up once a frame) */
+    static u32 sAt = 0xFFFFFFFFu;
+    static s32 sShown;
+    f32 x0, y0, x1, y1;
+    if (gp->retraceCount != sAt) {
+        PortSettingsPlaceInfo place;
+        sAt = gp->retraceCount;
+        sShown = !(portSettingsPlace("Controls", "Item wheel", &place) && portSettingsPlaceHidden(&place));
+    }
+    if (!sShown) {
+        return 0;
+    }
+    *t = portTrGame("Item wheel...");
+    *kw = portTab3KeyWidth(*t, WIN_ITEM_S3_LEAST, WIN_ITEM_S3_MOST);
+    *kh = PORT_TAB3_KEY_H;
+    *x = WIN_ITEM_S3_X;
+    *top = WIN_ITEM_S3_TOP;
+    if (portRemakeItemPageOn() && portRemakeMenuBox(2, "Base_lock", 0.0f, &x0, &y0, &x1, &y1)) {
+        *kh = WIN_ITEM_S3_RM_H;
+        *x = (x0 + x1) / 2.0f - *kw / 2.0f;
+        *top = (y0 + y1) / 2.0f + *kh / 2.0f;
+    }
+    return 1;
+}
+
+static void winItemS3Disp(WindowWork* w, f32 xo, f32 yo) {
+    f32 x, top, kw, kh;
+    const char* t;
+    if (w->item.state != 2001 && w->item.state != 2002 && winItemS3Key(&x, &top, &kw, &kh, &t)) {
+        portTab3KeyDraw(xo, yo, x, top, kw, kh, t, sItemS3Chosen && w->item.state == 0, 0, "gear_wheel");
+    }
+}
+
+/* each frame the page has the pad (the categories, state 0, or the list, 10): 1 when the key took the frame (*ret:
+ * what winItemMain returns), 0: the page's own. The pointer over it chooses it (on the categories), a click or a
+ * tap opens it from either; A with the hand on it opens it; the stick goes back to the categories. */
+static s32 winItemS3Main(WindowWork* w, s32* ret) {
+    static const char kNote[] = "The item wheel: items picked in play without this menu. {A} opens its switch and "
+                                "its options.";
+    f32 x, top, kw, kh, gx, gy;
+    const char* t;
+    s32 point;
+    *ret = 0;
+    if (!(w->item.state == 0 || w->item.state == 10) || !winItemS3Key(&x, &top, &kw, &kh, &t)) {
+        sItemS3Chosen = 0;
+        return 0;
+    }
+    point = portTab3KeyPoint(x, top, kw, kh);
+    if (point == 0 && sItemS3Chosen && portMenuPoint(&gx, &gy) != 0) {
+        sItemS3Chosen = 0; /* (the pointer went elsewhere: the categories and the list are the mouse's code's) */
+    }
+    if (point == 1 && w->item.state == 0 && !sItemS3Chosen) {
+        sItemS3Chosen = 1;
+        psndSFXOn(SFX_NAME_WORD(0x20005));
+    }
+    if (point == 2 || (w->item.state == 0 && sItemS3Chosen && (w->buttonTrg & PAD_BUTTON_A))) {
+        const int opened = portPouOpenFor("item_wheel");
+        if (w->item.state == 0) {
+            sItemS3Chosen = 1;
+        }
+        if (opened) {
+            psndSFXOn(SFX_NAME_WORD(0x20012));
+        } else {
+            psndSFXOn(SFX_NAME_WORD(0x20014));
+        }
+        printf("[s3] gear tab: item wheel options%s\n", opened ? "" : " (not opened)");
+        fflush(stdout);
+        return 1;
+    }
+    if (w->item.state == 0 && sItemS3Chosen) {
+        if (w->buttonTrg & PAD_BUTTON_B) {
+            psndSFXOn(SFX_NAME_WORD(0x20013));
+            *ret = -1;
+            return 1;
+        }
+        if (w->buttonTrg & PAD_BUTTON_START) {
+            *ret = -2;
+            return 1;
+        }
+        if (w->dirRep & (DEMO_STICK_UP | DEMO_STICK_DOWN)) {
+            sItemS3Chosen = 0;
+            w->item.mode = (w->dirRep & DEMO_STICK_UP) ? 1 : 0;
+            psndSFXOn(SFX_NAME_WORD(0x20005));
+            w->helpTgtX = -275.0f;
+            w->helpTgtY = (f32)(125 - w->item.mode * VERSION_PICK(40, 50));
+            winItemRemakeCatHand(w->item.mode, &w->helpTgtX, &w->helpTgtY);
+            winMsgEntry(w, 0, w->item.mode == 0 ? "msg_menu_mochi_item" : "msg_menu_mochi_daiji", 0);
+            return 1;
+        }
+        portTab3KeyHand(x, top, kh, &w->helpTgtX, &w->helpTgtY);
+        winMsgEntry(w, 0, portTab3Msg(NULL, kNote), 0);
+        return 1;
+    }
+    /* up from Items, down from Important Things: onto the key */
+    if (w->item.state == 0 &&
+        (((w->dirRep & DEMO_STICK_UP) && w->item.mode == 0) || ((w->dirRep & DEMO_STICK_DOWN) && w->item.mode == 1))) {
+        sItemS3Chosen = 1;
+        psndSFXOn(SFX_NAME_WORD(0x20005));
+        portTab3KeyHand(x, top, kh, &w->helpTgtX, &w->helpTgtY);
+        winMsgEntry(w, 0, portTab3Msg(NULL, kNote), 0);
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 /**
  * Run from win_root.c each time the Items window comes to the front:
  * snaps scrolls to the saved pages, hides the book and mail panels and sets the help text for the current tab.
@@ -270,6 +650,11 @@ void PORT_HOOKABLE(winItemInit)(WindowWork* w) {
 void PORT_HOOKABLE(winItemInit2)(WindowWork* w) {
     w->helpTgtX = -275.0f;
     w->helpTgtY = (f32)(125 - w->item.mode * 40);
+#ifdef TTYD_BACKEND_AURORA
+    winItemRemakeCatHand(w->item.mode, &w->helpTgtX, &w->helpTgtY);
+    sItemS3Chosen = 0;
+    sItemS3PouWas = 0;
+#endif
     w->item.scroll[0] = w->item.scrollTgt[0] = 190.0f * (f32)w->item.page[0];
     w->item.scroll[1] = w->item.scrollTgt[1] = 190.0f * (f32)w->item.page[1];
     w->item.bookX = w->item.bookTgtX = 320.0f;
@@ -321,17 +706,93 @@ s32 PORT_HOOKABLE(winItemMain)(WindowWork* w) {
     f32 yoff;
     s32 k;
 
+#ifdef TTYD_BACKEND_AURORA
+    /* the item wheel's Options window (port/include/port/pou.h), opened from the page's Item wheel key: it has the
+       pad while it is up, and the press that closes it is its own (never the page's B, which would leave the tab) */
+    if (portPouShowing()) {
+        sItemS3PouWas = 1;
+        return 0;
+    }
+    if (sItemS3PouWas) {
+        sItemS3PouWas = 0;
+        return 0;
+    }
+    /* find an item (port/include/port/menu_search.h): Y, or a tap on its hint; back on the list at the match */
+    if (w->item.state == 2001) {
+        portPausePageMain(w);
+        if (portPausePage() == NULL) {
+            const s32 at = portMenuSearchTake();
+            const s32 n = w->item.mode == 0 ? pouchGetHaveItemCnt() : w->item.skipCount;
+            w->item.state = 0;
+            if (at >= 0 && at < n) {
+                w->item.cursor[w->item.mode] = at;
+                w->item.page[w->item.mode] = at / 10;
+                w->item.state = 10;
+            } else {
+                winMsgEntry(w, 0, w->item.mode == 0 ? "msg_menu_mochi_item" : "msg_menu_mochi_daiji", 0);
+            }
+        }
+        return 0;
+    }
+    /* letters from friends (port/letters.h), opened at the Mailbox SP: back on the list, or on to the game's mail */
+    if (w->item.state == 2002) {
+        portPausePageMain(w);
+        if (portPausePage() == NULL) {
+            w->item.state = 10;
+            if (portLettersPageToMail() && pouchReceiveMailCount()) {
+                w->item.state = 200;
+                w->item.mailTgtX = -144.0f;
+                w->item.mailTgtY = 180.0f;
+            }
+        }
+        return 0;
+    }
+    {
+        f32 fx, fy;
+        winItemFindPlace(w->item.mode, &fx, &fy);
+        if ((w->item.state == 0 || w->item.state == 10) &&
+            (w->item.mode == 0 ? pouchGetHaveItemCnt() : w->item.skipCount) > 0 && portLabOn("menu_search") &&
+            ((w->buttonTrg & PAD_BUTTON_Y) || portMenuSearchHintTapped(fx, fy))) {
+            psndSFXOn(SFX_NAME_WORD(0x20012));
+            portMenuSearchKeys(w->item.skip, w->item.skipCount);
+            portPauseOpenPage(&gPortMenuSearch, w->item.mode == 0 ? PORT_SEARCH_ITEMS : PORT_SEARCH_KEY_ITEMS);
+            w->item.state = 2001;
+            return 0;
+        }
+    }
+    {
+        /* Paper Cut's Item wheel key (winItemS3Main): the hand on it, or a click or tap on it */
+        s32 keyRet;
+        if (winItemS3Main(w, &keyRet)) {
+            return keyRet;
+        }
+    }
+#endif
 #ifdef TARGET_PC
     /* the mouse (portWinMouse): the two lists' buttons, then the page's items, two to a row */
+#ifdef TTYD_BACKEND_AURORA
+    if (winItemRemakeMouse(w)) {
+        /* (the remake's page: its places, winItemRemakeMouse) */
+    } else
+#endif
     if (w->item.state == 0) {
         if (portWinMouse(&w->item.mode, 0, 2, -275.0f, 125.0f, 0.0f, VERSION_PICK(40, 50), 1, 160.0f, 36.0f, SFX_NAME_WORD(0x20005))) {
             w->buttonTrg |= PAD_BUTTON_A;
+        } else if (portWinMouseIn(-130.0f, 110.0f - 4 * 38.0f - 19.0f, 244.0f, 110.0f + 19.0f)) {
+            w->buttonTrg |= PAD_BUTTON_A; /* (a click on the list: into it, as A on its button) */
         }
     } else if (w->item.state == 10) {
         cnt = (w->item.mode == 0 ? pouchGetHaveItemCnt() : w->item.skipCount) - w->item.page[w->item.mode] * 10;
         if (portWinMouse(&w->item.cursor[w->item.mode], w->item.page[w->item.mode] * 10, cnt < 10 ? cnt : 10, -155.0f, 110.0f, 204.0f, 38.0f, 2, 195.0f, 38.0f, SFX_NAME_WORD(0x20035))) {
             w->buttonTrg |= PAD_BUTTON_A;
         }
+    }
+    /* a click on the "{Z} Sort" hint: Z */
+#ifdef TTYD_BACKEND_AURORA
+    if (!portRemakeItemPageOn())
+#endif
+    if ((w->item.state == 0 || w->item.state == 10) && portWinClickIn(70.0f, -112.0f, 236.0f, -74.0f)) {
+        w->buttonTrg |= PAD_TRIGGER_Z;
     }
 #endif
     switch (w->item.state) {
@@ -364,6 +825,9 @@ s32 PORT_HOOKABLE(winItemMain)(WindowWork* w) {
             }
             w->helpTgtX = -275.0f;
             w->helpTgtY = (f32)(125 - w->item.mode * VERSION_PICK(40, 50));
+#ifdef TTYD_BACKEND_AURORA
+            winItemRemakeCatHand(w->item.mode, &w->helpTgtX, &w->helpTgtY);
+#endif
             winMsgEntry(w, 0, w->item.mode == 0 ? "msg_menu_mochi_item" : "msg_menu_mochi_daiji", 0);
             break;
         case 10:
@@ -409,6 +873,13 @@ s32 PORT_HOOKABLE(winItemMain)(WindowWork* w) {
                         }
                         w->item.bookPages = (w->item.bookPages + 1) / 2;
                         psndSFXOn(SFX_NAME_WORD(0x20012));
+#ifdef TTYD_BACKEND_AURORA
+                    } else if (c == ITEM_MAILBOX_SP && portLettersAtMailbox()) {
+                        /* letters from friends kept: their page (its last row the game's mail) */
+                        psndSFXOn(SFX_NAME_WORD(0x20012));
+                        portPauseOpenPage(&gPortLettersPage, 0);
+                        w->item.state = 2002;
+#endif
                     } else if (c == ITEM_MAILBOX_SP && pouchReceiveMailCount()) {
                         w->item.state = 200;
                         w->item.mailTgtX = -144.0f;
@@ -488,6 +959,9 @@ s32 PORT_HOOKABLE(winItemMain)(WindowWork* w) {
             }
             w->helpTgtX = (f32)(w->item.cursor[mode] % 10 % 2 * 204 - 155);
             w->helpTgtY = (f32)(110 - w->item.cursor[mode] % 10 / 2 * 38);
+#ifdef TTYD_BACKEND_AURORA
+            winItemRemakeHand(mode, w->item.cursor[mode], &w->helpTgtX, &w->helpTgtY);
+#endif
             if (w->item.mode == 0) {
                 id = pouchHaveItem(w->item.cursor[mode]);
             } else {
@@ -738,7 +1212,7 @@ s32 PORT_HOOKABLE(winItemMain)(WindowWork* w) {
                     }
                 }
                 for (i = 0; i < 7; i++) {
-#if VERSION >= VERSION_DEMO_EU
+#if VERSION >= VERSION_DEMO_EU || defined(TARGET_PC) /* PC: joined, not away, any version: out-of-order partners */
                     // PAL lists only the other partners that have joined (flag 1) and are not away (flag 2)
                     if (party != winPartyDt[i].partyId && (pouchGetPtr()->partyData[winPartyDt[i].partyId].flags & POUCH_PARTY_FLAG_JOINED) &&
                         !(pouchGetPtr()->partyData[winPartyDt[i].partyId].flags & POUCH_PARTY_FLAG_AWAY)) {
@@ -759,12 +1233,21 @@ s32 PORT_HOOKABLE(winItemMain)(WindowWork* w) {
                     pouchSetPartyHP(party, pouchGetPartyHP(party) + itemDataTable[w->item.useItem].hp_restored);
 #ifdef TARGET_PC
                     portHealOtherPartners(party, itemDataTable[w->item.useItem].hp_restored); // Enhancements
+                    /* (the target picked, for the test pass: tests/port/testpass/item_target_out_of_order.json) */
+                    printf("[item] field item %d on row %d: partner %d, HP %d/%d\n", (int)w->item.useItem, (int)w->item.useTarget,
+                           (int)party, (int)pouchGetPartyHP(party), (int)pouchGetPtr()->partyData[party].maximumHP);
+                    fflush(stdout);
 #endif
 #if VERSION >= VERSION_JP
                     PCCALL(((PouchSetFPS32Fn)pouchSetFP)(pouchGetFP() + itemDataTable[w->item.useItem].fp_restored), pouchSetFP(pouchGetFP() + itemDataTable[w->item.useItem].fp_restored));
                     PCCALL(((PouchSetAPS32Fn)pouchSetAP)(pouchGetAP() + itemDataTable[w->item.useItem].sp_restored), pouchSetAP(pouchGetAP() + itemDataTable[w->item.useItem].sp_restored));
 #endif
                 }
+#ifdef TARGET_PC
+                /* a co-op guest playing Mario: the same HP, FP and SP in the host's game, the shared one, and the item
+                   gone from its pouch (I_ITEM_USE, as win_main.c's item use) */
+                portStateSyncCoopItemUsed(w->item.useItem, w->item.useTarget < 1 ? 0 : party);
+#endif
                 w->item.blink = 0;
                 w->item.state = 301;
                 break;
@@ -860,12 +1343,36 @@ void PORT_HOOKABLE(winItemDisp)(s32 camId, void* param, s32 n) {
     x = w->menu[n].x;
     y = w->menu[n].y;
 
+#ifdef TTYD_BACKEND_AURORA
+    if (portRemakeItemPageOn()) {
+        /* remake menus: the remake's Gear page (winItemDispRemake), then Paper Cut's Y hint and pages over it */
+        f32 fx, fy;
+        winItemDispRemake(w, n);
+        if ((w->item.mode == 0 ? pouchGetHaveItemCnt() : w->item.skipCount) > 0) {
+            if (winItemFindPlace(w->item.mode, &fx, &fy)) {
+                portMenuSearchHintLight(x, y, fx, fy); /* (white on the foot bar, as the sort hint) */
+            } else {
+                portMenuSearchHint(x, y, fx, fy);
+            }
+        }
+        winItemS3Disp(w, x, 0.0f); /* (Paper Cut's Item wheel key, on the column's third plate) */
+        if (w->item.state == 2001 || w->item.state == 2002) {
+            portPausePageDisp(w, x, y);
+        }
+        return;
+    }
+#endif
     winBgGX(w, 2, x, y);
     winKirinukiGX(w, 0, x - 150.0f, 20.0f + (120.0f + y), 415.0f, 210.0f);
     a = 105.0f + y;
     c = (x - 215.0f) - 4.0f;
     b = 4.0f + a;
+#ifdef TTYD_BACKEND_AURORA
+    /* (not under the find page: the Items tab peeked above its panel) */
+    for (i = 0, off = 0; i < 2 && w->item.state != 2001 && w->item.state != 2002; i++, off += VERSION_PICK(40, 50)) {
+#else
     for (i = 0, off = 0; i < 2; i++, off += VERSION_PICK(40, 50)) {
+#endif
         if (i == w->item.mode) {
             winTexInit(*w->res->data);
             winTexSet(0xB3, (Vec){x - 215.0f, 20.0f + (a - off), 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, (GXColor){0, 0, 0, 0x80});
@@ -877,6 +1384,15 @@ void PORT_HOOKABLE(winItemDisp)(s32 camId, void* param, s32 n) {
         }
     }
     item_disp(w, x, y);
+#ifdef TTYD_BACKEND_AURORA
+    if ((w->item.mode == 0 ? pouchGetHaveItemCnt() : w->item.skipCount) > 0) {
+        portMenuSearchHint(x, y, WIN_ITEM_FIND_X, WIN_ITEM_FIND_Y); /* (an empty list: Y finds nothing, no hint) */
+    }
+    winItemS3Disp(w, x, y); /* (Paper Cut's Item wheel key, under Important Things) */
+    if (w->item.state == 2001 || w->item.state == 2002) {
+        portPausePageDisp(w, x, y); /* (the find page, or the letters, over the list) */
+    }
+#endif
 }
 
 /**
@@ -917,7 +1433,11 @@ static void item_disp(WindowWork* w, f32 xo, f32 yo) {
     } else {
         cnt = w->item.skipCount;
     }
+#ifdef TARGET_PC
+    winPageScissor(0, 0x6D, 0x260, 0xC0); /* (fitted with the menu over the help box) */
+#else
     GXSetScissor(0, 0x6D, 0x260, 0xC0);
+#endif
     p = w;
     // FAKE: p is the work stepped one s16 at a time, so p->item.skip[0] reads skip[i] with 0x2E8 kept in the load displacement (w->item.skip[i]: r25/r26 swap; an s16* walk: base precomputed with addi)
     for (i = 0; i < cnt; p = (WindowWork*)((s16*)p + 1), ++i) {
@@ -953,14 +1473,14 @@ static void item_disp(WindowWork* w, f32 xo, f32 yo) {
     GXSetScissor(0, 0, 0x260, 0x1E0);
     if (w->item.page[w->item.mode] > 0) {
         winTexInit(*w->res->data);
-        width = 250.0f + xo;
+        width = WIN_ARROWS_X(250.0f + xo, 158.0f + yo, yo - 95.0f);
         winTexSet(0x17, (Vec){width, 20.0f + (18.0f + (110.0f + yo)), 0.0f}, (Vec){-1.0f, -1.0f, -1.0f}, white2);
         winIconInit();
         winIconSet(ICON_07E, (Vec){width, 20.0f + (113.0f + yo), 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white2);
     }
     if (cnt > w->item.page[w->item.mode] * 10 + 10) {
         winTexInit(*w->res->data);
-        w3 = 250.0f + xo;
+        w3 = WIN_ARROWS_X(250.0f + xo, 158.0f + yo, yo - 95.0f);
         winTexSet(0x17, (Vec){w3, 20.0f + ((yo - 90.0f) - 15.0f), 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white2);
         winIconInit();
         winIconSet(ICON_080, (Vec){w3, 20.0f + (yo - 90.0f), 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white2);
@@ -1034,7 +1554,7 @@ static void itemUseDisp(WinMgrEntry* entry) {
             }
         }
         for (i = 0; i < 7; i++) {
-#if VERSION >= VERSION_DEMO_EU
+#if VERSION >= VERSION_DEMO_EU || defined(TARGET_PC) /* PC: joined, not away, any version: out-of-order partners */
             // PAL lists only the other partners that have joined (flag 1) and are not away (flag 2)
             if (party != winPartyDt[i].partyId && (pouchGetPtr()->partyData[winPartyDt[i].partyId].flags & POUCH_PARTY_FLAG_JOINED) &&
                 !(pouchGetPtr()->partyData[winPartyDt[i].partyId].flags & POUCH_PARTY_FLAG_AWAY)) {
@@ -1189,4 +1709,14 @@ static void itemUseDisp2(WinMgrEntry* entry) {
 
 #ifdef PORT_MODS
 #include "port/hooks/src_window_win_item.inc"
+
+#endif
+
+#ifdef TARGET_PC
+void portStartMenuFitScissor(float* x, float* y, float* w, float* h); /* win_root.c */
+/* a scissor on this page: fitted with the Start menu while it is fitted over its help box (a short screen) */
+static void winPageScissor(float x, float y, float w, float h) {
+    portStartMenuFitScissor(&x, &y, &w, &h);
+    GXSetScissor((u32)x, (u32)y, (u32)(w + 0.5f), (u32)(h + 0.5f));
+}
 #endif

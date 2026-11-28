@@ -20,8 +20,10 @@
 // before the window is made (portWindowConfig), then portWindowRestore checks
 // them against the screens once SDL is up.
 #include "port/settings.h"
+#include "../settings_ui.h"
 #include "port/pause_forms.h"
 #include "port/tr.h"
+#include "../settings_ui.h"
 
 #include <SDL3/SDL.h>
 #include <aurora/aurora.h>
@@ -186,7 +188,7 @@ void windowSection(int) {
     const int width = static_cast<int>(std::lround(height * aspect));
     const bool fits = width <= area.w && height <= area.h;
     if (i > 0) {
-      ImGui::SameLine();
+      portui::sameLineOrButton(portTrLabel(kNames[i])); // (the row wraps where it would run off: touch scale)
     }
     ImGui::BeginDisabled(!fits);
     if (ImGui::Button(portTrLabel(kNames[i]))) {
@@ -197,14 +199,14 @@ void windowSection(int) {
       ImGui::SetTooltip(fits ? "%dx%d" : portTr("%dx%d: larger than this screen"), width, height);
     }
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Fit the picture"));
   if (ImGui::Button(portTrLabel("Fit the picture"))) {
     sizeTo(0.f);
   }
   if (ImGui::IsItemHovered()) {
     ImGui::SetTooltip("%s", portTr("The window's width to the picture's shape: no bars beside it."));
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Centre")); // (review: "Center" cut at the edge at touch scale)
   const bool full = w != nullptr && isFullscreen(w);
   ImGui::BeginDisabled(full);
   if (ImGui::Button(portTrLabel("Centre"))) {

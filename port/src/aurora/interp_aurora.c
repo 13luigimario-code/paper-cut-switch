@@ -22,6 +22,7 @@
 #include <dolphin/gx.h>
 #include <dolphin/mtx.h>
 #include <SDL3/SDL.h>
+#include <aurora/aurora.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -43,6 +44,8 @@
 #include "port/widescreen.h"
 #include "port/stereo.h"
 #include "port/interp_replay.h"
+#include "port/split_screen.h"
+#include "port/ui_kit.h" /* portUiShadePass */
 
 #undef bool
 
@@ -68,6 +71,7 @@ void portInterpRegionsRestore(void);
 void portInterpRegionsForget(void);
 void portBloomApply(void); /* bloom_aurora.c */
 void portRtLightingApply(void); /* rt_lighting_aurora.c */
+void portRemasterApply(void);   /* remaster_aurora.c */
 
 typedef struct {
     BOOL valid;
@@ -95,38 +99,128 @@ static BOOL sInBetween;
 static BOOL sStepsKept; /* stereo's first eye of a game frame: counters step, and are put back (portInterpStepsHere) */
 static DispEntry* sSorted[1024]; /* dispdrv.c's DISP_MAX_ENTRIES */
 
-static int sFrames = 1;
-static int sRate = 60;
+static int sRate = 60;       /* frames a second shown; 60 or less: off */
+static int sFieldFrames = 1; /* the replay path's, this game frame's: the one shown and the in-between ones */
+static int sReplayPhase;
+static int sFieldPhase;      /* where the next game frame starts on the display's frames (0: on one; see below) */
+static int sBetween;         /* this game frame's in-between frames, and where each falls in it (0..1) */
+static f32 sBetweenT[8];
+static BOOL sBetweenDrew, sBetweenOk; /* one drawn this game frame; the last game frame with any drew one */
 
 /* The setting (settings_aurora.c: framerate= in settings.txt, or
- * $TTYD_FRAMERATE): 60 (off), 120, 144, 240, ... or "display", the monitor's
- * rate. Shown as the nearest multiple of 60, at most 8 frames per game frame
- * (of 50, in the European release's 50 Hz mode: portInterpFrames). */
+ * $TTYD_FRAMERATE): 60 (off), 120, 144, 165, 240, ... or "display", the
+ * rate of the display the window is on; at most 8 frames a game frame.
+ * Shown at that rate: one that isn't a multiple of the game's (144 Hz: 2.4
+ * a game frame) gets 2 or 3 in turn (portInterpFieldBegin). Until 0.6.0 it
+ * was the nearest multiple of 60, so 144 and 165 Hz screens got 120.
+ * "display" is read again when the display's mode changes or the window moves to another (portInterpDisplayChanged:
+ * the Steam Deck's refresh rate, 45 to 90 Hz, set while playing). $TTYD_TEST_DISPLAY_HZ (tests): the display's
+ * rate read as that. */
+static BOOL sDisplayRate; /* the setting is "display" */
+
 void portInterpSetRate(const char* v) {
-    int rate = 60, frames;
-    if (v != NULL && strcmp(v, "display") == 0) {
-        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
+    int rate = 60;
+    sDisplayRate = v != NULL && strcmp(v, "display") == 0;
+    if (sDisplayRate) {
+        SDL_Window* w = aurora_get_window();
+        const SDL_DisplayID d = w != NULL ? SDL_GetDisplayForWindow(w) : 0;
+        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(d != 0 ? d : SDL_GetPrimaryDisplay());
+        const char* test = getenv("TTYD_TEST_DISPLAY_HZ");
         rate = mode != NULL && mode->refresh_rate > 0 ? (int)(mode->refresh_rate + 0.5f) : 60;
+        if (test != NULL && atoi(test) > 0) {
+            rate = atoi(test);
+        }
     } else if (v != NULL) {
         rate = atoi(v);
     }
-    frames = (rate + 30) / 60;
-    frames = frames < 1 ? 1 : frames > 8 ? 8 : frames;
-    if (frames != sFrames && frames > 1) {
-        printf("[interp] %d frames per game frame (%d Hz)\n", frames, frames * 60);
+    /* a display's 119.88 / 239.76 (and 121): the multiple of 60 */
+    if (rate > 60 && (rate + 2) % 60 <= 4) {
+        rate = (rate + 2) / 60 * 60;
     }
-    sFrames = frames;
+    rate = rate < 60 ? 60 : rate > 480 ? 480 : rate;
+    if (rate != sRate) {
+        if (rate > 60 && rate % 60 == 0) {
+            printf("[interp] %d frames per game frame (%d Hz)\n", rate / 60, rate);
+        } else if (rate > 60) {
+            printf("[interp] %.2f frames per game frame (%d Hz)\n", (double)rate / 60.0, rate);
+        }
+        sFieldPhase = sReplayPhase = 0;
+    }
     sRate = rate;
 }
 
-int portInterpFrames(void) {
-    int field = portFieldRate(), frames;
-    if (field == 60) {
-        return sFrames;
+void portInterpDisplayChanged(void) {
+    if (sDisplayRate) {
+        portInterpSetRate("display");
     }
-    /* 50 Hz: as many frames per game frame as fit the setting's rate */
-    frames = (sRate + field / 2) / field;
-    return frames < 1 ? 1 : frames > 8 ? 8 : frames;
+}
+
+int portInterpActive(void) {
+    return sRate > 60 && sRate > portFieldRate();
+}
+
+int portInterpRate(void) {
+    return portInterpActive() ? sRate : portFieldRate();
+}
+
+/* Each game frame's retrace (vi_aurora.c): the frames shown in it. A rate that isn't a multiple of the game's
+ * (90 Hz: 1.5 a game frame, 144 Hz: 2.4) shows its frames evenly, each 1/rate after the one before, and each
+ * in-between frame shows the moment it is shown at: t is its place in the game frame, not k / frames. In units of
+ * 1 / (field x rate) seconds a game frame is sRate long and a frame shown field long; sFieldPhase is how far the
+ * game frame starts past the display's last frame (0: its own frame is one of them). Until 0.6.0 (GitHub #117)
+ * each game frame's 1 or 2 frames (90 Hz) were spread over it alone, so a 90 Hz screen got frames 16.7, 8.3 and
+ * 8.3 ms apart, and with vsync each waited for the screen's next refresh: 90 a second that jittered. A game frame
+ * that starts between two of the display's (portInterpOffGrid) runs undrawn (battery_aurora.c), its place on
+ * screen taken by the in-between frames around it. 120 and 240 Hz: every game frame on one, as before. */
+void portInterpFieldBegin(int drawn) {
+    const int field = portFieldRate();
+    int at, onGrid;
+    if (sBetween > 0) {
+        sBetweenOk = sBetweenDrew; /* (none drawn: a map change, a list drawn once, behind; the next drawn whole) */
+    }
+    sBetweenDrew = FALSE;
+    sBetween = 0;
+    if (!portInterpActive()) {
+        sFieldFrames = 1;
+        sFieldPhase = sReplayPhase = 0;
+        return;
+    }
+    /* the replay path's (interp_replay_aurora.c: it replays the game's own draw, so every game frame is drawn
+     * and shown): the rate's share of a game frame, what is left carried to the next (144 Hz: 2, 2, 3, ...) */
+    sReplayPhase += sRate;
+    sFieldFrames = sReplayPhase / field;
+    sReplayPhase -= sFieldFrames * field;
+    sFieldFrames = sFieldFrames < 1 ? 1 : sFieldFrames > 8 ? 8 : sFieldFrames;
+    sFieldPhase %= field;
+    onGrid = sFieldPhase == 0;
+    if (drawn && !onGrid) {
+        /* drawn all the same (online, a replay, frame advance, $TTYD_FAST, a pass made once): its own frame
+         * isn't on the display's pace, so as before, the game frame's share spread over it */
+        for (at = 1; at < sFieldFrames; at++) {
+            sBetweenT[sBetween++] = (f32)at / (f32)sFieldFrames;
+        }
+    } else {
+        for (at = onGrid ? field : field - sFieldPhase; at < sRate && sBetween < 8; at += field) {
+            sBetweenT[sBetween++] = (f32)at / (f32)sRate;
+        }
+    }
+    sFieldPhase = (sFieldPhase + sRate) % field;
+}
+
+int portInterpFrames(void) {
+    return portInterpActive() ? sFieldFrames : 1;
+}
+
+int portInterpBetween(void) {
+    return portInterpActive() ? sBetween : 0;
+}
+
+float portInterpBetweenT(int k) {
+    return k >= 1 && k <= sBetween ? sBetweenT[k - 1] : 1.f;
+}
+
+int portInterpOffGrid(void) {
+    return portInterpActive() && !portInterpReplayOn() && sBetweenOk && sFieldPhase % portFieldRate() != 0;
 }
 
 void portInterpSceneDrawn(void) {
@@ -163,6 +257,92 @@ void portInterpKeep(void* p, unsigned int n) {
     memcpy(sKept + sKeptUsed + sizeof(void*), &n, sizeof(unsigned int));
     memcpy(sKept + sKeptUsed + sizeof(void*) + sizeof(unsigned int), p, n);
     sKeptUsed += need;
+}
+
+/* Timed play drawn as the game frame shown (portInterpHold, port/include/port/platform.h). An in-between frame
+ * draws the game frame computed next with the positions and cameras blended back toward the one shown; what isn't
+ * blended (an action command's gauge and arrow, a Star Special's cursor, the slot reels) was drawn as that next
+ * frame, up to a frame early, so the cue a player times a press by came early and moved in uneven steps by the
+ * frame rate. A region held is copied as the game's own draw found it (the frame shown) and drawn so in every
+ * in-between frame: it moves on the game's frames only, as at 60 Hz. Applied by the draw that holds it, so a
+ * region the logic has since freed (its draw no longer queued) is never written. */
+#define HOLD_MAX 16
+static struct {
+    void* p;
+    unsigned int n;
+    unsigned int gen;  /* the game frame it was copied in (sHoldGen) */
+    unsigned int pass; /* the in-between pass it was last put in (sHoldPass) */
+    u8* bytes;
+    unsigned int cap;
+} sHolds[HOLD_MAX];
+static unsigned int sHoldGen = 1;  /* steps at each game frame's end (portInterpFrameDone) */
+static unsigned int sHoldPass = 1; /* steps at each in-between draw's start (and stereo's second eye) */
+static BOOL sHoldApplying;         /* an in-between frame's draw (portInterpDraw), not the game's own */
+
+void portInterpHold(void* p, unsigned int n) {
+    int i, slot = -1;
+    if (p == NULL || n == 0 || !portInterpActive()) {
+        return;
+    }
+    for (i = 0; i < HOLD_MAX; i++) {
+        if (sHolds[i].p == p) {
+            slot = i;
+            break;
+        }
+    }
+    if (sHoldApplying) {
+        /* an in-between frame: the region as the frame shown had it, once a pass (put back by restoreKept) */
+        if (slot < 0 || sHolds[slot].gen != sHoldGen || sHolds[slot].n != n || sHolds[slot].pass == sHoldPass) {
+            return; /* (not drawn by the frame shown, or already in) */
+        }
+        sHolds[slot].pass = sHoldPass;
+        portInterpKeep(p, n);
+        memcpy(p, sHolds[slot].bytes, n);
+        return;
+    }
+    /* the game's own draw (or stereo's first eye, split screen's second view: the same moment): its first look */
+    if (slot >= 0 && sHolds[slot].gen == sHoldGen && sHolds[slot].n == n) {
+        return;
+    }
+    if (slot < 0) {
+        for (i = 0; i < HOLD_MAX && slot < 0; i++) {
+            if (sHolds[i].p == NULL || sHolds[i].gen != sHoldGen) {
+                slot = i; /* free, or not drawn this frame */
+            }
+        }
+        if (slot < 0) {
+            return; /* (more than HOLD_MAX this frame: drawn live) */
+        }
+    }
+    if (sHolds[slot].cap < n) {
+        u8* b = realloc(sHolds[slot].bytes, n);
+        if (b == NULL) {
+            sHolds[slot].p = NULL;
+            return;
+        }
+        sHolds[slot].bytes = b;
+        sHolds[slot].cap = n;
+    }
+    sHolds[slot].p = p;
+    sHolds[slot].n = n;
+    sHolds[slot].gen = sHoldGen;
+    sHolds[slot].pass = 0;
+    memcpy(sHolds[slot].bytes, p, n);
+}
+
+/* In an in-between frame: the bytes portInterpHold holds for p (the frame shown's), else NULL; for a caller that
+ * holds only while they are still the same thing (another action command set up since: drawn live). */
+const void* portInterpHeld(const void* p) {
+    int i;
+    if (!sHoldApplying || p == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < HOLD_MAX; i++) {
+        if (sHolds[i].p == p && sHolds[i].gen == sHoldGen) {
+            return sHolds[i].bytes;
+        }
+    }
+    return NULL;
 }
 
 /* smartAlloc's frame-temporary blocks during an in-between draw (memory.c):
@@ -339,14 +519,17 @@ static void drawScene(f32 t) {
     portCamLetterBoxInBetween(t);
     dispSort();
     portViewBegin(); /* as camDraw */
+    portSplitScreenFrameBegin(); /* as camDraw (split_aurora.c) */
     eyes = portStereoEyes(); /* Graphics > Stereoscopic 3D: the cameras once an eye (stereo_aurora.c) */
     for (eye = 0; eye < eyes; eye++) {
     portStereoEyeBegin(eye, eyes);
     for (id = 0; id < CAMERA_MAX; id++) {
         CameraEntry* camera = camGetPtr((CameraId)id);
         if (id == CAMERA_2D) {
-            portRtLightingApply(); /* as camDraw */
-            portBloomApply();      /* as camDraw */
+            portSplitScreenSecondView(); /* as camDraw: split screen's second view */
+            portScenePasses(); /* as camDraw (dispdrv.h) */
+            portDispDrawAfterPost(); /* as camDraw */
+            portSplitScreenDivider(); /* as camDraw */
         }
         if (camera->flags & 1 ||(id == CAMERA_2D && portPhotoHideHud())) { /* (photo mode: no HUD) */
             continue;
@@ -361,12 +544,15 @@ static void drawScene(f32 t) {
         }
         portWidescreenCamera((CameraId)id); /* as camDraw */
         portStereoCamera(id);
+        portSplitScreenCamera(id);
         GXSetProjection(camera->projection, camera->projType);
         dispDraw((CameraId)id);
         sysDummyDraw(camera->view);
     }
+    portUiShadePass(); /* as camDraw: Skip any scene's shade, the ring over it */
     portStereoEyeEnd(eye, eyes);
     }
+    portSplitScreenFrameEnd();
     portViewEnd();
     portWidescreenCameraDone();
     portCamLetterBoxInBetweenDone();
@@ -389,6 +575,7 @@ static void pureBegin(void) {
     sPureSeed = portRandState(); /* text shakes its glyphs with irand while drawing */
     sScratchUsed = 0;
     sScratchCount = 0;
+    sHoldPass++; /* (held regions put in again: stereo's second eye after a rewind) */
     animPoseInterpBegin();
     portInterpAuditBegin();
 }
@@ -420,6 +607,16 @@ void portInterpPureEnd(void) {
     portFastClockSet(sPureClock);
     sStepsKept = FALSE;
     sInBetween = FALSE;
+}
+
+/* Split screen's second view (split_aurora.c): the game's frame drawn once more after its own draw, as an
+ * in-between frame is (nothing it changes stays changed, the per-draw counters not stepped again: both views
+ * show the same moment); ended by portInterpPureEnd. */
+void portInterpPureBeginAfter(void) {
+    sInBetween = TRUE;
+    sStepsKept = FALSE;
+    sPureClock = portFastClockGet();
+    pureBegin();
 }
 
 /* Between the two eyes of an in-between frame: what the first changed put back, for the second. */
@@ -548,7 +745,10 @@ int portInterpDraw(float t) {
     }
 
     pureBegin();
+    sHoldApplying = TRUE; /* (timed play as the frame shown: portInterpHold) */
+    sBetweenDrew = TRUE;
     drawScene(t);
+    sHoldApplying = FALSE;
     pureEnd();
     portInterpRegionsRestore();
 
@@ -593,10 +793,12 @@ void portInterpInvalidate(void) {
     portInterpReplayForget(); /* (the replay path's recordings too: interp_replay_aurora.c) */
     sPrev.valid = FALSE;
     sSceneDrawn = FALSE;
+    sHoldGen++;
     portInterpRegionsForget();
 }
 
 void portInterpFrameDone(void) {
+    sHoldGen++; /* (the regions held were the frame shown's: the next game frame's draw copies them anew) */
     if (sSceneDrawn) { /* the game is running (its cameras exist) */
         snapshot();
     } else {

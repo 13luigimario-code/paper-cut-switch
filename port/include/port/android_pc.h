@@ -35,6 +35,17 @@ int portAndroidInstallApk(const char* path);
  * in message). Any thread. */
 int portAndroidInstallResult(char* message, size_t messageSize);
 
+/* A folder the player picks through Android's own folder picker (ACTION_OPEN_DOCUMENT_TREE, read access kept
+ * across restarts; TtydActivity.pickTree): the remake's music (port/src/common/remake_music_pc.c). Pick: 1 the
+ * picker is coming. Picked: 1 with its tree URI in out, 2 cancelled, 0 no answer yet (each answer given once).
+ * List: the files under the tree, six folders deep, "name\tdocument URI\tpath under the tree\n" each (the path:
+ * "msg/US_English_Final/hint.msbt"), malloc'd (free it), or NULL.
+ * OpenFd: a document URI's file descriptor for reading (fdopen it), -1 if it can't be read. Any thread. */
+int portAndroidPickTree(void);
+int portAndroidPickedTree(char* out, size_t size);
+char* portAndroidListTree(const char* tree);
+int portAndroidOpenFd(const char* uri);
+
 /* 1 if path is a content:// URI (portAndroidContentInfo's), not a file path. */
 #define PORT_ANDROID_IS_CONTENT_URI(path) ((path) != NULL && strncmp((path), "content://", 10) == 0)
 

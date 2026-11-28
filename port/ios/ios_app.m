@@ -258,6 +258,8 @@ static void presentPicker(UIViewController* root, UIViewController* picker, id d
                    });
 }
 
+static NSURL* importIntoDocuments(NSURL* src);
+
 @interface PortDiscPicker : NSObject <UIDocumentPickerDelegate>
 @property(nonatomic) int state; /* -1 open, 0 cancelled, 1 picked */
 @property(nonatomic, copy) NSString* path;
@@ -273,6 +275,22 @@ static void presentPicker(UIViewController* root, UIViewController* picker, id d
         return;
     }
     /* asCopy: src is the picker's copy in the app's tmp/ inbox. */
+    NSURL* dst = importIntoDocuments(src);
+    portIosExcludeFromBackup(dst.fileSystemRepresentation);
+    self.path = dst.path;
+    self.state = 1;
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller {
+    pickerAnswered();
+    self.state = 0;
+}
+
+@end
+
+/* a picked file's copy (the picker's, in tmp/: iOS may purge it once the app isn't running) moved into
+ * Documents, where it stays and the Files app shows it; where it is now (src itself when it can't be moved) */
+static NSURL* importIntoDocuments(NSURL* src) {
     NSURL* docs = [NSURL fileURLWithPath:@(portIosDocumentsDir()) isDirectory:YES];
     NSURL* dst = [docs URLByAppendingPathComponent:src.lastPathComponent];
     NSFileManager* fm = NSFileManager.defaultManager;
@@ -308,17 +326,33 @@ static void presentPicker(UIViewController* root, UIViewController* picker, id d
             dst = src; /* use the copy where it is (tmp/, may be purged later) */
         }
     }
-    portIosExcludeFromBackup(dst.fileSystemRepresentation);
-    self.path = dst.path;
-    self.state = 1;
+    return dst;
 }
 
-- (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller {
-    pickerAnswered();
-    self.state = 0;
+int portIosImportPicked(const char* path, char* out, size_t size) {
+    if (path == NULL || path[0] == '\0' || out == NULL || size == 0) {
+        return 0;
+    }
+    @autoreleasepool {
+        NSFileManager* fm = NSFileManager.defaultManager;
+        NSString* file = [[fm stringWithFileSystemRepresentation:path length:strlen(path)] stringByResolvingSymlinksInPath];
+        NSString* tmp = [NSTemporaryDirectory() stringByResolvingSymlinksInPath];
+        BOOL isDir = NO;
+        if (file == nil || tmp.length == 0 || ![file hasPrefix:[tmp stringByAppendingString:@"/"]] ||
+            ![fm fileExistsAtPath:file isDirectory:&isDir] || isDir) {
+            return 0; /* (only the picker's copies: never a file of the player's own) */
+        }
+        NSURL* dst = importIntoDocuments([NSURL fileURLWithPath:file isDirectory:NO]);
+        const char* fs = dst.fileSystemRepresentation;
+        if ([dst.path isEqualToString:file] || fs == NULL || strlen(fs) >= size) {
+            return 0;
+        }
+        portIosExcludeFromBackup(fs);
+        snprintf(out, size, "%s", fs);
+        NSLog(@"ttyd: the picked file kept in Documents: %s", fs);
+        return 1;
+    }
 }
-
-@end
 
 static PortDiscPicker* sPicker; /* the polled answer (the picker keeps its delegate alive: presentPicker) */
 
@@ -598,6 +632,69 @@ void portIosReleasePickedFolder(const char* path) {
                 return; /* (picked twice: each pick started its own, each release ends one) */
             }
         }
+    }
+}
+
+/* the remake's music folder (port/include/port/ios_pc.h): a picked folder's access kept for the next launch */
+int portIosFolderBookmark(const char* path, char* out, size_t size) {
+    if (path == NULL || out == NULL || size == 0) {
+        return 0;
+    }
+    out[0] = '\0';
+    @autoreleasepool {
+        NSString* wanted = [NSFileManager.defaultManager stringWithFileSystemRepresentation:path length:strlen(path)];
+        NSURL* url = nil;
+        @synchronized(NSFileManager.class) {
+            for (NSURL* picked in sScopedFolders) {
+                if ([picked.path isEqualToString:wanted]) {
+                    url = picked; /* (the picker's own URL: the one a bookmark can be made of) */
+                    break;
+                }
+            }
+        }
+        if (url == nil) {
+            url = [NSURL fileURLWithPath:wanted isDirectory:YES];
+        }
+        NSError* error = nil;
+        NSData* data = [url bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:&error];
+        NSString* text = data != nil ? [data base64EncodedStringWithOptions:0] : nil;
+        if (text == nil || text.length + 1 > size) {
+            NSLog(@"ttyd: no bookmark for %@: %@", wanted, error);
+            return 0;
+        }
+        snprintf(out, size, "%s", text.UTF8String);
+        return 1;
+    }
+}
+
+int portIosFolderResolve(const char* bookmark, char* out, size_t size) {
+    if (bookmark == NULL || out == NULL || size == 0) {
+        return 0;
+    }
+    out[0] = '\0';
+    @autoreleasepool {
+        NSData* data = [[NSData alloc] initWithBase64EncodedString:@(bookmark) options:0];
+        BOOL stale = NO;
+        NSError* error = nil;
+        NSURL* url = data != nil ? [NSURL URLByResolvingBookmarkData:data options:0 relativeToURL:nil
+                                                 bookmarkDataIsStale:&stale error:&error]
+                                 : nil;
+        if (url == nil || !url.isFileURL) {
+            NSLog(@"ttyd: the folder's bookmark doesn't resolve: %@", error);
+            return 0;
+        }
+        if ([url startAccessingSecurityScopedResource]) {
+            @synchronized(NSFileManager.class) {
+                if (sScopedFolders == nil) {
+                    sScopedFolders = [NSMutableArray array];
+                }
+                [sScopedFolders addObject:url];
+            }
+        } else {
+            NSLog(@"ttyd: no security scope started for %@ (a folder of the app's own reads without one)", url);
+        }
+        snprintf(out, size, "%s", url.fileSystemRepresentation);
+        return stale ? 2 : 1;
     }
 }
 

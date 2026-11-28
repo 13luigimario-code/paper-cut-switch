@@ -1,0 +1,26 @@
+pkgbase = paper-cut-bin
+	pkgdesc = Paper Mario: The Thousand-Year Door, played natively from your own disc image
+	pkgver = 0.5.0
+	pkgrel = 1
+	url = https://github.com/LLCOOLT/paper-cut
+	arch = x86_64
+	license = MIT
+	depends = glibc
+	depends = vulkan-icd-loader
+	depends = hicolor-icon-theme
+	optdepends = libpulse: sound through PulseAudio or PipeWire
+	optdepends = wayland: Wayland sessions
+	optdepends = libx11: X11 sessions
+	optdepends = libdecor: window decorations on GNOME Wayland
+	provides = paper-cut
+	conflicts = paper-cut
+	options = !strip
+	options = !debug
+	source = https://github.com/LLCOOLT/paper-cut/releases/download/v0.5.0/papercut-0.5.0-linux-x64.zip
+	source = io.github.llcoolt.PaperCut-0.5.0.desktop::https://raw.githubusercontent.com/LLCOOLT/paper-cut/v0.5.0/port/linux/io.github.llcoolt.PaperCut.desktop
+	source = io.github.llcoolt.PaperCut-0.5.0.metainfo.xml::https://raw.githubusercontent.com/LLCOOLT/paper-cut/v0.5.0/port/linux/io.github.llcoolt.PaperCut.metainfo.xml
+	sha256sums = ff50c89d4ed1a714b09cfceac7f746b948c36d563a5a4f245ed329ab3c5d6981
+	sha256sums = b704fe6775a2cf4deba5b096b463dcf611627e8982627bb4261be43eb064c5a4
+	sha256sums = e80894128a5c629e496d4f77c674a817d6c422d44ff9cb983ffeb94ccd528d61
+
+pkgname = paper-cut-bin

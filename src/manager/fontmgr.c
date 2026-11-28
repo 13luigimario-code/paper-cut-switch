@@ -111,6 +111,69 @@ BinaryFontHeader* pfh; // pointer to font header
 
 #ifdef TARGET_PC
 static BOOL fontNoGlyphQuiet; /* JUTFont_CodeToGlyph: a missing glyph not reported (the game's own set-up) */
+static BOOL fontGlyphFound;   /* JUTFont_CodeToGlyph: its last code had a glyph of its own (portFontGlyphOf) */
+
+/* Portuguese's ã õ Ã Õ (Paper Cut's menus in Português do Brasil, a player's text pack): the US and EU fonts have no
+ * glyph for them, but have Spanish's ñ and Ñ. Each is made at run time from the loaded font's own letters, by
+ * recipe: its base letter, then the tilde of ñ (Ñ for the capitals), the part of ñ's cell that n's lacks, moved as
+ * the base letter's ink sits from n's (portTildeMake). Drawn as two quads of the sheet (portTildeDraw); nothing is
+ * stored but where the parts are. A virtual glyph each (PORT_GLYPH_TILDE + k): measured as its base letter, drawn
+ * as the two; the font without the recipe's letters gives the base letter alone. */
+#define PORT_GLYPH_TILDE 0xFE00u
+#define PORT_TILDE_COUNT 4
+typedef struct PortTildeLetter {
+    u8 code, base, src, srcBase; /* the letter, its base, the accent's letter and that one's base (Latin-1) */
+    BOOL made;                   /* the recipe worked for the loaded font */
+    u16 baseGlyph, srcGlyph;
+    u8 x0, x1, y0, y1;           /* the tilde in srcGlyph's cell, in texels (x1, y1 just past it) */
+    s8 dx, dy;                   /* where it goes in the base letter's cell */
+} PortTildeLetter;
+static PortTildeLetter portTilde[PORT_TILDE_COUNT] = {
+    {0xE3, 'a', 0xF1, 'n'}, {0xF5, 'o', 0xF1, 'n'}, {0xC3, 'A', 0xD1, 'N'}, {0xD5, 'O', 0xD1, 'N'}};
+static BOOL portTildeReady; /* JUTFont_CodeToGlyph gives them (off while they're made) */
+
+static inline BOOL portTildeGlyph(u32 glyph) {
+    return glyph >= PORT_GLYPH_TILDE && glyph < PORT_GLYPH_TILDE + PORT_TILDE_COUNT;
+}
+static void portTildeMake(void);
+static void portTildeDraw(const PortTildeLetter* t, s16 x, s16 y);
+
+/* Paper Cut's own letters the font lacks (port/include/port/font_ext.h: its menus in Russian, Korean, Chinese...):
+ * a two-byte code in the text, a virtual glyph each (PORT_GLYPH_EXT + its slot), measured by its own width and
+ * drawn from the bundled font's pages by the same quad as the font's own (portExtDraw) */
+#define PORT_GLYPH_EXT 0xE000u
+#define PORT_EXT_COUNT 0x1E00u /* (up to PORT_GLYPH_TILDE) */
+/* a lone lead byte of theirs (a text cut after it: a window showing its letters one by one, a buffer's end): no
+ * slot, so nothing drawn and no width, never the font's replacement */
+#define PORT_GLYPH_EXT_NONE (PORT_GLYPH_EXT + PORT_EXT_COUNT - 1u)
+static inline BOOL portExtGlyph(u32 glyph) {
+    return glyph >= PORT_GLYPH_EXT && glyph < PORT_GLYPH_EXT + PORT_EXT_COUNT;
+}
+#ifdef TTYD_BACKEND_AURORA
+#include "port/font_ext.h"
+static void portExtDraw(u16 code, s16 x, s16 y);
+#else
+static inline int portFontExtSlot(u32 code) {
+    (void)code;
+    return -1;
+}
+static inline int portFontExtWidth(int slot) {
+    (void)slot;
+    return 0;
+}
+static inline int portFontExtLead(unsigned c) {
+    (void)c;
+    return 0;
+}
+/* (font_ext.h's walking rule, port/src/common/text_letters_pc.c: every backend has it) */
+size_t portTextCharLen(const char* p);
+#endif
+/* PC port: a two-byte letter's lead byte with its trail after it, by the one rule every walker of the game's text
+ * uses (font_ext.h portTextCharLen: a Shift-JIS letter on the JP release, one of Paper Cut's own letters on any);
+ * a text cut short after a lead byte is read as one byte, never past its end */
+#define FONT_LEAD(p) (portTextCharLen((const char*)(p)) == 2)
+#else
+#define FONT_LEAD(p) _ismbblead(*(const s8*)(p))
 #endif
 
 // local prototypes
@@ -148,6 +211,15 @@ static inline FontWidthEntry* fontGetWidth(u16 code) {
         sNoFont.kerning = 0;
         sNoFont.width = 0;
         return &sNoFont;
+    }
+    if (portTildeGlyph(code)) {
+        code = portTilde[code - PORT_GLYPH_TILDE].baseGlyph; /* (measured as its base letter) */
+    }
+    if (portExtGlyph(code)) { /* (a bundled font's letter: its own width; read at once by every caller) */
+        static FontWidthEntry sExt;
+        sExt.kerning = 0;
+        sExt.width = (u8)portFontExtWidth((int)(code - PORT_GLYPH_EXT));
+        return &sExt;
     }
 #endif
     for (i = 0; i < pfh->blockcount; i++) {
@@ -380,7 +452,14 @@ static const s8* portFontStringIcon(const s8* msg, f32* x, f32 y) {
     keepScale = fontScale;
     keepColor = fontColor;
     keepEdge = fontEdge;
-    iconDispGxAlpha(&pos, FONT_ICON_FLAGS, id, fontAlpha, s * fontScale.x);
+    /* its size: with the text's scale told (portButtonsGameTextScale: the tag's numbers are then for an icon s
+       big whatever that scale, as FontDrawMessage draws one), s, narrowed with a line narrowed to fit; else
+       through the scale. (It was through the scale always: a told 0.6 drew a key's picture 0.6 as big again,
+       too small to read.) */
+    {
+        const f32 told = portButtonsGameTextScaleNow();
+        iconDispGxAlpha(&pos, FONT_ICON_FLAGS, id, fontAlpha, told > 0.0f ? s * fontScale.x / told : s * fontScale.x);
+    }
     FontDrawStart_alpha(fontAlpha); /* the font's GX state again */
     fontScale = keepScale;
     fontEdge = keepEdge;
@@ -419,7 +498,7 @@ static inline void FontDrawStringVec(Vec pos, const s8* str) {
     PSMTXScale(scale, fontScale.x, fontScale.y, fontScale.z);
     while (*msg) {
         PORT_STRING_ICON(msg, x, pos.y)
-        if (_ismbblead(*msg)) {
+        if (FONT_LEAD(msg)) {
             code = JUTFont_CodeToGlyph(SJIS_CODE(msg));
             msg += 2;
         } else {
@@ -467,7 +546,7 @@ static inline void fontDrawStringVecPitch(Vec pos, f32 pitch, const s8* str) {
     x = pos.x;
     PSMTXScale(scale, fontScale.x, fontScale.y, fontScale.z);
     while (*msg) {
-        if (_ismbblead(*msg)) {
+        if (FONT_LEAD(msg)) {
             code = JUTFont_CodeToGlyph(SJIS_CODE(msg));
             msg += 2;
         } else {
@@ -531,7 +610,7 @@ void FontDrawStringVecPitch(Vec pos, f32 pitch, const s8* msg) {
         code = 0xFFFF;
 #endif
         PORT_STRING_ICON(msg, x, pos.y)
-        if (_ismbblead(*msg)) {
+        if (FONT_LEAD(msg)) {
             code = JUTFont_CodeToGlyph(SJIS_CODE(msg));
             msg += 2;
         } else {
@@ -635,7 +714,7 @@ void FontDrawStringMtx(Mtx mtx, const char* msg) {
     GXLoadPosMtxImm(m, 0);
     while (*(const s8*)msg) {
         code = 0xFFFF;
-        if (_ismbblead(*(const s8*)msg)) {
+        if (FONT_LEAD(msg)) {
             code = JUTFont_CodeToGlyph(SJIS_CODE(msg));
             msg += 2;
         } else {
@@ -698,7 +777,7 @@ void FontDrawStringCenterMtx(Mtx mtx, const s8* msg) {
     PSMTXConcat(camera->view, mtx, m);
     GXLoadPosMtxImm(m, 0);
     while (*msg) {
-        if (_ismbblead(*msg)) {
+        if (FONT_LEAD(msg)) {
             code = JUTFont_CodeToGlyph(SJIS_CODE(msg));
             msg += 2;
         } else {
@@ -743,7 +822,7 @@ void FontDrawStringShake(f32 x, f32 y, const char* msg) {
     camera = camGetCurPtr();
     PSMTXScale(scale, fontScale.x, fontScale.y, fontScale.z);
     while (*(const s8*)msg) {
-        if (_ismbblead(*(const s8*)msg)) {
+        if (FONT_LEAD(msg)) {
             code = JUTFont_CodeToGlyph(SJIS_CODE(msg));
             msg += 2;
         } else {
@@ -827,7 +906,7 @@ void FontDrawMessage(s32 x, s32 y, const char* msg) {
     cy = y;
     while (*(const s8*)msg) {
         code = 0xFFFF;
-        if (_ismbblead(*(const s8*)msg)) {
+        if (FONT_LEAD(msg)) {
             code = JUTFont_CodeToGlyph(SJIS_CODE(msg));
             msg += 2;
         } else {
@@ -931,7 +1010,7 @@ void FontDrawMessageMtx(Mtx mtx, const char* msg) {
     x = 0.0f;
     while (*(const s8*)msg) {
         code = 0xFFFF;
-        if (_ismbblead(*(const s8*)msg)) {
+        if (FONT_LEAD(msg)) {
             code = JUTFont_CodeToGlyph(SJIS_CODE(msg));
             msg += 2;
         } else {
@@ -1031,10 +1110,20 @@ u16 FontGetMessageWidthLine(const char* msg, u16* lines) {
     f32 scale;
     u16 w, h;
 
+#ifdef TARGET_PC
+    /* no text measures as none, where the GameCube read address 0 (a port page's row with its text gone: the
+       second screen's Settings measuring music.cpp's Soundtrack list, gone from the stack) */
+    if (msg == NULL) {
+        if (lines != NULL) {
+            *lines = 0;
+        }
+        return 0;
+    }
+#endif
     PORT_BUTTONS(msg);
     while (*(const s8*)msg) {
         code = 0xFFFF;
-        if (_ismbblead(*(const s8*)msg)) {
+        if (FONT_LEAD(msg)) {
             code = JUTFont_CodeToGlyph(SJIS_CODE(msg));
             msg += 2;
         } else {
@@ -1238,6 +1327,7 @@ void JUTFontSetup(u16 font) {
 #if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
         /* PC port: sharp text redraws this sheet larger (port/display.h) */
         portFontSheet(&blockGlyph[1], blockGlyph->sheetwidth, blockGlyph->sheetheight, GX_TF_I4);
+        portFontExtNewFont(); /* (Paper Cut's own letters made again at this font's size: font_ext.h) */
 #endif
 #ifdef TARGET_PC
         fontNoGlyphQuiet = TRUE; /* (the US and EU fonts have no full-width space: the game asks all the same) */
@@ -1245,6 +1335,7 @@ void JUTFontSetup(u16 font) {
         fontGetWidth(JUTFont_CodeToGlyph(' '))->width = 7;
         fontGetWidth(JUTFont_CodeToGlyph(0x8140))->width = 9;
 #ifdef TARGET_PC
+        portTildeMake(); /* (quiet too: it asks for letters the font may lack) */
         fontNoGlyphQuiet = FALSE;
 #endif
     }
@@ -1285,6 +1376,19 @@ u16 JUTFont_CodeToGlyph(u32 code) {
        font; no font, no glyph (fontGetWidth and _JUTFont_DrawPos then measure and draw nothing) */
     if (pfh == NULL || pfi == NULL) {
         return 0;
+    }
+    { /* Paper Cut's own letters the font lacks (font_ext.h): a code that names one of them */
+        const int ext = portFontExtSlot(code);
+        if (ext >= 0 && (u32)ext < PORT_EXT_COUNT) {
+            fontGlyphFound = TRUE;
+            return (u16)(PORT_GLYPH_EXT + (u32)ext);
+        }
+        /* one of their lead bytes alone (FONT_LEAD: its text cut after it): nothing (the JP release's single bytes
+           come sign-extended, fontByteGlyph) */
+        if (((u16)code < 0x100 || (u16)code >= 0xFF80) && portFontExtLead((u8)code)) {
+            fontGlyphFound = TRUE;
+            return (u16)PORT_GLYPH_EXT_NONE;
+        }
     }
 #endif
     map = (BinaryFontMap*)&pfh[1];
@@ -1354,6 +1458,24 @@ u16 JUTFont_CodeToGlyph(u32 code) {
     }
 #undef PORT_GLYPH_FOUND
 #ifdef TARGET_PC
+    if (!found && (u16)code == 0xA0) {
+        /* the no-break space (Paper Cut's French: "Salut !", tools/port/gen_lang.py fr_spacing): the font has none;
+           its space, measured and drawn as one, where a wrap that breaks at ' ' never breaks */
+        glyph = JUTFont_CodeToGlyph(' ');
+        fontGlyphFound = TRUE;
+        return glyph;
+    }
+    if (!found && portTildeReady) {
+        for (i = 0; i < PORT_TILDE_COUNT; i++) {
+            if ((u16)code == portTilde[i].code && portTilde[i].baseGlyph != 0xFFFF) {
+                /* ã õ Ã Õ by recipe (above), or the plain letter where the font can't make it */
+                glyph = portTilde[i].made ? (u16)(PORT_GLYPH_TILDE + i) : portTilde[i].baseGlyph;
+                fontGlyphFound = TRUE;
+                return glyph;
+            }
+        }
+    }
+    fontGlyphFound = found && (blockGlyph == NULL || glyph <= blockGlyph->lastcode);
     /* a letter the font lacks shows as its replacement (or past the sheet): said once, so a crawl finds it */
     if (!fontNoGlyphQuiet && (!found || (blockGlyph != NULL && glyph > blockGlyph->lastcode))) {
         portFontNoGlyph(code, glyph);
@@ -1463,6 +1585,16 @@ static void _JUTFont_DrawPos(u16 code, s16 x, s16 y) {
     if (blockGlyph == NULL) { /* (no font loaded yet: nothing to draw; see JUTFont_CodeToGlyph) */
         return;
     }
+    if (portTildeGlyph(code)) { /* ã õ Ã Õ: the base letter, then its tilde */
+        portTildeDraw(&portTilde[code - PORT_GLYPH_TILDE], x, y);
+        return;
+    }
+    if (portExtGlyph(code)) { /* a bundled font's letter (font_ext.h) */
+#ifdef TTYD_BACKEND_AURORA
+        portExtDraw(code, x, y);
+#endif
+        return;
+    }
 #endif
     entry = fontGetWidth(code);
     kern = entry->kerning;
@@ -1546,3 +1678,290 @@ static void _JUTFont_DrawPos(u16 code, s16 x, s16 y) {
 }
 
 #pragma opt_common_subs reset
+
+#ifdef TARGET_PC
+/* ã õ Ã Õ by recipe (portTilde, above) */
+
+/* a texel of a glyph's cell (GX I4, as on the disc: 8x8 tiles, the high nibble first); 0 outside it */
+static int portTildeTexel(u16 glyph, int x, int y) {
+    const BinaryFontGlyph* g = blockGlyph;
+    const u8* sheet = (const u8*)&g[1];
+    const s32 index = glyph - g->firstcode;
+    const int sx = (index % g->sheetrows) * g->cellwidth + x;
+    const int sy = ((index / g->sheetrows) % g->sheetcolumns) * g->cellheight + y;
+    u32 at;
+    if (index < 0 || x < 0 || y < 0 || x >= g->cellwidth || y >= g->cellheight || sx >= g->sheetwidth ||
+        sy >= g->sheetheight) {
+        return 0;
+    }
+    at = ((u32)(sy / 8) * (u32)(g->sheetwidth / 8) + (u32)(sx / 8)) * 32 + (u32)((sy % 8) * 8 + sx % 8) / 2;
+    return sx % 2 == 0 ? sheet[at] >> 4 : sheet[at] & 0xF;
+}
+
+typedef struct PortTildeBox {
+    int x0, x1, y0, y1; /* x1, y1 just past */
+} PortTildeBox;
+
+/* the box of a cell's texels at least `least` (and, with `less` not 0xFFFF, more than that glyph's same texel) */
+static BOOL portTildeBox(u16 glyph, u16 less, int least, PortTildeBox* box) {
+    const BinaryFontGlyph* g = blockGlyph;
+    int x, y;
+    box->x0 = g->cellwidth;
+    box->y0 = g->cellheight;
+    box->x1 = box->y1 = 0;
+    for (y = 0; y < g->cellheight; y++) {
+        for (x = 0; x < g->cellwidth; x++) {
+            const int v = portTildeTexel(glyph, x, y);
+            if (v >= least && (less == 0xFFFF || v > portTildeTexel(less, x, y))) {
+                box->x0 = x < box->x0 ? x : box->x0;
+                box->x1 = x + 1 > box->x1 ? x + 1 : box->x1;
+                box->y0 = y < box->y0 ? y : box->y0;
+                box->y1 = y + 1 > box->y1 ? y + 1 : box->y1;
+            }
+        }
+    }
+    return box->x1 > box->x0 && box->y1 > box->y0;
+}
+
+/* JUTFontSetup, the font loaded: each letter's recipe, from this font's ñ and n (Ñ and N) */
+static void portTildeMake(void) {
+#if VERSION >= VERSION_US
+    const int drawTop = 2; /* (the rows of a cell _JUTFont_DrawPos's quad starts below) */
+#else
+    const int drawTop = 1;
+#endif
+    u32 k;
+    portTildeReady = FALSE; /* (portFontGlyphOf below: the font's own glyphs only) */
+    for (k = 0; k < PORT_TILDE_COUNT; k++) {
+        PortTildeLetter* t = &portTilde[k];
+        PortTildeBox tilde, base, srcBase;
+        int own, b, s, n, x, dy;
+        BOOL clear;
+        t->made = FALSE;
+        t->baseGlyph = 0xFFFF;
+        own = portFontGlyphOf(t->code);
+        b = portFontGlyphOf(t->base);
+        if (blockGlyph == NULL || own >= 0 || b < 0) {
+            continue; /* (the font has the letter itself, or not even the base) */
+        }
+        t->baseGlyph = (u16)b;
+        s = portFontGlyphOf(t->src);
+        n = portFontGlyphOf(t->srcBase);
+        if (blockGlyph->format != GX_TF_I4 || s < 0 || n < 0) {
+            continue; /* the plain letter */
+        }
+        /* the tilde: what ñ has over n (faint texels left out), its rows down to where n's ink starts in its columns */
+        if (!portTildeBox((u16)s, (u16)n, 2, &tilde)) {
+            continue;
+        }
+        for (clear = FALSE; !clear && tilde.y1 > tilde.y0;) {
+            clear = TRUE;
+            for (x = tilde.x0; x < tilde.x1; x++) {
+                clear = clear && portTildeTexel((u16)n, x, tilde.y1 - 1) == 0;
+            }
+            tilde.y1 -= clear ? 0 : 1;
+        }
+        /* moved as the base letter's solid ink sits from n's, and never above the rows the quad shows */
+        if (tilde.y1 <= tilde.y0 || !portTildeBox((u16)b, 0xFFFF, 8, &base) ||
+            !portTildeBox((u16)n, 0xFFFF, 8, &srcBase)) {
+            continue;
+        }
+        dy = base.y0 - srcBase.y0;
+        if (tilde.y0 + dy < drawTop) {
+            dy = drawTop - tilde.y0;
+        }
+        if (tilde.y1 + dy > blockGlyph->cellheight) {
+            continue;
+        }
+        t->srcGlyph = (u16)s;
+        t->x0 = (u8)tilde.x0;
+        t->x1 = (u8)tilde.x1;
+        t->y0 = (u8)tilde.y0;
+        t->y1 = (u8)tilde.y1;
+        t->dx = (s8)((base.x0 + base.x1 - srcBase.x0 - srcBase.x1) / 2);
+        t->dy = (s8)dy;
+        t->made = TRUE;
+    }
+    portTildeReady = TRUE;
+}
+
+/* the base letter as ever, then the tilde: a quad of ñ's cell, mapped as _JUTFont_DrawPos maps a cell (its row r
+ * at y - r, its column c at x + c - the kerning) into the base letter's quad, and only inside it. Its colour as
+ * the letter's; no random numbers (the letter took its two, as any letter does) */
+static void portTildeDraw(const PortTildeLetter* t, s16 x, s16 y) {
+    const BinaryFontGlyph* g = blockGlyph;
+    const FontWidthEntry* entry;
+    const s32 index = t->srcGlyph - g->firstcode;
+    GXColor hsv = {0x00, 0xAA, 0xFF, 0xFF};
+    GXColor c;
+    int left = t->x0 + t->dx, right = t->x1 + t->dx;
+    s16 xa, xb, ya, yb;
+    u16 ua, ub, va, vb;
+    u8 hue;
+    _JUTFont_DrawPos(t->baseGlyph, x, y);
+    entry = fontGetWidth(t->baseGlyph);
+    if (entry == NULL) {
+        return;
+    }
+    left = left < entry->kerning ? entry->kerning : left;
+    right = right > entry->kerning + entry->width ? entry->kerning + entry->width : right;
+    if (left >= right) {
+        return;
+    }
+    xa = (s16)(x + left - entry->kerning);
+    xb = (s16)(x + right - entry->kerning);
+    ya = (s16)(y - (t->y0 + t->dy));
+    yb = (s16)(y - (t->y1 + t->dy));
+    ua = (u16)((index % g->sheetrows) * g->cellwidth + left - t->dx);
+    ub = (u16)((index % g->sheetrows) * g->cellwidth + right - t->dx);
+    va = (u16)(((index / g->sheetrows) % g->sheetcolumns) * g->cellheight + t->y0);
+    vb = (u16)(((index / g->sheetrows) % g->sheetcolumns) * g->cellheight + t->y1);
+    hue = (u8)(x - (u8)gp->retraceCount * 2);
+    GXBegin(GX_QUADS, GX_VTXFMT0, 4);
+    GXPosition3s16(xa, ya, 0);
+    hsv.r = (u8)(xa + hue);
+    c = HSV2RGB(hsv);
+    GXColor4u8(c.r, c.g, c.b, c.a);
+    GXTexCoord2u16(ua, va);
+    GXTexCoord2u8(0, 0);
+    GXPosition3s16(xb, ya, 0);
+    hsv.r = (u8)(xb + hue);
+    c = HSV2RGB(hsv);
+    GXColor4u8(c.r, c.g, c.b, c.a);
+    GXTexCoord2u16(ub, va);
+    GXTexCoord2u8(0, 0);
+    GXPosition3s16(xb, yb, 0);
+    GXColor4u8(c.r, c.g, c.b, c.a);
+    GXTexCoord2u16(ub, vb);
+    GXTexCoord2u8(0, 0);
+    GXPosition3s16(xa, yb, 0);
+    hsv.r = (u8)(xa + hue);
+    c = HSV2RGB(hsv);
+    GXColor4u8(c.r, c.g, c.b, c.a);
+    GXTexCoord2u16(ua, vb);
+    GXTexCoord2u8(0, 0);
+}
+
+#ifdef TTYD_BACKEND_AURORA
+/* a bundled font's letter (font_ext.h): the same quad as _JUTFont_DrawPos's (its rows, the rainbow's colours, the
+ * noise coordinates and their two random numbers) from the letter's page, then the font's sheet and texture matrix
+ * as JUTFont_DrawStart left them */
+static void portExtDraw(u16 code, s16 x, s16 y) {
+    PortFontExtQuad q;
+    GXColor hsv = {0x00, 0xAA, 0xFF, 0xFF};
+    GXColor c;
+    Mtx mtx;
+    s16 x1, y0, y1;
+    u16 u0, u1, v0, v1;
+    u8 n0, n1, hue;
+    if (!portFontExtBind((int)(code - PORT_GLYPH_EXT), &q)) {
+        return;
+    }
+    n0 = irand(64);
+    n1 = irand(64);
+#if VERSION >= VERSION_US
+    y0 = (s16)(y - 2);
+#else
+    y0 = (s16)(y - 1);
+#endif
+    x1 = (s16)(x + q.width);
+    y1 = (s16)(y0 - q.height);
+    u0 = (u16)q.u0;
+    u1 = (u16)(q.u0 + q.width);
+    v0 = (u16)q.v0;
+    v1 = (u16)(q.v0 + q.height);
+    hue = (u8)(x - (u8)gp->retraceCount * 2);
+    GXBegin(GX_QUADS, GX_VTXFMT0, 4);
+    GXPosition3s16(x, y0, 0);
+    hsv.r = (u8)(x + hue);
+    c = HSV2RGB(hsv);
+    GXColor4u8(c.r, c.g, c.b, c.a);
+    GXTexCoord2u16(u0, v0);
+    GXTexCoord2u8(n0, n1);
+    GXPosition3s16(x1, y0, 0);
+    hsv.r = (u8)(x1 + hue);
+    c = HSV2RGB(hsv);
+    GXColor4u8(c.r, c.g, c.b, c.a);
+    GXTexCoord2u16(u1, v0);
+    GXTexCoord2u8((u8)(n0 + q.width), n1);
+    GXPosition3s16(x1, y1, 0);
+    GXColor4u8(c.r, c.g, c.b, c.a);
+    GXTexCoord2u16(u1, v1);
+    GXTexCoord2u8((u8)(n0 + q.width), (u8)(n1 + q.height));
+    GXPosition3s16(x, y1, 0);
+    hsv.r = (u8)(x + hue);
+    c = HSV2RGB(hsv);
+    GXColor4u8(c.r, c.g, c.b, c.a);
+    GXTexCoord2u16(u0, v1);
+    GXTexCoord2u8(n0, (u8)(n1 + q.height));
+    /* the font's own sheet and texel scale again (JUTFont_DrawStart's) */
+    GXLoadTexObj(&fgTexObj, GX_TEXMAP0);
+#if VERSION >= VERSION_US
+    if ((u32)gp->language == 0) {
+        PSMTXScale(mtx, 0.001953125f, 0.0009765625f, 1.0f);
+    } else {
+        PSMTXScale(mtx, 0.001953125f, 0.00390625f, 1.0f);
+    }
+#else
+    PSMTXScale(mtx, 0.001953125f, 0.0009765625f, 1.0f);
+#endif
+    GXLoadTexMtxImm(mtx, GX_TEXMTX0, GX_MTX2x4);
+}
+#endif
+
+
+/* Readable text (port/include/port/font_pc.h): the loaded font's sheet and glyph table, read by
+ * port/settings/features/readable_font.cpp to draw its own letters into the same cells */
+int portFontLayout(PortFontLayout* out) {
+    if (pfh == NULL || pfi == NULL || blockGlyph == NULL || out == NULL) {
+        return 0;
+    }
+    out->sheet = &blockGlyph[1];
+    out->sheetWidth = blockGlyph->sheetwidth;
+    out->sheetHeight = blockGlyph->sheetheight;
+    out->firstGlyph = blockGlyph->firstcode;
+    out->lastGlyph = blockGlyph->lastcode;
+    out->cellWidth = blockGlyph->cellwidth;
+    out->cellHeight = blockGlyph->cellheight;
+    out->perRow = blockGlyph->sheetrows; /* (_JUTFont_DrawPos's: glyphs a row) */
+    out->rows = blockGlyph->sheetcolumns;
+    out->ascent = pfi->ascent;
+    out->descent = pfi->descent;
+#if VERSION >= VERSION_US
+    out->drawTop = 2; /* the rows of each cell the glyph's quad starts below, and its height (_JUTFont_DrawPos) */
+    out->drawHeight = blockGlyph->cellheight - 2;
+#else
+    out->drawTop = 1;
+    out->drawHeight = blockGlyph->cellheight;
+#endif
+    return 1;
+}
+
+int portFontGlyphOf(u32 code) {
+    BOOL quiet = fontNoGlyphQuiet;
+    u16 glyph;
+    if (pfh == NULL || pfi == NULL) {
+        return -1;
+    }
+    fontNoGlyphQuiet = TRUE;
+    glyph = JUTFont_CodeToGlyph(code);
+    fontNoGlyphQuiet = quiet;
+    return fontGlyphFound ? (int)glyph : -1;
+}
+
+u8* portFontGlyphWidth(int glyph) {
+    FontWidthBlock* block;
+    u32 i;
+    if (pfh == NULL || glyph < 0) {
+        return NULL;
+    }
+    block = (FontWidthBlock*)&pfh[1];
+    for (i = 0; i < pfh->blockcount; i++) {
+        if (block->magic == 'WID1' && glyph >= block->firstcode && glyph <= block->lastcode) {
+            return &block->entries[glyph - block->firstcode].kerning;
+        }
+        block = (FontWidthBlock*)((u8*)block + block->size);
+    }
+    return NULL;
+}
+#endif

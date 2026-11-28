@@ -11,6 +11,8 @@ extern "C" {
 #endif
 
 int portMenuFrames(int frames);
+/* an easing's divisor (a part moving 1/n of the way a frame) at the same speed, never under 1 */
+float portMenuEase(float n);
 
 #ifdef __cplusplus
 }

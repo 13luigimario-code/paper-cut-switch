@@ -35,6 +35,7 @@
 #define animPoseDrawMtx portLuigiDrawMtx
 #define animPoseRelease portLuigiRelease
 #define LUIGI_MENU_UPDATE(pose) portLuigiUpdate(PORT_LUIGI_MENU, (pose), TRUE)
+#define PORT_NAME_BAR_MAX 84.0f /* the name's most on the Mario page's bar (Bowser's ~77 fits beside "Lvl. 99") */
 #else
 #define LUIGI_MENU_UPDATE(pose)
 #endif
@@ -146,6 +147,14 @@ void PORT_HOOKABLE(winMarioInit)(WindowWork* w) {
     }
 }
 
+#ifdef TTYD_BACKEND_AURORA
+/* Remake menus and windows: the Mario page in the remake's layout (below, winMarioDispRemake) */
+static int winMarioRemakeLink(s32 sel, f32 gx, f32 gy, f32* x, f32* y);
+static int winMarioRemakeWaza(f32* y, f32* step, f32* x, f32* width);
+/* the page's two keys of Paper Cut's, "Play as: <hero>" and "Wardrobe..." (below, with winMarioS3Key) */
+static s32 winMarioS3Main(WindowWork* w);
+static void winMarioS3Reset(void);
+#endif
 /**
  * Run from win_root.c each time the Mario window comes to the front:
  * cursor back to the Level entry, its help text, special-move list closed.
@@ -154,6 +163,9 @@ void PORT_HOOKABLE(winMarioInit2)(WindowWork* w) {
     w->marioSel = 0;
     w->helpTgtX = w->helpTgtX = linkDt[w->marioSel].x;
     w->helpTgtY = w->helpTgtY = linkDt[w->marioSel].y;
+#ifdef TTYD_BACKEND_AURORA
+    winMarioRemakeLink(w->marioSel, linkDt[w->marioSel].x, linkDt[w->marioSel].y, &w->helpTgtX, &w->helpTgtY);
+#endif
     switch (w->marioSel) {
         case 2:
             winMsgEntry(w, 0, hammer_help[pouchGetHammerLv()], 0);
@@ -170,6 +182,9 @@ void PORT_HOOKABLE(winMarioInit2)(WindowWork* w) {
 #endif
     w->mario.wazaOpen = 0;
     w->mario.wazaCursor = 0;
+#ifdef TTYD_BACKEND_AURORA
+    winMarioS3Reset();
+#endif
 }
 
 /** Frees the Mario model loaded by winMarioInit. */
@@ -237,6 +252,12 @@ s32 PORT_HOOKABLE(winMarioMain)(WindowWork* w) {
     LinkDt* lp;
     LinkDt* p;
 
+#ifdef TTYD_BACKEND_AURORA
+    /* Paper Cut's two keys (winMarioS3Main): the hand on one, its list open, or a click or tap on one */
+    if (w->mario.wazaOpen == 0 && winMarioS3Main(w)) {
+        return 0;
+    }
+#endif
     switch (w->mario.wazaOpen) {
         case 0:
             if (w->buttonTrg & PAD_BUTTON_A) {
@@ -272,6 +293,9 @@ s32 PORT_HOOKABLE(winMarioMain)(WindowWork* w) {
             lp = &linkDt[w->marioSel];
             w->helpTgtX = lp->x;
             w->helpTgtY = lp->y;
+#ifdef TTYD_BACKEND_AURORA
+            winMarioRemakeLink(w->marioSel, lp->x, lp->y, &w->helpTgtX, &w->helpTgtY);
+#endif
             switch (w->marioSel) {
                 case 2:
                     if (w->flags & WIN_FLAG_8BIT_MARIO) {
@@ -320,7 +344,21 @@ s32 PORT_HOOKABLE(winMarioMain)(WindowWork* w) {
         case 1:
 #ifdef TARGET_PC
             /* the mouse (portWinMouse): the Special Moves' rows */
+#ifdef TTYD_BACKEND_AURORA
+            {
+                /* (the remake's page: its moves list's rows) */
+                f32 ry, rs, rx, rw;
+                if (winMarioRemakeWaza(&ry, &rs, &rx, &rw)) {
+                    portWinMouse(&w->mario.wazaCursor, 0, w->mario.wazaCount, rx, ry, 0.0f, rs, 1, rw, rs,
+                                 (const char*)0x20005);
+                } else {
+                    portWinMouse(&w->mario.wazaCursor, 0, w->mario.wazaCount, -280.0f, 118.0f, 0.0f, 26.0f, 1, 250.0f,
+                                 26.0f, (const char*)0x20005);
+                }
+            }
+#else
             portWinMouse(&w->mario.wazaCursor, 0, w->mario.wazaCount, -280.0f, 118.0f, 0.0f, 26.0f, 1, 250.0f, 26.0f, (const char*)0x20005);
+#endif
 #endif
             if (w->dirRep & DEMO_STICK_UP) {
                 w->mario.wazaCursor--;
@@ -342,6 +380,15 @@ s32 PORT_HOOKABLE(winMarioMain)(WindowWork* w) {
             }
             w->helpTgtX = -280.0f;
             w->helpTgtY = 10.0f + (120.0f - 26.0f * w->mario.wazaCursor - 12.0f);
+#ifdef TTYD_BACKEND_AURORA
+            {
+                f32 ry, rs, rx, rw;
+                if (winMarioRemakeWaza(&ry, &rs, &rx, &rw)) {
+                    w->helpTgtX = rx - 10.0f;
+                    w->helpTgtY = ry - rs * (f32)w->mario.wazaCursor;
+                }
+            }
+#endif
             winMsgEntry(w, 0, superActionTable[w->mario.wazaCursor]->description, 0);
             break;
     }
@@ -450,6 +497,16 @@ static inline void fukiTool(WindowWork* w, u16 icon, f32 x, f32 y) {
     winIconSet(icon, (Vec){x - 6.0f, y, 0.0f}, (Vec){0.7f, 0.7f, 0.7f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
 }
 
+#ifdef TTYD_BACKEND_AURORA
+/* the bubbles' places round Mario (he stands 150 left of x): the remake's page draws him smaller, so they come in
+   with him (1: the game's) */
+static f32 sFukiScale = 1.0f;
+#define FUKI_X(x, off) ((x) - 150.0f + ((off) + 150.0f) * sFukiScale)
+#define FUKI_Y(y, off) ((y) + (off) * sFukiScale)
+#else
+#define FUKI_X(x, off) ((x) + (off))
+#define FUKI_Y(y, off) ((y) + (off))
+#endif
 /**
  * Draws the bubble for Mario window entry idx if Mario owns it:
  * current hammer (2), current boots (3), or the Paper, Plane, Boat and Tube curses (7-10).
@@ -458,36 +515,488 @@ static void fukidashi(WindowWork* w, u32 idx, f32 x, f32 y) {
     switch (idx) {
         case 2:
             if (pouchGetHammerLv() > 0) {
-                fukiTool(w, itemDataTable[pouchGetHammerLv() + 8].icon_id, x - 230.0f, y + 72.0f);
+                fukiTool(w, itemDataTable[pouchGetHammerLv() + 8].icon_id, FUKI_X(x, -230.0f), FUKI_Y(y, 72.0f));
             }
             break;
         case 3:
             if (pouchGetJumpLv() > 0) {
-                fukiTool(w, itemDataTable[pouchGetJumpLv() + 5].icon_id, x - 210.0f, y + 20.0f);
+                fukiTool(w, itemDataTable[pouchGetJumpLv() + 5].icon_id, FUKI_X(x, -210.0f), FUKI_Y(y, 20.0f));
             }
             break;
         case 7:
             if (pouchCheckItem(ITEM_PAPER_CURSE)) {
-                fukiKey(w, itemDataTable[2].icon_id, x - 80.0f, y + 90.0f);
+                fukiKey(w, itemDataTable[2].icon_id, FUKI_X(x, -80.0f), FUKI_Y(y, 90.0f));
             }
             break;
         case 8:
             if (pouchCheckItem(ITEM_PLANE_CURSE)) {
-                fukiKey(w, itemDataTable[4].icon_id, x - 80.0f, y + 20.0f);
+                fukiKey(w, itemDataTable[4].icon_id, FUKI_X(x, -80.0f), FUKI_Y(y, 20.0f));
             }
             break;
         case 9:
             if (pouchCheckItem(ITEM_BOAT_CURSE)) {
-                fukiKey(w, itemDataTable[5].icon_id, x - 30.0f, y + 130.0f);
+                fukiKey(w, itemDataTable[5].icon_id, FUKI_X(x, -30.0f), FUKI_Y(y, 130.0f));
             }
             break;
         case 10:
             if (pouchCheckItem(ITEM_TUBE_CURSE)) {
-                fukiKey(w, itemDataTable[3].icon_id, x - 30.0f, y + 60.0f);
+                fukiKey(w, itemDataTable[3].icon_id, FUKI_X(x, -30.0f), FUKI_Y(y, 60.0f));
             }
             break;
     }
 }
+
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_icons.h"
+/* Remake menus and windows: the Mario page in the remake's own layout (ui/menu/MainMenu_MAR, read at run time:
+   port/src/aurora/remake_labels_aurora.c portRemakeMenuBox). The game's words and numbers in the game's font where
+   the remake's text boxes are, each in its material's colour; the sheet and icons the remake's. Mario stands in the
+   sheet's arch (Lct_MAR), his gear and curse bubbles round him as the game places them round him. */
+
+/* the text's left x for a box x0..x1: align -1 left, 0 middle, 1 right */
+static f32 winMarioRemakeLeft(f32 x0, f32 x1, f32 width, s32 align) {
+    return align < 0 ? x0 : align > 0 ? x1 - width : (x0 + x1 - width) / 2.0f;
+}
+
+/* text s in bone's box (its line's height sets the letters' size, at most h units of the remake's), narrowed to fit,
+   in the material's colour (a shadow 4 right and 4 down when sdw) */
+static void winMarioRemakeText(const char* bone, const char* material, f32 px, s32 align, f32 h, s32 sdw,
+                               const char* s) {
+    f32 x0, y0, x1, y1, sy, sx, width, left;
+    u8 c[4] = {0x46, 0x2D, 0x28, 0xFF};
+    const f32 k = portRemakeMenuK();
+    if (s == NULL || s[0] == '\0' || !portRemakeMenuBox(0, bone, px, &x0, &y0, &x1, &y1)) {
+        return;
+    }
+    portRemakeMenuColour(0, material, c);
+    sy = 0.8f * h * k / 24.0f;
+    sx = sy;
+    width = (f32)FontGetMessageWidth(s) * sx;
+    if (x1 - x0 > 1.0f && width > x1 - x0) {
+        sx *= (x1 - x0) / width;
+        width = x1 - x0;
+    }
+    left = winMarioRemakeLeft(x0, x1, width, align);
+    winFontInit();
+    if (sdw) {
+        winFontSet((Vec){left + 4.0f * k, (y0 + y1) / 2.0f + 12.0f * sy - 4.0f * k, 0.0f}, (Vec){sx, sy, sy},
+                   (GXColor){0x32, 0x32, 0x32, 0xFF}, "%s", s);
+    }
+    winFontSet((Vec){left, (y0 + y1) / 2.0f + 12.0f * sy, 0.0f}, (Vec){sx, sy, sy}, (GXColor){c[0], c[1], c[2], c[3]},
+               "%s", s);
+}
+
+/* picture which over bone's box */
+static void winMarioRemakePic(s32 which, const char* bone, f32 px) {
+    f32 x0, y0, x1, y1;
+    if (portRemakeMenuBox(0, bone, px, &x0, &y0, &x1, &y1)) {
+        portRemakeMenuPicture(which, x0, y0, x1, y1);
+    }
+}
+
+/* where Mario stands (Lct_MAR, 2D units; px the page's slide) and his size against the game's page */
+static void winMarioRemakeStand(f32 px, f32* mx, f32* my, f32* scale) {
+    f32 x0, y0, x1, y1;
+    *mx = px - 150.0f;
+    *my = 0.0f;
+    *scale = 1.0f;
+    if (portRemakeMenuBox(0, "Lct_MAR", px, &x0, &y0, &x1, &y1)) {
+        *mx = x0;
+        *my = y0;
+        *scale = 1.8f * portRemakeMenuK();
+    }
+}
+
+/* the hand's place for entry sel on the remake's page (the page unslid): its row's cursor locator; the gear and
+   curse bubbles as the game puts them round Mario; 0 none (the game's) */
+static int winMarioRemakeLink(s32 sel, f32 gx, f32 gy, f32* x, f32* y) {
+    static const char* const kBone[18] = {"Txt_Lv",        "Lct_C_Rank",   NULL,          NULL,           "Lct_C_Hp",
+                                          "Lct_C_Fp",      "Lct_C_Bp",     NULL,          NULL,           NULL,
+                                          NULL,            "Lct_C_SpSkill", "Lct_C_SpSkill", "Lct_C_StarPoint", "Lct_C_Coin",
+                                          "Lct_C_StarPiece", "Lct_C_Shine", "Txt_Key_Close"};
+    f32 x0, y0, x1, y1;
+    if (!portRemakeMarioPageOn() || sel < 0 || sel >= 18) {
+        return 0;
+    }
+    if (kBone[sel] == NULL) {
+        f32 mx, my, s;
+        winMarioRemakeStand(0.0f, &mx, &my, &s);
+        *x = mx + (gx + 150.0f) * s;
+        *y = my + gy * s;
+        return 1;
+    }
+    if (!portRemakeMenuBox(0, kBone[sel], 0.0f, &x0, &y0, &x1, &y1)) {
+        return 0;
+    }
+    *x = sel == 0 ? x0 - 20.0f : sel == 17 ? -80.0f : x0;
+    *y = (y0 + y1) / 2.0f;
+    if (sel == 12) {
+        /* (the moves list's first row) */
+        portRemakeMenuBox(0, "Lct_Sp_Skill1", 0.0f, &x0, &y0, &x1, &y1);
+        *y = (y0 + y1) / 2.0f;
+    }
+    return 1;
+}
+
+/* the moves list's rows on the remake's page (unslid): the first row's middle, the step down, the rows' left and
+   width; 0 none */
+static int winMarioRemakeWaza(f32* y, f32* step, f32* x, f32* width) {
+    f32 a0, a1, b0, b1, c0, c1, d0, d1, wx0, wy0, wx1, wy1;
+    const f32 k = portRemakeMenuK();
+    if (!portRemakeMarioPageOn() || !portRemakeMenuBox(0, "Lct_Sp_Skill1", 0.0f, &a0, &b0, &a1, &b1) ||
+        !portRemakeMenuBox(0, "Lct_Sp_Skill2", 0.0f, &c0, &d0, &c1, &d1) ||
+        !portRemakeMenuBox(0, "Wdw_SpSkill", 0.0f, &wx0, &wy0, &wx1, &wy1)) {
+        return 0;
+    }
+    *y = (b0 + b1) / 2.0f;
+    *step = (b0 + b1) / 2.0f - (d0 + d1) / 2.0f;
+    *x = wx0 + 40.0f * k;
+    *width = (wx1 - wx0) - 80.0f * k;
+    return 1;
+}
+
+/* --- Paper Cut's two keys on the Mario page (port/include/port/gametabs3.h; the plan's "meet it there"):
+ * "Play as: <hero>" (A, a click or a tap opens the pick list: the picks Settings' Play as offers now, then Brothers
+ * mode) and "Wardrobe..." (the Wardrobe at the hero's rows). Nothing of the page's own moves for them.
+ *
+ * The game's page: side by side on the name bar's line, over the right column (the special moves' box starts 4
+ * under them at y + 130, the counters' box at y + 30), from that column's left edge; nothing of the game's is
+ * there with or without special moves. The remake's page: one over the other under Mario's arch, left of the
+ * stats window and over the counters' window (the right half is the special moves' window once he has one).
+ *
+ * The hand reaches them down from Play Time (the page's last entry) and up from Star Power (with no special moves:
+ * up from Star Points); from them, up goes to Play Time, down to Star Power (or Star Points), left from the first to
+ * the level. The focus is kept here, never in marioSel (linkDt has 18 entries). */
+#include "port/gametabs3.h"
+#include "port/menu3.h"
+#include "port/tr.h"
+#include <stdio.h>
+/* the game's page (the page's own units, from its middle) */
+#define WIN_MARIO_S3_X 14.0f               /* the first key's left: the right column's boxes start at x + 10 */
+#define WIN_MARIO_S3_TOP 154.0f            /* the keys' top: the name bar's (winNameGX at y + 154) */
+#define WIN_MARIO_S3_GAP 6.0f              /* between the two */
+#define WIN_MARIO_S3_W 252.0f              /* both and the gap at most: the column's boxes are 260 across */
+#define WIN_MARIO_S3_PLAYAS_LEAST 110.0f   /* "Play as: <hero>" */
+#define WIN_MARIO_S3_WARDROBE_LEAST 84.0f  /* "{Y} Wardrobe..." */
+#define WIN_MARIO_S3_WARDROBE_MOST 124.0f
+/* the remake's page */
+#define WIN_MARIO_S3_RM_LEFT (-20.0f) /* the keys' left: this many of the remake's units from Icon_StarPoint's left */
+#define WIN_MARIO_S3_RM_DROP 6.0f     /* the first key's top: this far under Mario's feet (Lct_MAR), 2D units */
+#define WIN_MARIO_S3_RM_W 118.0f      /* a key's width (the stats window starts right of them) */
+#define WIN_MARIO_S3_RM_H 19.0f       /* its height */
+#define WIN_MARIO_S3_RM_STEP 21.0f    /* from one key's top to the next's */
+
+static s32 sMarioS3Sel = -1; /* the key the hand is on: 0 Play as, 1 Wardrobe...; -1 the page's own entries */
+
+static void winMarioS3Reset(void) {
+    sMarioS3Sel = -1;
+    portTab3ListOpen(PORT_TAB3_LIST_NONE);
+}
+
+/* key k's box (the page unslid: left, top, width, height) and its words; 0 when it isn't shown (Play as while
+ * Settings shows no Play as row) */
+static int winMarioS3Key(s32 k, f32* x, f32* top, f32* kw, f32* kh, const char** t) {
+    /* ({Y}: the Wardrobe's own button, on this page and from the tab row with this tab under the hand, win_root.c:
+       the Wardrobe was a tab of its own until 0.6.0, one choice from the menu's opening, and stays one) */
+    static char wardrobe[96];
+    const char* playAs = portTab3PlayAsText();
+    f32 x0, y0, x1, y1, a0, b0, a1, b1, w0, w1;
+    snprintf(wardrobe, sizeof(wardrobe), "{Y} %s", portTrGame("Wardrobe..."));
+    if (k == 0 && playAs == NULL) {
+        return 0;
+    }
+    *t = k == 0 ? playAs : wardrobe;
+    if (portRemakeMarioPageOn() && portRemakeMenuBox(0, "Lct_MAR", 0.0f, &x0, &y0, &x1, &y1) &&
+        portRemakeMenuBox(0, "Icon_StarPoint", 0.0f, &a0, &b0, &a1, &b1)) {
+        const s32 line = k == 0 || playAs == NULL ? 0 : 1;
+        *x = (a0 < a1 ? a0 : a1) + WIN_MARIO_S3_RM_LEFT * portRemakeMenuK();
+        *top = y0 - WIN_MARIO_S3_RM_DROP - WIN_MARIO_S3_RM_STEP * (f32)line;
+        *kw = WIN_MARIO_S3_RM_W;
+        *kh = WIN_MARIO_S3_RM_H;
+        return 1;
+    }
+    w1 = portTab3KeyWidth(wardrobe, WIN_MARIO_S3_WARDROBE_LEAST, WIN_MARIO_S3_WARDROBE_MOST);
+    w0 = playAs != NULL
+             ? portTab3KeyWidth(playAs, WIN_MARIO_S3_PLAYAS_LEAST, WIN_MARIO_S3_W - WIN_MARIO_S3_GAP - w1)
+             : 0.0f;
+    *top = WIN_MARIO_S3_TOP;
+    *kh = PORT_TAB3_KEY_H;
+    *x = k == 0 || playAs == NULL ? WIN_MARIO_S3_X : WIN_MARIO_S3_X + w0 + WIN_MARIO_S3_GAP;
+    *kw = k == 0 ? w0 : w1;
+    return 1;
+}
+
+static void winMarioS3Press(s32 k) {
+    psndSFXOn((const char*)0x20012);
+    if (k == 0) {
+        portTab3ListOpen(PORT_TAB3_LIST_PLAY_AS);
+        printf("[s3] mario tab: play as list opened\n");
+        fflush(stdout);
+    } else {
+        printf("[s3] mario tab: wardrobe\n");
+        fflush(stdout);
+        portMenu3OpenWardrobe("Mario");
+    }
+}
+
+/* each frame the page has the pad with its moves list closed: 1 when the keys took the frame (the hand on one, the
+ * list up, a click or tap on one); 0: the page's own (B and Start with the hand on a key too: they leave as ever) */
+static s32 winMarioS3Main(WindowWork* w) {
+    static const char kPlayAsNote[] = "Who you play as. {A} opens the list; Brothers mode is on it too.";
+    static const char kWardrobeNote[] = "Colours and looks for the hero, the partners and the status bar.";
+    f32 x = 0.0f, top = 0.0f, kw = 0.0f, kh = 0.0f;
+    const char* t = NULL;
+    s32 k;
+
+    if (portTab3ListMain(w)) {
+        return 1;
+    }
+    for (k = 0; k < 2; k++) {
+        s32 point;
+        if (!winMarioS3Key(k, &x, &top, &kw, &kh, &t)) {
+            continue;
+        }
+        point = portTab3KeyPoint(x, top, kw, kh);
+        if (point == 2) {
+            sMarioS3Sel = k;
+            winMarioS3Press(k);
+            return 1;
+        }
+        if (point == 1 && sMarioS3Sel != k) {
+            sMarioS3Sel = k;
+            psndSFXOn((const char*)0x20005);
+        }
+    }
+    if ((w->buttonTrg & PAD_BUTTON_Y) && winMarioS3Key(1, &x, &top, &kw, &kh, &t)) {
+        sMarioS3Sel = 1; /* (the Wardrobe's own button, from anywhere on the page) */
+        winMarioS3Press(1);
+        return 1;
+    }
+    if (sMarioS3Sel < 0) {
+        if (!(((w->dirRep & DEMO_STICK_DOWN) && w->marioSel == 17) ||
+              ((w->dirRep & DEMO_STICK_UP) &&
+               (w->marioSel == 11 || (w->marioSel == 13 && w->mario.wazaCount == 0))))) {
+            return 0;
+        }
+        sMarioS3Sel = winMarioS3Key(0, &x, &top, &kw, &kh, &t) ? 0 : 1;
+        psndSFXOn((const char*)0x20005);
+    } else if (w->buttonTrg & (PAD_BUTTON_B | PAD_BUTTON_START)) {
+        sMarioS3Sel = -1;
+        return 0;
+    } else if (w->buttonTrg & PAD_BUTTON_A) {
+        winMarioS3Press(sMarioS3Sel);
+        return 1;
+    } else if (w->dirRep & (DEMO_STICK_UP | DEMO_STICK_DOWN)) {
+        w->marioSel = (w->dirRep & DEMO_STICK_UP) ? 17 : w->mario.wazaCount != 0 ? 11 : 13;
+        sMarioS3Sel = -1;
+        psndSFXOn((const char*)0x20005);
+        return 1;
+    } else if (w->dirRep & DEMO_STICK_LEFT) {
+        psndSFXOn((const char*)0x20005);
+        if (sMarioS3Sel == 1 && winMarioS3Key(0, &x, &top, &kw, &kh, &t)) {
+            sMarioS3Sel = 0;
+        } else {
+            sMarioS3Sel = -1;
+            w->marioSel = 0;
+            return 1;
+        }
+    } else if ((w->dirRep & DEMO_STICK_RIGHT) && sMarioS3Sel == 0) {
+        sMarioS3Sel = 1;
+        psndSFXOn((const char*)0x20005);
+    }
+    if (!winMarioS3Key(sMarioS3Sel, &x, &top, &kw, &kh, &t)) {
+        sMarioS3Sel = 1; /* (Play as left Settings meanwhile: the other key) */
+        winMarioS3Key(1, &x, &top, &kw, &kh, &t);
+    }
+    portTab3KeyHand(x, top, kh, &w->helpTgtX, &w->helpTgtY);
+    winMsgEntry(w, 0, portTab3Msg(NULL, sMarioS3Sel == 0 ? kPlayAsNote : kWardrobeNote), 0);
+    return 1;
+}
+
+/* win_root.c, the tab row with this tab under the hand: 1 when the point (the menu's units, the page in place) is
+ * on the Wardrobe... key: a finger's tap there opens the Wardrobe at once */
+int winMarioS3WardrobeAt(f32 gx, f32 gy) {
+    f32 x, top, kw, kh;
+    const char* t;
+    return winMarioS3Key(1, &x, &top, &kw, &kh, &t) && gx >= x - 4.0f && gx <= x + kw + 4.0f && gy <= top + 4.0f &&
+           gy >= top - kh - 4.0f;
+}
+
+/* the keys, and the pick list over the page while it is up (xo, yo: the page's slide) */
+static void winMarioS3Disp(WindowWork* w, f32 xo, f32 yo) {
+    f32 x, top, kw, kh;
+    const char* t;
+    s32 k;
+    for (k = 0; k < 2; k++) {
+        if (winMarioS3Key(k, &x, &top, &kw, &kh, &t)) {
+            portTab3KeyDraw(xo, yo, x, top, kw, kh, t, sMarioS3Sel == k && portTab3ListUp() == PORT_TAB3_LIST_NONE,
+                            k == 0 && portTab3PlayAsLocked(), k == 0 ? "mario_playas" : "mario_wardrobe");
+        }
+    }
+    if (portTab3ListUp() == PORT_TAB3_LIST_PLAY_AS) {
+        portTab3ListDisp(w, xo, yo);
+    }
+}
+
+static void winMarioDispRemake(WindowWork* w, s32 idx) {
+    static const char* const kStatIcon[3] = {"Icon_Hp", "Icon_Fp", "Icon_Bp"};
+    static const char* const kStatWord[3] = {"Txt_Hp", "Txt_Fp", "Txt_Bp"};
+    static const char* const kStatName[3] = {"HP", "FP", "BP"};
+    static const char* const kBelong[4] = {"StarPoint", "Coin", "StarPiece", "Shine"};
+    static const char* const kBelongMsg[4] = {"msg_menu_mario_num_sp", "msg_menu_mario_num_coin",
+                                              "msg_menu_mario_num_hoshi", "msg_menu_mario_num_super_coin"};
+    static s32 pri[6] = {3, 2, 8, 10, 7, 9};
+    PouchData* pouch = pouchGetPtr();
+    const f32 px = w->menu[idx].x;
+    char buf[0x40], bone[32];
+    f32 mx, my, ms;
+    s32 i, num[4];
+    u64 tsecs;
+    AnimData* anim;
+    Mtx mtx, sc;
+
+    winMarioRemakePic(0, "Sheet_MAR", px);
+    /* the level in the bubble, the rank under its ribbon */
+    sprintf(buf, "%s %d", msgSearch("msg_menu_mario_level"), (int)pouch->level);
+    winMarioRemakeText("Txt_Lv", "Mt_Txt_Lv", px, 0, 50.0f, 0, buf);
+    {
+        /* (the ribbon and the rank's name side by side, the pair centred on Txt_Rank: on the ribbon's own place the
+           name ran over it) */
+        f32 x0, y0, x1, y1, r0, s0, r1, s1;
+        const char* rank = msgSearch(BattleGetRankNameLabel(pouch->level));
+        const f32 k = portRemakeMenuK(), sy = 0.8f * 50.0f * k / 24.0f;
+        if (portRemakeMenuBox(0, "Txt_Rank", px, &x0, &y0, &x1, &y1) &&
+            portRemakeMenuBox(0, "Icon_Rank", px, &r0, &s0, &r1, &s1)) {
+            const f32 tw = (f32)FontGetMessageWidth(rank) * sy, rw = r1 - r0, gap = 12.0f * k;
+            const f32 left = (x0 + x1) / 2.0f - (rw + gap + tw) / 2.0f;
+            u8 c[4] = {0x46, 0x2D, 0x28, 0xFF};
+            portRemakeMenuColour(0, "Mt_Txt_Rank", c);
+            portRemakeMenuPicture(9, left, s0, left + rw, s1);
+            winFontInit();
+            winFontSet((Vec){left + rw + gap, (y0 + y1) / 2.0f + 12.0f * sy, 0.0f}, (Vec){sy, sy, sy},
+                       (GXColor){c[0], c[1], c[2], c[3]}, "%s", rank);
+        }
+    }
+    /* HP, FP, BP: the icon, the word, now / most (BP: the most) */
+    for (i = 0; i < 3; i++) {
+        winMarioRemakePic(2 + i, kStatIcon[i], px);
+        winMarioRemakeText(kStatWord[i], i == 0 ? "Mt_Txt_Hp" : i == 1 ? "Mt_Txt_Fp" : "Mt_Txt_Bp", px, 0, 50.0f, 0,
+                           kStatName[i]);
+    }
+    sprintf(buf, "%d", (int)pouch->currentHP);
+    winMarioRemakeText("Txt_HpNum1", "Mt_Txt_Num", px, 1, 50.0f, 1, buf);
+    winMarioRemakeText("Txt_HpNum0", "Mt_Txt_Num", px, 0, 50.0f, 1, "/");
+    sprintf(buf, "%d", (int)pouch->maximumHP);
+    winMarioRemakeText("Txt_HpNum2", "Mt_Txt_Num", px, -1, 50.0f, 1, buf);
+    sprintf(buf, "%d", (int)pouch->currentFP);
+    winMarioRemakeText("Txt_FpNum1", "Mt_Txt_Num", px, 1, 50.0f, 1, buf);
+    winMarioRemakeText("Txt_FpNum0", "Mt_Txt_Num", px, 0, 50.0f, 1, "/");
+    sprintf(buf, "%d", (int)pouch->maximumFP);
+    winMarioRemakeText("Txt_FpNum2", "Mt_Txt_Num", px, -1, 50.0f, 1, buf);
+    sprintf(buf, "%d", (int)pouch->maximumBP);
+    winMarioRemakeText("Txt_BpNum", "Mt_Txt_Num", px, 0, 50.0f, 1, buf);
+    /* Star Points, coins, Star Pieces, Shine Sprites: the icon, the word, the x, the count */
+    num[0] = pouch->starPoints;
+    num[1] = pouch->coins;
+    num[2] = pouch->starPieceCount;
+    num[3] = pouch->shineSpriteCount;
+    for (i = 0; i < 4; i++) {
+        sprintf(bone, "Icon_%s", kBelong[i]);
+        winMarioRemakePic(5 + i, bone, px);
+        sprintf(bone, "Txt_%s", kBelong[i]);
+        sprintf(buf, "Mt_Txt_%s", kBelong[i]);
+        winMarioRemakeText(bone, buf, px, -1, 50.0f, 0, msgSearch(kBelongMsg[i]));
+        sprintf(bone, "Txt_%sX", kBelong[i]);
+        {
+            /* (the game's own x mark, win.tpl 0x11, in the remake's x box) */
+            f32 x0, y0, x1, y1;
+            if (portRemakeMenuBox(0, bone, px, &x0, &y0, &x1, &y1)) {
+                const f32 s = 1.3f * portRemakeMenuK();
+                winTexInit(*w->res->data);
+                winTexSet(0x11, (Vec){(x0 + x1) / 2.0f, (y0 + y1) / 2.0f, 0.0f}, (Vec){s, s, 1.0f},
+                          (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
+            }
+        }
+        sprintf(bone, "Txt_%sNum", kBelong[i]);
+        sprintf(buf, "%d", (int)num[i]);
+        {
+            char mat[40];
+            sprintf(mat, "Mt_Txt_%sNum", kBelong[i]);
+            winMarioRemakeText(bone, mat, px, 1, 50.0f, 0, buf);
+        }
+    }
+    /* the play time (the remake's page has none: on the sheet's foot, between the keys' words) */
+    tsecs = gp->retraceLocalTime / OS_TIMER_CLOCK;
+    if (tsecs > 359999) {
+        tsecs = 359999;
+    }
+    sprintf(buf, "%s  %02d:%02d", msgSearch("msg_menu_mario_num_playtime"), (int)(tsecs / 3600), (int)(tsecs % 3600 / 60));
+    {
+        f32 x0, y0, x1, y1;
+        if (portRemakeMenuBox(0, "Txt_Key_Close", px, &x0, &y0, &x1, &y1)) {
+            const f32 k = portRemakeMenuK(), sy = 0.8f * 30.0f * k / 24.0f;
+            winFontInit();
+            winFontSet((Vec){px - (f32)FontGetMessageWidth(buf) * sy / 2.0f, (y0 + y1) / 2.0f + 12.0f * sy, 0.0f},
+                       (Vec){sy, sy, sy}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF}, "%s", buf);
+        }
+    }
+    /* the special moves: the window, its title, the Star Power orbs, each move with its cost */
+    if (w->mario.wazaCount > 0) {
+        winMarioRemakePic(1, "Wdw_SpSkill", px);
+        winMarioRemakeText("Txt_Tltle_SpSkill", "Mt_Txt_Tltle_SpSkill", px, 0, 50.0f, 0,
+                           msgSearch("msg_menu_mario_sac_waza"));
+        winMarioRemakePic(10, "Icon_Sp", px);
+        for (i = 0; i < w->mario.wazaCount && i < 8; i++) {
+            sprintf(bone, "Sp%d", (int)i + 1);
+            winMarioRemakePic(i < pouch->currentSP / 100 ? 11 + i : 19, bone, px);
+        }
+        for (i = 0; i < w->mario.wazaCount && i < 8; i++) {
+            f32 x0, y0, x1, y1, wx0, wy0, wx1, wy1;
+            sprintf(bone, "Lct_Sp_Skill%d", (int)i + 1);
+            if (portRemakeMenuBox(0, bone, px, &x0, &y0, &x1, &y1) &&
+                portRemakeMenuBox(0, "Wdw_SpSkill", px, &wx0, &wy0, &wx1, &wy1)) {
+                const f32 k = portRemakeMenuK(), sy = 0.8f * 46.0f * k / 24.0f;
+                const char* name = msgSearch(superActionTable[i]->name);
+                sprintf(buf, "%d %s", (int)superActionTable[i]->baseSpCost, msgSearch("btl_cost_disp_AP"));
+                winFontInit();
+                {
+                    /* (narrowed to its room by its x scale: winFontSetWidth is the US build's and up only) */
+                    const f32 room = (wx1 - wx0) - 260.0f * k, full = (f32)FontGetMessageWidth(name) * sy;
+                    const f32 sx = full > room && full > 0.0f ? sy * room / full : sy;
+                    winFontSet((Vec){wx0 + 70.0f * k, y0 + 12.0f * sy, 0.0f}, (Vec){sx, sy, sy},
+                               (GXColor){0x46, 0x2D, 0x28, 0xFF}, "%s", name);
+                }
+                winFontSet((Vec){wx1 - 70.0f * k - (f32)FontGetMessageWidth(buf) * sy, y0 + 12.0f * sy, 0.0f},
+                           (Vec){sy, sy, sy}, (GXColor){0x46, 0x2D, 0x28, 0xFF}, "%s", buf);
+            }
+        }
+    }
+    /* Mario in the arch, his bubbles round him (the chosen one in front) */
+    winMarioRemakeStand(px, &mx, &my, &ms);
+    sFukiScale = ms;
+    for (i = 0; i < 6; i++) {
+        if (w->marioSel != pri[i]) {
+            fukidashi(w, pri[i], mx + 150.0f, my);
+        }
+    }
+    fukidashi(w, w->marioSel, mx + 150.0f, my);
+    sFukiScale = 1.0f;
+    animPoseGetAnimPosePtr(w->mario.poseId);
+    anim = animPoseGetAnimDataPtr(w->mario.poseId);
+    if (w->mario.hammerHold == 0) {
+        animPoseSetLocalTime(w->mario.poseId, (f32)(gp->retraceCount % (s32)anim->loopInfo[2]));
+    }
+    animPoseMain(w->mario.poseId);
+    LUIGI_MENU_UPDATE(w->mario.poseId);
+    winKageGX(w, (GXColor){0x00, 0x00, 0x00, 0x80}, mx, my, 0.0f, ms);
+    PSMTXTrans(mtx, mx, my, 0.0f);
+    PSMTXScale(sc, ms, ms, ms);
+    PSMTXConcat(mtx, sc, mtx);
+    winZClear();
+    animPoseDrawMtx(w->mario.poseId, mtx, 2, 0.0f, 5.0f);
+    winMarioS3Disp(w, px, 0.0f); /* (Paper Cut's two keys, and the Play as list over the page) */
+}
+#endif
 
 #if VERSION >= VERSION_US
 
@@ -554,6 +1063,12 @@ void PORT_HOOKABLE(winMarioDisp)(s32 camId, void* param, s32 idx) {
     char buf[0x100];
 
     w = param;
+#ifdef TTYD_BACKEND_AURORA
+    if (portRemakeMarioPageOn()) {
+        winMarioDispRemake(w, idx);
+        return;
+    }
+#endif
     pouch = pouchGetPtr();
     white = (GXColor){0xFF, 0xFF, 0xFF, 0xFF};
     black = (GXColor){0x00, 0x00, 0x00, 0xFF};
@@ -563,8 +1078,21 @@ void PORT_HOOKABLE(winMarioDisp)(s32 camId, void* param, s32 idx) {
     winNameGX(w, 2, x - 265.0f, 154.0f + y, 190.0f, 24.0f);
     cx = 10.0f + (x - 265.0f);
     winFontInit();
+#ifdef TARGET_PC
+    /* (a long name (Play as Goombella) narrowed to what leaves the face, "Lvl." and the level their room on the
+     * bar: at its own width it ran under them, r62_fix89 companion_playas_87_goombella) */
+    if (0.8f * FontGetMessageWidth(msgSearch("name_mario")) > PORT_NAME_BAR_MAX) {
+        winFontSetEdgeWidth((Vec){cx, 152.0f + y, 0.0f}, (Vec){0.8f, 0.8f, 0.8f}, white, PORT_NAME_BAR_MAX,
+                            msgSearch("name_mario"));
+        cx += PORT_NAME_BAR_MAX;
+    } else {
+        winFontSetEdge((Vec){cx, 152.0f + y, 0.0f}, (Vec){0.8f, 0.8f, 0.8f}, white, msgSearch("name_mario"));
+        cx += 0.8f * FontGetMessageWidth(msgSearch("name_mario"));
+    }
+#else
     winFontSetEdge((Vec){cx, 152.0f + y, 0.0f}, (Vec){0.8f, 0.8f, 0.8f}, white, msgSearch("name_mario"));
     cx += 0.8f * FontGetMessageWidth(msgSearch("name_mario"));
+#endif
     cx += 20.0f;
     winIconInit();
     winIconSet(ICON_19E, (Vec){cx, 142.0f + y, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
@@ -756,6 +1284,9 @@ void PORT_HOOKABLE(winMarioDisp)(s32 camId, void* param, s32 idx) {
             winFontSet((Vec){cx6, (f32)(120 - i * 26), 0.0f}, (Vec){0.5f, 0.5f, 0.5f}, black, msgSearch("btl_cost_disp_AP"));
         }
     }
+#ifdef TTYD_BACKEND_AURORA
+    winMarioS3Disp(w, w->menu[idx].x, w->menu[idx].y); /* (Paper Cut's two keys, and the Play as list over the page) */
+#endif
 }
 #else
 /** Pre-US winMarioDisp: the same screen with Japanese-only labels (the demos print the counters with plain digits). */
@@ -818,8 +1349,22 @@ void PORT_HOOKABLE(winMarioDisp)(s32 camId, void* param, s32 idx) {
     winNameGX(w, 2, x - 265.0f, 154.0f + y, 190.0f, 24.0f);
     cx = 10.0f + (x - 265.0f);
     winFontInit();
+#ifdef TARGET_PC
+    /* (a long name (Play as Goombella) narrowed to what leaves the face, "Lvl." and the level their room on the
+     * bar: at its own width it ran under them, r62_fix89 companion_playas_87_goombella) */
+    if (0.8f * FontGetMessageWidth(msgSearch("name_mario")) > PORT_NAME_BAR_MAX) {
+        /* (narrowed by its x scale: winFontSetEdgeWidth is the US build's and up only) */
+        const f32 sx = PORT_NAME_BAR_MAX / (f32)FontGetMessageWidth(msgSearch("name_mario"));
+        winFontSetEdge((Vec){cx, 152.0f + y, 0.0f}, (Vec){sx, 0.8f, 0.8f}, white, msgSearch("name_mario"));
+        cx += PORT_NAME_BAR_MAX;
+    } else {
+        winFontSetEdge((Vec){cx, 152.0f + y, 0.0f}, (Vec){0.8f, 0.8f, 0.8f}, white, msgSearch("name_mario"));
+        cx += 0.8f * FontGetMessageWidth(msgSearch("name_mario"));
+    }
+#else
     winFontSetEdge((Vec){cx, 152.0f + y, 0.0f}, (Vec){0.8f, 0.8f, 0.8f}, white, msgSearch("name_mario"));
     cx += 0.8f * FontGetMessageWidth(msgSearch("name_mario"));
+#endif
     cx += 20.0f;
     winIconInit();
     winIconSet(0x19E, (Vec){cx, 142.0f + y, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
@@ -1037,6 +1582,9 @@ void PORT_HOOKABLE(winMarioDisp)(s32 camId, void* param, s32 idx) {
         }
 #endif
     }
+#ifdef TTYD_BACKEND_AURORA
+    winMarioS3Disp(w, w->menu[idx].x, w->menu[idx].y); /* (Paper Cut's two keys, and the Play as list over the page) */
+#endif
 }
 #endif
 

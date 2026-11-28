@@ -8,8 +8,11 @@
 #include <dolphin/vi.h>
 #include "driver/camdrv.h"
 #include "driver/dispdrv.h"
+#include "driver/seqdrv.h"
 #include "mario/mario.h"
 #include "mario/mariost.h"
+#include "port/flip3d.h"
+#include "port/postgame.h"
 #include "port/settings.h"
 #include "port/view.h"
 #include "port/widescreen.h"
@@ -149,6 +152,16 @@ static float wanted(void) {
     default: /* PORT_ASPECT_4_3 */
         break;
     }
+    if (aspect > 0.0f && seqGetSeq() == SEQ_TITLE) {
+        /* the title: a wide frame takes the window's whole width (a phone's 2.17:1 with 16:9 chosen), so the title's
+           scene and its curtain reach the screen's edges with no bars; the rooms keep the aspect chosen (the
+           curtain is closed over the change both ways). 4:3 chosen stays 4:3 */
+        const AuroraWindowSize size = aurora_get_window_size();
+        if (size.native_fb_width > 0 && size.native_fb_height > 0 &&
+            (float)size.native_fb_width / (float)size.native_fb_height > aspect) {
+            aspect = (float)size.native_fb_width / (float)size.native_fb_height;
+        }
+    }
     if (*sAspectMax > 0 && aspect > kMax[*sAspectMax]) {
         aspect = kMax[*sAspectMax]; /* the rest: bars (blurred with side_bars) */
     }
@@ -257,6 +270,11 @@ static const struct {
     {"nok_00", -13.0f, 3.46f, 0.00414f, 1.72f, 3.115f, -0.00297f, 1.86f},
     /* Rogueport's plaza at its street camera: past both ends of the walk the buildings fill 21:9 */
     {"gor_01", -4.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    /* The Thousand-Year Door's room: past the east and the west way the set ends at the 4:3 edge (black down a sixth
+     * of 16:9 at either door); from the camera's x +-377 inwards 21:9 is all room. Star Haven (tik_hv, the PM64 Lab's
+     * room on tik_05's files, pm64_haven_aurora.c) has the same road and walls */
+    {"tik_05", 22.7f, 7.383f, 0.01229f, 1.19f, 7.383f, -0.01229f, 1.19f},
+    {"tik_hv", 22.7f, 7.383f, 0.01229f, 1.19f, 7.383f, -0.01229f, 1.19f},
 };
 #define ANGLE_MARGIN 0.06f /* a little inside the void's edge */
 
@@ -296,7 +314,8 @@ static int sWideLog = -1;
 
 static int mattesWanted(void) {
     declare();
-    return sAspect > 0.0f && *sSceneLimits && !portViewFreeActive();
+    /* (Flip to 3D: the set's ends were measured for the side view; flipped, the room's sky fills the frame) */
+    return sAspect > 0.0f && *sSceneLimits && !portViewFreeActive() && !portFlip3dFlipped();
 }
 
 static void drawMattes(CameraId camId, void* param);
@@ -350,6 +369,14 @@ static int bedShot(void) {
     m = marioGetPtr();
     return m != NULL && (m->dispFlags & MARIO_DISP_FLAG_PAPER_ON) && m->paperAnimName != NULL &&
            strcmp(m->paperAnimName, "PM_S_3A") == 0;
+}
+
+/* Inside Mario's house (aaa_00, its inside shown: a Special places visit, the trophy shelf's room) the room's
+ * camera frames the cut-away house for 4:3: its right wall ends at the 4:3 edge and past it is black void down a
+ * sixth of a 16:9 frame (review). Bars to 4:3 there, both sides alike, as the bed shots'; the yard is not
+ * limited. */
+static int houseShot(void) {
+    return gp != NULL && !gp->inBattle && portMarioHouseInside() == 1;
 }
 
 /* ---- Fills where a set ends (no bars) ----
@@ -451,7 +478,7 @@ void portWideMapDrawn(void) {
         }
     }
     {
-        const int bed = mattesWanted() && bedShot();
+        const int bed = mattesWanted() && (bedShot() || houseShot());
         const int battle = !bed && view < 0 && gp != NULL && gp->inBattle && mattesWanted();
         int side, any = 0;
         if (!bed && view < 0 && !battle) {

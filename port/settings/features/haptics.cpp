@@ -42,6 +42,37 @@ SDL_Gamepad* gamepadFor(int port) {
 
 bool isDualSense(SDL_Gamepad* g) { return g != nullptr && SDL_GetGamepadType(g) == SDL_GAMEPAD_TYPE_PS5; }
 
+// A pulse on the device's own vibrator: Android's VIBRATOR_SERVICE, the one
+// Aurora rumbles (SDL hands the same device back to a second open). Elsewhere
+// Aurora gives no controller the device's vibrator for this to stand in for.
+bool deviceVibrate(float strength, Uint32 ms) {
+#if defined(SDL_PLATFORM_ANDROID)
+  static SDL_Haptic* sHaptic;
+  static bool sTried;
+  if (!sTried) {
+    sTried = true;
+    int count = 0;
+    SDL_HapticID* ids = SDL_GetHaptics(&count);
+    for (int i = 0; ids != nullptr && i < count && sHaptic == nullptr; i++) {
+      const char* hname = SDL_GetHapticNameForID(ids[i]);
+      if (hname != nullptr && SDL_strcmp(hname, "VIBRATOR_SERVICE") == 0) {
+        sHaptic = SDL_OpenHaptic(ids[i]);
+      }
+    }
+    SDL_free(ids);
+    if (sHaptic != nullptr && !SDL_InitHapticRumble(sHaptic)) {
+      SDL_CloseHaptic(sHaptic);
+      sHaptic = nullptr;
+    }
+  }
+  return sHaptic != nullptr && SDL_PlayHapticRumble(sHaptic, strength, ms);
+#else
+  (void)strength;
+  (void)ms;
+  return false;
+#endif
+}
+
 // The DualSense's output report, as SDL's HIDAPI driver takes it through
 // SDL_SendGamepadEffect (DS5EffectsState_t, src/joystick/hidapi/SDL_hidapi_ps5.c)
 struct DS5Effects {
@@ -122,10 +153,22 @@ void cue(int port, int kind) {
   default:
     break;
   }
-  const bool ok = SDL_RumbleGamepad(g, low, high, ms);
+  // a controller whose rumble stalls its input (a Switch 2 controller, #105): none
+  if (portRumbleStallsInput(unsigned(port))) {
+    if (logging()) {
+      std::printf("[haptics] port %d: no pulse (a Switch 2 controller: its rumble stalls its input)\n", port);
+      std::fflush(stdout);
+    }
+    return;
+  }
+  // a controller with no motors of its own (a handheld's built-in controls): the
+  // device's vibrator, as the game's rumble has it (portPADControlMotor)
+  const bool device = portRumbleOnDevice(unsigned(port)) != 0;
+  const bool ok = device ? deviceVibrate(float(low) / 65535.f * 0.6f + float(high) / 65535.f * 0.4f, ms)
+                         : SDL_RumbleGamepad(g, low, high, ms);
   if (logging()) {
-    std::printf("[haptics] port %d: %s pulse %ums (low %u, high %u)%s\n", port, name, unsigned(ms), unsigned(low),
-                unsigned(high), ok ? "" : " (the controller has no rumble)");
+    std::printf("[haptics] port %d: %s pulse %ums (low %u, high %u)%s%s\n", port, name, unsigned(ms), unsigned(low),
+                unsigned(high), device ? " on the device's vibrator" : "", ok ? "" : " (no rumble there)");
     std::fflush(stdout);
   }
 }

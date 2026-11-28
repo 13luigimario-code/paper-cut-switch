@@ -46,8 +46,11 @@
 
     <application
         android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/tv_banner"
         android:label="@string/app_name"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:appCategory="game"
         android:isGame="true"
         android:hardwareAccelerated="true"
@@ -57,15 +60,27 @@
         <!-- No frame-rate override or downscaling by the system's game modes (res/xml/game_mode_config.xml) -->
         <meta-data android:name="android.game_mode_config" android:resource="@xml/game_mode_config" />
 
+        <!-- A flat app on a Meta Quest (Horizon OS): no com.oculus.intent.category.VR category, no
+             android.hardware.vr.headtracking feature and no com.oculus.vr.focusaware meta-data, so the
+             headset shows it as a 2D panel (an immersive app would take over the view), landscape like a
+             tablet's. Chromebooks and other free-form windows (and Quest panels) open at the <layout>'s
+             size below and can be resized: the game redraws at any size (configChanges). -->
         <activity
             android:name=".TtydActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:screenOrientation="sensorLandscape"
+            android:resizeableActivity="true"
             android:launchMode="singleInstance"
             android:alwaysRetainTaskState="true"
             android:preferMinimalPostProcessing="true"
             android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation">
+            <layout
+                android:defaultWidth="1280dp"
+                android:defaultHeight="720dp"
+                android:minWidth="640dp"
+                android:minHeight="360dp"
+                android:gravity="center" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

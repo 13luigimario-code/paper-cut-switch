@@ -20,7 +20,7 @@ const bool sAdded = [] {
                         "Logic II) instead of folded into the front two. Your device's output must be set to 5.1 or "
                         "7.1 too. Headphones (3D): the same surround heard around your head, in front and behind, "
                         "on any headphones.",
-                        PORT_SETTING_NEXT_START, "speakers", kChoices, 4,
+                        0, "speakers", kChoices, 4,
                         "speakers surround 5.1 7.1 dolby pro logic rear channels home theatre theater headphones "
                         "3d hrtf binaural spatial virtual");
   // the device's rate: the 32 kHz mix resampled to 48 kHz by the game (hw_pc.c resample48), not the system
@@ -28,7 +28,7 @@ const bool sAdded = [] {
   portSettingsAddChoice("Audio", "Output rate",
                         "48 kHz: Paper Cut converts the sound with a high-quality filter, best for most devices. 32 "
                         "kHz: the GameCube's own rate, converted by the system.",
-                        PORT_SETTING_NEXT_START, "audio_48k", kRates, 2,
+                        0, "audio_48k", kRates, 2,
                         "audio sample rate 48khz 48000 32khz resampler quality output hz");
   return true;
 }();

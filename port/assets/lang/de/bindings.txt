@@ -94,7 +94,7 @@ Press a button (or two)...
 Drücke einen Knopf (oder zwei)...
 
 (none)
-(keine)
+(nichts)
 
 Choose, then press the key or button. Right-click, {CLEAR} or Delete: none.
 Wählen, dann die Taste oder den Knopf drücken. Rechtsklick, {CLEAR} oder Entf: keine.

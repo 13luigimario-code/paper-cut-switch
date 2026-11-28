@@ -29,6 +29,8 @@ extern "C" {
 extern const unsigned char portFontBold[];
 extern const unsigned int portFontBold_size;
 int portIconCStick(void); // icondrv.c: the help box's C-stick (ICON_070, the release's number)
+int portIconFontSize(int iconId, int* width, int* height); // icondrv.c: its frame as the font places it
+int msgIconStr2ID(const char* str);                         // msgdrv.c: an <icon> name's number
 }
 
 namespace {
@@ -214,9 +216,10 @@ std::string capLabel(int sc) {
 
 enum Target { kUi, kGame, kWordsUi, kWordsGame };
 
-// the game's icons in Paper Cut's text at the help box's letters (scale 1): a capital letter's height (0.72, as
-// before 0.5.0, was nearly two: too big, the rows crowded and the help broken up)
-constexpr float kHelpScale = 0.40f;
+// the game's icons in Paper Cut's text at the help box's letters (scale 1): 0.50, a little over a capital
+// letter's height (0.72, as before 0.5.0, was nearly two: too big, the rows crowded and the help broken up; 0.40,
+// a capital's height exactly, left a keyboard's key cap too small to read: the game's own are 0.6 beside 0.7 text)
+constexpr float kHelpScale = 0.50f;
 float gGameIconScale = kHelpScale;
 // the scale the text is drawn at (portButtonsGameTextScale); 0: the icon's own (gGameIconScale / kHelpScale)
 float gGameTextScale = 0.f;
@@ -249,12 +252,46 @@ struct Out {
     constexpr float kIconPx = 42.f;
     constexpr float kCapMiddle = 11.6f;
     char tag[80];
-    const float k = gGameIconScale;
+    // (the size nobody set, in text whose scale is told: with the text, bigger text a bigger picture, but never
+    // under 0.40, a key cap's letters unreadable below that)
+    float k = gGameIconScale == kHelpScale && gGameTextScale > 0.f ? std::max(kHelpScale * gGameTextScale, 0.40f)
+                                                                  : gGameIconScale;
     const float text = gGameTextScale > 0.f ? gGameTextScale : k / kHelpScale; // (the text's scale)
-    const float px = kIconPx * k;      // (the icon, on screen)
-    const int x = static_cast<int>(std::lround(0.5f * px * (1.f / text - 1.f))); // (not over the letter before)
-    const int y = static_cast<int>(std::lround(px * (1.f - 0.5f / text) - kCapMiddle));
-    const int advance = static_cast<int>(std::lround((px + 2.f) / text - px)); // (2 pixels after, as before)
+    float pxW = kIconPx * k, pxH = pxW; // (the icon, on screen)
+    // a wide picture (the GameCube's Start, a pill about half as tall as it is wide; Z): never under the
+    // capitals' height (0.40 a unit of the text's scale), as the help box's pictures stand beside its letters.
+    // Sized by its width as the round ones, Start's pill came out 16 by 9 beside 0.7 text, too small to read;
+    // placed by its own frame (the font's: iconGetWidthHight), so it is centred on the capitals too
+    int fw = 0, fh = 0;
+    // The Start button's picture (the game's PAD_ST_*, or a player's own controller's Start): its pill is drawn
+    // small in the middle of a square frame (about half its width and 0.29 of its height), so sized as the
+    // round ones it read as a dot beside the words in every language (the Pit's and the rushes' leave ask, r56).
+    // Its pill a capital's height or more, the frame's empty sides taken out of the line.
+    bool start = (name != nullptr && std::strncmp(name, "PAD_ST", 6) == 0) ||
+                 (name == nullptr && number >= PORT_ICON_PAD_BASE && (number - PORT_ICON_PAD_BASE) % 16 / 2 == 7);
+    if (start) {
+      // (measured on the leave ask at 4:3: in its 40 by 40 frame the pill is 0.7 across and 0.4 high; a capital
+      // is about 13.75 2D units at text scale 1)
+      constexpr float kPillW = 0.7f, kPillH = 0.4f, kCapUnits = 13.75f;
+      start = portIconFontSize(name != nullptr ? msgIconStr2ID(name) : number, &fw, &fh) && fh > 0 &&
+              fw * 4 >= fh * 3; // (a square frame: a wide one is the rule below's)
+      if (start) {
+        k = std::max(k, kCapUnits * text / (kPillH * static_cast<float>(fh)));
+        pxW = static_cast<float>(fw) * k * kPillW;
+        pxH = static_cast<float>(fh) * k * kPillH;
+      }
+    }
+    if (!start && portIconFontSize(name != nullptr ? msgIconStr2ID(name) : number, &fw, &fh) && fh * 4 < fw * 3) {
+      const float cap = 0.40f * kIconPx * text;
+      if (static_cast<float>(fh) * k < cap) {
+        k = cap / static_cast<float>(fh);
+      }
+      pxW = static_cast<float>(fw) * k;
+      pxH = static_cast<float>(fh) * k;
+    }
+    const int x = static_cast<int>(std::lround(0.5f * pxW * (1.f / text - 1.f))); // (not over the letter before)
+    const int y = static_cast<int>(std::lround(pxH * (1.f - 0.5f / text) - kCapMiddle));
+    const int advance = static_cast<int>(std::lround((pxW + 2.f) / text - pxW)); // (2 pixels after, as before)
     if (name != nullptr) {
       std::snprintf(tag, sizeof(tag), "<icon %s %.2f %d %d %d>", name, k, x, y, advance);
     } else {
@@ -586,6 +623,11 @@ void putPad(Out& o, const Token& t, const Mode& m) {
   putNative(o, st, row == 0 ? SDL_GAMEPAD_BUTTON_SOUTH : row == 1 ? SDL_GAMEPAD_BUTTON_WEST : SDL_GAMEPAD_BUTTON_START);
 }
 
+// a controller's trigger (an axis) by its name on that controller (LT, L2, ZL)
+void putTrigger(Out& o, GlyphStyle st, int axis) {
+  o.word(nativeButtonLabel(st, PAD_NATIVE_BUTTON_INVALID, axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? PAD_TRIGGER_L : PAD_TRIGGER_R));
+}
+
 void putAction(Out& o, const Token& t, const Mode& m) {
   int a = 0, b = 0;
   const int key = portBindingsWhat(t.index, -1, 0, &a, &b);
@@ -602,6 +644,11 @@ void putAction(Out& o, const Token& t, const Mode& m) {
       o.raw(" + ");
       putNative(o, st, b, !m.keys && !m.gc);
     }
+    return;
+  }
+  if (pad == 4 && (a == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || a == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
+    // (a trigger: GitHub #110, a controller whose ZL and ZR are axes)
+    putTrigger(o, m.keys ? glyphStyleOfPort(0) : m.style, a);
     return;
   }
   if (key == 1) {
@@ -635,6 +682,11 @@ void putNote(Out& o, const Mode& m) {
         o.raw(" + ");
         putNative(o, m.style, b, true);
       }
+      return;
+    }
+    if (pad == 4 && (a == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || a == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) &&
+        portBindingsPadUsableOn(PORT_BIND_NOTE_READ, gPort > 0 ? gPort : 0)) {
+      putTrigger(o, m.style, a);
       return;
     }
   }
@@ -725,6 +777,8 @@ extern "C" float portButtonsGameTextScale(float scale) {
   gGameTextScale = scale > 0.f ? scale : 0.f;
   return was;
 }
+
+extern "C" float portButtonsGameTextScaleNow(void) { return gGameTextScale; }
 
 extern "C" int portButtonsGameColumns(const char* p, int* len) {
   size_t n = 0;

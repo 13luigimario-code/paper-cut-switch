@@ -22,7 +22,7 @@ void portInterpCamera(int cameraId);
 
 /* A port pass inside the game's frame (camDraw's lighting and bloom): left out of the recording, and run again
  * at its place in each replay (port code, never the game's). */
-enum { PORT_INTERP_HOOK_LIGHT_BLOOM = 1 };
+enum { PORT_INTERP_HOOK_LIGHT_BLOOM = 1, PORT_INTERP_HOOK_REMAKE_LIGHT = 2, PORT_INTERP_HOOK_DEPTH_PASSES = 3 };
 void portInterpHookBegin(void);
 void portInterpHookEnd(int id);
 

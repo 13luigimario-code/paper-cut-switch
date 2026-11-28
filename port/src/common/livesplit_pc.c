@@ -156,7 +156,34 @@ static void flush(void) {
     }
 }
 
+/* the status in the log when it changes ("[livesplit] status: ..."), the every-3-seconds retry while LiveSplit
+ * isn't there said once, not each time (a test's stand-in server: tools/port/testpass.py "livesplit") */
+static void sayStatus(void) {
+    static char sSaid[64] = "Off"; /* (each game starts off: said only once it changes) */
+    static int sSaidNotFound;
+    const int connecting = strncmp(sStatus, "Connecting", 10) == 0;
+    const int notFound = strstr(sStatus, "not found") != NULL;
+    if (sStatus[0] == '\0' || strcmp(sSaid, sStatus) == 0 ||((connecting || notFound) && sSaidNotFound)) {
+        return;
+    }
+    snprintf(sSaid, sizeof(sSaid), "%s", sStatus);
+    if (notFound) {
+        sSaidNotFound = 1;
+    } else if (!connecting) {
+        sSaidNotFound = 0;
+    }
+    printf("[livesplit] status: %s\n", sStatus);
+    fflush(stdout);
+}
+
+static void tick(int enabled, int port);
+
 void portLiveSplitTick(int enabled, int port) {
+    tick(enabled, port);
+    sayStatus();
+}
+
+static void tick(int enabled, int port) {
     const double now = portHostSeconds();
     if (!enabled) {
         if (sEnabled) {

@@ -29,39 +29,65 @@ static const char* const kChips[] = {
     "amlogic,s922x",         "amlogic,g12b",
 };
 
+/* The Raspberry Pi's chips: the Pi 5, Pi 500 and Compute Module 5 (BCM2712), the Pi 4, Pi 400 and CM4
+ * (BCM2711). Not handhelds: a desktop or a TV box, with Mesa's conformant Vulkan (v3dv) */
+static const char* const kPiChips[] = {"brcm,bcm2712", "brcm,bcm2711"};
+
+/* 1 + the index in names of the first of the board's device tree "compatible" strings that is one of them;
+ * 0 for none (or no device tree: not an ARM64 Linux) */
+static size_t boardIs(const char* const* names, size_t count) {
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+    /* NUL-separated strings */
+    char buf[1024];
+    size_t n, i, j;
+    FILE* f = fopen("/proc/device-tree/compatible", "rb");
+    if (f == NULL) {
+        return 0;
+    }
+    n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    for (i = 0; i < n; i += strlen(buf + i) + 1) {
+        for (j = 0; j < count; j++) {
+            if (strcmp(buf + i, names[j]) == 0) {
+                return j + 1;
+            }
+        }
+    }
+#else
+    (void)names;
+    (void)count;
+#endif
+    return 0;
+}
+
 static int detect(void) {
     const char* env = getenv("TTYD_HANDHELD");
     if (env != NULL && env[0] != '\0') {
         return env[0] != '0';
     }
-#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
-    {
-        /* NUL-separated strings */
-        char buf[1024];
-        size_t n, i, j;
-        FILE* f = fopen("/proc/device-tree/compatible", "rb");
-        if (f == NULL) {
-            return 0;
-        }
-        n = fread(buf, 1, sizeof(buf) - 1, f);
-        fclose(f);
-        buf[n] = '\0';
-        for (i = 0; i < n; i += strlen(buf + i) + 1) {
-            for (j = 0; j < sizeof(kChips) / sizeof(kChips[0]); j++) {
-                if (strcmp(buf + i, kChips[j]) == 0) {
-                    return 1;
-                }
-            }
-        }
-    }
-#endif
-    return 0;
+    return boardIs(kChips, sizeof(kChips) / sizeof(kChips[0])) != 0;
 }
 
 int portHandheld(void) {
     static int sFound = -1;
     if (sFound < 0) {
         sFound = detect();
+    }
+    return sFound;
+}
+
+/* 5 on a Raspberry Pi 5 (or 500, CM5), 4 on a Pi 4 (400, CM4), else 0; $TTYD_RASPBERRY_PI=4/5/0 says */
+static int raspberryPi(void) {
+    static int sFound = -1;
+    if (sFound < 0) {
+        const char* env = getenv("TTYD_RASPBERRY_PI");
+        if (env != NULL && env[0] != '\0') {
+            sFound = env[0] == '4' ? 4 : env[0] == '0' ? 0 : 5;
+        } else {
+            const size_t which = boardIs(kPiChips, sizeof(kPiChips) / sizeof(kPiChips[0]));
+            sFound = which == 1 ? 5 : which == 2 ? 4 : 0;
+        }
     }
     return sFound;
 }
@@ -151,6 +177,34 @@ static void setKey(const char* key, int value) {
     portSettingsSetKey(key, text);
 }
 
+/* The Raspberry Pi preset, at the first start on one (a desktop or a TV, so its window, screen shape and
+ * controls are left alone): Vulkan stays (v3dv), the costly effects off. The Pi 5 draws at 2x inside
+ * (1280x960: sharp enough on a TV); the Pi 4, about half as fast, at 1x and 30 frames a second (the game
+ * still runs at 60). Graphics > any of them can go back up. */
+static void piPreset(int pi) {
+    static const struct {
+        const char* key;
+        int value;
+    } kPreset[] = {
+        {"msaa", 0},      {"supersample", 0},   {"post_filter", 0},   {"texture_upscale", 0},
+        {"bloom", 0},     {"hdr", 0},           {"rt_lighting", 0},   {"paper_shadows", 0},
+        {"paper_edges", 0}, {"paper_physics", 0}, {"rewind", 0},      {"vsync", 1},
+    };
+    size_t i;
+    for (i = 0; i < sizeof(kPreset) / sizeof(kPreset[0]); i++) {
+        setKey(kPreset[i].key, kPreset[i].value);
+    }
+    portSettingsSetKey("framerate", "60"); /* no in-between frames */
+    setKey("resolution", pi >= 5 ? 2 : 1);
+    setKey("aniso", pi >= 5 ? 2 : 0);
+    if (pi < 5) {
+        setKey("battery_saver", 2); /* drawn at 30 frames a second */
+    }
+    printf("[gfx] a Raspberry Pi %d: its preset (%dx inside, the costly effects off%s)\n", pi, pi >= 5 ? 2 : 1,
+           pi < 5 ? ", drawn at 30 frames a second" : "");
+    fflush(stdout);
+}
+
 void portHandheldPreset(void) {
     static const struct {
         const char* key;
@@ -163,8 +217,16 @@ void portHandheldPreset(void) {
         {"battery_saver", 2}, /* always: drawn at 30 frames a second (the game still runs at 60) */
         {"vsync", 1},         {"fullscreen", 2},
     };
+    /* (one flag for both: a device's one-time preset, the handheld's or the Raspberry Pi's) */
     int* done = portSettingsDeclare("handheld_preset", 0, 0, 1);
     size_t i;
+    if (!portHandheld() && raspberryPi() != 0 && !*done) {
+        piPreset(raspberryPi());
+        *done = 1;
+        portSettingsApply();
+        portSettingsSave();
+        return;
+    }
     if (!portHandheld() || *done) {
         return;
     }

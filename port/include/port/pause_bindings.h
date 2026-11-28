@@ -20,6 +20,9 @@ void portPauseBindingsOpen(WindowWork* wp);
 s32 portPauseBindingsMain(WindowWork* wp);
 void portPauseBindingsDisp(WindowWork* wp, f32 x, f32 y, int inside);
 const char* portPauseBindingsHelp(const char* tag);
+/* tests: opened and not backed out of; *frames (if not NULL): how many frames it has taken input (the Start
+ * menu closed under it stops them) */
+int portPauseBindingsIsOpen(unsigned* frames);
 
 #ifdef __cplusplus
 }

@@ -24,6 +24,7 @@
 #include <vector>
 
 extern "C" int portInputActive(void); // port/include/port/platform.h (BOOL): a test's input script drives player 1
+extern "C" void portOneSwitchUiFrame(void); // one_switch.cpp
 extern "C" int portInputHomePort(void); // input_pc.c: the keyboard's port (a seat swap's)
 
 namespace {
@@ -163,7 +164,15 @@ int faceIndex(u32 padButton) {
 // buttons the field has them on wherever they can (0.5.0 put X on the controller's third button, so with X and Y
 // bound to a Switch controller's or an Xbox one's X and Y labels, its X gave the game's Y and its Y the game's X
 // in every menu and message: a lesson's "Y" or "X" was the other button, GitHub #60), and keep's not at all.
-bool menuMap(int port, int to[4], bool script = true, unsigned keep = 0) {
+// (lost, if given: bit 0 the controller's confirm, bit 1 its back gives none of the game's face buttons out of the
+// menus (the player bound the game's A, B... away from it, Controls > Bindings), and nat its confirm's and back's
+// buttons: the menu layer gives those two the game's A and B itself (portMenuPadLayer), so a binding never takes
+// the way out of a menu away. The one that still gives a face button moves as before.)
+bool menuMap(int port, int to[4], bool script = true, unsigned keep = 0, unsigned* lost = nullptr,
+             int* nat = nullptr) {
+  if (lost != nullptr) {
+    *lost = 0;
+  }
   SDL_Gamepad* p = portPad(port);
   if (p == nullptr || (script && port == 0 && portInputActive())) {
     return false;
@@ -179,8 +188,20 @@ bool menuMap(int port, int to[4], bool script = true, unsigned keep = 0) {
     }
     return -1;
   };
-  const int c = gameOf(r.confirm), b = gameOf(r.back);
-  if (c < 0 || b < 0 || c == b) {
+  int c = gameOf(r.confirm), b = gameOf(r.back);
+  if (c >= 0 && c == b) {
+    // both give the same face button (one of the game's buttons on both, by its two cells): the one whose role that
+    // button isn't is lost, so confirm still confirms and back still backs out (the two once gave the same button)
+    (c == 1 ? c : b) = -1;
+  }
+  if (lost != nullptr) {
+    *lost = (c < 0 ? 1u : 0u) | (b < 0 ? 2u : 0u);
+  }
+  if (nat != nullptr) {
+    nat[0] = r.confirm;
+    nat[1] = r.back;
+  }
+  if (c < 0 && b < 0) {
     return false;
   }
   return portMenuLayerPlace(c, b, keep, to) != 0;
@@ -294,19 +315,111 @@ extern "C" int portMenuLayerMap(int port, int to[4]) {
 }
 
 namespace {
-unsigned sLatch[4];   // the controller's face buttons held as the layer turned on or off: nothing until let go
-unsigned sChanged[4]; // the game's face buttons the layer moves now (0: off, or nothing moved)
+unsigned sLatch[4]; // the controller's face buttons held as the layer turned on or off or moved them: nothing until let go
+int sMapWas[4][4] = {{0, 1, 2, 3}, {0, 1, 2, 3}, {0, 1, 2, 3}, {0, 1, 2, 3}}; // the layer's map last frame
+unsigned sLostLatch[4]; // a lost confirm's or back's game button (A, B) held as it became that: until let go
+unsigned sLostWas[4];   // last frame's lost roles (bit 0 confirm, bit 1 back)
+int sLostNatWas[4][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}; // and their controller buttons
+
+// the game's button rows (bindings.h's portBindingsGameKeyHeld) of the buttons a lost role's button may also give
+constexpr struct {
+  unsigned button;
+  int row;
+} kRows[] = {{PAD_TRIGGER_Z, 4}, {PAD_TRIGGER_L, 5}, {PAD_TRIGGER_R, 6}, {PAD_BUTTON_START, 7}, {PAD_BUTTON_UP, 8},
+             {PAD_BUTTON_DOWN, 9}, {PAD_BUTTON_LEFT, 10}, {PAD_BUTTON_RIGHT, 11}};
+
+// A menu up and the controller's confirm or back giving none of the game's face buttons (the player bound them
+// away): that button gives the game's A or B in the menu, and not what it gives in the field (a back put on the
+// game's Start doesn't close the Start menu as it backs out), unless a key, the touch controls or another of the
+// controller's buttons held gives that too. Returns the buttons with what the lost buttons give in the field taken
+// off; *add: the game's A or B they give in the menu, put in after the layer's moves (a face button the layer
+// moves, held at the same time, never takes them: Swap confirm and back pressed with confirm, then confirm on the
+// other button while the first is still down). A lost button held as it became that (the menu coming up, or Swap
+// confirm and back or Menu confirm pressed with it) gives nothing until let go: not a press made as that.
+unsigned lostRoles(int port, SDL_Gamepad* p, unsigned lost, const int nat[2], unsigned buttons, unsigned* addOut) {
+  *addOut = 0;
+  if (lost == 0 || p == nullptr) {
+    sLostWas[port] = 0;
+    sLostNatWas[port][0] = sLostNatWas[port][1] = -1;
+    sLostLatch[port] = 0;
+    return buttons;
+  }
+  u32 count = 0;
+  const PADButtonMapping* maps = PADGetButtonMappings(static_cast<u32>(port), &count);
+  unsigned add = 0, strip = 0, others = 0;
+  for (int k = 0; k < 2; k++) {
+    if ((lost & (1u << k)) == 0 || nat[k] < 0 || nat[k] >= SDL_GAMEPAD_BUTTON_COUNT ||
+        !SDL_GetGamepadButton(p, SDL_GamepadButton(nat[k]))) {
+      continue;
+    }
+    add |= kFace[k];
+    for (u32 m = 0; maps != nullptr && m < count; m++) {
+      if (maps[m].nativeButton == static_cast<u32>(nat[k])) {
+        strip |= maps[m].padButton;
+      }
+    }
+  }
+  for (u32 m = 0; maps != nullptr && m < count; m++) { // (the same game buttons from another button held)
+    const u32 n = maps[m].nativeButton;
+    const bool lostOne = ((lost & 1u) != 0 && static_cast<int>(n) == nat[0]) ||
+                         ((lost & 2u) != 0 && static_cast<int>(n) == nat[1]);
+    if (n < SDL_GAMEPAD_BUTTON_COUNT && !lostOne && SDL_GetGamepadButton(p, SDL_GamepadButton(n))) {
+      others |= maps[m].padButton;
+    }
+  }
+  others |= portMenuVirtualHeld(port);
+  if (port == portInputHomePort()) {
+    for (int i = 0; i < 4; i++) {
+      if (portBindingsGameKeyHeld(i)) {
+        others |= kFace[i];
+      }
+    }
+    for (const auto& r : kRows) {
+      if (portBindingsGameKeyHeld(r.row)) {
+        others |= r.button;
+      }
+    }
+  }
+  for (int k = 0; k < 2; k++) {
+    const bool was = (sLostWas[port] & (1u << k)) != 0 && sLostNatWas[port][k] == nat[k];
+    if (!was) {
+      sLostLatch[port] |= add & kFace[k]; // (held as it became the lost one: not a press made as that)
+    }
+    sLostNatWas[port][k] = (lost & (1u << k)) != 0 ? nat[k] : -1;
+  }
+  sLostWas[port] = lost;
+  sLostLatch[port] &= add;
+  *addOut = add & ~sLostLatch[port];
+  return buttons & ~(strip & ~others);
+}
 } // namespace
 
 extern "C" void portMenuPadLayer(PADStatus* pad) {
   constexpr unsigned kFaces = PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_X | PAD_BUTTON_Y;
   for (int port = 0; port < 4; port++) {
     int to[4] = {0, 1, 2, 3};
-    const bool on = portMenuLayerMap(port, to) != 0;
-    unsigned changed = 0;
-    for (int i = 0; on && i < 4; i++) {
+    unsigned lost = 0;
+    int nat[2] = {-1, -1};
+    const bool layerUp = portMenuLayerOn(port) && gPortCompanionMenu == 0;
+    const bool on = layerUp && menuMap(port, to, false, portMenuLayerKeep(port), &lost, nat);
+    if (!layerUp) {
+      lost = 0;
+    }
+    if (!on) {
+      for (int i = 0; i < 4; i++) {
+        to[i] = i;
+      }
+    }
+    unsigned add = 0;
+    pad[port].button = static_cast<u16>(lostRoles(port, portPad(port), lost, nat, pad[port].button, &add));
+    unsigned changed = 0, moved = 0; // (moved: the game's face buttons whose place differs from last frame's)
+    for (int i = 0; i < 4; i++) {
       if (to[i] != i) {
         changed |= kFace[i];
+      }
+      if (to[i] != sMapWas[port][i]) {
+        moved |= kFace[i];
+        sMapWas[port][i] = to[i];
       }
     }
     // the controller's own presses: the game's face buttons whose controller button is held on it now (not a
@@ -330,12 +443,12 @@ extern "C" void portMenuPadLayer(PADStatus* pad) {
         own &= ~kFace[i];
       }
     }
-    if (changed != sChanged[port]) {
-      sLatch[port] |= own & (changed | sChanged[port]);
-      sChanged[port] = changed;
-    }
+    // (a button held while its place changes: the layer turning on or off, or Swap confirm and back, Menu confirm or
+    // a binding changed under it)
+    sLatch[port] |= own & moved;
     sLatch[port] &= own;
     if (changed == 0 && sLatch[port] == 0) {
+      pad[port].button = static_cast<u16>(pad[port].button | add);
       continue;
     }
     unsigned out = pad[port].button & ~own;
@@ -344,7 +457,7 @@ extern "C" void portMenuPadLayer(PADStatus* pad) {
         out |= kFace[to[i]];
       }
     }
-    pad[port].button = static_cast<u16>(out);
+    pad[port].button = static_cast<u16>(out | add);
   }
 }
 
@@ -454,6 +567,12 @@ void stickNoScroll(ImGuiIO& io) {
   if (d.x != 0.f && w->ScrollbarX) {
     w->ScrollTarget.x = FLT_MAX;
   }
+  // a move asked for this frame (the stick's arrow, the D-pad) is scored from the rows where they were drawn last
+  // frame: a scroll now, before they are drawn again, slides them under it (a push down from a row only partly in
+  // view landed two rows on). The page stays put this frame; the move's result brings its row in view the next.
+  if (g.NavMoveSubmitted) {
+    return;
+  }
   if (g.NavId != 0 && g.NavLayer == ImGuiNavLayer_Main) {
     ImGui::ScrollToRectEx(w, ImGui::WindowRectRelToAbs(w, w->NavRectRel[ImGuiNavLayer_Main]),
                           ImGuiScrollFlags_KeepVisibleEdgeX | ImGuiScrollFlags_KeepVisibleEdgeY);
@@ -496,6 +615,7 @@ extern "C" void portMenuUiFrame(void) {
   sDeferred.clear();
   stickNoScroll(io);
   stickAsDpad(io);
+  portOneSwitchUiFrame(); // one-switch play: the page scanned, the switch's Space and Escape (one_switch.cpp)
 }
 
 

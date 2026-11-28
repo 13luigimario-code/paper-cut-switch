@@ -14,6 +14,10 @@
 // itself (looked for again whenever the packs change: port/include/port/
 // mods.h), so the pack's letters show as the pack drew them; the setting
 // stays as the player left it. Draw-only: no game state, no random numbers.
+//
+// Readable text (Accessibility, readable_font.cpp) draws its own letters into
+// the same sheet: its cells are painted into the 4x coverage here before the
+// distance field is made (or, with sharp text off, served as that coverage).
 #include <dolphin/gx.h> // GXTexObj, for aurora/texture.hpp
 #include <aurora/paper.h>
 #include <aurora/texture.hpp>
@@ -28,6 +32,16 @@
 #include <cstdint>
 #include <limits>
 #include <vector>
+
+// readable_font.cpp: its setting; a new font loaded; its widths in (on) or the game's back (returns
+// whether its letters are in); its letters painted into the sheet's coverage, scale times finer
+bool portReadableFontOn();
+void portReadableFontNewSheet();
+bool portReadableFontApply(bool on);
+void portReadableFontPaint(std::vector<float>& fine, int W, int H, int scale);
+// readable text or the remake's lettering wanted (remake mode); which typeface is in (1 readable, 2 the remake's)
+bool portTypefaceWanted();
+int portReadableFontSource();
 
 namespace {
 
@@ -44,6 +58,9 @@ int* sOn;
 // a texture pack replaces this sheet (looked for at sPackGeneration)
 bool sPackFont;
 int sPackGeneration = -1;
+// what is registered now: 0 nothing, bit 1 the distance field (sharp text), bit 2 readable text's letters, bit 4
+// the remake's letters (readable_font.cpp, remake mode)
+int sServed;
 
 // the sheet's coverage, 0-1, from GX I4 (8x8 texel blocks, two texels a byte, high nibble first)
 std::vector<float> decodeI4(const uint8_t* data, int w, int h) {
@@ -126,7 +143,7 @@ std::vector<float> distanceTo(const std::vector<uint8_t>& mask, int W, int H) {
   return g;
 }
 
-void build() {
+void build(bool sharp, bool readable) {
   const int w = sWidth, h = sHeight;
   const std::vector<float> src = decodeI4(static_cast<const uint8_t*>(sSheet), w, h);
   const auto at = [&](int x, int y) {
@@ -150,6 +167,40 @@ void build() {
       }
       fine[static_cast<size_t>(Y) * W + X] = cubic(row[0], row[1], row[2], row[3], ty);
     }
+  }
+  if (readable) {
+    portReadableFontPaint(fine, W, H, kScale);
+  }
+  sPixels.clear();
+  sMips = 0;
+  if (!sharp) {
+    // readable text alone: the coverage itself, 4x, with mips down to the sheet's own size
+    std::vector<uint8_t> level(fine.size());
+    for (size_t i = 0; i < fine.size(); i++) {
+      level[i] = static_cast<uint8_t>(std::lround(std::clamp(fine[i], 0.f, 1.f) * 255.f));
+    }
+    int lw = W, lh = H;
+    for (;;) {
+      for (const uint8_t v : level) {
+        sPixels.insert(sPixels.end(), {v, v, v, v});
+      }
+      sMips++;
+      if (lw <= w || lw < 2 || lh < 2) {
+        break;
+      }
+      std::vector<uint8_t> next(static_cast<size_t>(lw / 2) * (lh / 2));
+      for (int y = 0; y < lh / 2; y++) {
+        for (int x = 0; x < lw / 2; x++) {
+          const size_t i = static_cast<size_t>(y) * 2 * lw + x * 2;
+          next[static_cast<size_t>(y) * (lw / 2) + x] =
+              static_cast<uint8_t>((level[i] + level[i + 1] + level[i + lw] + level[i + lw + 1] + 2) / 4);
+        }
+      }
+      level = std::move(next);
+      lw /= 2;
+      lh /= 2;
+    }
+    return;
   }
   // the edge: a little under half coverage, keeping thin strokes' faint middles
   constexpr float kEdge = 0.47f;
@@ -186,8 +237,6 @@ void build() {
     }
   }
   // RGBA8 (I4 reads as I in every channel) with mips down to the sheet's own size: averaged distances
-  sPixels.clear();
-  sMips = 0;
   std::vector<uint8_t> level = std::move(field);
   int lw = W, lh = H;
   for (;;) {
@@ -224,34 +273,39 @@ bool packHasFont() {
   return aurora::texture::has_replacement(&obj);
 }
 
+void unregister() {
+  if (sRegistration.id != 0) {
+    aurora::texture::unregister_replacement(sRegistration);
+    sRegistration = {};
+  }
+  aurora_set_paper_distance_field(nullptr);
+  sServed = 0;
+}
+
 void apply() {
   const int generation = portModsTexturesGeneration();
   if (generation != sPackGeneration) {
     sPackGeneration = generation;
-    if (sRegistration.id != 0) {
-      aurora::texture::unregister_replacement(sRegistration);
-      sRegistration = {};
-      aurora_set_paper_distance_field(nullptr);
-    }
+    unregister();
     const bool pack = packHasFont();
     if (pack != sPackFont) {
       SDL_Log("sharp text: %s", pack ? "a texture pack has its own font: drawn as the pack's" : "the game's font");
     }
     sPackFont = pack;
   }
-  const bool want = sOn != nullptr && *sOn != 0 && sSheet != nullptr && !sPackFont;
-  if (want == (sRegistration.id != 0)) {
+  const bool sharp = sOn != nullptr && *sOn != 0 && sSheet != nullptr && !sPackFont;
+  // readable text's widths in only while its letters are drawn (a pack's font keeps the game's widths)
+  const bool readable = portReadableFontApply(portTypefaceWanted() && sSheet != nullptr && !sPackFont);
+  const int want = (sharp ? 1 : 0) | (readable ? (portReadableFontSource() == 2 ? 4 : 2) : 0);
+  if (want == sServed) {
     return;
   }
-  if (!want) {
-    aurora::texture::unregister_replacement(sRegistration);
-    sRegistration = {};
-    aurora_set_paper_distance_field(nullptr);
+  unregister();
+  if (want == 0) {
+    sPixels.clear();
     return;
   }
-  if (sPixels.empty()) {
-    build();
-  }
+  build(sharp, readable);
   sRegistration = aurora::texture::register_replacement(
       aurora::texture::TexturePointerKey{sSheet},
       aurora::texture::RawTextureReplacement{
@@ -260,12 +314,16 @@ void apply() {
           .height = static_cast<uint32_t>(sHeight * kScale),
           .mipCount = sMips,
           .gxFormat = GX_TF_RGBA8_PC,
-          .label = "Sharp text (distance field)",
+          .label = sharp ? "Sharp text (distance field)" : (want & 4) ? "Remake lettering" : "Readable text",
       },
       // ahead of a pack's own font: Aurora reads this sheet as a distance field
       aurora::texture::ReplacementOptions{.priority = 100});
-  aurora_set_paper_distance_field(sSheet);
-  SDL_Log("sharp text: on (the font as a distance field)");
+  sServed = want;
+  if (sharp) {
+    aurora_set_paper_distance_field(sSheet);
+  }
+  SDL_Log("sharp text: %s%s", sharp ? "on (the font as a distance field)" : "off",
+          (want & 4) ? ", with the remake's letters" : readable ? ", with readable text's letters" : "");
 }
 
 const bool sAdded = [] {
@@ -281,11 +339,8 @@ const bool sAdded = [] {
 
 // fontmgr.c: the font's glyph sheet, once loaded (GX I4)
 extern "C" void portFontSheet(const void* texels, int width, int height, int format) {
-  if (sRegistration.id != 0) {
-    aurora::texture::unregister_replacement(sRegistration);
-    sRegistration = {};
-    aurora_set_paper_distance_field(nullptr);
-  }
+  unregister();
+  portReadableFontNewSheet(); // (its widths were the old font's: the new one has the game's own)
   sPixels.clear();
   sSheet = format == GX_TF_I4 && width % 8 == 0 && height % 8 == 0 ? texels : nullptr;
   sWidth = width;

@@ -3,6 +3,7 @@
 #include "port/text_fit.h"
 #include "port/tr.h"
 #include "manager/fontmgr.h"
+#include "driver/msgdrv.h" /* _ismbblead */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -103,9 +104,9 @@ static const char* keyOf(const char* text) {
 
 static const char* langCode(void) {
 #ifdef TTYD_BACKEND_AURORA
-    static const char* const kCodes[] = {"en", "de", "fr", "es", "it", "ja"};
+    static const char* const kCodes[] = {"en", "de", "fr", "es", "it", "ja", "pt-br", "ru", "pl", "nl", "zh-hans", "ko"};
     const int l = portTrLanguage();
-    return l >= 0 && l < 6 ? kCodes[l] : "pack";
+    return l >= 0 && l < (int)(sizeof(kCodes) / sizeof(kCodes[0])) ? kCodes[l] : "pack";
 #else
     return "en";
 #endif
@@ -160,8 +161,9 @@ void portTextFitLines(const char* where, const char* text, int lines, int most) 
 
 void portTextFitHelp(const char* tag, const char* text) {
     char one[256];
-    if (!portTextFitOn() || tag == NULL || text == NULL || strncmp(tag, "pc_", 3) != 0) {
-        return; /* (the port's own notes: their tags are "pc_...") */
+    if (!portTextFitOn() || tag == NULL || text == NULL ||
+        (strncmp(tag, "pc_", 3) != 0 && strncmp(tag, "pixl_", 5) != 0)) {
+        return; /* (the port's own notes: their tags are "pc_..."; the Pixls' moves "pixl_...") */
     }
     while (*text != '\0') {
         size_t n = 0;
@@ -171,8 +173,29 @@ void portTextFitHelp(const char* tag, const char* text) {
         if (n > 0 && n < sizeof(one)) {
             memcpy(one, text, n);
             one[n] = '\0';
-            /* the help box's text: from about 18 in to its arrows, of its 500 */
-            portTextFit("help-box", one, (float)FontGetMessageWidth(one), 460.0f, 0);
+            /* the help box's text: from about 18 in to its arrows, of its 500. A wider line is rewrapped there
+               (win_root.c portHelpLarge, port/large_text.h): only a word wider than the box can't fit */
+            if ((float)FontGetMessageWidth(one) > 460.0f) {
+                char* w = one;
+                while (*w != '\0') {
+                    char* e = w;
+                    char keep;
+                    int jp = 0; /* (Japanese breaks between any two letters) */
+                    while (*e != '\0' && *e != ' ') {
+                        jp |= _ismbblead((u8)*e) ? 1 : 0;
+                        e++;
+                    }
+                    keep = *e;
+                    *e = '\0';
+                    if (!jp) {
+                        portTextFit("help-box", w, (float)FontGetMessageWidth(w), 460.0f, 0);
+                    }
+                    *e = keep;
+                    w = *e != '\0' ? e + 1 : e;
+                }
+            } else {
+                portTextFit("help-box", one, (float)FontGetMessageWidth(one), 460.0f, 0);
+            }
         }
         text += n;
         if (*text == '\n') {

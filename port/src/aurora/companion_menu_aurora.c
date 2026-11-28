@@ -30,6 +30,7 @@
 #include "port/pause_forms.h"
 #include "port/pause_settings.h"
 #include "port/platform.h"
+#include "port/title_menu.h"
 #include "port/together.h"
 #include "port/warp_map.h"
 #include "port/widescreen.h"
@@ -63,6 +64,7 @@ void portCoopNotice(const char* english); /* second_player_pc.c: a notice over t
 #include "win/win_item.h"
 #include "win/win_log.h"
 #include "win/win_mario.h"
+#include "port/luigi.h" /* the menus' stand-ins: slots of its own (GitHub #87) */
 
 size_t portSnapSection(int which, char** start);    /* snapshot_bounds_pc.c */
 size_t portCompanionBlock(int which, char** start); /* snapshot_bounds_pc.c */
@@ -103,12 +105,30 @@ static volatile int sFailed;    /* readback unavailable: the presenter's own pan
 
 /* the presenter's input, queued */
 #define QUEUE 16
+#define TOUCH_EVENT (-1) /* a finger's (portCompanionMenuTouch): -1 - its phase */
 typedef struct Input {
-    int button; /* 0: a tap */
+    int button; /* 0: a tap; TOUCH_EVENT - phase: a finger down, moved, lifted */
     float x, y;
 } Input;
 static Input sQueue[QUEUE];
 static int sQueueHead, sQueueCount;
+
+void portCompanionMenuTouch(int phase, float nx, float ny) {
+    lock();
+    if (phase == PORT_COMPANION_TOUCH_MOVE && sQueueCount > 0 &&
+        sQueue[(sQueueHead + sQueueCount - 1) % QUEUE].button == TOUCH_EVENT - PORT_COMPANION_TOUCH_MOVE) {
+        Input* last = &sQueue[(sQueueHead + sQueueCount - 1) % QUEUE]; /* (moves in a row: the last one) */
+        last->x = nx;
+        last->y = ny;
+    } else if (sQueueCount < QUEUE - (phase == PORT_COMPANION_TOUCH_MOVE ? 2 : 0)) {
+        /* (a move never takes the last places: a lift always gets in) */
+        Input* in = &sQueue[(sQueueHead + sQueueCount++) % QUEUE];
+        in->button = TOUCH_EVENT - phase;
+        in->x = nx;
+        in->y = ny;
+    }
+    unlock();
+}
 
 void portCompanionMenuTap(float nx, float ny) {
     lock();
@@ -192,10 +212,25 @@ static int sTabSel;     /* the tab it opens at */
 static int sBusyFrames; /* frames since the game's own menu closed */
 static int sDump;       /* $TTYD_COMPANION_DUMP: its input in the log */
 static unsigned sSig;   /* signature() when it opened */
+static unsigned sSigSeen; /* signature() last frame, and the frames it has held */
+static int sSigSteady;
+#define SIG_SETTLE 30   /* frames a changed pouch or map holds before the menu opens again on it */
+#define POSES_SPARE 16  /* poses its pool may hold with the menu shut (none, its pages' exits run) */
 static int sOpenedOnce;
+/* its own menu and journal stand-in slots (luigi_pc.c's state is put back after each frame: GitHub #87) */
+static void* sLuigiSlots;
 
 /* the input this frame */
 static unsigned sKeys[8];
+
+/* the poses its own pool holds (its pages' models) */
+static int posesUsed(void) {
+    int i, n = 0;
+    for (i = 0; sAnim.poses != NULL && i < sAnim.totalPoses; i++) {
+        n += (sAnim.poses[i].flags & ANIM_POSE_FLAG_USED) != 0;
+    }
+    return n;
+}
 
 static int blockSetUp(Block* b, int which, int menu) {
     b->size = menu ? portCompanionBlock(which, &b->at) : portSnapSection(which, &b->at);
@@ -246,6 +281,13 @@ static int setUp(void) {
     }
     memcpy(sMenu[0].mine, sMenuPristine, sMenu[0].size);
     memset(sMenu[1].mine, 0, sMenu[1].size);
+    sLuigiSlots = malloc(portLuigiCompanionSlotsSize());
+    if (sLuigiSlots == NULL) {
+        printf("[companion] menu: no room for its stand-ins' slots (off)\n");
+        fflush(stdout);
+        return 0;
+    }
+    portLuigiCompanionSlots(sLuigiSlots, -1);
     sSetUp = 1;
     return 1;
 }
@@ -316,6 +358,7 @@ static void enter(void) {
         memcpy(sMenu[i].at, sMenu[i].mine, sMenu[i].size);
     }
     gPortCompanionMenu = 1;
+    portLuigiCompanionSlots(sLuigiSlots, 1); /* (the game's own are in the copy put back at leave) */
     portWinSetPtr(&sWork);
     portAnimSwapWork(&sAnim);
     portWinMgrSwapWork(&sWinMgr);
@@ -328,6 +371,7 @@ static void leave(void) {
     int i;
     portCompanionFrameEnd();
     gPortCompanionMenu = 0;
+    portLuigiCompanionSlots(sLuigiSlots, 0); /* (kept before the game's state is put back over them) */
     for (i = 0; i < 2; i++) {
         memcpy(sMenu[i].mine, sMenu[i].at, sMenu[i].size);
 #if defined(_WIN32)
@@ -367,7 +411,7 @@ static int targetParty(int useTarget) {
         }
     }
     for (i = 0; i < 7; i++) {
-#if VERSION >= VERSION_DEMO_EU
+#if VERSION >= VERSION_DEMO_EU || defined(TARGET_PC) /* PC: joined, not away, any version: out-of-order partners */
         if (party != winPartyDt[i].partyId && (pouchGetPtr()->partyData[winPartyDt[i].partyId].flags & POUCH_PARTY_FLAG_JOINED) &&
             !(pouchGetPtr()->partyData[winPartyDt[i].partyId].flags & POUCH_PARTY_FLAG_AWAY)) {
 #else
@@ -379,7 +423,7 @@ static int targetParty(int useTarget) {
     return useTarget - 1 < n ? list[useTarget - 1]->partyId : -1;
 }
 
-static void open(void) {
+static void open(int page) {
 #if VERSION >= VERSION_US
     static const char* const kLang[] = {"jp", "us", "ge", "fr", "sp", "it"};
 #else
@@ -394,7 +438,7 @@ static void open(void) {
     if (marioGetPtr()->flags & MARIO_FLAG_IS_8_BIT) {
         sWork.flags |= WIN_FLAG_8BIT_MARIO;
     }
-    sWork.menuSel = -1; /* at the tab row */
+    sWork.menuSel = page; /* -1: at the tab row; 1-4 in that page (a D-pad shortcut handed over) */
     sWork.tabSel = sTabSel;
     sOpen = 1;
 }
@@ -418,6 +462,9 @@ static void closed(int ret) {
         /* the Ragged Diary: the game reads it, as its own menu's -3 starts it (win_main.c) */
         portCompanionTap(PORT_COMPANION_TAP_ASK, PORT_COMPANION_ASK_DIARY, 0);
     }
+    /* a choice closes the Start menu: the controller back to the game, as from its own menu */
+    portCompanionFocusLeave();
+    portLuigiCompanionSlotsFree(); /* (its pages' stand-ins, should a page's exit have left one) */
     sOpen = 0;
 }
 
@@ -451,6 +498,143 @@ static void settle(void) {
     }
 }
 
+/* --- touch (the Lab "second_screen_controls": port/companion_menu.h's portCompanionMenuTouch) --- */
+
+#define TAB_ROW_Y 160.0f   /* the tabs' row: above it (185 +- 20, the menu's units) */
+#define DRAG_START 14.0f   /* a finger moved this far is a drag, not a tap */
+#define DRAG_STEP_Y 34.0f  /* a row's step (the item list's are 38 apart, the badges' 23) */
+#define DRAG_STEP_X 110.0f /* a page, a tab or a partner across */
+#define CARRY_FRAMES 20    /* a tap carried into the page it opened (its opening slides in meanwhile) */
+
+static struct {
+    int down, drag, vertical;
+    float sx, sy, lx, ly, acc;
+} sTouch;
+static int sCarry, sBackCarry;
+static float sCarryX, sCarryY;
+
+/* A finger's event, in the menu's units: 1 for a lift without a drag (a tap there). */
+static int touchEvent(int phase, float nx, float ny) {
+    const float x = (nx - 0.5f) * 608.0f, y = (0.5f - ny) * 480.0f;
+    if (phase == PORT_COMPANION_TOUCH_DOWN) {
+        memset(&sTouch, 0, sizeof(sTouch));
+        sTouch.down = 1;
+        sTouch.sx = sTouch.lx = x;
+        sTouch.sy = sTouch.ly = y;
+        sCarry = sBackCarry = 0; /* (a new finger: what the last tap carried is over) */
+        return 0;
+    }
+    if (!sTouch.down) {
+        return 0;
+    }
+    if (!sTouch.drag && ((x - sTouch.sx) * (x - sTouch.sx) + (y - sTouch.sy) * (y - sTouch.sy)) > DRAG_START * DRAG_START) {
+        sTouch.drag = 1;
+        sTouch.vertical = (y - sTouch.sy) * (y - sTouch.sy) >= (x - sTouch.sx) * (x - sTouch.sx);
+        sTouch.lx = sTouch.sx;
+        sTouch.ly = sTouch.sy;
+    }
+    if (sTouch.drag) {
+        sTouch.acc += sTouch.vertical ? y - sTouch.ly : x - sTouch.lx;
+        sTouch.lx = x;
+        sTouch.ly = y;
+    }
+    if (phase == PORT_COMPANION_TOUCH_UP) {
+        sTouch.down = 0;
+        if (sDump) { /* tests */
+            printf("[companion] touch: %s at %.0f, %.0f\n", sTouch.drag ? "a drag lifted" : "a tap", x, y);
+            fflush(stdout);
+        }
+        return !sTouch.drag;
+    }
+    return 0;
+}
+
+/* The drag's next step, a frame at a time (1 down the list, 2 up, 3 on, 4 back; 0 none): the list follows the
+ * finger, so a finger going up moves on down the list, and one going left turns to the next page. */
+static int dragStep(void) {
+    const float step = sTouch.vertical ? DRAG_STEP_Y : DRAG_STEP_X;
+    if (!sTouch.drag || (sTouch.acc < step && sTouch.acc > -step)) {
+        return 0;
+    }
+    if (sTouch.acc > 0.0f) {
+        sTouch.acc -= step;
+        return sTouch.vertical ? 1 : 4;
+    }
+    sTouch.acc += step;
+    return sTouch.vertical ? 2 : 3;
+}
+
+static void stepKeys(int step) {
+    unsigned button = 0, dir = 0;
+    /* across: the partners' wheel turns with the stick; elsewhere L and R (the tabs, a list's pages) */
+    const int wheel = sWork.active == 12 && sWork.party.mode == 0;
+    switch (step) {
+    case 1: button = PAD_BUTTON_DOWN, dir = DEMO_STICK_DOWN; break;
+    case 2: button = PAD_BUTTON_UP, dir = DEMO_STICK_UP; break;
+    case 3: wheel ? (void)(dir = DEMO_STICK_RIGHT) : (void)(button = PAD_TRIGGER_R); break;
+    default: wheel ? (void)(dir = DEMO_STICK_LEFT) : (void)(button = PAD_TRIGGER_L); break;
+    }
+    sKeys[0] |= button;
+    sKeys[1] |= button;
+    sKeys[2] |= button;
+    sKeys[3] |= dir;
+    sKeys[4] |= dir;
+    sKeys[5] |= dir;
+    if (sDump) { /* tests */
+        printf("[companion] touch: a drag step (%d)\n", step);
+        fflush(stdout);
+    }
+}
+
+/* A tap's way in (touch mode): on the tab row, a tap on the page below enters it (A) and is carried in (a
+ * move at its place, a few frames: the row under it selected, never confirmed); from a page, a tap on the
+ * tabs backs out to them (B until the tab row) and then selects the tab under it. Any other press ends it. */
+static void carry(int* kind, float* gx, float* gy) {
+    if (*kind == 1) {
+        sCarry = sBackCarry = 0;
+        portCompanionMenuSetCarrying(0);
+        if (sWork.active == 10 && *gy < TAB_ROW_Y) {
+            sKeys[1] |= PAD_BUTTON_A;
+            sCarry = CARRY_FRAMES;
+        } else if (sWork.active > 10 && sWork.active < 20 && *gy >= TAB_ROW_Y) {
+            sKeys[1] |= PAD_BUTTON_B; /* (the sort menu, if it's up, closes first) */
+            sBackCarry = 20;
+            *kind = 0;
+        } else if (sWork.sortActive &&
+                   (*gx < sWork.sortPosX || *gx > sWork.sortPosX + 152.0f || *gy > sWork.sortPosY ||
+                    *gy < sWork.sortPosY - 48.0f - 40.0f * sWork.sortNum)) {
+            sKeys[1] |= PAD_BUTTON_B; /* a tap beside the sort menu closes it */
+            *kind = 0;
+        }
+        sCarryX = *gx;
+        sCarryY = *gy;
+        return;
+    }
+    if (sKeys[1] | sKeys[2] | sKeys[4] | sKeys[5]) {
+        sCarry = sBackCarry = 0; /* (another press: the tap's way in is over) */
+    }
+    portCompanionMenuSetCarrying(0);
+    if (sBackCarry > 0) {
+        sBackCarry--;
+        if (sWork.active != 10) {
+            sKeys[1] |= PAD_BUTTON_B;
+            return;
+        }
+        sBackCarry = 0;
+        *kind = 2; /* (on the tab row: the tab under it chosen, a step at a time) */
+        *gx = sCarryX;
+        *gy = sCarryY;
+        return;
+    }
+    if (sCarry > 0) {
+        sCarry--;
+        *kind = 2;
+        *gx = sCarryX;
+        *gy = sCarryY;
+        portCompanionMenuSetCarrying(1);
+    }
+}
+
 /* This frame's input for the menu: one of the presenter's at a time, as a
  * press (and its repeat), the way winMain fills them from the pad. */
 static void input(void) {
@@ -461,9 +645,21 @@ static void input(void) {
                                     0, 0, 0, 0, 0};
     Input in;
     float gx = 0.0f, gy = 0.0f;
-    int kind = 0;
+    int kind = 0, step = 0, i;
+    const int touchMode = portCompanionTouchMode();
+    unsigned pad[8];
     memset(sKeys, 0, sizeof(sKeys));
-    if (nextInput(&in)) {
+    while (nextInput(&in)) {
+        if (in.button <= TOUCH_EVENT) {
+            /* a finger: a lift without a drag is a tap, a drag steps (dragStep, a step a frame) */
+            if (touchEvent(TOUCH_EVENT - in.button, in.x, in.y)) {
+                kind = 1;
+                gx = (in.x - 0.5f) * 608.0f;
+                gy = (0.5f - in.y) * 480.0f;
+                break;
+            }
+            continue;
+        }
         if (in.button == 0) {
             kind = 1;
             gx = (in.x - 0.5f) * 608.0f;
@@ -472,11 +668,38 @@ static void input(void) {
             sKeys[0] = sKeys[1] = sKeys[2] = kPad[in.button];
             sKeys[3] = sKeys[4] = sKeys[5] = kDir[in.button];
         }
+        break; /* (one press or tap a frame) */
     }
-    /* B on the tab row would close it: the second screen's menu stays open */
+    step = dragStep();
+    if (step != 0) {
+        stepKeys(step);
+    }
+    /* the controller, when it is handed over (port/companion.h): its buttons too */
+    if (portCompanionFocusKeys(pad)) {
+        for (i = 0; i < 6; i++) {
+            sKeys[i] |= pad[i];
+        }
+        sKeys[6] = pad[6];
+        sKeys[7] = pad[7];
+        if (sWork.active == 10 && (pad[1] & PAD_BUTTON_B)) {
+            portCompanionFocusLeave(); /* B on the tab row: the controller back to the game */
+        }
+    }
+    /* the presenter's B on the tab row too, when it has the controller */
+    if (portCompanionFocused() && sWork.active == 10 && (sKeys[1] & PAD_BUTTON_B)) {
+        portCompanionFocusLeave();
+    }
+    /* (with the presenter's buttons too: a click or tap on the page below the tabs enters it and lands on its row,
+       as on the game's own Start menu, win_root.c's winRootMouse; the tabs from a page stay touch mode's) */
+    if (touchMode || sCarry > 0 || (kind == 1 && sWork.active == 10 && gy < TAB_ROW_Y)) {
+        carry(&kind, &gx, &gy);
+    }
+    /* B on the tab row would close it: the second screen's menu stays open; Start never closes it */
     if (sWork.active == 10) {
         sKeys[1] &= ~(PAD_BUTTON_B | PAD_BUTTON_START);
     }
+    sKeys[1] &= ~PAD_BUTTON_START;
+    sKeys[2] &= ~PAD_BUTTON_START;
     sWork.buttonTrg = (s32)sKeys[1];
     sWork.buttonRep = (s32)sKeys[2];
     sWork.dirTrg = (s32)sKeys[4];
@@ -682,10 +905,15 @@ static int allowed(void) {
     if (gp == NULL || pouchGetPtr() == NULL || (mario = marioGetPtr()) == NULL || seqCheckSeq()) {
         return 0;
     }
-    if (seqGetSeq() != SEQ_GAME || mario->characterId != 0) {
+    if (seqGetSeq() != SEQ_GAME || mario->characterId != 0 || portTitleModesHidden()) {
+        /* (the title's Modes' hold room, hidden: its menu would be a file nobody sees; it keeps its last
+           picture until the mode's own room, port/include/port/title_menu.h) */
         return 0;
     }
     game = winGetPtr();
+    if (game != NULL && game->menuState == PORT_WIN_SECOND_SCREEN && portCompanionFocused()) {
+        return 1; /* the controller handed to it (port/companion.h): the field held for it */
+    }
     if (game == NULL || game->menuState != 0) {
         sBusyFrames = 0;
         return 0;
@@ -693,11 +921,18 @@ static int allowed(void) {
     return ++sBusyFrames > 2;
 }
 
+static unsigned sFrames, sRanAt; /* its frames counted; the last one it ran */
+
+int portCompanionMenuLive(void) {
+    return sRanAt != 0 && sFrames - sRanAt <= 2 && sOpen;
+}
+
 void portCompanionMenuFrame(void) {
     static int sTabEnv = -2;
     int ret;
     static int sReserve = -1;
     int want;
+    sFrames++;
     collect();
     want = wanted();
     if (want != sReserve) { /* (the audio reserve the menu's holds play from: there before the first) */
@@ -723,19 +958,50 @@ void portCompanionMenuFrame(void) {
     }
     {
         /* the game's pouch or map changed: the menu's lists are made when it
-         * opens, so it opens again (at the tab row, where nothing is lost) */
+         * opens, so it opens again (at the tab row, where nothing is lost), once the change has settled (an item
+         * got, a battle's coins, a map's first frames: the pouch moves for a while; until then the menu, and its
+         * picture, stay as they were) */
         const unsigned sig = signature();
-        if (sOpen && sig != sSig && sWork.active == 10 && sWork.menu[0].state == 100) {
-            winMarioExit(&sWork);
-            winPartyExit(&sWork);
-            winItemExit(&sWork);
-            winBadgeExit(&sWork);
-            winLogExit(&sWork);
+        /* a D-pad shortcut handed the controller over: the menu opened again in its page (from the tab row,
+           where nothing is lost; in a page it stays where it is) */
+        const int page = portCompanionFocusPage();
+        const int reopen = page >= 1 && page <= 4;
+        if (sig != sSigSeen) {
+            sSigSeen = sig;
+            sSigSteady = 0;
+        } else if (sSigSteady < SIG_SETTLE) {
+            sSigSteady++;
+        }
+        if (sOpen && ((sig != sSig && sSigSteady >= SIG_SETTLE) || reopen) && sWork.active == 10 &&
+            sWork.menu[0].state == 100) {
+            /* every page's exit, as the menu's own close runs them (win_root.c): the Wardrobe's and Online's
+               too (the Wardrobe's 7 partner models were missed here, leaked each time until the menu's pose
+               pool ran out and winPartyInit read through NULL: GitHub #83) */
+            portWinRootExit(&sWork);
+            portLuigiCompanionSlotsFree(); /* (the pick's stand-ins too: GitHub #87) */
             sTabSel = sWork.tabSel;
             sOpen = 0;
+            if (sDump) { /* tests: the pool stays as it was each time */
+                printf("[companion] menu reopened: poses in use %d of %d\n", posesUsed(), (int)sAnim.totalPoses);
+                fflush(stdout);
+            }
+        }
+        if (!sOpen && posesUsed() > POSES_SPARE) {
+            /* (never expected now: a page that kept its models; the menu stays shut, its last picture shown,
+               rather than open short of models) */
+            static int sSaid;
+            if (!sSaid) {
+                sSaid = 1;
+                printf("[companion] menu: its pose pool holds %d after a close (a page kept its models): not opened\n",
+                       posesUsed());
+                fflush(stdout);
+            }
+            leave();
+            portCompanionAuditEnd();
+            return;
         }
         if (!sOpen) {
-            open();
+            open(reopen ? page : -1);
             sSig = sig;
             if (sOpen && sOpenedOnce) {
                 settle();
@@ -751,10 +1017,19 @@ void portCompanionMenuFrame(void) {
                    sWork.tabSel, sWork.party.cursor, sWork.party.count, sWork.party.mode);
             fflush(stdout);
         }
+        if (portCompanionMenuTakeDrilled() && ret >= 0) {
+            /* a page went a level in for the tap (into a list): carried on into it */
+            float gx, gy;
+            portCompanionMenuPoint(&gx, &gy);
+            sCarry = CARRY_FRAMES;
+            sCarryX = gx;
+            sCarryY = gy;
+        }
         if (ret < 0) {
             sTabSel = sWork.tabSel;
             closed(ret);
         }
+        sRanAt = sFrames;
         draw();
     }
     leave();
@@ -780,9 +1055,6 @@ int portCompanionPortTap(int kind, unsigned value) {
     switch (kind) {
     case PORT_COMPANION_TAP_FORM:
         portPauseFormTapped(value);
-        return 1;
-    case PORT_COMPANION_TAP_WARP:
-        refused(portWarpMapTapped((int)(value >> 16), (int)(value & 0xFFFF) - 1));
         return 1;
     case PORT_COMPANION_TAP_PICK: {
         const char* why = NULL;

@@ -19,6 +19,8 @@
 #include "port/savestate.h"
 #include "port/rewind.h"
 #include "port/mod_host.h"
+#include "port/mode_hud.h"
+#include "port/ui_kit.h"
 #include "port/menu_tap.h"
 #include "port/practice.h"
 #include "port/display.h"
@@ -36,6 +38,8 @@
 #include "port/playmodes.h"
 #include "port/settings.h"
 #include "port/statesync.h"
+#include "port/quit.h"
+#include "port/gpu_start.h"
 #include "port/gpu_start.h"
 #include <stdio.h>
 #ifdef PORT_TOUCH_OVERLAY
@@ -62,11 +66,96 @@ static VIRetraceCallback sPostCallback;
 static OSTime sNextRetrace; /* when the next game frame is due on screen */
 static OSTime sSlept;       /* game time spent waiting here since the last frame shown (catch-up's measure) */
 
+/* The game clock moved back under the frames' schedule: a shared battle online starts on the host's clock
+ * (portLockstepBegin), a save state or a rewind puts its own clock back. The next frame was then due that far
+ * ahead, and as both move a field a frame, every frame waited all of it: a shared battle where this game's
+ * clock ran ahead of the host's (faster battles, a skipped scene's speed, another computer's clock) stood
+ * 12 s on each frame after the curtain (#112), and a gate's 0.2 s moved back stood 0.2 s on each. paceFrame
+ * schedules the frames from the clock as it is now when the next one is due further ahead than a frame can be
+ * (clockBackLimit); and no wait here is ever longer than this (in-between frames' too): none is taken. */
+#define CLOCK_BACK_TICKS (OS_TIMER_CLOCK / 4) /* (the most a frame waits: slow speed's 50 % is 2 fields) */
+static int sClockBack;
+
+static void clockBackNote(OSTime ahead) {
+    if (!sClockBack) {
+        printf("[vi] the game clock moved back %lld ms under the frames' schedule: paced from now\n",
+               (long long)OSTicksToMilliseconds(ahead));
+        fflush(stdout);
+    }
+    sClockBack = 1;
+}
+
+/* the furthest the next frame can be due ahead of the clock: a field, and at slow speed's p % a field's 100/p (the
+   clock runs slower than the sleep waiting for it); and half a field more */
+static OSTime clockBackLimit(void) {
+    const int pct = portSpeedPercent();
+    return FIELD_TICKS * 100 / (pct > 0 && pct < 100 ? pct : 100) + FIELD_TICKS / 2;
+}
+
+/* Tests ($TTYD_PACE_TEST=1, #112): the frames' schedule kept under $TTYD_FAST, each wait measured, not slept; a
+ * frame that would wait over 2 fields is logged ("[vi] pace test: a frame would wait"), and the longest every 600
+ * frames. $TTYD_PACE_TEST_AHEAD_MS=N: at game frame $TTYD_PACE_TEST_AT (default 600) this game's clock is put N ms
+ * ahead, as a game whose clock ran ahead of the host's: a shared battle's start (the host's clock) then moves it
+ * back under the schedule. */
+static int paceTest(void) {
+    static int sOn = -1;
+    if (sOn < 0) {
+        const char* v = getenv("TTYD_PACE_TEST");
+        sOn = v != NULL && v[0] != '0';
+    }
+    return sOn;
+}
+
+static OSTime sPaceLongest;
+
+static void paceTestWait(OSTime wait) {
+    if (wait > sPaceLongest) {
+        sPaceLongest = wait;
+    }
+    if (wait > 2 * FIELD_TICKS) {
+        printf("[vi] pace test: a frame would wait %.2f ms (frame %u)\n",
+               (double)OSTicksToMicroseconds(wait) / 1000.0, (unsigned)sRetraceCount);
+        fflush(stdout);
+    }
+}
+
+static void paceTestFrame(void) {
+    static int sAt = -1;
+    static long long sAheadMs;
+    if (!paceTest()) {
+        return;
+    }
+    if (sAt < 0) {
+        const char* at = getenv("TTYD_PACE_TEST_AT");
+        const char* ahead = getenv("TTYD_PACE_TEST_AHEAD_MS");
+        sAt = at != NULL ? atoi(at) : 600;
+        sAheadMs = ahead != NULL ? atoll(ahead) : 0;
+    }
+    if (sAheadMs != 0 && sRetraceCount == (u32)sAt) {
+        portLockstepBegin(portLockstepClock() + (s64)OSMillisecondsToTicks((OSTime)sAheadMs));
+        printf("[vi] pace test: this game's clock put %lld ms ahead (frame %u)\n", sAheadMs, (unsigned)sRetraceCount);
+        fflush(stdout);
+    }
+    if (sRetraceCount % 600 == 599) {
+        printf("[vi] pace test: longest wait %.2f ms (frame %u)\n",
+               (double)OSTicksToMicroseconds(sPaceLongest) / 1000.0, (unsigned)sRetraceCount);
+        fflush(stdout);
+        sPaceLongest = 0;
+    }
+}
+
 static void waitUntil(OSTime when) {
     static int sFast = -1;
     OSTime now = OSGetTime();
     if (sFast < 0) {
         sFast = getenv("TTYD_FAST") != NULL;
+    }
+    if (now < when && when - now > CLOCK_BACK_TICKS) {
+        clockBackNote(when - now);
+        return;
+    }
+    if (sFast && now < when && paceTest()) {
+        paceTestWait(when - now); /* (measured, not slept) */
     }
 #ifdef __EMSCRIPTEN__
     /* the browser: no sleeping here; the frame's start waits for the screen (web_pc.c) */
@@ -129,7 +218,6 @@ static void catchUpMeasure(void) {
     if (sLastShown != 0 && now > sLastShown) {
         OSTime work = now - sLastShown - sSlept;
         OSTime wanted;
-        int frames = portInterpFrames();
         if (work < 0) {
             work = 0;
         }
@@ -142,10 +230,8 @@ static void catchUpMeasure(void) {
         }
         /* (from 0: a sustained load is seen within half a second, a few slow first frames aren't) */
         sWorkPerShown += (work - sWorkPerShown) / 16;
-        if (portBatterySaving()) {
-            frames = 1; /* (no in-between frames then) */
-        }
-        wanted = sWorkPerShown * frames;
+        /* the frames shown a field, on average (144 Hz: 2.4; none in between with battery saver) */
+        wanted = portBatterySaving() ? sWorkPerShown : sWorkPerShown * portInterpRate() / portFieldRate();
         if (wanted > field * 21 / 20) {
             sOverloaded = 1;
         } else if (wanted < field) {
@@ -215,14 +301,20 @@ int portPacingFastBehind(int sinceDrawn) {
     return OSGetTime() >= sNextRetrace;
 }
 
-/* in-between frame k of frames: left out when it comes a slot or more late */
-static int catchUpDropInBetween(int k, int frames) {
-    const OSTime slot = sNextRetrace - FIELD_TICKS + FIELD_TICKS * k / frames;
-    if (!sOverloaded || !catchUpAllowed() || OSGetTime() - slot < FIELD_TICKS / frames) {
+/* an in-between frame t (0..1) of the way through the field, the frames shown a field apart: left out when it
+ * comes a frame or more late */
+static int catchUpDropAt(f32 t, OSTime apart) {
+    const OSTime slot = sNextRetrace - FIELD_TICKS + (OSTime)((f64)FIELD_TICKS * t);
+    if (!sOverloaded || !catchUpAllowed() || OSGetTime() - slot < apart) {
         return 0;
     }
     sDropped++;
     return 1;
+}
+
+/* in-between frame k of frames (the replay path's) */
+static int catchUpDropInBetween(int k, int frames) {
+    return catchUpDropAt((f32)k / (f32)frames, FIELD_TICKS / frames);
 }
 
 /* "[pacing] caught up N frames", at most every 5 seconds (and a line a second of the game's own rate,
@@ -279,6 +371,25 @@ static void pacingLog(int drawn, int inBetween) {
     }
 }
 
+/* $TTYD_PRESENT_TRACE=N (tests): the first N frames shown after frame 300, each with its place in its game frame
+ * (t; 1: the game's own) and the time it is due on the game clock, so the pace of a frame rate (90 Hz: every
+ * 11.1 ms) can be read off a run whose clock isn't the wall's ($TTYD_FAST) */
+static void presentTrace(f32 t) {
+    static int sLeft = -1;
+    if (sLeft < 0) {
+        const char* v = getenv("TTYD_PRESENT_TRACE");
+        sLeft = v != NULL ? atoi(v) : 0;
+    }
+    if (sLeft <= 0 || sRetraceCount < 300) {
+        return;
+    }
+    sLeft--;
+    printf("[present] retrace %u t %.4f due %.3f ms\n", (unsigned)sRetraceCount, (double)t,
+           (double)OSTicksToMicroseconds(sNextRetrace - FIELD_TICKS + (t >= 1.f ? 0 : (OSTime)((f64)FIELD_TICKS * t))) /
+               1000.0);
+    fflush(stdout);
+}
+
 /* $TTYD_TEST_RENDER_DELAY_MS (tests): a slow GPU, that long more for every frame shown */
 static void testRenderDelay(void) {
     static int sMs = -1;
@@ -299,25 +410,48 @@ static void testRenderDelay(void) {
  * virtual, a field per frame, so waiting on it never waits; the frames keep
  * to the real clock instead (portRealTime), a replay's playback faster with
  * fast-forward (portReplaySpeed). */
+static OSTime sRealNext; /* the next frame's due time on the real clock while paced on it (0: not) */
+
 static void paceReal(void) {
     static int sFast = -1;
-    static OSTime sNext;
     OSTime now, field;
     if (sFast < 0) {
         sFast = getenv("TTYD_FAST") != NULL;
     }
     if (sFast || !portLockstep()) {
+        sRealNext = 0;
         return;
     }
     field = FIELD_TICKS / portReplaySpeed();
     now = portRealTime();
-    if (sNext == 0 || now - sNext > field * 4) {
-        sNext = now; /* the start, or after a stall */
+    if (sRealNext == 0 || now - sRealNext > field * 4 || sRealNext - now > field * 4) {
+        sRealNext = now; /* the start, after a stall, or the real clock set back (no frame waits for it) */
     }
-    if (now < sNext) {
-        SDL_DelayPrecise((Uint64)OSTicksToMicroseconds(sNext - now) * 1000);
+    if (now < sRealNext) {
+        SDL_DelayPrecise((Uint64)OSTicksToMicroseconds(sRealNext - now) * 1000);
     }
-    sNext += field;
+    sRealNext += field;
+}
+
+/* An in-between frame k of frames waits for its slot in the field. Paced on the real clock (paceReal: a shared
+ * battle online, a replay), on that clock: the virtual game clock moves a field a frame, so a wait on it never
+ * waited, every in-between frame went out at once after the game's own and the mailbox present kept only the
+ * last. A 120/144 Hz screen showed 60 in every online battle, then 144 again back in the field. */
+static void waitInBetweenAt(f32 t) {
+    if (sRealNext != 0) {
+        const OSTime field = FIELD_TICKS / portReplaySpeed();
+        const OSTime slot = sRealNext - field + (OSTime)((f64)field * t);
+        const OSTime now = portRealTime();
+        if (now < slot && slot - now <= field) {
+            SDL_DelayPrecise((Uint64)OSTicksToMicroseconds(slot - now) * 1000);
+        }
+        return;
+    }
+    waitUntil(sNextRetrace - FIELD_TICKS + (OSTime)((f64)FIELD_TICKS * t));
+}
+
+static void waitInBetween(int k, int frames) {
+    waitInBetweenAt((f32)k / (f32)frames);
 }
 
 /* Slow speed with $TTYD_FAST's virtual clock (tests; speed_aurora.c): the
@@ -344,10 +478,18 @@ static void paceSlowFast(void) {
 /* Waits for this field's start; the next one is FIELD_TICKS later (in game
  * time: slow speed's slower clock makes it later). */
 static void paceFrame(void) {
+    paceTestFrame();
     paceReal();
     paceSlowFast();
     if (sNextRetrace == 0) {
         sNextRetrace = OSGetTime();
+    } else {
+        /* (read without moving it: a read moves the virtual clock, and this is one game's of a shared battle) */
+        const OSTime ahead = sNextRetrace - (OSTime)portGameClockPeek();
+        if (ahead > clockBackLimit()) {
+            clockBackNote(ahead);
+            sNextRetrace = (OSTime)portGameClockPeek(); /* (and waitUntil, below, waits for nothing) */
+        }
     }
     waitUntil(sNextRetrace);
     /* After a stall, resynchronize instead of running frames back to back. While the clock runs fast, a
@@ -355,7 +497,12 @@ static void paceFrame(void) {
      * frames after it catch up (portPacingFastBehind) */
     if (OSGetTime() - sNextRetrace > FIELD_TICKS * 4 * (OSTime)(portClockSpeed() > 1 ? portClockSpeed() : 1)) {
         sNextRetrace = OSGetTime();
+    } else if (sClockBack) {
+        /* the clock moved back (waitUntil, above): from now, read without moving it (a read moves the virtual
+           clock, and this happens on one game of a shared battle only: its clock would leave the others') */
+        sNextRetrace = (OSTime)portGameClockPeek();
     }
+    sClockBack = 0;
     sNextRetrace += FIELD_TICKS;
 }
 
@@ -364,15 +511,21 @@ static void endFrame(void) {
     portDisplayFrame(); /* the display options, and the frame's timing */
     portPaperFrame();   /* paper looks: edges, and the frame's paper shadows */
     portLayoutFrame(); /* the picture's place (portrait: at the top) */
+    portModeHudPass(); /* the modes' boxes: this pass posts them anew (port/mode_hud.h) */
+    portUiPassBegin(); /* the kit's posts from here on are kept until the next pass (port/ui_kit.h) */
     portModsDraw();    /* code mods' drawing, over the picture */
 #ifdef PORT_TOUCH_OVERLAY
     portTouchDraw(); /* on-screen controls, over the game's frame */
 #endif
     portSettingsDraw(); /* the settings page, when open */
-    portPerfOverlayDraw(); /* the frame-time graph, when on */
+    portUiPassEnd(); /* (the frame-time graph is the kit's: port/settings/features/perf_overlay.cpp) */
     portPadKeyboardDraw(); /* a controller's on-screen keyboard over a text field being typed in (pad_keyboard.cpp) */
     portCompanionDraw();   /* the second screen's window, when on (its own renderer) */
     testRenderDelay();
+    {
+        extern void portWorkerPipelinesPump(void); /* custom draws' new pipelines, built here (port/worker_pipelines.h) */
+        portWorkerPipelinesPump();
+    }
     aurora_end_frame();
     portGpuStartFrame(); /* the first frame drawn: the graphics API started (port/include/port/gpu_start.h) */
     catchUpMeasure();
@@ -384,6 +537,7 @@ static void endFrame(void) {
 #include <stdio.h>
 #include <string.h>
 void portOnlineInviteEvent(const void* sdlEvent); /* invite.cpp */
+int portOneSwitchEvent(const void* sdlEvent);    /* port/settings/features/one_switch.cpp */
 
 /* Aurora reports a change of its paused state (window minimized or hidden,
  * app in the background, or unfocused with $TTYD_PAUSE_UNFOCUSED): the game
@@ -393,26 +547,37 @@ void portOnlineInviteEvent(const void* sdlEvent); /* invite.cpp */
 static void handleEvents(const AuroraEvent* event) {
     for (; event != NULL && event->type != AURORA_NONE; event++) {
         if (event->type == AURORA_EXIT) {
-            portCrashQuitStarted(); /* ending on purpose: a fault from here on is no crash (#27) */
-            portResumeFlush(); /* quick resume: where the player was */
-            portCompanionShutdown();
-            aurora_shutdown();
-            exit(0);
+            /* the window's close (its X, Alt+F4), the system's quit, the launcher's and the Start menu's Quit: a
+               clean exit, its records written before the teardown, which can fault or hang (port/quit.h) */
+            portQuitNow("the window closed");
         }
         if (event->type == AURORA_SDL_EVENT && event->sdl.type == SDL_EVENT_TERMINATING) {
             portCrashQuitStarted(); /* the system ending the app (a phone's): no crash report from here */
+            portGpuStartQuit();     /* (asked to end while the graphics API starts: not the driver's doing) */
         }
         if (event->type == AURORA_SDL_EVENT && portCompanionEvent(&event->sdl)) {
             continue; /* the second screen's window's (its clicks are not the game's) */
         }
         if (event->type == AURORA_SDL_EVENT) {
+            /* one-switch play's switch (port/include/port/one_switch.h): 2 a Dear ImGui page's, nothing else
+               has it; 1 a click or touch in the game, not the game's mouse or touch controls */
+            const int oneSwitch = portOneSwitchEvent(&event->sdl);
+            if (oneSwitch == 2) {
+                continue;
+            }
             portOnlineInviteEvent(&event->sdl); /* an invite link given to the running game */
+            if (event->sdl.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED ||
+                event->sdl.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED) {
+                portInterpDisplayChanged(); /* Frame rate "The display's rate": its rate now (#117) */
+            }
             portSettingsEvent(&event->sdl);
             portHandheldEvent(&event->sdl); /* a handheld's Select + Start and power key (handheld_aurora.c) */
-            portMenuMouseEvent(&event->sdl); /* the mouse in the game's lists */
+            if (oneSwitch == 0) {
+                portMenuMouseEvent(&event->sdl); /* the mouse in the game's lists */
 #ifdef PORT_TOUCH_OVERLAY
-            portTouchEvent(&event->sdl);
+                portTouchEvent(&event->sdl);
 #endif
+            }
         }
         if (event->type == AURORA_PAUSED && !sWindowPaused) {
             sWindowPaused = TRUE;
@@ -462,6 +627,13 @@ void portAuroraBeginFrame(void) {
 #endif
         testF1();
         handleEvents(aurora_update());
+        portQuitFrame(); /* the Start menu's Quit once the card is idle; $TTYD_QUIT_AT (port/quit.h) */
+        portSettingsAutoSaveTick(); /* settings.txt kept as the settings are, once a second (settings_aurora.c) */
+        {
+            void portUiFontsFrame(void); /* launcher_style.cpp: the pages' fonts made again, between frames */
+            portUiFontsFrame();
+        }
+        portGpuStartFrameBegin(); /* the first frame: its graphics API "starting" again until drawn (gpu_start.h) */
         if (!sWindowPaused && aurora_begin_frame()) {
             static int sBegun;
             if (sBegun < 2 && ++sBegun == 2) {
@@ -537,7 +709,7 @@ static int replayPresent(int k, int frames) {
     portStereoCompose(); /* (before the capture) */
     portShotInbetween(sRetraceCount - 1, k);
     portDisplayWorkDone();
-    waitUntil(sNextRetrace - FIELD_TICKS + FIELD_TICKS * k / frames);
+    waitInBetween(k, frames);
     endFrame();
     latencyNote(1);
     return 1;
@@ -548,7 +720,7 @@ static int replayPresent(int k, int frames) {
  * and everything else done once a frame, but Aurora's frame stays open for
  * the next game frame to draw into, and the screen keeps the last one. */
 static void retrace(int drawn) {
-    int frames, k, shown, replayed = 0;
+    int frames, k, shown, replayed = 0, gridUndrawn;
     const int replay = portInterpReplayOn();
     /* $TTYD_FAST and lockstep (replays, shared online battles): the disc reads queued this frame complete
      * before the next one (Aurora runs them on a worker thread, in wall time),
@@ -557,6 +729,8 @@ static void retrace(int drawn) {
     if (portLockstep()) {
         aurora_dvd_wait_idle();
     }
+    /* (this game frame's frames shown: 2 or 3 in turn at 144 Hz; an undrawn one's too: the display's pace runs on) */
+    portInterpFieldBegin(drawn);
     portInterpRecordStop(drawn); /* (replay: the game's frame recorded; and the draw-once check) */
     if (drawn) {
         portDisplayWorkDone();
@@ -579,6 +753,7 @@ static void retrace(int drawn) {
     if (drawn) {
         endFrame();
         latencyNote(2);
+        presentTrace(1.f);
     }
     if (sPreCallback != NULL) {
         sPreCallback(sRetraceCount);
@@ -605,36 +780,49 @@ static void retrace(int drawn) {
     latencyNote(0); /* (the game's next frame computed: its input read) */
     /* The game's next frame is now computed (and its render clocks advanced):
      * the frames between the one just shown and that one. */
-    frames = drawn && !replay ? portInterpFrames() : 1;
-    if (portSpeedActive() && frames > 1) {
+    /* (an undrawn one's too when it was left undrawn for them: a frame rate not a multiple of the game's, #117) */
+    gridUndrawn = !drawn && portBatteryGridUndrawn();
+    frames = (drawn || gridUndrawn) && !replay ? portInterpBetween() : 0;
+    if (portSpeedActive() && frames > 0) {
         /* no in-between frames while fast-forwarding; the snapshot stays
-         * current for when it ends */
-        portInterpFrameDone();
-        frames = 1;
+         * current for when it ends (below) */
+        frames = 0;
     }
     portSpeedFrame();
-    if (frames > 1) {
+    if (frames > 0) {
         s64 fastClock = portFastClockGet();
+        int open = gridUndrawn; /* (an undrawn frame's: Aurora's frame still open, nothing in it) */
+        const OSTime apart = FIELD_TICKS * portFieldRate() / portInterpRate();
         /* nothing to blend (a map or battle change): the shown frame stays */
-        for (k = 1; k < frames && portInterpReady(); k++) {
-            if (catchUpDropInBetween(k, frames)) {
+        for (k = 1; k <= frames && portInterpReady(); k++) {
+            /* each at its place in the field, at the display's even pace (2/3 and then 1/3 at 90 Hz) */
+            const f32 t = portInterpBetweenT(k);
+            if (!gridUndrawn && catchUpDropAt(t, apart)) {
                 continue; /* behind: this one too late to show (keep game speed) */
             }
             shown++;
-            portAuroraBeginFrame();
-            portInterpDraw((f32)k / (f32)frames);
+            if (!open) {
+                portAuroraBeginFrame();
+            }
+            open = 0;
+            portInterpDraw(t);
             portStereoCompose(); /* (before the capture) */
             portShotInbetween(sRetraceCount - 1, k);
             portDisplayWorkDone();
-            waitUntil(sNextRetrace - FIELD_TICKS + FIELD_TICKS * k / frames);
+            waitInBetweenAt(t);
             endFrame();
             latencyNote(1);
+            presentTrace(t);
+        }
+        if (gridUndrawn && !open) {
+            portAuroraBeginFrame(); /* (open again for the next game frame, as an undrawn frame leaves it) */
         }
         portInterpFrameDone();
         portFastClockSet(fastClock);
-    } else if (!drawn && !replay && portInterpFrames() > 1) {
-        /* an undrawn frame (caught up, a scene skipped): the snapshot moves on with the game, so the
-         * next drawn frame's in-between frames blend from the state it shows, never from an older one */
+    } else if (!replay && portInterpActive()) {
+        /* no in-between frames this game frame (fast-forward, one of 75 Hz's, an undrawn one: caught up, a
+         * scene skipped): the snapshot moves on with the game all the same, so the next drawn frame's in-between
+         * frames blend from the state it shows, never from an older one */
         portInterpFrameDone();
     }
     (void)replayed;
@@ -659,6 +847,8 @@ static void retrace(int drawn) {
                 portInterpDrawOnceHold(); /* (a held frame drawn again by its game code: no new game frame) */
                 portInterpRedraw();
             }
+            portUiHeldPass(); /* what shows while held (frame advance's hint), in the game's look (port/ui_kit.h) */
+            portInterpDrawOnceHold(); /* (its pass is no game frame's draw either) */
             portStereoCompose(); /* (before the capture) */
             portShotHeld(); /* a picture taken now (F12, photo mode) is of this one */
             endFrame();
@@ -679,6 +869,8 @@ static void retrace(int drawn) {
                 portInterpDrawOnceHold(); /* (a held frame drawn again by its game code: no new game frame) */
                 portInterpRedraw();
             }
+            portUiHeldPass();
+            portInterpDrawOnceHold();
             portStereoCompose();
             portShotHeld();
             endFrame();

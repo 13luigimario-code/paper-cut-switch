@@ -16,30 +16,38 @@
  *   (win_root.c, scope PORT_TITLE_NO_FILE): the same book pages, the rows
  *   that work on a file greyed (pause_settings_aurora.c). Closing it brings
  *   the logo and the buttons back.
- * - Modes (hidden for now, PORT_TITLE_MODES_BUTTON: the row is Play,
- *   Multiplayer and Settings; the Multiplayer page's party picks still take
- *   the temporary file below): the curtain closes as for the files, and a temporary file starts
- *   in memory, as the $TTYD_MAP warps' (trace_pc.c): a new file's state, the
- *   story at its end, Goombella along and the whole Tattle Log lent (the
- *   Tattle-card duels' decks), save blocks off. It goes to Rogueport's
- *   Westside, where the card players sit, and the Start menu opens there on
- *   the Modes hub with only the modes that need no file of the player's
- *   (scope PORT_TITLE_TEMP_FILE). Each mode starts and runs as from the Start
- *   menu (a start closes the menu at once there); the modes go back to the
- *   room they were started from when they're over, and once back there (two
- *   seconds, for their last word), with nothing started, or at once with B on
- *   the hub, it fades out and the game's own way to the title follows (a map
- *   change to "title"), the buttons up again on Modes. Never saved:
- *   autosave and quick resume skip it, the Records don't count it, and its
- *   achievements are held as for the practice tools'.
+ * - Modes: the logo goes up and the Start menu's Settings tab opens over the
+ *   title straight on its Modes hub, as Settings does, with every mode that
+ *   needs no file of the player's (scope PORT_TITLE_TEMP_FILE): a temporary
+ *   file is made in memory for it, as the $TTYD_MAP warps' (trace_pc.c): a
+ *   new file's state, the story at its end, the partners along and the whole
+ *   Tattle Log lent (the Tattle-card duels' decks). A mode's start there
+ *   (its own "Start it in the field" answer, portTitleModesDefer) closes the
+ *   menu and is kept: the curtain closes as for the files, and the temporary
+ *   file goes to Rogueport's Westside (the hold room: the card players' table)
+ *   with nothing of it shown or heard; the start is made there on its first
+ *   free frame, and the mode's own map change gives the first picture. Over,
+ *   left or lost, the mode comes back to the hold room (hidden again) or ends
+ *   where it ends (a moment there, for its last word), and the game's own way
+ *   to the title follows (a map change to "title"): the hub opens again on
+ *   the page it was started from, with a refusal's words in its help box. B
+ *   on the hub: back to the title's buttons. The Multiplayer page's party
+ *   picks take the same temporary file in the room in view (its Start menu
+ *   for the hub, a linked session's pick), and a session linked during a
+ *   mode turns the hold room visible: a hidden room that can't end would be a
+ *   black screen. Never saved: autosave and quick resume skip it, the Records
+ *   don't count it, and its achievements are held as for the practice tools'.
  *
  * Lockstep: the menu is off in replays (Start goes straight to the file
  * select, as before), so a replay plays out as recorded; its own
  * draws keep the game's random numbers as they were (the font takes some a
  * letter) and read no clock but the frame count. */
 #include "port/title_menu.h"
+#include "port/font_ext.h" /* portTextLead */
+#include "port/labs.h"
 #include "port/menu_buttons.h"
 #include "port/text_fit.h"
+#include "port/text_scale.h"
 #include "port/brothers.h"
 #include "port/dojo.h"
 #include "port/battlex.h"
@@ -72,10 +80,15 @@
 #include "driver/windowdrv.h"
 #include "evt/evt_story.h"
 #include "icon_ids.h"
+#include "port/button_markup.h"
+#include "port/ui_kit.h"
 #include "manager/filemgr.h"
 #include "manager/fontmgr.h"
 #include "mario/mario_party.h"
 #include "mario/mariost.h"
+#include "mario/mario_pouch.h"
+#include "port/mode_leave.h"
+#include "statuswindow.h"
 #include "pmario_sound.h"
 #include "system.h"
 #include "win/win_main.h"
@@ -91,6 +104,7 @@
 #include <string.h>
 
 int portOnlinePeekInvite(char* out, size_t size); /* invite.cpp: an invite link's room code waiting */
+BOOL psndENVOff_f_d(u32 flags, u32 fadetime, s32 unused); /* pmario_sound.c (no prototype in its header) */
 
 #include "win/win_root.h"
 #include "driver/mapdrv.h"
@@ -101,24 +115,28 @@ extern TitleWork* wp2; /* seq_title.c */
 
 enum { B_PLAY, B_MODES, B_ONLINE, B_SETTINGS, BUTTONS };
 
-/* Modes on the title: hidden (0) until it goes straight into a mode and back to its list with no room on the
- * way (the temporary file's hold room in view today); its code stays, the button only left out of the row.
- * The Multiplayer page's party picks still use the temporary file. 1 brings the button back. */
+/* Modes on the title (GitHub #47): straight into a mode and back to its list, the hold room never shown. 0 leaves
+ * the button out of the row (the Multiplayer page's party picks still use the temporary file). */
 #ifndef PORT_TITLE_MODES_BUTTON
-#define PORT_TITLE_MODES_BUTTON 0
+#define PORT_TITLE_MODES_BUTTON 1
 #endif
 
+/* (and a Lab, off until it is switched on: port/include/port/labs.h) */
+static int modesButton(void) {
+    return PORT_TITLE_MODES_BUTTON && portLabOn("title_modes");
+}
+
 static int buttonShown(int i) {
-    return i != B_MODES || PORT_TITLE_MODES_BUTTON;
+    return i != B_MODES || modesButton();
 }
 
 /* the buttons shown, and a button's place among them */
 static int buttonsShown(void) {
-    return PORT_TITLE_MODES_BUTTON ? BUTTONS : BUTTONS - 1;
+    return modesButton() ? BUTTONS : BUTTONS - 1;
 }
 
 static int buttonSlot(int i) {
-    return !PORT_TITLE_MODES_BUTTON && i > B_MODES ? i - 1 : i;
+    return !modesButton() && i > B_MODES ? i - 1 : i;
 }
 
 /* the next button shown along the row from i (dir -1 or +1, round at its ends) */
@@ -210,10 +228,32 @@ static FileEntry* sRes; /* win.tpl: the hand, and the Start menu's pages */
 static int* sOn;
 
 /* the temporary file (Modes) */
-enum { T_NONE, T_ENTER, T_HUB, T_MENU, T_AFTER, T_RUN, T_LEAVE, T_GONE };
+enum {
+    T_NONE,
+    T_ENTER, /* the map change to the hold room asked for */
+    /* the hold room in view (a party pick; the hub there, B on it) */
+    T_HUB, T_MENU, T_AFTER, T_RUN, T_LEAVE, T_GONE,
+    /* Modes from the title (sSeamless): the hold room hidden */
+    T_TITLE, /* the Modes hub over the title, the file made in memory */
+    T_HOLD,  /* in the hold room, hidden: the start kept, made on the first free frame */
+    T_FIRED, /* made: waiting for the mode to take over (busy, or its map change) */
+    T_PLAY,  /* the mode on: back once it's over */
+    T_HOME,  /* over: to the title at once (faded if the room was in view) */
+};
 static int sTemp;
 static int sBack; /* B on the Modes hub: back to the title as soon as the menu is closed */
 #define HOLD_MAP "gor_02" /* Rogueport's Westside: the card players' table (cards_aurora.c) */
+
+/* the start chosen on the title's Modes hub (portTitleModesDefer), kept for the hold room */
+static const char* (*sPickAct)(int id, int dir);
+static int sPickId;
+static const char* sPickName;
+static int sSeamless;     /* this temporary file is the title's Modes': its hold room hidden */
+static int sReopenHub;    /* back from it: the Modes hub over the title again */
+static const char* sSay;  /* a refusal for the hub's help box (English, the mode's own constant) */
+static int sHidden;       /* the hold room hidden this frame */
+static int sHiddenFrames; /* (how long: a hidden room that never ends would be a black screen) */
+static int sTempWaited;      /* frames in this state */
 
 #if VERSION >= VERSION_US
 static const char* const kLang[] = {"jp", "us", "ge", "fr", "sp", "it"};
@@ -247,6 +287,28 @@ int portTitleScope(void) {
 
 int portTitleTempFile(void) {
     return sTemp != T_NONE;
+}
+
+int portTitleModesOverTitle(void) {
+    return sTemp == T_TITLE && seqGetSeq() == SEQ_TITLE;
+}
+
+int portTitleModesHidden(void) {
+    return sHidden;
+}
+
+int portTitleModesDefer(const char* (*act)(int id, int dir), int id, const char* name, const char* said) {
+    if (!portTitleModesOverTitle() || act == NULL || said == NULL ||
+        strcmp(said, "Start it in the field, with a file loaded.") != 0) {
+        return 0; /* (anything else: the row's own answer, as in the field) */
+    }
+    sPickAct = act;
+    sPickId = id;
+    sPickName = name != NULL ? name : "a mode";
+    sSay = NULL;
+    printf("[title] Modes: %s picked: into it from the hold room\n", sPickName);
+    fflush(stdout);
+    return 1;
 }
 
 /* --- win.tpl --- */
@@ -336,13 +398,16 @@ static f32 edged(f32 x, f32 y, f32 scale, u8 a, const char* text, f32 maxW, int 
     return w;
 }
 
-/* a Shift JIS letter's first byte (the JP release's text): two bytes */
+/* a two-byte letter's first byte: the JP release's Shift-JIS, or Paper Cut's own letters (font_ext.h) */
 static int sjisLead(unsigned char c) {
-    return strcmp(PORT_GAME_ID, "G8MJ01") == 0 && ((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC));
+    return portTextLead(c);
 }
 
-#define NOTE_S 0.6f  /* one line */
-#define NOTE_S2 0.5f /* two */
+/* (Large text and a phone's floor, port/include/port/text_scale.h: the band's line grows as far as the band
+   below its top line holds it, two lines' too) */
+#define BAND_GROW portUiGameScaleK(0.6f, 0.85f)
+#define NOTE_S (0.6f * BAND_GROW)  /* one line */
+#define NOTE_S2 (0.5f * BAND_GROW) /* two */
 
 /* the cursor's note on the band's line (its top y), from x, at most maxW wide: one line (a little narrower
  * if need be), or (a long one, as German's often are, at 4:3) two smaller lines split nearest its middle
@@ -362,6 +427,8 @@ static void noteDisp(f32 x, f32 y, u8 a, const char* text, f32 maxW) {
             const unsigned char t = (unsigned char)p[1];
             if ((unsigned char)p[0] == 0x81 && (t == 0x40 || t == 0x41 || t == 0x42 || t == 0x46)) {
                 next = p + 2; /* (the full-width space, 、, 。 and ：) */
+            } else if (strcmp(PORT_GAME_ID, "G8MJ01") != 0 && p > text && portTextCharWide(p)) {
+                next = p; /* (Chinese, written without spaces: before any of its letters) */
             }
             p++;
         } else if (*p == ' ') {
@@ -381,8 +448,8 @@ static void noteDisp(f32 x, f32 y, u8 a, const char* text, f32 maxW) {
     if (best[-1] == ' ') {
         first[best - text - 1] = '\0';
     }
-    edged(x, y + 6.0f, NOTE_S2, a, first, maxW, 0);
-    edged(x, y - 8.0f, NOTE_S2, a, best, maxW, 0);
+    edged(x, y + 6.0f * BAND_GROW, NOTE_S2, a, first, maxW, 0);
+    edged(x, y - 8.0f * BAND_GROW, NOTE_S2, a, best, maxW, 0);
 }
 
 static void menuDisp(CameraId camId, void* param) {
@@ -402,20 +469,23 @@ static void menuDisp(CameraId camId, void* param) {
         const u8 a = (u8)(255.0f * e);
         const f32 y = BAND_Y - (1.0f - e) * BAND_H;
         const f32 line = y - LINE_DY;
-        const char* choose = portTrGame("Choose");
-        const char* back = portTrGame("Back");
-        const f32 s = 0.6f;
+        const f32 s = NOTE_S;
+        /* the buttons as the controller in hand shows them (port/button_markup.h), not the GameCube's always:
+           each before its word, a little over a capital's height as the help box's */
+        const f32 keepText = portButtonsGameTextScale(s), keepIcon = portButtonsGameIconScale(PORT_UI_KEY_ICON);
+        char choose[64], back[64];
+        snprintf(choose, sizeof(choose), "{A} %s", portTrGame("Choose"));
+        snprintf(back, sizeof(back), "{B} %s", portTrGame("Back"));
         const f32 wb = (f32)FontGetMessageWidth(back) * s;
         const f32 wc = (f32)FontGetMessageWidth(choose) * s;
         f32 x = WIDE_X(290.0f) - wb; /* (the band's ends: the picture's, wide or not) */
         portPauseBox(-WIDE_X(320.0f), y, WIDE_X(640.0f), BAND_H + 40.0f, (GXColor){0x10, 0x08, 0x20, (u8)(0x90 * e)});
         portPauseBox(-WIDE_X(320.0f), y, WIDE_X(640.0f), 2.0f, (GXColor){0xF6, 0xEA, 0xF4, (u8)(0x60 * e)});
-        edged(x, line, s, a, back, 120.0f, 0);
-        iconDispGx(&(Vec){x - 13.0f, line - 8.0f, 0.0f}, ICON_DISP_2D, ICON_066, 0.55f);
-        x -= 30.0f + wc;
-        edged(x, line, s, a, choose, 120.0f, 0);
-        iconDispGx(&(Vec){x - 13.0f, line - 8.0f, 0.0f}, ICON_DISP_2D, ICON_064, 0.55f);
-        noteDisp(-WIDE_X(290.0f), line, a, portTrGame(kNote[sCur]), x - 30.0f + WIDE_X(290.0f));
+        edged(x, line, s, a, back, 160.0f * BAND_GROW, 0);
+        x -= 20.0f + wc;
+        edged(x, line, s, a, choose, 160.0f * BAND_GROW, 0);
+        portButtonsGameIconScale(keepIcon);
+        portButtonsGameTextScale(keepText);        noteDisp(-WIDE_X(290.0f), line, a, portTrGame(kNote[sCur]), x - 30.0f + WIDE_X(290.0f));
     }
     for (k = 0; k <= BUTTONS; k++) {
         /* each drops in a little after the one before, as the Start menu's tabs; the cursor's last, over
@@ -432,6 +502,14 @@ static void menuDisp(CameraId camId, void* param) {
         }
         portPauseTitleButton(w, buttonX(i), buttonY(i) - (1.0f - e) * 48.0f, buttonScale(), portTrGame(kLabel[i]),
                              buttonIcon(i, 0), buttonIcon(i, 1), sel && sState == S_MENU, (int)(255.0f * e));
+        if (i == B_MODES && portExperimental("title_modes")) {
+            /* the Modes button still tagged Experimental (port/include/port/labs.h): its tag over the button's
+               right end, as a sticker */
+            const f32 s = buttonScale() * 0.8f;
+            portUiTag(buttonX(i) + BTN_W / 2.0f - portUiTagWidth(s) - 4.0f, buttonY(i) - (1.0f - e) * 48.0f + BTN_H / 2.0f + 10.0f * s,
+                      s, (unsigned char)(255.0f * e));
+            winFontInit();
+        }
     }
     if (sState == S_MENU && sShow >= 1.0f) {
         /* the game's hand at the cursor's left, bobbing as the Start menu's: where the full-size buttons
@@ -476,6 +554,10 @@ static void pagesOpen(void) {
     w->menuState = 2; /* (winMain's "open": nothing reads it on the title but winCheck) */
     w->item.mailX = 1000.0f; /* (the mail window: out of the picture, as the Items tab's open puts it) */
     w->item.mailY = -1000.0f;
+    if (sTemp == T_TITLE) {
+        portPauseSettingsSay(sSay); /* (the Modes hub: a refusal from the hold room in its help box) */
+        sSay = NULL;
+    }
 }
 
 static int pagesMain(void) {
@@ -487,6 +569,9 @@ static int pagesMain(void) {
     w->dirRep = sDir;
     r = winRootMain(w);
     if (r != 0 || sGo != 0) { /* (closed, or a pick on the Multiplayer page leaves the title) */
+        if (r == 0) {
+            portWinRootExit(w); /* (shut mid-page: its pages' exits, as the close runs them; GitHub #83's class) */
+        }
         w->res = NULL; /* (ours: freed with the title menu) */
         winReInit();
         N_mapDispOn();
@@ -499,28 +584,63 @@ static int pagesMain(void) {
 
 /* --- the temporary file --- */
 
-static void tempStart(void) {
+/* the temporary file's state, in memory: a new file's, the story over, the partners along at mid-game (the
+ * modes' "As you are" a fair fight: the boss rush's Mid-game loadout's level, gear and Star Powers), the Tattle
+ * Log lent. Made for the hub over the title too (its rows read the pouch and the story), before the room. */
+static void tempPrepare(void) {
+    PouchData* p;
     int unit;
     stg0_00_init(); /* a new file's state, as the file select's new game */
     marioPartyKill();
     portBrothersReset();
     swInit();
     swByteSet(GSW_STORY_PROGRESS, STORY_STG9_END_ROGUEPORT); /* (the story over: no scenes in Rogueport) */
-    partyJoin(1);
-    marioPartyEntry(1);
+    for (unit = 1; unit <= 7; unit++) {
+        partyJoin((PartyId)unit);
+    }
+    p = pouchGetPtr();
+    p->level = 15;
+    p->baseMaxHP = 30;
+    p->baseMaxFP = 25;
+    p->maximumBP = 21;
+    p->starPowersObtained = 0x0F;
+    p->maximumSP = p->currentSP = 400;
+    portModeLendGear(2, 2); /* (Super Boots and Hammer, with the key items the field recounts them from) */
+    portModeLendRevise(0);
     for (unit = 1; unit < PORT_PARTY_UNITS; unit++) { /* the Tattle Log lent: the card duels' decks */
         if (portPartyEnemyListed(unit)) {
             swSet(unit + GSWF_TATTLE_BASE);
         }
     }
+}
+
+static void tempStart(void) {
+    tempPrepare();
+    marioPartyEntry(1); /* (Goombella along) */
     gp->flags |= GLOBAL_FLAG_SAVE_BLOCKS_OFF; /* (no save blocks: the title clears it again) */
     portPracticeTaint();                      /* (no achievements for the file: none to keep them) */
     gp->areaFadeInType = FADE_NONE;
     gp->areaFadeOutType = FADE_CURTAIN_SIDES_A2;
     sTemp = T_ENTER;
-    printf("[title] temporary file: to %s\n", HOLD_MAP);
+    sSeamless = sPickAct != NULL && !sParty;
+    sTempWaited = 0;
+    printf("[title] temporary file: to %s%s\n", HOLD_MAP, sSeamless ? " (hidden)" : "");
     fflush(stdout);
+    marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
     seqSetSeq(SEQ_MAP_CHANGE, HOLD_MAP, "w_bero"); /* (in from the plaza, as a walk there comes) */
+}
+
+/* the Modes hub over the title (B_MODES, and back from a mode) */
+static void modesOpen(void) {
+    tempPrepare();
+    sTemp = T_TITLE;
+    sPickAct = NULL;
+    sBack = 0;
+    sPage = B_MODES;
+    sCur = B_MODES;
+    sState = S_TO_PAGES;
+    printf("[title] Modes: the hub over the title\n");
+    fflush(stdout);
 }
 
 /* a mode asked for, running or ending */
@@ -528,8 +648,76 @@ static int modeBusy(void) {
     int daily, turn, maxTurns;
     const PortModeStatus* m = portModeStatus();
     return portStateSyncLinked() || portQuizActive() || portCardsActive() || portVersusBusy() || portRaidActive() ||
-           portDojoRunning() ||
+           portDojoRunning() || portModeLeaveName() != NULL || /* (and the rest Leave covers: mode_leave.h) */
            portPuzzleActive(&daily, &turn, &maxTurns) >= 0 || (m->mode != PORT_MODE_NONE && !m->finished);
+}
+
+/* the modes played over the hold room itself (2D, over the field): it is in view for them */
+static int overRoom(void) {
+    return portQuizActive() || portCardsActive();
+}
+
+/* Mario free in the field, nothing on the way: a start can be made, or the mode's end is calm */
+static int fieldCalm(void) {
+    return gp != NULL && seqGetSeq() == SEQ_GAME && !seqCheckSeq() && !gp->inBattle && !winCheck() &&
+           marioStGetSystemLevel() == 0;
+}
+
+/* the hold room hidden (the title's Modes): the field, the HUD and the room's music and sounds, each frame (a map
+ * change shows them again); shown again once a mode is played over it, or the room is left */
+static void holdHide(void) {
+    const SequenceType seq = seqGetSeq();
+    /* (the room's name is the next map's only once the map change has faded out and unloaded it: a map change's
+       fade-out from the room stays hidden by the name alone) */
+    const int want = sSeamless && gp != NULL && seq != SEQ_TITLE && seq != SEQ_LOGO && seq != SEQ_LOAD &&
+                     strcmp(gp->currentMapName, HOLD_MAP) == 0 && !overRoom() &&
+                     (sTemp == T_ENTER || sTemp == T_HOLD || sTemp == T_FIRED || sTemp == T_PLAY ||
+                      sTemp == T_HOME || sTemp == T_GONE);
+    if (want) {
+        if (!sHidden) {
+            printf("[title] the hold room hidden\n");
+            fflush(stdout);
+        }
+        sHidden = 1;
+        sHiddenFrames++;
+        camDispOff(CAMERA_3D);
+        N_mapDispOff();
+        statusWinDispOff();
+        /* (held, not stopped, each frame as the room's scripts start them: a party game over the room has its
+           music back) */
+        psndBGMOff_f_d(PSND_FADE_HOLD, 100, 1);
+        psndBGMOff_f_d(PSND_FADE_HOLD | PSND_CH(1), 100, 1);
+        psndENVOff_f_d(PSND_FADE_HOLD, 100, 0);
+        psndENVOff_f_d(PSND_FADE_HOLD | PSND_CH(1), 100, 0);
+        return;
+    }
+    if (sHidden) {
+        sHidden = 0;
+        sHiddenFrames = 0;
+        camDispOn(CAMERA_3D);
+        N_mapDispOn();
+        statusWinDispOn();
+        if (gp != NULL && strcmp(gp->currentMapName, HOLD_MAP) == 0 && seqGetSeq() == SEQ_GAME) {
+            /* (a quiz or a duel over the room: the room's music back) */
+            psndBGMOn_f_d(PSND_FADE_RESUME | PSND_FADE_IN, NULL, 750, 750, 1);
+            printf("[title] the hold room shown: a party game over it\n");
+        } else {
+            printf("[title] the hold room left\n");
+        }
+        fflush(stdout);
+    }
+}
+
+/* the hidden hold room's way back to the title: at once (no fade needed: nothing is shown) */
+static void holdHome(void) {
+    psndSFXAllOff();
+    psndBGMOff_f_d(0, 0, 1); /* (stopped at once: the title's own music next) */
+    psndBGMOff_f_d(PSND_CH(1), 0, 1);
+    printf("[title] Modes: back to the title%s%s\n", sSay != NULL ? ": " : "", sSay != NULL ? sSay : "");
+    fflush(stdout);
+    sTemp = T_GONE;
+    marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
+    seqSetSeq(SEQ_MAP_CHANGE, "title", NULL);
 }
 
 int portTitleModesPoll(void) {
@@ -547,11 +735,15 @@ void portTitleModesBack(void) {
 }
 
 static void tempEnd(void) {
+    sReopenHub = sSeamless && !sParty; /* (the title's Modes: its list again, whichever way the mode ended) */
     sTemp = T_NONE;
     sBack = 0;
     sReopen = 1;
     sCur = sParty ? B_ONLINE : buttonShown(B_MODES) ? B_MODES : B_PLAY;
     sParty = 0;
+    sSeamless = 0;
+    sPickAct = NULL;
+    holdHide(); /* (the title's pictures back, if the room was hidden) */
 }
 
 #define PORT_HOOK(index, name) static const int kSlot_##name = index;
@@ -572,20 +764,103 @@ static void frameHook(void) {
             resFree();
         }
     }
-    if (sTemp == T_NONE) {
+    if (sTemp == T_NONE || sTemp == T_TITLE) { /* (T_TITLE: the hub over the title, no room yet) */
         return;
     }
     if ((seq == SEQ_TITLE && sTemp != T_ENTER) || seq == SEQ_LOGO || seq == SEQ_LOAD) { /* (T_ENTER: the title still, its map change asked for) */
         tempEnd(); /* (a Game Over's way back, or ours) */
         return;
     }
+    if (sSeamless && portStateSyncLinked()) {
+        /* a session linked while a title's mode is on (a party game's room): it counts as busy for good, so a
+           hidden room would never end: the room in view, and the Start menu's hub (B) the way back, as for the
+           Multiplayer page's picks */
+        printf("[title] Modes: a linked session: the hold room in view\n");
+        fflush(stdout);
+        sSeamless = 0;
+        sPickAct = NULL;
+        if (sTemp == T_HOLD || sTemp == T_FIRED || sTemp == T_PLAY || sTemp == T_HOME) {
+            sTemp = T_RUN;
+            sTimer = 0;
+        }
+    }
+    holdHide();
+    if (sHidden && sHiddenFrames > 1800 && sTemp != T_GONE) {
+        /* (thirty seconds hidden with nothing under way: never a black screen for good) */
+        printf("[title] Modes: the hold room hidden too long (state %d): back to the title\n", sTemp);
+        fflush(stdout);
+        holdHome();
+        return;
+    }
     switch (sTemp) {
         case T_ENTER:
             if (home) {
                 /* (winMain opens the Start menu on it, portTitleModesPoll; a pick from the Multiplayer page
-                   starts by itself instead: port/include/port/together.h) */
-                sTemp = sParty ? T_AFTER : T_HUB;
+                   starts by itself instead: port/include/port/together.h; the title's Modes: the start kept) */
+                sTemp = sSeamless ? T_HOLD : sParty ? T_AFTER : T_HUB;
                 sTimer = 0;
+                sTempWaited = 0;
+            }
+            break;
+        case T_HOLD: /* the start kept on the title, made as soon as Mario is free in the hidden room */
+            if (fieldCalm() && fadeIsFinish()) {
+                const char* (*act)(int, int) = sPickAct;
+                const char* said;
+                sPickAct = NULL;
+                said = act != NULL ? act(sPickId, 0) : NULL;
+                printf("[title] Modes: %s: %s\n", sPickName != NULL ? sPickName : "a mode",
+                       act == NULL ? "(nothing kept)" : said != NULL ? said : "(started)");
+                fflush(stdout);
+                if (act == NULL) {
+                    sTemp = T_HOME; /* (nothing to start: never a hidden room for nothing) */
+                    sTimer = 0;
+                } else if (said == NULL || strstr(said, "once the menu is closed") != NULL || modeBusy()) {
+                    sTemp = T_FIRED;
+                } else {
+                    sSay = said; /* (a refusal: told on the hub) */
+                    sTemp = T_HOME;
+                    sTimer = 0;
+                }
+                sTempWaited = 0;
+            } else if (++sTempWaited > 900) {
+                printf("[title] Modes: Mario never free in the hold room: back to the title\n");
+                fflush(stdout);
+                sTemp = T_HOME;
+                sTimer = 0;
+            }
+            break;
+        case T_FIRED: /* made: the mode takes over (busy, or its map change away) */
+            if (modeBusy() || !home) {
+                printf("[title] Modes: %s on\n", sPickName != NULL ? sPickName : "a mode");
+                fflush(stdout);
+                sTemp = T_PLAY;
+                sTempWaited = 0;
+                sTimer = 0;
+            } else if (++sTempWaited > 300) {
+                printf("[title] Modes: %s didn't start: back to the title\n", sPickName != NULL ? sPickName : "a mode");
+                fflush(stdout);
+                sTemp = T_HOME;
+                sTimer = 0;
+            }
+            break;
+        case T_PLAY: /* the mode on; once it's over and the field calm: back to the title and its Modes list */
+            if (seq == SEQ_GAME && !modeBusy() && fieldCalm() && fadeIsFinish() &&
+                (portModeLending() == 0 || ++sTempWaited > 600)) {
+                /* (in the hold room (hidden) at once; where a mode ends elsewhere, the boss rush won in Rogueport's
+                   square, a moment for its last word, then the fade, T_LEAVE) */
+                if (home || ++sTimer > 240) {
+                    sTemp = home ? T_HOME : T_LEAVE;
+                    sTimer = 0;
+                }
+            } else {
+                sTimer = 0;
+            }
+            break;
+        case T_HOME:
+            if (!sHidden && sTimer++ == 0) { /* (a quiz or a duel over the room: it fades out first) */
+                fadeEntry(FADE_OUT_BLACK, 300, (GXColor){0x00, 0x00, 0x00, 0xFF});
+            } else if (sHidden || (fadeIsFinish() && sTimer > 2)) {
+                holdHome();
             }
             break;
         case T_MENU:
@@ -638,6 +913,7 @@ static void frameHook(void) {
                 fflush(stdout);
                 psndSFXAllOff();
                 sTemp = T_GONE;
+                marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
                 seqSetSeq(SEQ_MAP_CHANGE, "title", NULL); /* (the game's own way: the area unloaded, then the title) */
             }
             break;
@@ -747,6 +1023,12 @@ int portTitleMenuMain(void) {
         } else if (sReopen) {
             sReopen = 0;
             open(0);
+            if (sReopenHub) { /* (back from a mode picked on the title's Modes: its list again) */
+                sReopenHub = 0;
+                printf("[title] Modes: back on the list\n");
+                fflush(stdout);
+                modesOpen();
+            }
         } else if (sTrg & (PAD_BUTTON_A | PAD_BUTTON_START)) {
             sCur = B_PLAY;
             open(1);
@@ -786,8 +1068,8 @@ int portTitleMenuMain(void) {
                         sState = S_OFF; /* (the buttons fade as the curtain closes: frameHook) */
                         return 2; /* (seq_title.c: the curtain, then the file select) */
                     case B_MODES:
-                        sState = S_TO_MODES;
-                        sTimer = 0;
+                        sSay = NULL;
+                        modesOpen(); /* (the hub over the title, as Settings: the room only once a mode starts) */
                         break;
                     default:
                         sPage = sCur;
@@ -847,14 +1129,32 @@ int portTitleMenuMain(void) {
                 sState = S_MENU; /* (the logo and the buttons back in) */
                 sShow = 0.0f;
                 if (go == 1) { /* (bingo, the adventure's pick: the files) */
+                    sTemp = T_NONE; /* (over the Modes hub: nothing of it kept) */
+                    sPickAct = NULL;
                     sState = S_OFF;
                     return 2;
                 }
                 if (go == 2) { /* (a party game: the no-save file, as Modes) */
+                    sTemp = T_NONE; /* (a guest's pick over the Modes hub: the party's, in the room in view) */
+                    sPickAct = NULL;
                     sParty = 1;
                     sState = S_TO_MODES;
                     sTimer = 0;
                     break;
+                }
+                if (sTemp == T_TITLE) {
+                    sBack = 0;
+                    sCur = B_MODES;
+                    if (sPickAct != NULL) { /* (a mode picked on the hub: the curtain, then the hidden hold room) */
+                        sState = S_TO_MODES;
+                        sTimer = 0;
+                        break;
+                    }
+                    sTemp = T_NONE; /* (B on the hub: the title's buttons, nothing kept) */
+                    printf("[title] Modes: the hub closed: back to the title's buttons\n");
+                    fflush(stdout);
+                    said();
+                    return 1;
                 }
                 printf("[title] the pages closed: back to the title's buttons\n");
                 fflush(stdout);
@@ -900,6 +1200,16 @@ void portTitleOpenMultiplayer(void) {
 
 int portTitleOnPages(void) {
     return sState == S_PAGES;
+}
+
+int portTitleMenuShown(void) {
+    return sState == S_MENU || sState == S_PAGES;
+}
+
+void portTitleMenuShift(float* logoUp, float* creditDown) {
+    const f32 down = sShow > sLogo ? sShow : sLogo;
+    *logoUp = 330.0f * ease(sLogo);
+    *creditDown = 200.0f * ease(down);
 }
 
 void portTitleMenuInit(void) {

@@ -18,6 +18,23 @@ void portFontNoGlyph(uint32_t code, uint16_t glyph);
 /* fontmgr's text functions note the text they draw or measure (returned as is), for that log line */
 const char* portFontNoteText(const char* text);
 
+/* Readable text (Accessibility, port/settings/features/readable_font.cpp) draws its own letters into the
+ * loaded font's cells (fontmgr.c): the sheet and its layout (0 before a font is loaded) */
+typedef struct PortFontLayout {
+    const void* sheet; /* GX I4 */
+    int sheetWidth, sheetHeight;
+    int firstGlyph, lastGlyph;
+    int cellWidth, cellHeight;
+    int perRow, rows; /* glyphs a row of the sheet, rows of it */
+    int ascent, descent;
+    int drawTop, drawHeight; /* the rows of a cell a glyph's quad shows */
+} PortFontLayout;
+int portFontLayout(PortFontLayout* out);
+/* the glyph a character code (a byte, or a Shift-JIS pair) has of its own, or -1 (none; not logged) */
+int portFontGlyphOf(uint32_t code);
+/* a glyph's width entry: [0] where it starts in its cell, [1] its width (drawn and advanced); NULL: none */
+uint8_t* portFontGlyphWidth(int glyph);
+
 #ifdef __cplusplus
 }
 #endif

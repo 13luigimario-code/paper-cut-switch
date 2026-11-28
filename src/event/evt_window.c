@@ -5,6 +5,7 @@
 #ifdef TARGET_PC
 #include "port/scene_skip.h"
 #include "port/platform.h"
+#include "port/remake_shop.h" /* remake menus: the coin counter as the remake's counter plate */
 #endif
 #include "driver/icondrv.h"
 #include "driver/msgdrv.h"
@@ -369,6 +370,12 @@ static void coin_disp(WinMgrEntry* entry) {
             icon = 0x18D + EW_ICON_OFS;
             break;
     }
+#ifdef TARGET_PC
+    /* remake menus: the remake's counter plate on the window's middle (winMgrDisp leaves the game's frame out) */
+    if (portRemakeCoinWinDisp(entry->x + entry->width / 2.0f, entry->y - entry->height / 2.0f, w->type, w->coins)) {
+        goto roll;
+    }
+#endif
     PSMTXTrans(pos, -220.f, -113.f, 0.f);
     PSMTXScale(scale, 0.7f, 0.7f, 0.7f);
     PSMTXConcat(pos, scale, pos);
@@ -384,6 +391,9 @@ static void coin_disp(WinMgrEntry* entry) {
         GXColor white = {0xFF, 0xFF, 0xFF, 0xFF};
         iconNumberDispGx(pos, w->coins, 0, white);
     }
+#ifdef TARGET_PC
+roll:
+#endif
     diff = target - w->coins;
     if (diff != 0) {
         diff = diff / 10;

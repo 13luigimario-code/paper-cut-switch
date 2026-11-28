@@ -4,6 +4,7 @@
 // cleared for the first in-between frame, and after the in-between frames the kept picture is drawn into a frame
 // of its own and shown at its time. Draw-only.
 #include <aurora/gfx.hpp>
+#include "port/worker_pipelines.h"
 #include <webgpu/webgpu_cpp.h>
 
 #include <SDL3/SDL_log.h>
@@ -71,21 +72,18 @@ std::mutex sMutex;
 wgpu::ShaderModule sModule;
 wgpu::BindGroupLayout sLayout;
 wgpu::Buffer sSizeBuffer; // the target's size, written before each show
-std::unordered_map<uint64_t, wgpu::RenderPipeline> sClearPipelines, sShowPipelines;
 
-wgpu::RenderPipeline pipelineFor(const aurora::gfx::DrawContext& ctx, bool show) {
+// (main thread: port/worker_pipelines.h) the clear (variant 0) or show (1) pipeline for a pass's layout
+wgpu::RenderPipeline pipelineBuild(const wgpu::Device& dev, const aurora::gfx::RenderTargetLayout& lay, int variant) {
+  const bool show = variant != 0;
   std::lock_guard lock{sMutex};
-  auto& cache = show ? sShowPipelines : sClearPipelines;
-  if (const auto it = cache.find(ctx.layout.key); it != cache.end()) {
-    return it->second;
-  }
   if (!sModule) {
     std::string code = kShaders;
     code.replace(code.find("FAR"), 3, aurora::gfx::uses_reversed_z() ? "0.0" : "1.0");
     wgpu::ShaderSourceWGSL source{};
     source.code = code.c_str();
     const wgpu::ShaderModuleDescriptor desc{.nextInChain = &source, .label = "Interpolation hold"};
-    sModule = ctx.device.CreateShaderModule(&desc);
+    sModule = dev.CreateShaderModule(&desc);
     const wgpu::BindGroupLayoutEntry entries[] = {
         {.binding = 0,
          .visibility = wgpu::ShaderStage::Fragment,
@@ -97,15 +95,15 @@ wgpu::RenderPipeline pipelineFor(const aurora::gfx::DrawContext& ctx, bool show)
     };
     const wgpu::BindGroupLayoutDescriptor layoutDesc{
         .label = "Interpolation hold bind group layout", .entryCount = 2, .entries = entries};
-    sLayout = ctx.device.CreateBindGroupLayout(&layoutDesc);
+    sLayout = dev.CreateBindGroupLayout(&layoutDesc);
     const wgpu::BufferDescriptor bufferDesc{
         .label = "Interpolation hold size", .usage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst, .size = 16};
-    sSizeBuffer = ctx.device.CreateBuffer(&bufferDesc);
+    sSizeBuffer = dev.CreateBuffer(&bufferDesc);
   }
   wgpu::ColorTargetState targets[aurora::gfx::MaxColorAttachments]{};
-  const uint32_t count = std::max<uint32_t>(ctx.layout.colorAttachmentCount, 1);
+  const uint32_t count = std::max<uint32_t>(lay.colorAttachmentCount, 1);
   for (uint32_t i = 0; i < count && i < aurora::gfx::MaxColorAttachments; ++i) {
-    targets[i].format = ctx.layout.colorAttachments[i].format;
+    targets[i].format = lay.colorAttachments[i].format;
     targets[i].writeMask =
         i == aurora::gfx::SceneColorAttachmentIndex ? wgpu::ColorWriteMask::All : wgpu::ColorWriteMask::None;
   }
@@ -113,9 +111,9 @@ wgpu::RenderPipeline pipelineFor(const aurora::gfx::DrawContext& ctx, bool show)
       .module = sModule, .entryPoint = show ? "fs_show" : "fs_clear", .targetCount = count, .targets = targets};
   const wgpu::PipelineLayoutDescriptor pipelineLayoutDesc{.bindGroupLayoutCount = show ? 1u : 0u,
                                                           .bindGroupLayouts = show ? &sLayout : nullptr};
-  const auto pipelineLayout = ctx.device.CreatePipelineLayout(&pipelineLayoutDesc);
+  const auto pipelineLayout = dev.CreatePipelineLayout(&pipelineLayoutDesc);
   wgpu::DepthStencilState depth{
-      .format = ctx.layout.depthStencilFormat,
+      .format = lay.depthStencilFormat,
       .depthWriteEnabled = wgpu::OptionalBool::True, // (the far depth, as the frame's own clear)
       .depthCompare = wgpu::CompareFunction::Always,
   };
@@ -124,14 +122,14 @@ wgpu::RenderPipeline pipelineFor(const aurora::gfx::DrawContext& ctx, bool show)
       .layout = pipelineLayout,
       .vertex = {.module = sModule, .entryPoint = "vs_main"},
       .primitive = {.topology = wgpu::PrimitiveTopology::TriangleList},
-      .depthStencil = ctx.layout.depthStencilFormat != wgpu::TextureFormat::Undefined ? &depth : nullptr,
-      .multisample = {.count = std::max<uint32_t>(ctx.layout.sampleCount, 1), .mask = UINT32_MAX},
+      .depthStencil = lay.depthStencilFormat != wgpu::TextureFormat::Undefined ? &depth : nullptr,
+      .multisample = {.count = std::max<uint32_t>(lay.sampleCount, 1), .mask = UINT32_MAX},
       .fragment = &fragment,
   };
-  auto pipeline = ctx.device.CreateRenderPipeline(&desc);
-  cache.emplace(ctx.layout.key, pipeline);
-  return pipeline;
+  return dev.CreateRenderPipeline(&desc);
 }
+
+wpipe::Cache sPipelines{"interpolation hold", pipelineBuild};
 
 void fullTarget(const aurora::gfx::DrawContext& ctx, const wgpu::RenderPassEncoder& pass) {
   const auto& color = ctx.layout.colorAttachments[aurora::gfx::SceneColorAttachmentIndex];
@@ -143,7 +141,7 @@ void fullTarget(const aurora::gfx::DrawContext& ctx, const wgpu::RenderPassEncod
 // (render worker) the frame cleared for an in-between frame: black, the far depth
 void drawClear(const aurora::gfx::DrawContext& ctx, const wgpu::RenderPassEncoder& pass, const void*, size_t,
                void*) {
-  const auto pipeline = pipelineFor(ctx, false);
+  const auto pipeline = sPipelines.get(ctx, 0);
   if (!pipeline) {
     return;
   }
@@ -161,7 +159,7 @@ void drawShow(const aurora::gfx::DrawContext& ctx, const wgpu::RenderPassEncoder
   ViewPayload payload;
   std::memcpy(&payload, data, sizeof(payload));
   const auto view = wgpu::TextureView::Acquire(payload.view);
-  const auto pipeline = pipelineFor(ctx, true);
+  const auto pipeline = sPipelines.get(ctx, 1);
   if (!pipeline || !view) {
     return;
   }
