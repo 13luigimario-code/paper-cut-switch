@@ -87,12 +87,6 @@ int portYoshiTalk(void);
 void portYoshiJumpstandStart(void);
 int portYoshiJumpstandLand(void);
 
-/* --- Ledge teetering ("remake_teeter") ---
- * mot_stay.c, standing with the stick let go: at a ledge (the floor gone just
- * past his front foot) he plays his flailing pose (M_D_6, which every Play as
- * pick has); 1 while he does (the idle animations wait). */
-int portLedgeTeeter(void);
-
 /* --- Guard stances ("remake_guard_stance") ---
  * battle_ac.c BattleActionCommandManager, every frame: A or B pressed while
  * an enemy's attack on Mario is coming shows a stance for a moment, the

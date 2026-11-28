@@ -51,8 +51,8 @@ Stop at Riverside
 Ride straight through
 そのまま　直行する
 
-Well, well! Fancy meeting you\nout here in the woods, pal!<p>I brought a few of my finest\nwares along. Take a look!<k>
-おやおや！　こんな森で\nあうとはね　だんな！<p>とっておきの　しなものを\nもってきたよ　みていって！<k>
+Well, well! Fancy meeting you\nout here in the woods, pal!\n<k>\n<p>\nI brought a few of my finest\nwares along. Take a look!<k>
+おやおや！　こんな森で\nあうとはね　だんな！<k>\n<p>\nとっておきの　しなものを\nもってきたよ　みていって！<k>
 
 Come back anytime, pal!<k>
 また　いつでも　どうぞ　だんな！<k>
@@ -84,8 +84,8 @@ You can't carry any more!<k>
 Thanks! Anything else?<k>
 ありがとう！　ほかには？<k>
 
-A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back to its gate.
-ゴンババ城の　ピンチデマモールＰが　あった　場所から　城の門へ　オドロン寺院の　地下から　ウスグラ村へ　やみのきゅうでんの　さいごの　ひろまから　入口へ　それぞれ　ドカンが　つながります
+A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back to its gate, and once it has been used, one at the gate back up to that hall.
+ゴンババ城の　ピンチデマモールＰが　あった　場所から　城の門へ　オドロン寺院の　地下から　ウスグラ村へ　やみのきゅうでんの　さいごの　ひろまから　入口へ　それぞれ　ドカンが　つながります　さいごの　ひろまの　ドカンを　つかうと　入口にも　もどりの　ドカンが　でます
 
 After chapter 6, going to sleep on the train asks whether to stop at Riverside Station or ride straight through to Poshley Heights or Rogueport.
 6しょうの　あと　列車で　ねむる時に　リバーサイド駅で　とまるか　ピカリーヒルズか　ゴロツキタウンまで　まっすぐ　行くかを　えらべます

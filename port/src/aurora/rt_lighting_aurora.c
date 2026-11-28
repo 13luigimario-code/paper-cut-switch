@@ -9,6 +9,7 @@
 #include "driver/camdrv.h"
 #include "port/paper.h"
 #include "port/settings.h"
+#include "port/split_screen.h"
 #include "port/stereo.h"
 
 /* rt_lighting.cpp: level 1 On, 2 High; light: toward the light in view space (unit), w its strength */
@@ -36,6 +37,9 @@ void portRtLightingApply(void) {
     }
     if (portStereoMode() != PORT_STEREO_OFF) {
         return; /* stereoscopic 3D: twice the cost, and its screen-locked noise would sit on the screen's plane */
+    }
+    if (portSplitScreenActive()) {
+        return; /* split screen: twice the cost, and its rays from one camera would light the other view wrong */
     }
     cam = camGetPtr(CAMERA_3D);
     if (cam == NULL || (cam->flags & CAM_FLAG_HIDDEN) || cam->projType != GX_PERSPECTIVE) {

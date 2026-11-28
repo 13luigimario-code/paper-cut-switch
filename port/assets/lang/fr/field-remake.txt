@@ -42,14 +42,8 @@ Yoshi du remake
 Riding Yoshi: he keeps his speed off an edge, his flutter lasts longer, {A} talks to people and opens doors without getting off, and Mario is back on him after a jump stand, as in the remake.
 Sur Yoshi : il garde sa vitesse en quittant un rebord, son vol plané dure plus longtemps, {A} parle aux gens et ouvre les portes sans descendre, et Mario remonte sur lui après un tremplin, comme dans le remake.
 
-Ledge teetering
-Équilibre au bord du vide
-
-Standing at the edge of a drop, Mario flails his arms to keep his balance, as in the remake. Luigi, Peach and Bowser do it their own way.
-Au bord du vide, Mario agite les bras pour garder l'équilibre, comme dans le remake. Luigi, Peach et Bowser le font à leur façon.
-
 Guard stances
 Postures de garde
 
 In battle, pressing {A} or {B} as an enemy's attack comes shows Mario bracing for a Guard or thrusting out for a Superguard, as in the remake.
-En combat, appuyer sur {A} ou {B} quand une attaque ennemie arrive montre Mario qui se protège pour une Garde ou repousse pour une Super garde, comme dans le remake.
+En combat, appuyer sur {A} ou {B} quand une attaque ennemie arrive montre Mario qui se protège pour un Bloque ou repousse pour un Contre, comme dans le remake.

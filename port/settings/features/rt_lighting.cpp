@@ -7,6 +7,8 @@
 // pass is a custom draw. Windows and Linux desktops only; where the device can't snapshot depth or the pipeline
 // fails, it turns itself off for the run and the row goes. Draw-only: nothing the game reads changes.
 #include <aurora/gfx.hpp>
+#include "port/worker_pipelines.h"
+#include "port/remaster.h"
 #include <aurora/scene.h>
 #include <webgpu/webgpu_cpp.h>
 
@@ -213,7 +215,6 @@ aurora::gfx::DrawTypeId sDrawType = aurora::gfx::InvalidDrawType;
 std::mutex sPipelineMutex;
 wgpu::BindGroupLayout sLayout;
 wgpu::ShaderModule sModule;
-std::unordered_map<uint64_t, wgpu::RenderPipeline> sPipelines;
 // the device refused the shader or the pipeline (Dawn hands back error objects, never null:
 // its validation scope says so); the main thread then turns the feature off
 std::atomic<bool> sPipelineFailed{false};
@@ -263,12 +264,9 @@ bool invert4(const float* m, float* out) {
 }
 
 // the pipeline for the pass it draws in (its attachments), made once per layout
-wgpu::RenderPipeline pipelineFor(const aurora::gfx::DrawContext& ctx) {
+// (main thread: port/worker_pipelines.h; its error scopes turn a refused pipeline's draw off)
+wgpu::RenderPipeline pipelineBuild(const wgpu::Device& dev, const aurora::gfx::RenderTargetLayout& lay, int) {
   std::lock_guard lock{sPipelineMutex};
-  if (const auto it = sPipelines.find(ctx.layout.key); it != sPipelines.end()) {
-    return it->second;
-  }
-  ctx.device.PushErrorScope(wgpu::ErrorFilter::Validation);
   if (!sLayout) {
     const wgpu::BindGroupLayoutEntry entries[] = {
         {.binding = 0,
@@ -288,16 +286,16 @@ wgpu::RenderPipeline pipelineFor(const aurora::gfx::DrawContext& ctx) {
         .entryCount = 3,
         .entries = entries,
     };
-    sLayout = ctx.device.CreateBindGroupLayout(&layoutDesc);
+    sLayout = dev.CreateBindGroupLayout(&layoutDesc);
     wgpu::ShaderSourceWGSL source{};
     source.code = kShader;
     const wgpu::ShaderModuleDescriptor moduleDesc{.nextInChain = &source, .label = "Ray-traced lighting"};
-    sModule = ctx.device.CreateShaderModule(&moduleDesc);
+    sModule = dev.CreateShaderModule(&moduleDesc);
   }
   wgpu::ColorTargetState targets[aurora::gfx::MaxColorAttachments]{};
-  const uint32_t count = std::max<uint32_t>(ctx.layout.colorAttachmentCount, 1);
+  const uint32_t count = std::max<uint32_t>(lay.colorAttachmentCount, 1);
   for (uint32_t i = 0; i < count && i < aurora::gfx::MaxColorAttachments; ++i) {
-    targets[i].format = ctx.layout.colorAttachments[i].format;
+    targets[i].format = lay.colorAttachments[i].format;
     // the colour, not its alpha (the game's destination alpha); other attachments as they are
     targets[i].writeMask = i == aurora::gfx::SceneColorAttachmentIndex
                                ? wgpu::ColorWriteMask::Red | wgpu::ColorWriteMask::Green | wgpu::ColorWriteMask::Blue
@@ -310,9 +308,9 @@ wgpu::RenderPipeline pipelineFor(const aurora::gfx::DrawContext& ctx) {
       .targets = targets,
   };
   const wgpu::PipelineLayoutDescriptor pipelineLayoutDesc{.bindGroupLayoutCount = 1, .bindGroupLayouts = &sLayout};
-  const auto pipelineLayout = ctx.device.CreatePipelineLayout(&pipelineLayoutDesc);
+  const auto pipelineLayout = dev.CreatePipelineLayout(&pipelineLayoutDesc);
   wgpu::DepthStencilState depth{
-      .format = ctx.layout.depthStencilFormat,
+      .format = lay.depthStencilFormat,
       .depthWriteEnabled = wgpu::OptionalBool::False,
       .depthCompare = wgpu::CompareFunction::Always,
   };
@@ -321,23 +319,13 @@ wgpu::RenderPipeline pipelineFor(const aurora::gfx::DrawContext& ctx) {
       .layout = pipelineLayout,
       .vertex = {.module = sModule, .entryPoint = "vs_main"},
       .primitive = {.topology = wgpu::PrimitiveTopology::TriangleList},
-      .depthStencil = ctx.layout.depthStencilFormat != wgpu::TextureFormat::Undefined ? &depth : nullptr,
-      .multisample = {.count = std::max<uint32_t>(ctx.layout.sampleCount, 1), .mask = UINT32_MAX},
+      .depthStencil = lay.depthStencilFormat != wgpu::TextureFormat::Undefined ? &depth : nullptr,
+      .multisample = {.count = std::max<uint32_t>(lay.sampleCount, 1), .mask = UINT32_MAX},
       .fragment = &fragment,
   };
-  auto pipeline = ctx.device.CreateRenderPipeline(&desc);
-  ctx.device.PopErrorScope(wgpu::CallbackMode::AllowSpontaneous,
-                           [](wgpu::PopErrorScopeStatus status, wgpu::ErrorType type, wgpu::StringView message) {
-                             if (status == wgpu::PopErrorScopeStatus::Success && type != wgpu::ErrorType::NoError) {
-                               SDL_Log("rt_lighting: the device refused its pipeline: %.*s",
-                                       static_cast<int>(message.length == WGPU_STRLEN ? 0 : message.length),
-                                       message.data != nullptr ? message.data : "");
-                               sPipelineFailed = true;
-                             }
-                           });
-  sPipelines.emplace(ctx.layout.key, pipeline);
-  return pipeline;
+  return dev.CreateRenderPipeline(&desc);
 }
+wpipe::Cache sPipelineCache{"rt_lighting", pipelineBuild};
 
 // (render worker) the pass: the snapshots and uniforms bound, a full-screen triangle
 void draw(const aurora::gfx::DrawContext& ctx, const wgpu::RenderPassEncoder& pass, const void* data, size_t size,
@@ -349,7 +337,7 @@ void draw(const aurora::gfx::DrawContext& ctx, const wgpu::RenderPassEncoder& pa
   std::memcpy(&payload, data, sizeof(payload));
   const auto color = wgpu::TextureView::Acquire(payload.color);
   const auto depth = wgpu::TextureView::Acquire(payload.depth);
-  const auto pipeline = pipelineFor(ctx);
+  const auto pipeline = sPipelineCache.get(ctx);
   if (sPipelineFailed || !pipeline || !color || !depth) {
     return;
   }
@@ -372,17 +360,22 @@ void unsupported(const char* why) {
   sUnsupported = true;
 }
 
-int shown() { return RT_LIGHTING_DESKTOP && !sUnsupported; }
+// (its row: under Remaster, shown with Custom, settings merge 6)
+int shown() { return RT_LIGHTING_DESKTOP && !sUnsupported && portRemasterCustomShown(); }
 
 const bool sAdded = [] {
   sLevel = portSettingsDeclare("rt_lighting", 0, 0, 2);
 #if RT_LIGHTING_DESKTOP
-  portSettingsAddChoice("Graphics", "Ray-traced lighting",
-                        "Light traced through the scene as it is on screen: soft shadows where things meet and "
-                        "fold, contact shadows from the room's main light, and on High light bouncing off nearby "
-                        "colours. The HUD stays as it is. Costs graphics card time, most at high resolutions. "
-                        "Desktop Windows and Linux only.",
-                        0, "rt_lighting", kLevels, 3, "ray tracing rtx lighting ambient occlusion ssao gi shadows");
+  // (named for what it shows: screen-space, not true ray tracing; "ray-traced" stays a search word. Its key,
+  // rt_lighting, never changes)
+  portSettingsAddChoice("Graphics", "Soft shadows and bounce light",
+                        "Worked out from the picture on screen: soft shade where things meet and fold, contact "
+                        "shadows from the room's main light, and on High light bouncing off nearby colours. The HUD "
+                        "stays as it is. Costs graphics card time, most at high resolutions. Desktop Windows and "
+                        "Linux only.",
+                        0, "rt_lighting", kLevels, 3,
+                        "ray traced ray tracing rtx lighting ambient occlusion ssao gi global illumination shadows "
+                        "screen space bounce");
   portSettingsSetShown("rt_lighting", shown);
 #endif
   return true;
@@ -393,7 +386,7 @@ const bool sAdded = [] {
 extern "C" int portRtLightingAvailable(void) { return RT_LIGHTING_DESKTOP && !sUnsupported; }
 
 extern "C" void portRtLightingDraw(int level, const float* light) {
-  if (sPipelineFailed) {
+  if (sPipelineFailed || sPipelineCache.refused()) {
     unsupported("the device refused its shader");
   }
   if (!portRtLightingAvailable() || level <= 0) {

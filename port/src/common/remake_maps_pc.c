@@ -26,6 +26,7 @@
 #include "port/remake_maps.h"
 #include "port/fast_travel.h"
 #include "port/map_edits.h"
+#include "port/rules.h"
 #include "port/settings.h"
 #include "port/tr.h"
 #include "version.h"
@@ -103,6 +104,7 @@ typedef struct Thing {
      * save switch is on, and the far end, used, turns it on */
     short needs;
     short opens;
+    short tint; /* a pipe's colour (PORT_MT_TINT_*: the pipe room's chapter pipes blue, as the remake's, GitHub #80) */
 } Thing;
 
 /* Places are from the rooms' own data: the disc's collision (its walkable
@@ -116,8 +118,14 @@ static const Thing kThings[] = {
     /* the Creepy Steeple's basement (the parrot's room; front left, clear of the perch and the Star Piece
      * panel) to Twilight Town (its pipe from the sewers) */
     {"jin_08", PORT_RM_SHORTCUT_PIPES, KIND_PIPE, -60, 0, 115, 0, -1, "usu_00", "dokan_1", 0, 0, 0},
-    /* the Palace of Shadow: the hall before the throne rooms (by its Save Block) back to the gate */
-    {"las_27", PORT_RM_SHORTCUT_PIPES, KIND_PIPE, 500, 0, 100, 0, -1, "las_00", "e_bero", 0, 0, 0},
+    /* the Palace of Shadow: the hall before the throne rooms (by its Save Block) back to the gate; and the gate's
+     * (the first room, las_00: on its floor (y 0) right of the entrance's dais, clear of the pillars at x +-125)
+     * back up to that hall (in by its east door, by the pipe), there once Mario has come down the hall's
+     * (PORT_RM_GSW_PALACE_PIPE), as the remake's shortcuts open from their far end (GitHub #76) */
+    {"las_27", PORT_RM_SHORTCUT_PIPES, KIND_PIPE, 500, 0, 100, 0, -1, "las_00", "e_bero", 0, 0,
+     PORT_RM_GSW_PALACE_PIPE},
+    {"las_00", PORT_RM_SHORTCUT_PIPES, KIND_PIPE, -60, 0, -130, STORY_STG8_00_START, -1, "las_27", "e_bero", 0,
+     PORT_RM_GSW_PALACE_PIPE, 0},
 
     /* --- chapter shortcuts: the long walks each chapter makes more than once --- */
     /* chapter 4, Twilight Town and the Creepy Steeple (the whole Twilight Trail, every trip after Doopliss):
@@ -140,18 +148,19 @@ static const Thing kThings[] = {
      * that scene), landing where the sewers' warp pipe does (kHubs). On the floor (y 0, z -52..37, from the
      * rooms' collision), back against the ledges' wall, between the side doors (x +-300) and the Super
      * Switches (x +-125); Rogueport's in the room Mario comes into first (tik_16, from tik_15) --- */
+    /* (the chapter pipes blue, as the remake's room's; Rogueport's stays green, as there: GitHub #80) */
     /* tik_16 east: Rogueport's plaza, once chapter 1 is over */
     {"tik_16", PORT_RM_PIPE_ROOM, KIND_PIPE, 200, 0, -30, STORY_STG1_31_FRANKLYS_HOUSE, -1, "gor_01", "s_bero", 0, 0,
      0},
     /* tik_16 west: Glitzville, out of the Glitz Pit's door (arriving there is let from STG3_34 on) */
     {"tik_16", PORT_RM_PIPE_ROOM, KIND_PIPE, -200, 0, -30, STORY_STG3_51_FRANKLYS_HOUSE, -1, "tou_01",
-     "a_door_mon", 0, 0, 0},
+     "a_door_mon", 0, 0, 0, PORT_MT_TINT_BLUE},
     /* tik_17 east: Twilight Town, its own pipe from the sewers */
     {"tik_17", PORT_RM_PIPE_ROOM, KIND_PIPE, 200, 0, -30, STORY_STG4_31_FRANKLYS_HOUSE, -1, "usu_00", "dokan_1", 0,
-     0, 0},
+     0, 0, PORT_MT_TINT_BLUE},
     /* tik_17 west: Fahr Outpost, its own pipe from the sewers (tik_07's), once the pedestal has risen */
     {"tik_17", PORT_RM_PIPE_ROOM, KIND_PIPE, -200, 0, -30, STORY_STG7_END_TO_THE_LAST_DUNGEON, -1, "bom_00",
-     "dokan", 0, 0, 0},
+     "dokan", 0, 0, 0, PORT_MT_TINT_BLUE},
 
     /* --- Keelhaul Key: a jump stand each way between the castaways' camp and Skull Rock (jungle, path,
      * bridge; Flavio's favor and Marco's gem send Mario back and forth), once Bobbery has joined at the
@@ -220,6 +229,7 @@ static void builtinSet(void) {
         snprintf(m.to, sizeof(m.to), "%s", t->to != NULL ? t->to : "");
         snprintf(m.entrance, sizeof(m.entrance), "%s", t->toBero != NULL ? t->toBero : "");
         m.arg = t->arg;
+        m.tint = t->tint;
         if (t->opens > 0) {
             m.usesGsw = t->opens; /* (gone through: its near end there from now) */
             m.usesValue = 1;
@@ -467,6 +477,9 @@ static void merchant(const char* name, const char* model, const char* tribe, int
 }
 
 static void merchants(const char* map) {
+    /* (tests, $TTYD_RULE_TRACE: the setting asked as a room loads) */
+    portRuleTrace("remake_merchants", portRemakeMap(PORT_RM_MERCHANTS), "%s: the remake's merchants %s", map,
+                  portRemakeMap(PORT_RM_MERCHANTS) ? "asked for" : "left out");
     if (!portRemakeMap(PORT_RM_MERCHANTS)) {
         return;
     }
@@ -489,6 +502,7 @@ int portEvtRemakeOn(struct EventEntry* event, int isFirstCall) {
     evtSetValue(event, event->args[1], on);
     /* (in the log, for the tests: the rooms whose own scripts ask, dou_03's barrel and bottle, muj_02's Fuzzies) */
     if (which >= 0 && which < PORT_RM_COUNT) {
+        portRuleTrace(portRemakeMapKey(which), on, "%s's own script asks: %s", gp->currentMapName, on ? "on" : "off");
         printf("[remake] %s asks %s: %s\n", gp->currentMapName, portRemakeMapKey(which), on ? "on" : "off");
     }
     return EVT_RETURN_DONE;
@@ -607,7 +621,7 @@ int portEvtRemakeTwins(struct EventEntry* event, int isFirstCall) {
  * key in port/assets/lang/<code>/remake-maps.txt; a line at most about 30
  * letters, as the game's own speech) */
 static const char* const kSpeech[] = {
-    "Well, well! Fancy meeting you\nout here in the woods, pal!<p>I brought a few of my finest\nwares along. Take a look!<k>",
+    "Well, well! Fancy meeting you\nout here in the woods, pal!\n<k>\n<p>\nI brought a few of my finest\nwares along. Take a look!<k>",
     "Come back anytime, pal!<k>",
     "Whoa there! You're a little\nshort on coins, buddy.<k>",
     "Your hands are full, pal!\nCome back when there's room.<k>",
@@ -642,7 +656,7 @@ int portEvtRemakeText(struct EventEntry* event, int isFirstCall) {
             const int count = litHubs(lit);
             /* (its top at 140, as the game's own eight-row list in the Glitz Pit (tou_04): higher, eight rows
              * cover the question's line) */
-            n = (size_t)snprintf(out, sizeof(sText[0]), "<select 0 -2 260 140>");
+            n = (size_t)snprintf(out, sizeof(sText[0]), "<select 0 -2 260 999>");
             for (i = 0; i < count && n < sizeof(sText[0]); i++) {
                 char tag[24];
                 const char* name;
@@ -659,7 +673,7 @@ int portEvtRemakeText(struct EventEntry* event, int isFirstCall) {
             snprintf(out, sizeof(sText[0]), "%s<o>", portTrGame("Stop at Riverside Station on the way?"));
             break;
         case PORT_RM_TEXT_EXPRESS_SELECT:
-            snprintf(out, sizeof(sText[0]), "<select 0 0 260 140>\n%s\n%s", portTrGame("Stop at Riverside"),
+            snprintf(out, sizeof(sText[0]), "<select 0 0 260 999>\n%s\n%s", portTrGame("Stop at Riverside"),
                      portTrGame("Ride straight through"));
             break;
         default:

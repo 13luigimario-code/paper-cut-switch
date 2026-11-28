@@ -30,10 +30,12 @@ enum {
  * shortcut opens from its far side, so its near end is not there (no pipe, no "!" over Mario) until Mario has
  * come through from the far end once.
  *   KEELHAUL_STANDS (GSW 2030): Keelhaul Key's camp stand, once Skull Rock's has thrown Mario over
- *   TWILIGHT_PIPE (GSW 2031): Twilight Town's pipe, once Mario has come down the Trail's end's (gra_06) */
+ *   TWILIGHT_PIPE (GSW 2031): Twilight Town's pipe, once Mario has come down the Trail's end's (gra_06)
+ *   PALACE_PIPE (GSW 2032): the Palace of Shadow gate's pipe (las_00), once Mario has come down the last hall's (las_27) */
 enum {
     PORT_RM_GSW_KEELHAUL_STANDS = PORT_GSW_KEELHAUL_FIRST,
     PORT_RM_GSW_TWILIGHT_PIPE = PORT_GSW_TWILIGHT_PIPE_FIRST,
+    PORT_RM_GSW_PALACE_PIPE = PORT_GSW_PALACE_PIPE_FIRST,
 };
 
 /* the setting's value (0 off) and key */

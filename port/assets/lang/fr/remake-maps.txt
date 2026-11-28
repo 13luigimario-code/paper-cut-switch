@@ -18,8 +18,8 @@ Les deux salles de tuyaux de téléportation des sous-sols, avec les tuyaux vers
 The remake's shortcut pipes
 Les tuyaux raccourcis du remake
 
-A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back to its gate.
-Un tuyau là où était Dern. ChanceP au Château Carbocroc, vers la porte du château ; un dans le sous-sol de l'Eglise Occulte vers Penocta ; un dans la dernière salle du Palais des Ténèbres, vers son entrée.
+A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back to its gate, and once it has been used, one at the gate back up to that hall.
+Un tuyau là où était Dern. ChanceP au Château Carbocroc, vers la porte du château ; un dans le sous-sol de l'Eglise Occulte vers Penocta ; un dans la dernière salle du Palais des Ténèbres, vers son entrée, et, une fois celui-ci emprunté, un à l'entrée qui remonte à cette salle.
 
 Excess Express skips Riverside
 Le Cresus'Express passe Riverside
@@ -84,8 +84,8 @@ S'arrêter à Riverside
 Ride straight through
 Filer tout droit
 
-Well, well! Fancy meeting you\nout here in the woods, pal!<p>I brought a few of my finest\nwares along. Take a look!<k>
-Tiens, tiens! Quelle surprise\nde te voir dans ces bois!<p>J'ai apporté quelques-unes\nde mes plus belles affaires!<k>
+Well, well! Fancy meeting you\nout here in the woods, pal!\n<k>\n<p>\nI brought a few of my finest\nwares along. Take a look!<k>
+Tiens, tiens! Quelle surprise\nde te voir dans ces bois!\n<k>\n<p>\nJ'ai apporté quelques-unes\nde mes plus belles affaires!<k>
 
 Come back anytime, pal!<k>
 Reviens quand tu veux!<k>

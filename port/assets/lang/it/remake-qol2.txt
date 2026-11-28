@@ -43,7 +43,7 @@ A level-up fills every partner's HP, not only the one in battle (HP Plus P count
 Salire di livello riempie i PV di tutti i compagni, non solo di quello in battaglia (PV Plus C incluso).
 
 The Partner hint key or button (H; Controls > Bindings) has the partner say where the story goes next.
-Il tasto o pulsante Suggerimento del compagno (H; Controlli > Assegnazioni) fa dire al compagno dove prosegue la storia.
+Il tasto o pulsante Suggerimento del compagno (H; Comandi > Assegnazioni) fa dire al compagno dove prosegue la storia.
 
 New mail is a notice in the corner and a chime: Mario walks on. The first mails still play the scene, as they teach the Mailbox SP.
 La nuova posta è un avviso nell'angolo e un suono: Mario continua a camminare. Le prime mail mostrano ancora la scena, perché presentano la Mailbox SP.
@@ -60,8 +60,8 @@ La schermata dei file mostra il compagno di ogni file e la data del salvataggio,
 In the Start menu's items and badges, Left and Right turn the page (past the edge of the items' two columns).
 Negli oggetti e nelle medaglie del menu Start, Sinistra e Destra girano pagina (oltre il bordo delle due colonne di oggetti).
 
-In Bowser's side-scrolling stages, Y on the pause screen plays the stage again from its start (a save state taken as it begins). From the next stage.
-Nei livelli a scorrimento di Bowser, Y nella pausa rigioca il livello dall'inizio (uno stato salvato quando comincia). Dal livello successivo.
+In Bowser's side-scrolling stages, {Y} on the pause screen plays the stage again from its start (a save state taken as it begins). From the next stage.
+Nei livelli a scorrimento di Bowser, {Y} nella pausa rigioca il livello dall'inizio (uno stato salvato quando comincia). Dal livello successivo.
 
 Which tracks the Jukebox lists: those heard on this file; also a share of the list for each Shine Sprite found (all with the last); or every track.
 Quali brani elenca il Jukebox: quelli ascoltati in questo file; in più una parte della lista per ogni Sole trovato (tutti con l'ultimo); oppure tutti i brani.

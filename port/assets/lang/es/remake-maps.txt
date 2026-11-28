@@ -18,8 +18,8 @@ Las dos salas de tuberías de viaje del subsuelo, con las tuberías a los lugare
 The remake's shortcut pipes
 Las tuberías atajo del remake
 
-A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back to its gate.
-Una tubería donde estaba Última Posibilidad E en el Castillo de Gombaba, hasta la puerta del castillo; otra en el sótano del Templo Lúgubre hasta Villa Sombría; otra en la última sala del Palacio de la Oscuridad hasta su entrada.
+A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back to its gate, and once it has been used, one at the gate back up to that hall.
+Una tubería donde estaba Última Posibilidad E en el Castillo de Gombaba, hasta la puerta del castillo; otra en el sótano del Templo Lúgubre hasta Villa Sombría; otra en la última sala del Palacio de la Oscuridad hasta su entrada y, una vez usada, otra en la entrada que vuelve a esa sala.
 
 Excess Express skips Riverside
 El Ricachón Exprés pasa de Riverside
@@ -84,8 +84,8 @@ Parar en Riverside
 Ride straight through
 Seguir directo
 
-Well, well! Fancy meeting you\nout here in the woods, pal!<p>I brought a few of my finest\nwares along. Take a look!<k>
-¡Vaya, vaya! ¡Qué sorpresa\nverte por este bosque!<p>He traído algunos de mis\nmejores artículos. ¡Mira!<k>
+Well, well! Fancy meeting you\nout here in the woods, pal!\n<k>\n<p>\nI brought a few of my finest\nwares along. Take a look!<k>
+¡Vaya, vaya! ¡Qué sorpresa\nverte por este bosque!\n<k>\n<p>\nHe traído algunos de mis\nmejores artículos. ¡Mira!<k>
 
 Come back anytime, pal!<k>
 ¡Vuelve cuando quieras!<k>

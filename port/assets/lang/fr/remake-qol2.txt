@@ -31,7 +31,7 @@ Champion
 Champion
 
 Shown in Glitzville, once the Glitz Pit has a ranking.
-Affiché à Glitzville, une fois que l'Arène de Glitz a un classement.
+Affiché à Yunnanville, une fois que l'Arène de Glitz a un classement.
 
 Mario carries up to 9,999 coins (a fourth digit on the screen), and a battle with Money Money pays up to 99. A copy for Dolphin or a GameCube keeps 999.
 Mario porte jusqu'à 9 999 pièces (un quatrième chiffre à l'écran), et un combat avec Pluie d'Argent rapporte jusqu'à 99. Une copie pour Dolphin ou une GameCube garde 999.
@@ -43,7 +43,7 @@ A level-up fills every partner's HP, not only the one in battle (HP Plus P count
 Une montée de niveau remplit les PV de tous les partenaires, pas seulement celui du combat (PV Plus P compté).
 
 The Partner hint key or button (H; Controls > Bindings) has the partner say where the story goes next.
-La touche ou le bouton Indice du partenaire (H ; Contrôles > Commandes) fait dire au partenaire où va l'histoire ensuite.
+La touche ou le bouton Indice du partenaire (H ; Commandes > Assignations) fait dire au partenaire où va l'histoire ensuite.
 
 New mail is a notice in the corner and a chime: Mario walks on. The first mails still play the scene, as they teach the Mailbox SP.
 Un nouveau courrier est un avis dans le coin et un carillon : Mario continue de marcher. Les premiers courriers jouent encore la scène, car ils présentent la Boîte Mail SP.
@@ -60,8 +60,8 @@ L'écran des fichiers montre le partenaire de chaque fichier et la date de sauve
 In the Start menu's items and badges, Left and Right turn the page (past the edge of the items' two columns).
 Dans les objets et les badges du menu Start, Gauche et Droite tournent la page (au-delà du bord des deux colonnes d'objets).
 
-In Bowser's side-scrolling stages, Y on the pause screen plays the stage again from its start (a save state taken as it begins). From the next stage.
-Dans les niveaux à défilement de Bowser, Y sur l'écran de pause rejoue le niveau depuis son début (un état sauvegardé à son départ). À partir du niveau suivant.
+In Bowser's side-scrolling stages, {Y} on the pause screen plays the stage again from its start (a save state taken as it begins). From the next stage.
+Dans les niveaux à défilement de Bowser, {Y} sur l'écran de pause rejoue le niveau depuis son début (un état sauvegardé à son départ). À partir du niveau suivant.
 
 Which tracks the Jukebox lists: those heard on this file; also a share of the list for each Shine Sprite found (all with the last); or every track.
 Les morceaux du Jukebox : ceux entendus dans ce fichier ; en plus une part de la liste par Soleil trouvé (tous avec le dernier) ; ou tous les morceaux.

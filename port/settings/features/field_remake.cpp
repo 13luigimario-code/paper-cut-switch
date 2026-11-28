@@ -40,10 +40,6 @@ struct Register {
                           "people and opens doors without getting off, and Mario is back on him after a jump stand, "
                           "as in the remake.",
                           kPlay, "remake_yoshi", "remake yoshi kid ride flutter edge door talk jump stand spring");
-    portSettingsAddToggle(kTab, "Ledge teetering",
-                          "Standing at the edge of a drop, Mario flails his arms to keep his balance, as in the "
-                          "remake. Luigi, Peach and Bowser do it their own way.",
-                          kPlay, "remake_teeter", "remake ledge edge teeter balance flail animation");
     portSettingsAddToggle(kTab, "Guard stances",
                           "In battle, pressing {A} or {B} as an enemy's attack comes shows Mario bracing for a Guard "
                           "or thrusting out for a Superguard, as in the remake.",

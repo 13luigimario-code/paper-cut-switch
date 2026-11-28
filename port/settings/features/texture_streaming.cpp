@@ -65,11 +65,35 @@ void tick(int /*pageOpen*/) {
 
 const bool sAdded = [] {
   sLevel = portSettingsDeclare("texture_pack_memory", 0, 0, 4);
-  portSettingsAddChoice("Graphics", "Texture pack memory",
-                        "How much graphics memory a texture pack may use: lower saves memory with less detailed "
-                        "pictures. Auto picks for your device. The game's own pictures show until a pack's are "
-                        "loaded.",
-                        0, "texture_pack_memory", kLevels, 5, "texture pack memory vram streaming hd budget");
+  // Texture pack memory and Compress for the GPU (texture_packs.cpp's texture_packs_compress) one choice, in the
+  // Texture packs panel (settings merge 10): Uncompressed is the compression off; the other values its Auto with
+  // that level. Both keys stay as saved.
+  static const char* const kMemory[] = {"Auto", "Low", "Medium", "High", "Maximum", "Uncompressed"};
+  portSettingsDeclare("texture_packs_compress", 1, 0, 1);
+  portSettingsAddChoiceOf("Mods", "Texture pack memory",
+                          "How much graphics memory a texture pack may use: lower saves memory with less detailed "
+                          "pictures; Auto picks for your device. Each pack picture is compressed as it loads (BC7 on "
+                          "computers, ASTC on phones), except Uncompressed: as the files are, the most memory.",
+                          0, "texture_pack_memory_choice",
+                          [] {
+                            const int* compress = portSettingsFind("texture_packs_compress");
+                            if (compress != nullptr && *compress == 0) {
+                              return 5;
+                            }
+                            return sLevel != nullptr && *sLevel >= 0 && *sLevel <= 4 ? *sLevel : 0;
+                          },
+                          [](int v) {
+                            int* compress = portSettingsFind("texture_packs_compress");
+                            if (compress != nullptr) {
+                              *compress = v == 5 ? 0 : 1;
+                            }
+                            if (v < 5 && sLevel != nullptr) {
+                              *sLevel = v;
+                            }
+                          },
+                          kMemory, 6,
+                          "texture pack memory vram streaming hd budget compress bc7 astc gpu uncompressed");
+  (void)kLevels;
   portSettingsAddOverlay(tick, nullptr);
   return true;
 }();

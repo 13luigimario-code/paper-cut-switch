@@ -31,7 +31,7 @@ Champion
 Campeón
 
 Shown in Glitzville, once the Glitz Pit has a ranking.
-Se muestra en Villa Brillante, cuando el Coliseo Brillante tiene clasificación.
+Se muestra en Ciudad Dojo, cuando el Coliseo Brillante tiene clasificación.
 
 Mario carries up to 9,999 coins (a fourth digit on the screen), and a battle with Money Money pays up to 99. A copy for Dolphin or a GameCube keeps 999.
 Mario lleva hasta 9.999 monedas (una cuarta cifra en pantalla), y una batalla con Lluvia de Dinero da hasta 99. Una copia para Dolphin o una GameCube conserva 999.
@@ -60,8 +60,8 @@ La pantalla de archivos muestra el compañero de cada archivo y la fecha de guar
 In the Start menu's items and badges, Left and Right turn the page (past the edge of the items' two columns).
 En los objetos y medallas del menú Start, Izquierda y Derecha pasan de página (más allá del borde de las dos columnas de objetos).
 
-In Bowser's side-scrolling stages, Y on the pause screen plays the stage again from its start (a save state taken as it begins). From the next stage.
-En las fases de desplazamiento lateral de Bowser, Y en la pausa repite la fase desde su inicio (un estado guardado al empezar). Desde la siguiente fase.
+In Bowser's side-scrolling stages, {Y} on the pause screen plays the stage again from its start (a save state taken as it begins). From the next stage.
+En las fases de desplazamiento lateral de Bowser, {Y} en la pausa repite la fase desde su inicio (un estado guardado al empezar). Desde la siguiente fase.
 
 Which tracks the Jukebox lists: those heard on this file; also a share of the list for each Shine Sprite found (all with the last); or every track.
 Qué temas lista la Gramola: los oídos en este archivo; además una parte de la lista por cada Solecito encontrado (todos con el último); o todos los temas.

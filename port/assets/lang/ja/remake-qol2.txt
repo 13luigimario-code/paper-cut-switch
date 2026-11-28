@@ -43,7 +43,7 @@ A level-up fills every partner's HP, not only the one in battle (HP Plus P count
 レベルアップでバトル中の仲間だけでなく全員のHPが満タンに（HPプラスPも含む）。
 
 The Partner hint key or button (H; Controls > Bindings) has the partner say where the story goes next.
-仲間のヒントのキー・ボタン（H、操作 > 割り当て）で、仲間が次の行き先を教えてくれます。
+仲間のヒントのキー・ボタン（H、操作 > キー割り当て）で、仲間が次の行き先を教えてくれます。
 
 New mail is a notice in the corner and a chime: Mario walks on. The first mails still play the scene, as they teach the Mailbox SP.
 新しいメールは画面の隅のお知らせと音だけで、マリオは歩き続けます。最初のメールはメールボックスSPの説明なので、場面が流れます。
@@ -60,8 +60,8 @@ The file screen shows each file's partner and the date it was saved, a colour pe
 In the Start menu's items and badges, Left and Right turn the page (past the edge of the items' two columns).
 スタートメニューのアイテムとバッジで、左右でページをめくります（アイテムの2列の端から先）。
 
-In Bowser's side-scrolling stages, Y on the pause screen plays the stage again from its start (a save state taken as it begins). From the next stage.
-クッパの横スクロールステージで、ポーズ画面のYでステージを最初からやり直します（開始時のセーブステート）。次のステージから。
+In Bowser's side-scrolling stages, {Y} on the pause screen plays the stage again from its start (a save state taken as it begins). From the next stage.
+クッパの横スクロールステージで、ポーズ画面の{Y}でステージを最初からやり直します（開始時のセーブステート）。次のステージから。
 
 Which tracks the Jukebox lists: those heard on this file; also a share of the list for each Shine Sprite found (all with the last); or every track.
 ジュークボックスの曲：このファイルで聞いた曲、さらにシャインスプライトを見つけるごとにリストの一部（最後の1つで全部）、またはすべての曲。

@@ -25,7 +25,7 @@ const bool sAdded = [] {
   portSettingsAddToggle(kTab, "The remake's shortcut pipes",
                         "A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the "
                         "Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back "
-                        "to its gate.",
+                        "to its gate, and once it has been used, one at the gate back up to that hall.",
                         kPlay, portRemakeMapKey(PORT_RM_SHORTCUT_PIPES),
                         "remake shortcut pipe hooktail castle creepy steeple twilight town palace of shadow");
   portSettingsAddToggle(kTab, "Excess Express skips Riverside",

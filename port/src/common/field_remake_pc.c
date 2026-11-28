@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include "port/field_remake.h"
 #include "port/prompt_check.h"
+#include "port/rules.h"
 #include "port/settings.h"
 #include "driver/npcdrv.h"
 #include "mario/mario.h"
@@ -19,6 +20,7 @@
 #include "system.h"
 #include "party.h"
 #include "mario/mario_party.h"
+#include "port/players.h"
 #include "mario/mariost.h"
 #include "driver/camdrv.h"
 #include "driver/itemdrv.h"
@@ -47,7 +49,6 @@ static const struct {
     {"remake_koops_aim", 0, 0, 1},
     {"remake_plane_steady", 0, 0, 1},
     {"remake_yoshi", 0, 0, 1},
-    {"remake_teeter", 0, 0, 1},
     {"remake_guard_stance", 0, 0, 1},
 };
 
@@ -76,14 +77,16 @@ static int setting(const char* key) {
 #define NOTICE_RANGE 0.65f
 
 float portNoticeDistScale(void) {
-    return setting("remake_notice_range") ? 1.0f / NOTICE_RANGE : 1.0f;
+    const int on = setting("remake_notice_range");
+    portRuleTrace("remake_notice_range", on, "an enemy's sight to Mario measured x%.2f", on ? 1.0f / NOTICE_RANGE : 1.0f);
+    return on ? 1.0f / NOTICE_RANGE : 1.0f;
 }
 
 /* --- Field projectiles hurt --- */
 
 int portFieldProjectileHit(struct NpcEntry* npc, unsigned kind) {
     MarioWork* mario = marioGetPtr();
-    if (!setting("remake_projectile_hurt") || npc == NULL || mario == NULL) {
+    if (npc == NULL || mario == NULL) {
         return 0;
     }
     /* only touches (not Mario's own jump or hammer on it), only a thing an
@@ -91,6 +94,11 @@ int portFieldProjectileHit(struct NpcEntry* npc, unsigned kind) {
      * Bowser's chapters), and never the last HP: then the battle starts */
     if ((kind != FBAT_HIT_CONTACT && kind != FBAT_HIT_ENEMY_FIRST) || npc->master == NULL || npc->attackMode == 0 ||
         mario->characterId != 0 || pouchGetHP() <= 1) {
+        return 0;
+    }
+    portRuleTrace("remake_projectile_hurt", setting("remake_projectile_hurt"), "%s's projectile touched Mario: %s",
+                  npc->description, setting("remake_projectile_hurt") ? "1 HP" : "a battle");
+    if (!setting("remake_projectile_hurt")) {
         return 0;
     }
     pouchAddHP(-1);
@@ -125,6 +133,8 @@ int portEvtPipeFaceFront(struct EventEntry* event, int isFirstCall) {
     float diff;
     (void)event;
     (void)isFirstCall;
+    portRuleTrace("remake_pipe_a", setting("remake_pipe_a"), "out of a pipe %s",
+                  setting("remake_pipe_a") ? "taken on A, facing the camera" : "taken with the stick");
     if (!setting("remake_pipe_a") || mario == NULL) {
         return EVT_RETURN_DONE;
     }
@@ -166,11 +176,16 @@ int portFieldHammerNear(float x, float y, float z, float r) {
     return dx * dx + dz * dz <= r * r;
 }
 
-/* NPCs and the partner flinching: a squash and back over FLINCH frames */
+/* NPCs and the party flinching: a squash and back over FLINCH frames. The party is every entry out in the
+ * field (src/party.c partyPtrTbl): the partner, the follower (Frankly, Flavio...), players 3 and 4's companions,
+ * Brothers mode's Luigi, a lent partner; Pixls and Paper Mario 64 partners are drawn on those entries. */
 #define FLINCH 16
 #define FLINCH_MAX 8
+extern PartyEntry* partyPtrTbl[]; /* src/party.c (PORT_PARTY_SLOTS) */
 static struct {
-    NpcEntry* npc; /* or NULL for the partner */
+    NpcEntry* npc;     /* or NULL for a party entry */
+    PartyEntry* party; /* the party entry's, to know it is still out */
+    int slot;          /* its partyPtrTbl slot */
     char name[32]; /* the NPC's, to know it is still the same one */
     Vec scale;     /* as it was */
     int t;         /* frames left, 0 free */
@@ -185,15 +200,20 @@ static Vec* flinchScale(int i) {
         }
         return &npc->scale;
     }
-    party = partyGetPtr(marioGetPartyId());
-    return party != NULL ? &party->scale : NULL;
+    party = sFlinch[i].party;
+    if (party == NULL || sFlinch[i].slot < 0 || sFlinch[i].slot >= PORT_PARTY_SLOTS ||
+        partyPtrTbl[sFlinch[i].slot] != party || !(party->flags & PARTY_FLAG_IS_ACTIVE)) {
+        return NULL;
+    }
+    return &party->scale;
 }
 
-static void flinch(NpcEntry* npc, Vec* pos) {
+static void flinch(NpcEntry* npc, int partySlot, Vec* pos) {
     int i, slot = -1;
     Vec* scale;
+    PartyEntry* party = npc == NULL ? partyPtrTbl[partySlot] : NULL;
     for (i = 0; i < FLINCH_MAX; i++) {
-        if (sFlinch[i].t > 0 && sFlinch[i].npc == npc) {
+        if (sFlinch[i].t > 0 && sFlinch[i].npc == npc && sFlinch[i].party == party) {
             return; /* already */
         }
         if (sFlinch[i].t <= 0 && slot < 0) {
@@ -204,6 +224,8 @@ static void flinch(NpcEntry* npc, Vec* pos) {
         return;
     }
     sFlinch[slot].npc = npc;
+    sFlinch[slot].party = party;
+    sFlinch[slot].slot = partySlot;
     if (npc != NULL) {
         strncpy(sFlinch[slot].name, npc->description, sizeof(sFlinch[slot].name));
     }
@@ -215,6 +237,10 @@ static void flinch(NpcEntry* npc, Vec* pos) {
     sFlinch[slot].t = FLINCH;
     psndSFXOn_3D("SFX_BTL_FLD_ENEMY_DAMAGED1", pos);
     effSmallStarEntry(3, 2, pos->x, pos->y + 25.0f, pos->z, 0.0f, -1.0f, 0.0f);
+    if (party != NULL) {
+        printf("[field] hammer: party slot %d (member %d) flinches\n", partySlot, (int)party->currentMemberId);
+        fflush(stdout);
+    }
 }
 
 static void koopsAimFrame(void);
@@ -299,6 +325,10 @@ void portFieldHammerImpact(void) {
     PartyEntry* party;
     float reach, angle, x, y, z;
     int i;
+    if (mario != NULL && !gp->inBattle) {
+        portRuleTrace("remake_field_hammer", portFieldHammer(), "a hammer swing's impact %s",
+                      portFieldHammer() ? "reaches bushes, panels, NPCs and roaches" : "as the game has it");
+    }
     if (!portFieldHammer() || mario == NULL || gp->inBattle) {
         return;
     }
@@ -329,13 +359,19 @@ void portFieldHammerImpact(void) {
         if (dx * dx + dz * dz > r * r || y + 40.0f < npc->position.y || y > npc->position.y + npc->height) {
             continue;
         }
-        flinch(npc, &npc->position);
+        flinch(npc, -1, &npc->position);
     }
-    party = partyGetPtr(marioGetPartyId());
-    if (party != NULL) {
-        float dx = party->position.x - x, dz = party->position.z - z;
+    /* every party entry out, not only the partner: the follower, the co-op companions, Luigi */
+    for (i = 0; i < PORT_PARTY_SLOTS; i++) {
+        float dx, dz;
+        party = partyPtrTbl[i];
+        if (party == NULL || !(party->flags & PARTY_FLAG_IS_ACTIVE) || (party->flags2 & PARTY_DISP_FLAG_HIDDEN)) {
+            continue;
+        }
+        dx = party->position.x - x;
+        dz = party->position.z - z;
         if (dx * dx + dz * dz <= 22.0f * 22.0f && fabsf(party->position.y - y) < 40.0f) {
-            flinch(NULL, &party->position);
+            flinch(NULL, i, &party->position);
         }
     }
     cockroaches(x, y, z);
@@ -417,6 +453,10 @@ void portKoopsAim(struct PartyEntry* party) {
     EffNokotarouWork* work;
     float x, z, left;
     /* out (10-12) or held spinning (13, 20, 21), the player's own throw */
+    if (!(party->flags & PARTY_FLAG_IS_EVT_USE) && ((m >= 10 && m <= 13) || m == 20 || m == 21)) {
+        portRuleTrace("remake_koops_aim", setting("remake_koops_aim"), "Koops' shell out: %s",
+                      setting("remake_koops_aim") ? "its stop marked" : "no mark");
+    }
     if (!setting("remake_koops_aim") || (party->flags & PARTY_FLAG_IS_EVT_USE) ||
         !((m >= 10 && m <= 13) || m == 20 || m == 21)) {
         aimOff();
@@ -463,6 +503,8 @@ static struct {
 void portPlaneGlideStart(void) {
     MarioWork* mario = marioGetPtr();
     sGlide.on = setting("remake_plane_steady") && mario != NULL;
+    portRuleTrace("remake_plane_steady", setting("remake_plane_steady"), "a Paper Plane glide %s",
+                  setting("remake_plane_steady") ? "holds its height over the panel" : "drops as the game flies it");
     if (sGlide.on) {
         sGlide.x = mario->position.x;
         sGlide.y = mario->position.y;
@@ -495,6 +537,7 @@ int portYoshi(void) {
 
 int portYoshiFlutterFrames(void) {
     /* a longer flutter (the original's 68 frames of air) */
+    portRuleTrace("remake_yoshi", portYoshi(), "Yoshi's flutter: %d frames of air", portYoshi() ? 96 : 68);
     return portYoshi() ? 96 : 68;
 }
 
@@ -544,49 +587,6 @@ int portYoshiJumpstandLand(void) {
     return 1;
 }
 
-/* --- Ledge teetering --- */
-
-/* the pose: Mario's flailing one (thrown up by spikes, mot_damage.c); every
- * Play as pick has its own of it (docs/PLAY_AS.md, the parity check) */
-#define TEETER_POSE "M_D_6"
-
-static int sTeetering;
-
-/* standing with the floor gone just past his front foot */
-static int atLedge(MarioWork* mario) {
-    const float ahead = 0.5f * mario->wPlayerCollisionBox.x + 8.0f;
-    float x = mario->position.x, z = mario->position.z, groundY;
-    HitEntry* floor;
-    if (mario->hitobjStandOn == NULL || mario->frontWallDist < ahead + 4.0f) {
-        return 0; /* in the air, or a wall in front (the floor beyond it isn't his edge) */
-    }
-    movePos(&x, &z, ahead, mario->moveDirection);
-    floor = searchUnder2(&groundY, x, mario->position.y, z);
-    return floor == NULL || groundY < mario->position.y - 30.0f;
-}
-
-int portLedgeTeeter(void) {
-    MarioWork* mario = marioGetPtr();
-    const int teeter = setting("remake_teeter") && mario != NULL && mario->currSubMotionId == 0 &&
-                       mario->controlStickSensitivity == 0.0f && !(mario->flags & MARIO_FLAG_PAPER_MODE) &&
-                       atLedge(mario);
-    if (teeter) {
-        if (!sTeetering || strcmp(mario->animName, TEETER_POSE) != 0) {
-            marioChgPose(TEETER_POSE);
-        }
-        mario->multiTimer = 0; /* no dozing off on the brink */
-        sTeetering = 1;
-        return 1;
-    }
-    if (sTeetering) {
-        sTeetering = 0;
-        if (mario != NULL && strcmp(mario->animName, TEETER_POSE) == 0) {
-            marioChgPose("M_S_1");
-        }
-    }
-    return 0;
-}
-
 /* --- Guard and Superguard stances --- */
 
 /* Mario's battle poses for them (b_mario; every Play as pick has its own):
@@ -618,7 +618,7 @@ void portGuardStanceUpdate(BattleWork* wp) {
         }
         sStance.unit = NULL;
     }
-    if (wp == NULL || !setting("remake_guard_stance")) {
+    if (wp == NULL) {
         return;
     }
     trg = wp->actionCommands.pad.buttonsPressedHistory[0];
@@ -628,6 +628,11 @@ void portGuardStanceUpdate(BattleWork* wp) {
     /* only while an enemy's attack on Mario is coming (not a menu's A) */
     unit = (BattleUnit*)portAcCueDefender();
     if (unit == NULL || unit != BattleGetMarioPtr(wp) || unit->currentHp <= 0) {
+        return;
+    }
+    portRuleTrace("remake_guard_stance", setting("remake_guard_stance"), "%s pressed at an attack: %s",
+                  (trg & PAD_BUTTON_B) ? "B" : "A", setting("remake_guard_stance") ? "a stance shown" : "no stance");
+    if (!setting("remake_guard_stance")) {
         return;
     }
     part = BtlUnit_GetPartsPtr(unit, BtlUnit_GetBodyPartsId(unit));

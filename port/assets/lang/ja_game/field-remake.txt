@@ -21,9 +21,6 @@ Steadier Paper Plane
 Remake Yoshi rides
 リメイクの　ヨッシー
 
-Ledge teetering
-がけっぷちで　ふらつく
-
 Guard stances
 ガードの　かまえ
 
@@ -41,9 +38,6 @@ Mario's hammer in the field also hits behind him as it swings over, shakes bushe
 
 Riding Yoshi: he keeps his speed off an edge, his flutter lasts longer, {A} talks to people and opens doors without getting off, and Mario is back on him after a jump stand, as in the remake.
 ヨッシーに　のっている時：だんさから　おちても　スピードを　たもち　ふんばりジャンプが　長くなり　{A}で　おりずに　話しかけたり　ドアを　あけたり　できます　ジャンプだいの　あとも　ヨッシーに　のったまま（リメイクと　おなじ）
-
-Standing at the edge of a drop, Mario flails his arms to keep his balance, as in the remake. Luigi, Peach and Bowser do it their own way.
-がけの　はしで　マリオが　手を　ばたばたさせて　バランスを　とります（リメイクと　おなじ）　ルイージ・ピーチ・クッパも　それぞれの　しぐさで
 
 Standing on a pipe shows the "!" over Mario and {A} goes down it, instead of holding down; he comes out of a pipe facing the camera, as in the remake.
 どかんの　上に　のると　マリオの　上に　『！』が　出て　下を　おす　かわりに　{A}で　入ります　どかんから　出る時は　カメラの　方を　むきます（リメイクと　おなじ）

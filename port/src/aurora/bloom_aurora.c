@@ -51,6 +51,8 @@ typedef struct {
 } Tap;
 
 static int* sChoice;
+int portRemake3dLook(float* bloomT, float* bloomI, float* grade); /* remake_3d.cpp: the room's remake set */
+int portRemakeQualityTier(void); /* remake_perf.cpp: 0 High, 1 Balanced, 2 Light */
 static u8 sCopyId; /* GXCopyTex's dest: only an identifier for Aurora */
 
 /* The preset's taps: the middle, then rings out to its radius, every ring's taps evenly around it (each other ring
@@ -123,7 +125,98 @@ static void tap(f32 x0, f32 y0, f32 x1, f32 y1) {
     GXEnd();
 }
 
+int portRemake3dVignette(float* params); /* remake_3d.cpp: the room set's vignette (0 none) */
+
+/* Our own vignette for a remake room whose set shows one (the textbook kind): the frame darkened by a smoothstep of
+ * the distance from the middle, d = 2 |uv - 0.5| (the height scaled by params[2]: 1 round, else the screen's shape),
+ * from no darkening at d = size - softness to VG_DEPTH at d = size (params[0], [1]). VG_DEPTH is ours, by eye. Drawn
+ * as a grid whose corners carry the factor (GX's colour is interpolated across each cell: 32 x 18 cells keep the
+ * curve smooth), multiplied into the frame. */
+static float vgDepth(void) {
+    /* ours, by eye; $TTYD_RL_VIG overrides it for tuning */
+    static float d = -1.0f;
+    if (d < 0.0f) {
+        const char* e = getenv("TTYD_RL_VIG");
+        d = e != NULL && e[0] >= '0' && e[0] <= '9' ? (float)atof(e) : 0.1f;
+    }
+    return d;
+}
+#define VG_DEPTH vgDepth()
+static void vignetteApply(void) {
+    enum { VG_NX = 32, VG_NY = 18 };
+    GXRenderModeObj* rmode;
+    Mtx44 proj;
+    Mtx ident;
+    float prm[3];
+    int shown, i, j, r;
+    u16 w, h;
+    shown = portRemake3dVignette(prm);
+    if (!shown) {
+        return;
+    }
+    rmode = DEMOGetRenderModeObj();
+    w = rmode->fbWidth;
+    h = rmode->efbHeight;
+    portScreenSpaceBegin();
+    GXSetViewport(0.0f, 0.0f, (f32)w, (f32)h, 0.0f, 1.0f);
+    GXSetScissor(0, 0, w, h);
+    MTXOrtho(proj, 0.0f, (f32)h, 0.0f, (f32)w, 0.1f, 10.0f);
+    GXSetProjection(proj, GX_ORTHOGRAPHIC);
+    MTXIdentity(ident);
+    GXLoadPosMtxImm(ident, GX_PNMTX0);
+    GXSetCurrentMtx(GX_PNMTX0);
+    GXClearVtxDesc();
+    GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+    GXSetNumChans(1);
+    GXSetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_VTX, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
+    GXSetNumTexGens(0);
+    GXSetNumIndStages(0);
+    GXSetNumTevStages(1);
+    GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    GXSetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+    GXSetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+    GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_OR, GX_ALWAYS, 0);
+    GXSetBlendMode(GX_BM_BLEND, GX_BL_ZERO, GX_BL_SRCCLR, GX_LO_CLEAR);
+    GXSetColorUpdate(GX_TRUE);
+    GXSetAlphaUpdate(GX_FALSE);
+    GXSetCullMode(GX_CULL_NONE);
+    GXSetFog(GX_FOG_NONE, 0.0f, 0.0f, 0.0f, 0.0f, (GXColor){0, 0, 0, 0});
+    for (j = 0; j < VG_NY; j++) {
+        GXBegin(GX_TRIANGLESTRIP, GX_VTXFMT0, (VG_NX + 1) * 2);
+        for (i = 0; i <= VG_NX; i++) {
+            for (r = 0; r < 2; r++) {
+                const f32 u = (f32)i / VG_NX, v = (f32)(j + r) / VG_NY;
+                const f32 du = 2.0f * (u - 0.5f), dv = 2.0f * (v - 0.5f) * prm[2];
+                const f32 d = sqrtf(du * du + dv * dv);
+                f32 t = (d - (prm[0] - prm[1])) / prm[1];
+                f32 f;
+                u8 c;
+                t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+                f = 1.0f - VG_DEPTH * t * t * (3.0f - 2.0f * t);
+                c = (u8)(f * 255.0f + 0.5f);
+                GXPosition3f32(u * (f32)w, v * (f32)h, -1.0f);
+                GXColor4u8(c, c, c, 0xFF);
+            }
+        }
+        GXEnd();
+    }
+    portScreenSpaceEnd();
+    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+    GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+    GXSetAlphaUpdate(GX_TRUE);
+}
+
+static void bloomApply(void);
+
 void portBloomApply(void) {
+    bloomApply();
+    vignetteApply();
+}
+
+static void bloomApply(void) {
     static Tap sTaps[MAX_TAPS];
     static int sTapCount, sTapsFor;
     GXRenderModeObj* rmode;
@@ -136,13 +229,49 @@ void portBloomApply(void) {
     if (sChoice == NULL) {
         sChoice = portSettingsDeclare("bloom", 0, 0, 3);
     }
-    if (*sChoice <= 0 || *sChoice > 3) {
+    if (*sChoice > 3) {
         return;
     }
-    p = &kPresets[*sChoice];
-    if (sTapsFor != *sChoice) {
-        sTapsFor = *sChoice;
-        sTapCount = bloomTaps(p, sTaps);
+    if (*sChoice <= 0) {
+        /* off in the settings: a remake room's own bloom (its render_params threshold and intensity) still glows,
+           as the remake's does; $TTYD_REMAKE_NOPOST=1 or a room without one leaves it off */
+        static BloomPreset sRemake;
+        static int sNoPost = -1;
+        float bt, bi, g[3];
+        int key;
+        if (sNoPost < 0) {
+            const char* e = getenv("TTYD_REMAKE_NOPOST");
+            sNoPost = e != NULL && e[0] == '1';
+        }
+        /* the remake quality: Balanced and Light a smaller disc (7 full-frame taps, not 18: each tap is a pass over
+           the whole frame, the cost on a phone's screen). The remake look is all or nothing:
+           Light once drew no remake bloom at all; $TTYD_REMAKE_LIGHTBLOOM=0 brings that back */
+        static int sLightNone = -1;
+        if (sLightNone < 0) {
+            const char* e = getenv("TTYD_REMAKE_LIGHTBLOOM");
+            sLightNone = e != NULL && e[0] == '0';
+        }
+        if (sNoPost || (sLightNone && portRemakeQualityTier() >= 2) || !portRemake3dLook(&bt, &bi, g) ||
+            !(bi > 0.01f)) {
+            return;
+        }
+        bt = bt < 0.25f ? 0.25f : bt > 0.95f ? 0.95f : bt;
+        bi = bi > 1.0f ? 1.0f : bi;
+        sRemake.threshold = (u8)(bt * 255.0f);
+        sRemake.strength = (u8)(bi * 180.0f);
+        sRemake.radius = portRemakeQualityTier() >= 1 ? 1.5f : 2.5f;
+        p = &sRemake;
+        key = 0x100 | sRemake.threshold << 9 | sRemake.strength << 17 | (portRemakeQualityTier() >= 1 ? 1 << 25 : 0);
+        if (sTapsFor != key) {
+            sTapsFor = key;
+            sTapCount = bloomTaps(p, sTaps);
+        }
+    } else {
+        p = &kPresets[*sChoice];
+        if (sTapsFor != *sChoice) {
+            sTapsFor = *sChoice;
+            sTapCount = bloomTaps(p, sTaps);
+        }
     }
     {
         static int sTold; /* each preset, once */

@@ -18,8 +18,8 @@ Die beiden Warp-Röhrenräume in den Katakomben, mit den Röhren zu den Orten de
 The remake's shortcut pipes
 Die Abkürzungsröhren des Remakes
 
-A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back to its gate.
-Eine Röhre, wo in Lohgards Burg Fortuna P lag, hinab zum Burgtor; eine im Keller der Spukabtei nach Düsterdorf; eine in der letzten Halle des Äonenpalasts zurück zu seinem Tor.
+A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back to its gate, and once it has been used, one at the gate back up to that hall.
+Eine Röhre, wo in Lohgards Burg Fortuna P lag, hinab zum Burgtor; eine im Keller der Spukabtei nach Düsterdorf; eine in der letzten Halle des Äonenpalasts zurück zu seinem Tor und, sobald sie benutzt wurde, eine am Tor zurück hinauf in diese Halle.
 
 Excess Express skips Riverside
 Glimmer-Liner fährt an Tulpenbach vorbei
@@ -84,8 +84,8 @@ In Tulpenbach halten
 Ride straight through
 Durchfahren
 
-Well, well! Fancy meeting you\nout here in the woods, pal!<p>I brought a few of my finest\nwares along. Take a look!<k>
-Na so was! Dich hier im Wald\nzu treffen, Kumpel!<p>Ich hab ein paar meiner besten\nWaren dabei. Schau mal!<k>
+Well, well! Fancy meeting you\nout here in the woods, pal!\n<k>\n<p>\nI brought a few of my finest\nwares along. Take a look!<k>
+Na so was! Dich hier im Wald\nzu treffen, Kumpel!\n<k>\n<p>\nIch hab ein paar meiner besten\nWaren dabei. Schau mal!<k>
 
 Come back anytime, pal!<k>
 Komm jederzeit wieder, Kumpel!<k>

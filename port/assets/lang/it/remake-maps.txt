@@ -18,8 +18,8 @@ Le due stanze dei tubi di viaggio nei sotterranei, con i tubi verso le città de
 The remake's shortcut pipes
 I tubi scorciatoia del remake
 
-A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back to its gate.
-Un tubo dove c'era Mezzodanno C nel Castello di Crimilde, fino al portone del castello; uno nel sotterraneo del Tempio dell'Orrore fino a Casalcrepuscolo; uno nell'ultima sala della Reggia delle Tenebre fino al suo ingresso.
+A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back to its gate, and once it has been used, one at the gate back up to that hall.
+Un tubo dove c'era Mezzodanno C nel Castello di Crimilde, fino al portone del castello; uno nel sotterraneo del Tempio dell'Orrore fino a Casalcrepuscolo; uno nell'ultima sala della Reggia delle Tenebre fino al suo ingresso e, una volta usato, uno all'ingresso che riporta a quella sala.
 
 Excess Express skips Riverside
 Il Fasto-Express salta Rocca Fluviale
@@ -84,8 +84,8 @@ Fermarsi a Rocca Fluviale
 Ride straight through
 Proseguire dritto
 
-Well, well! Fancy meeting you\nout here in the woods, pal!<p>I brought a few of my finest\nwares along. Take a look!<k>
-Guarda un po'! Che sorpresa\nincontrarti in questo bosco!<p>Ho portato alcune delle mie\nmerci migliori. Dai un'occhiata!<k>
+Well, well! Fancy meeting you\nout here in the woods, pal!\n<k>\n<p>\nI brought a few of my finest\nwares along. Take a look!<k>
+Guarda un po'! Che sorpresa\nincontrarti in questo bosco!\n<k>\n<p>\nHo portato alcune delle mie\nmerci migliori. Dai un'occhiata!<k>
 
 Come back anytime, pal!<k>
 Torna quando vuoi!<k>

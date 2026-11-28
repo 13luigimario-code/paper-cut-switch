@@ -18,8 +18,8 @@ The sewers' two warp pipe rooms, with the pipes to the towns of chapters 1, 2, 5
 The remake's shortcut pipes
 リメイク版の近道土管
 
-A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back to its gate.
-ゴンババ城のピンチデマモールＰがあった場所から城の門へ、オドロン寺院の地下からウスグラ村へ、やみのきゅうでんの最後の広間から入口へ、それぞれ土管がつながります。
+A pipe where Last Stand P was in Hooktail Castle, down to the castle's gate; one in the Creepy Steeple's basement to Twilight Town; one in the Palace of Shadow's last hall back to its gate, and once it has been used, one at the gate back up to that hall.
+ゴンババ城のピンチデマモールＰがあった場所から城の門へ、オドロン寺院の地下からウスグラ村へ、やみのきゅうでんの最後の広間から入口へ、それぞれ土管がつながります。最後の広間の土管を一度使うと、入口にもその広間へもどる土管が出ます。
 
 Excess Express skips Riverside
 リッチリッチエクスプレスがリバーサイド駅を通過
@@ -84,8 +84,8 @@ Stop at Riverside
 Ride straight through
 そのまま直行する
 
-Well, well! Fancy meeting you\nout here in the woods, pal!<p>I brought a few of my finest\nwares along. Take a look!<k>
-おやおや！　こんな森で\n会うとはね　だんな！<p>とっておきの品を\n持ってきたよ　見ていって！<k>
+Well, well! Fancy meeting you\nout here in the woods, pal!\n<k>\n<p>\nI brought a few of my finest\nwares along. Take a look!<k>
+おやおや！　こんな森で\n会うとはね　だんな！<k>\n<p>\nとっておきの品を\n持ってきたよ　見ていって！<k>
 
 Come back anytime, pal!<k>
 またいつでも　どうぞ　だんな！<k>
