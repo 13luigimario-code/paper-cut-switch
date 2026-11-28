@@ -113,6 +113,7 @@ EffectEntry* effGarekiN64Entry(s32 type, f32 x, f32 y, f32 z, f32 groundY) {
     s32 i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "GarekiN64";
     effect->count = 9;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffGarekiN64Work) * 9);
@@ -320,3 +321,29 @@ static void gareki_dl(s32 type) {
             break;
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffGarekiN64Work[] = {
+    {offsetof(EffGarekiN64Work, position), PORT_EFF_WORDS(EffGarekiN64Work, position), 1, 0},
+    {offsetof(EffGarekiN64Work, groundY), PORT_EFF_WORDS(EffGarekiN64Work, groundY), 1, 0},
+    {offsetof(EffGarekiN64Work, velX), PORT_EFF_WORDS(EffGarekiN64Work, velX), 1, 0},
+    {offsetof(EffGarekiN64Work, velY), PORT_EFF_WORDS(EffGarekiN64Work, velY), 1, 0},
+    {offsetof(EffGarekiN64Work, offsetX), PORT_EFF_WORDS(EffGarekiN64Work, offsetX), 1, 0},
+    {offsetof(EffGarekiN64Work, offsetY), PORT_EFF_WORDS(EffGarekiN64Work, offsetY), 1, 0},
+    {offsetof(EffGarekiN64Work, rotX), PORT_EFF_WORDS(EffGarekiN64Work, rotX), 1, 0},
+    {offsetof(EffGarekiN64Work, rotY), PORT_EFF_WORDS(EffGarekiN64Work, rotY), 1, 0},
+    {offsetof(EffGarekiN64Work, rotZ), PORT_EFF_WORDS(EffGarekiN64Work, rotZ), 1, 0},
+    {offsetof(EffGarekiN64Work, rotVelX), PORT_EFF_WORDS(EffGarekiN64Work, rotVelX), 1, 0},
+    {offsetof(EffGarekiN64Work, rotVelY), PORT_EFF_WORDS(EffGarekiN64Work, rotVelY), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effGarekiMain, sizeof(EffGarekiN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffGarekiN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

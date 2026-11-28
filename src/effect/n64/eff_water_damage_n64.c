@@ -13,6 +13,9 @@
 #include <stdlib.h>
 #include "version.h"
 #include "libc_decls.h"
+#ifdef TARGET_PC
+#include "port/bedecode.h"
+#endif
 typedef struct EffWaterDamageN64Work {
     s32 type;     // 0x0
     Vec position; // 0x4
@@ -80,6 +83,7 @@ EffectEntry* effWaterDamageN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 z,
     MarioWork* mario;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     variant = 0;
     if (type >= 10) {
         variant = 1;
@@ -325,6 +329,17 @@ static void effWaterDamageDisp(CameraId cameraId, EffectEntry* effect) {
     GXPixModeSync();
     GXInitTexObj(&texObj, buffer, 304, 240, GX_TF_RGB565, GX_CLAMP, GX_CLAMP, GX_FALSE);
 #else
+#ifdef TARGET_PC
+    {
+        /* water_damage_tex's u32 words are byte-reversed on a little-endian host; GX reads GameCube-order bytes
+           (GitHub #101's class). Swapped once, before the first draw */
+        static BOOL swapped;
+        if (!swapped) {
+            swapped = TRUE;
+            portSwap32Run(water_damage_tex, sizeof(water_damage_tex) / sizeof(water_damage_tex[0]));
+        }
+    }
+#endif
     GXInitTexObj(&texObj, water_damage_tex, 16, 16, GX_TF_CMPR, GX_CLAMP, GX_CLAMP, GX_FALSE);
 #endif
     GXInitTexObjLOD(&texObj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
@@ -439,3 +454,23 @@ static void effWaterDamageDisp2(CameraId cameraId, EffectEntry* effect) {
         tri2(0, 1, 2, 0, 0, 2, 3, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffWaterDamageN64Work[] = {
+    {offsetof(EffWaterDamageN64Work, position), PORT_EFF_WORDS(EffWaterDamageN64Work, position), 1, 0},
+    {offsetof(EffWaterDamageN64Work, velX), PORT_EFF_WORDS(EffWaterDamageN64Work, velX), 1, 0},
+    {offsetof(EffWaterDamageN64Work, velY), PORT_EFF_WORDS(EffWaterDamageN64Work, velY), 1, 0},
+    {offsetof(EffWaterDamageN64Work, velZ), PORT_EFF_WORDS(EffWaterDamageN64Work, velZ), 1, 0},
+    {offsetof(EffWaterDamageN64Work, scale), PORT_EFF_WORDS(EffWaterDamageN64Work, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effWaterDamageMain, sizeof(EffWaterDamageN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffWaterDamageN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

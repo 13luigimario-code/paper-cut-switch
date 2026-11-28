@@ -116,6 +116,7 @@ EffectEntry* effPokopiPchargeN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 
     f32 base;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     count = n_data[type];
     effect->type = "PokopiPchargeN64";
     effect->count = count;
@@ -392,3 +393,24 @@ static void effPokopiPchargeDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffPokopiPchargeN64Elem[] = {
+    {offsetof(EffPokopiPchargeN64Elem, position), PORT_EFF_WORDS(EffPokopiPchargeN64Elem, position), 1, 0},
+    {offsetof(EffPokopiPchargeN64Elem, scale), PORT_EFF_WORDS(EffPokopiPchargeN64Elem, scale), 1, 0},
+    {offsetof(EffPokopiPchargeN64Elem, speed), PORT_EFF_WORDS(EffPokopiPchargeN64Elem, speed), 1, 0},
+    {offsetof(EffPokopiPchargeN64Elem, rotation), PORT_EFF_WORDS(EffPokopiPchargeN64Elem, rotation), 1, 0},
+    {offsetof(EffPokopiPchargeN64Elem, rotVel), PORT_EFF_WORDS(EffPokopiPchargeN64Elem, rotVel), 1, 0},
+    {offsetof(EffPokopiPchargeN64Elem, mult), PORT_EFF_WORDS(EffPokopiPchargeN64Elem, mult), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effPokopiPchargeMain, sizeof(EffPokopiPchargeN64Elem), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffPokopiPchargeN64Elem},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

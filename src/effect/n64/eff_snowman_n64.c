@@ -115,6 +115,7 @@ EffectEntry* effSnowmanN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 z, f32
     work->speed.y = -8.0f;
     work->rotY = 0.0f;
     work->gravity = -1.0f;
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     return effect;
 }
 
@@ -269,3 +270,26 @@ static void effSnowmanMain(EffectEntry* effect) {
 /** Empty: the snowman body is never drawn, so only the vapor and snow-dust puffs that effSnowmanMain spawns show. */
 static void effSnowmanDisp(CameraId cameraId, EffectEntry* effect) {
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffSnowmanN64Work[] = {
+    {offsetof(EffSnowmanN64Work, position), PORT_EFF_WORDS(EffSnowmanN64Work, position), 1, 0},
+    {offsetof(EffSnowmanN64Work, scale), PORT_EFF_WORDS(EffSnowmanN64Work, scale), 1, 0},
+    {offsetof(EffSnowmanN64Work, rotY), PORT_EFF_WORDS(EffSnowmanN64Work, rotY), 1, 0},
+    {offsetof(EffSnowmanN64Work, offset), PORT_EFF_WORDS(EffSnowmanN64Work, offset), 1, 0},
+    {offsetof(EffSnowmanN64Work, speed), PORT_EFF_WORDS(EffSnowmanN64Work, speed), 1, 0},
+    {offsetof(EffSnowmanN64Work, hscale), PORT_EFF_WORDS(EffSnowmanN64Work, hscale), 1, 0},
+    {offsetof(EffSnowmanN64Work, wscale), PORT_EFF_WORDS(EffSnowmanN64Work, wscale), 1, 0},
+    {offsetof(EffSnowmanN64Work, gravity), PORT_EFF_WORDS(EffSnowmanN64Work, gravity), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effSnowmanMain, sizeof(EffSnowmanN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffSnowmanN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -15,5 +15,5 @@ N64の　なかまのために　自分の　マリオストーリーの　ROM�
 
 # Paper Mario's Spin Dash (0.5.1, GitHub #51: pm64_link.cpp, bindings.cpp)
 
-Paper Mario Spin Dash
-マリオストーリーの　スピンダッシュ
+Spin Dash
+スピンダッシュ

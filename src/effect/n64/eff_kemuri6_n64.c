@@ -53,6 +53,7 @@ EffectEntry* effKemuri6N64Entry(s32 type, f32 x, f32 y, f32 z) {
     int i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "Kemuri6N64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffKemuri6N64Work));
@@ -179,3 +180,30 @@ static void effKemuri6Disp(CameraId cameraId, EffectEntry* effect) {
         tri2(0, 3, 1, 0, 0, 2, 3, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffKemuri6N64Work[] = {
+    {offsetof(EffKemuri6N64Work, position), PORT_EFF_WORDS(EffKemuri6N64Work, position), 1, 0},
+    {offsetof(EffKemuri6N64Work, rotation), PORT_EFF_WORDS(EffKemuri6N64Work, rotation), 1, 0},
+    {offsetof(EffKemuri6N64Work, scaleX), PORT_EFF_WORDS(EffKemuri6N64Work, scaleX), 1, 0},
+    {offsetof(EffKemuri6N64Work, scaleY), PORT_EFF_WORDS(EffKemuri6N64Work, scaleY), 1, 0},
+    {offsetof(EffKemuri6N64Work, scaleZ), PORT_EFF_WORDS(EffKemuri6N64Work, scaleZ), 1, 0},
+    {offsetof(EffKemuri6N64Work, baseX), PORT_EFF_WORDS(EffKemuri6N64Work, baseX), 1, 0},
+    {offsetof(EffKemuri6N64Work, baseY), PORT_EFF_WORDS(EffKemuri6N64Work, baseY), 1, 0},
+    {offsetof(EffKemuri6N64Work, angle), PORT_EFF_WORDS(EffKemuri6N64Work, angle), 1, 0},
+    {offsetof(EffKemuri6N64Work, velocity), PORT_EFF_WORDS(EffKemuri6N64Work, velocity), 1, 0},
+    {offsetof(EffKemuri6N64Work, accel), PORT_EFF_WORDS(EffKemuri6N64Work, accel), 1, 0},
+    {offsetof(EffKemuri6N64Work, accelAdd), PORT_EFF_WORDS(EffKemuri6N64Work, accelAdd), 1, 0},
+    {offsetof(EffKemuri6N64Work, reserved_44), PORT_EFF_WORDS(EffKemuri6N64Work, reserved_44), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effKemuri6Main, sizeof(EffKemuri6N64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffKemuri6N64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

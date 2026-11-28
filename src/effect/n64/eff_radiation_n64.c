@@ -71,6 +71,7 @@ EffectEntry* effRadiationN64Entry(s32 type, f32 x, f32 y, f32 z, f32 scale) {
     s32 j;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     flag = 0;
     if (type >= 10) {
         flag = 1;
@@ -435,3 +436,45 @@ static void effRadiationDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffRadiationN64Work[] = {
+    {offsetof(EffRadiationN64Work, pos0), PORT_EFF_WORDS(EffRadiationN64Work, pos0), 1, 0},
+    {offsetof(EffRadiationN64Work, position), PORT_EFF_WORDS(EffRadiationN64Work, position), 1, 0},
+    {offsetof(EffRadiationN64Work, scale1c), PORT_EFF_WORDS(EffRadiationN64Work, scale1c), 1, 0},
+    {offsetof(EffRadiationN64Work, scale20), PORT_EFF_WORDS(EffRadiationN64Work, scale20), 1, 0},
+    {offsetof(EffRadiationN64Work, scrollSpare), PORT_EFF_WORDS(EffRadiationN64Work, scrollSpare), 1, 0},
+    {offsetof(EffRadiationN64Work, scroll0), PORT_EFF_WORDS(EffRadiationN64Work, scroll0), 1, 0},
+    {offsetof(EffRadiationN64Work, scroll2), PORT_EFF_WORDS(EffRadiationN64Work, scroll2), 1, 0},
+    {offsetof(EffRadiationN64Work, scroll1), PORT_EFF_WORDS(EffRadiationN64Work, scroll1), 1, 0},
+    {offsetof(EffRadiationN64Work, scroll3), PORT_EFF_WORDS(EffRadiationN64Work, scroll3), 1, 0},
+    {offsetof(EffRadiationN64Work, scrollVelSpare), PORT_EFF_WORDS(EffRadiationN64Work, scrollVelSpare), 1, 0},
+    {offsetof(EffRadiationN64Work, scrollVel0), PORT_EFF_WORDS(EffRadiationN64Work, scrollVel0), 1, 0},
+    {offsetof(EffRadiationN64Work, scrollVel2), PORT_EFF_WORDS(EffRadiationN64Work, scrollVel2), 1, 0},
+    {offsetof(EffRadiationN64Work, scrollVel1), PORT_EFF_WORDS(EffRadiationN64Work, scrollVel1), 1, 0},
+    {offsetof(EffRadiationN64Work, scrollVel3), PORT_EFF_WORDS(EffRadiationN64Work, scrollVel3), 1, 0},
+    {offsetof(EffRadiationN64Work, y), PORT_EFF_WORDS(EffRadiationN64Work, y), 1, 0},
+    {offsetof(EffRadiationN64Work, rotX), PORT_EFF_WORDS(EffRadiationN64Work, rotX), 1, 0},
+    {offsetof(EffRadiationN64Work, rotY), PORT_EFF_WORDS(EffRadiationN64Work, rotY), 1, 0},
+    {offsetof(EffRadiationN64Work, rotZ), PORT_EFF_WORDS(EffRadiationN64Work, rotZ), 1, 0},
+    {offsetof(EffRadiationN64Work, initY), PORT_EFF_WORDS(EffRadiationN64Work, initY), 1, 0},
+    {offsetof(EffRadiationN64Work, initYVel), PORT_EFF_WORDS(EffRadiationN64Work, initYVel), 1, 0},
+    {offsetof(EffRadiationN64Work, initRotX), PORT_EFF_WORDS(EffRadiationN64Work, initRotX), 1, 0},
+    {offsetof(EffRadiationN64Work, initRotY), PORT_EFF_WORDS(EffRadiationN64Work, initRotY), 1, 0},
+    {offsetof(EffRadiationN64Work, initRotZ), PORT_EFF_WORDS(EffRadiationN64Work, initRotZ), 1, 0},
+    {offsetof(EffRadiationN64Work, rotVelX), PORT_EFF_WORDS(EffRadiationN64Work, rotVelX), 1, 0},
+    {offsetof(EffRadiationN64Work, rotVelY), PORT_EFF_WORDS(EffRadiationN64Work, rotVelY), 1, 0},
+    {offsetof(EffRadiationN64Work, rotVelZ), PORT_EFF_WORDS(EffRadiationN64Work, rotVelZ), 1, 0},
+    {offsetof(EffRadiationN64Work, yVel), PORT_EFF_WORDS(EffRadiationN64Work, yVel), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effRadiationMain, sizeof(EffRadiationN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffRadiationN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -23,6 +23,7 @@ EffectEntry* effCrystalN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 z, f32
     EffCrystalN64Work* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     effect->type = "CrystalN64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffCrystalN64Work));
@@ -299,3 +300,21 @@ static void effCrystalDisp(CameraId cameraId, EffectEntry* effect) {
         tri2(0, 1, 2, 0, 0, 2, 3, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffCrystalN64Work[] = {
+    {offsetof(EffCrystalN64Work, position), PORT_EFF_WORDS(EffCrystalN64Work, position), 1, 0},
+    {offsetof(EffCrystalN64Work, scale), PORT_EFF_WORDS(EffCrystalN64Work, scale), 1, 0},
+    {offsetof(EffCrystalN64Work, scaleVel), PORT_EFF_WORDS(EffCrystalN64Work, scaleVel), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effCrystalMain, sizeof(EffCrystalN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffCrystalN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

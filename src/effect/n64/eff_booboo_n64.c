@@ -390,6 +390,7 @@ EffectEntry* effBoobooN64Entry(s32 type, s32 time, f32 x, f32 y, f32 z, f32 scal
         work->yoff[i] = 0.0f;
         work->frame[i] = 0;
     }
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     return effect;
 }
 
@@ -598,3 +599,23 @@ static void effBoobooDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffBoobooN64Work[] = {
+    {offsetof(EffBoobooN64Work, x), PORT_EFF_WORDS(EffBoobooN64Work, x), 1, 0},
+    {offsetof(EffBoobooN64Work, y), PORT_EFF_WORDS(EffBoobooN64Work, y), 1, 0},
+    {offsetof(EffBoobooN64Work, z), PORT_EFF_WORDS(EffBoobooN64Work, z), 1, 0},
+    {offsetof(EffBoobooN64Work, rot), PORT_EFF_WORDS(EffBoobooN64Work, rot), 1, 0},
+    {offsetof(EffBoobooN64Work, yoff), PORT_EFF_WORDS(EffBoobooN64Work, yoff), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effBoobooMain, sizeof(EffBoobooN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffBoobooN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

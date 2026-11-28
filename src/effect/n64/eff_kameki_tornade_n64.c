@@ -37,6 +37,8 @@ EffectEntry* effKamekiTornadeN64Entry(s32 type, s32 life, f32 x, f32 y, f32 z, f
     s32 k;
 
     effect = effEntry();
+    /* (a tornado parked at y -1000 and moved by its unit, Magnus 2.0's drill, is told from Tornado Jump's by +100) */
+    PORT_REMAKE_FX(y <= -1000.0f ? type + 100 : type, x, y, z, scale, effect);
     effect->type = "KamekiTornadeN64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffKamekiTornadeN64Work));
@@ -301,3 +303,33 @@ static void effKamekiTornadeDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffKamekiTornadeN64Work[] = {
+    {offsetof(EffKamekiTornadeN64Work, position), PORT_EFF_WORDS(EffKamekiTornadeN64Work, position), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, scale), PORT_EFF_WORDS(EffKamekiTornadeN64Work, scale), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, px), PORT_EFF_WORDS(EffKamekiTornadeN64Work, px), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, py), PORT_EFF_WORDS(EffKamekiTornadeN64Work, py), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, pz), PORT_EFF_WORDS(EffKamekiTornadeN64Work, pz), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, sc), PORT_EFF_WORDS(EffKamekiTornadeN64Work, sc), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, ang), PORT_EFF_WORDS(EffKamekiTornadeN64Work, ang), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, angVel), PORT_EFF_WORDS(EffKamekiTornadeN64Work, angVel), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, radius), PORT_EFF_WORDS(EffKamekiTornadeN64Work, radius), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, rot), PORT_EFF_WORDS(EffKamekiTornadeN64Work, rot), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, twist), PORT_EFF_WORDS(EffKamekiTornadeN64Work, twist), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, scrollS), PORT_EFF_WORDS(EffKamekiTornadeN64Work, scrollS), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, scrollT), PORT_EFF_WORDS(EffKamekiTornadeN64Work, scrollT), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, rotZ), PORT_EFF_WORDS(EffKamekiTornadeN64Work, rotZ), 1, 0},
+    {offsetof(EffKamekiTornadeN64Work, alphaScale), PORT_EFF_WORDS(EffKamekiTornadeN64Work, alphaScale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effKamekiTornadeMain, sizeof(EffKamekiTornadeN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffKamekiTornadeN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -107,6 +107,7 @@ EffectEntry* effMagic3N64Entry(s32 type, f32 x, f32 y, f32 z, s32 life) {
         w->age = 0;
         w->alpha = 0;
     }
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -216,3 +217,22 @@ effN64Vtx size32x16_tex64x32_vtx[] = {
     {16, 8, 0, 2048, 1024, 0, 0, 0, 255},
     {-16, 8, 0, 0, 1024, 0, 0, 0, 255},
 };
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffMagic3N64Work[] = {
+    {offsetof(EffMagic3N64Work, position), PORT_EFF_WORDS(EffMagic3N64Work, position), 1, 0},
+    {offsetof(EffMagic3N64Work, velocity), PORT_EFF_WORDS(EffMagic3N64Work, velocity), 1, 0},
+    {offsetof(EffMagic3N64Work, rot), PORT_EFF_WORDS(EffMagic3N64Work, rot), 1, 0},
+    {offsetof(EffMagic3N64Work, scale), PORT_EFF_WORDS(EffMagic3N64Work, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effMagic3Main, sizeof(EffMagic3N64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffMagic3N64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

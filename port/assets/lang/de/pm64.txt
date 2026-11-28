@@ -72,8 +72,8 @@ iQue
 The Paper Mario 64 partners are on in one game only: every player needs their own Paper Mario ROM linked and the partners on, or every player off.
 Die Paper-Mario-64-Partner sind nur in einem Spiel an: Alle Spieler brauchen ihr eigenes Paper-Mario-ROM verknüpft und die Partner an, oder alle aus.
 
-Paper Mario field abilities
-Paper-Mario-Feldfähigkeiten
+Field abilities
+Feldfähigkeiten
 
 Full
 Voll
@@ -101,8 +101,5 @@ Das ROM wird gelesen …
 Spin Dash
 Spin Dash
 
-Paper Mario Spin Dash
-Paper-Mario-Spin-Dash
-
-With your Paper Mario ROM linked: Mario dashes forward spinning, as in Paper Mario, with Z on the keyboard or a tap of L (Spin Dash in Bindings). With Paper Mario 64 badges on, Rowf sells badges that improve it. Online, only when everyone has the ROM linked.
-Mit verknüpftem Paper-Mario-ROM: Mario sprintet sich drehend nach vorn, wie in Paper Mario, mit Z auf der Tastatur oder einem kurzen Tippen auf L (Spin Dash unter Belegung). Mit Paper-Mario-64-Orden verkauft Rowf Orden, die ihn verbessern. Online nur, wenn alle das ROM verknüpft haben.
+Mario dashes forward spinning, with Z on the keyboard or a tap of L (Spin Dash in Bindings). With your Paper Mario ROM linked and its sounds on, it's Paper Mario's spin; with Paper Mario 64 badges on, Rowf sells badges that improve it.
+Mario sprintet sich drehend nach vorn, mit Z auf der Tastatur oder einem kurzen Tippen auf L (Spin Dash unter Belegung). Mit verknüpftem Paper-Mario-ROM und dessen Sounds ist es der Spin aus Paper Mario; mit Paper-Mario-64-Orden verkauft Rowf Orden, die ihn verbessern.

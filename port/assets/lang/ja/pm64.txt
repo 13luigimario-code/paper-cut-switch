@@ -72,8 +72,8 @@ iQue
 The Paper Mario 64 partners are on in one game only: every player needs their own Paper Mario ROM linked and the partners on, or every player off.
 マリオストーリーのなかまが片方のゲームだけでオンになっています。全員が自分のマリオストーリーのROMをリンクしてなかまをオンにするか、全員オフにしてください。
 
-Paper Mario field abilities
-マリオストーリーのなかまのフィールド能力
+Field abilities
+フィールド能力
 
 Full
 フル
@@ -101,8 +101,5 @@ ROMを読み込んでいます...
 Spin Dash
 スピンダッシュ
 
-Paper Mario Spin Dash
-マリオストーリーのスピンダッシュ
-
-With your Paper Mario ROM linked: Mario dashes forward spinning, as in Paper Mario, with Z on the keyboard or a tap of L (Spin Dash in Bindings). With Paper Mario 64 badges on, Rowf sells badges that improve it. Online, only when everyone has the ROM linked.
-マリオストーリーのROMをリンクすると、マリオストーリーのように、キーボードのZかLを軽く押して、マリオが回りながら前へダッシュします（キー割り当てのスピンダッシュ）。マリオストーリーのバッジがオンなら、ワンローがこれを強くするバッジを売ります。オンラインでは、全員がROMをリンクしているときだけ。
+Mario dashes forward spinning, with Z on the keyboard or a tap of L (Spin Dash in Bindings). With your Paper Mario ROM linked and its sounds on, it's Paper Mario's spin; with Paper Mario 64 badges on, Rowf sells badges that improve it.
+キーボードのZかLを軽く押して、マリオが回りながら前へダッシュします（キー割り当てのスピンダッシュ）。マリオストーリーのROMをリンクして効果音をオンにすると、マリオストーリーのスピンになります。マリオストーリーのバッジがオンなら、ワンローがこれを強くするバッジを売ります。

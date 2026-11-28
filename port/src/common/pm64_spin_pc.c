@@ -25,6 +25,13 @@
  * Here, in TTYD's look, he holds a pose of his own of the same kind meanwhile (SPIN_POSE); in Mario's Paper Mario
  * 64 look (pm64_player_pc.c), PM64's own spin animations (portSpinDashLookAnim) and its shading and afterimage
  * (pm64_enemy_pc.c).
+ * No ROM needed (0.6.0, the owner): without a ROM linked or with its sounds off ("pm64_sfx"), the spin is TTYD's own,
+ * from what the game left unused: mario_motion.c's mot_kaze (MARIO_MOTION_KAZE, entered by no code; Z held, it
+ * turned Mario in pose M_P_2 faster by 5 degrees a frame to 60, and let go, slower by 6 a frame to a stop facing
+ * left or right) gives its turn and its pose (KAZE_POSE), the spin's time standing for the hold (the control stays
+ * the Spin Dash's, never a controller's Z); Tornado Jump's whirlwind loop, SFX_BTL_JUMP_TATUMAKI1, its sound (the one
+ * a tester's GameCube Spin Dash code plays, 11-25; before that the spin hammer's unused field loop KAITEN2). The dash (its speed, time, walls, what ends it) is Paper Mario's either way.
+ * $TTYD_SPIN_KAZE=1 (tests, the owner's clip): the press enters mot_kaze itself, in place, held by the control.
  * In this game it is the game's own machinery: the dash is marioSetForceMove's forced run (mot_dash's
  * footsteps, floors and falls), moved as a run is (marioMoveMain: walls, slopes, moving floors, a road exit's
  * push; a script's walk goes straight through them, and a spin through a map's edge or an exit's wall fell off
@@ -47,6 +54,7 @@
 #include "port/players.h"
 #include "port/pm64.h"
 #include "port/pm64_media.h"
+#include "port/pm64_sfx.h"
 #include "port/settings.h"
 #include "port/statesync.h"
 #include "port/toggles.h"
@@ -60,6 +68,7 @@
 #include "eff/n64/eff_whirlwind_n64.h"
 #include "driver/effdrv.h"
 #include "mario/mario.h"
+#include "mario/mario_motion.h"
 #include "mario/mario_pouch.h"
 #include "mario/mario_sbr.h"
 #include "mario/mariost.h"
@@ -71,6 +80,7 @@
 #include <dolphin/pad.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define COOLDOWN 12       /* frames after a spin before the next (Paper Mario: the spin's own end) */
@@ -82,6 +92,15 @@
 
 /* Mario's pose while he spins, in TTYD's look (the PM64 look plays PM64's own: portSpinDashLookAnim) */
 #define SPIN_POSE "M_J_1B"
+/* the same pose from behind (mario.c toRearPose): his back-facing set's, while he goes away from the camera
+   (MARIO_DISP_FLAG_REAR_POSE: that set is the one drawn, which has no SPIN_POSE: he stood instead) */
+#define SPIN_POSE_REAR "M_J_1BR"
+/* TTYD's own spin (no ROM, or Paper Mario 64's sounds off): the pose of the game's unused spin motion, mot_kaze
+   (mario_motion.c), which has no back-facing set's (he is drawn from the front, as mot_kaze drew him) */
+#define KAZE_POSE "M_P_2"
+#define KAZE_UP 5.0f     /* mot_kaze: its turn a frame grows by 5 degrees ... */
+#define KAZE_TOP 60.0f   /* ... to 60 */
+#define KAZE_DOWN 6.0f   /* and once let go, slows by 6 a frame to a stop, facing left or right (marioChkBackAngle) */
 #define SPIN_LONGEST 40 /* frames past the shape's a spin may take turning to its end (360 / its turn, and some) */
 
 static struct {
@@ -129,11 +148,16 @@ static int settingOn(void) {
 }
 
 int portSpinDashOn(void) {
-    if (!settingOn() || portConsoleAccurate() || portPm64Linked() == PM64_NONE) {
-        return 0;
-    }
-    /* online: every game of the session has the ROM (the hello's pm64), as the badges and the partners */
-    return !portStateSyncLinked() || portPm64PartnersActive();
+    /* (0.6.0, the owner: no ROM needed. The plain spin is TTYD's own (mot_kaze's turn, its pose, the spin hammer's
+       field loop: portSpinDashShape); online it is the host's setting, as any other move's. Its badges stay Paper
+       Mario 64's, sold by Rowf with a ROM linked) */
+    return settingOn() && !portConsoleAccurate();
+}
+
+/* Paper Mario 64's spin (its turn, its pose, its sounds) with a ROM linked and its sounds on ("pm64_sfx"); else
+   TTYD's own, from the game's unused spin motion (mario_motion.c mot_kaze, MARIO_MOTION_KAZE) */
+static int pm64Style(void) {
+    return portPm64SfxActive();
 }
 
 static int worn(int badge) {
@@ -143,6 +167,8 @@ static int worn(int badge) {
 /* src/world/action/spin.c action_update_spin's numbers, at 30 frames a second, as this game's 60: its times
    doubled, its slowing and its turn a frame halved */
 void portSpinDashShape(PortSpinShape* out) {
+    out->kaze = !pm64Style();
+    out->kazeRate = 0.0f;
     if (worn(PORT_PM64_BADGE_SPEEDY_SPIN)) {
         out->frames = 2 * (30 - 1); /* initialSpinTime 30 (its last frame already turns to the end) */
         out->full = 2 * (20 + 1);   /* fullSpeedSpinTime 20 (curStateTime 0 .. 20 at full speed) */
@@ -173,9 +199,25 @@ float portSpinDashTurnSign(float dir, float camYaw) {
     return revise360(dir - camYaw) <= 180.0f ? 1.0f : -1.0f;
 }
 
-int portSpinDashTurn(const PortSpinShape* s, int t, int ending, float sign, float* facing) {
+int portSpinDashTurn(PortSpinShape* s, int t, int ending, float sign, float* facing) {
     const float was = revise360(*facing);
     float now;
+    if (s->kaze) {
+        /* mot_kaze's turn: up by 5 degrees a frame to 60 while it is held (here, the spin's time), then down by 6 a
+           frame to a stop, where he faces left or right, the nearer (marioChkBackAngle: 180 between 90 and 270) */
+        if (!ending && t < s->frames) {
+            s->kazeRate = s->kazeRate + KAZE_UP > KAZE_TOP ? KAZE_TOP : s->kazeRate + KAZE_UP;
+        } else {
+            s->kazeRate -= KAZE_DOWN;
+            if (s->kazeRate <= 0.0f) {
+                s->kazeRate = 0.0f;
+                *facing = was > 90.0f && was < 270.0f ? 180.0f : 0.0f;
+                return 1;
+            }
+        }
+        *facing = revise360(was + sign * s->kazeRate);
+        return 0;
+    }
     if (t < 2) {
         return 0; /* (spin.c: turning from curStateTime 2) */
     }
@@ -197,10 +239,10 @@ int portSpinDashTurn(const PortSpinShape* s, int t, int ending, float sign, floa
     return 0;
 }
 
-/* the game's L as each player's Spin Dash: its press, or (player 1's, while the paper notes are on, whose button it
-   is too: port/include/port/notes.h) a tap of it, let go within L_TAP frames, never at a note nor with the notes'
-   quick wheel or a note open (a hold of it there is the quick wheel's) */
-#define L_TAP 20
+/* the game's L as each player's Spin Dash: its press, or (player 1's, while the paper notes are on, a hold of it
+   being their quick wheel: port/include/port/notes.h) a tap of it, let go within PORT_SPIN_L_TAP frames: by default
+   (0.5.1's way) never at a note, whose button L is there; with "Read paper notes with A" on, a note nearby or not
+   (one opens with A). Never one pressed or let go with the notes' quick wheel or a note open */
 static struct {
     int down;   /* held last frame */
     int frames; /* frames held */
@@ -218,7 +260,7 @@ static int notesHaveL(int player) {
 
 static int notesUseL(int player) {
 #ifdef TTYD_BACKEND_AURORA
-    return player == 0 && portNoteNear();
+    return player == 0 && (portNotesReadByA() ? portNotesBusy() : portNoteNear());
 #else
     (void)player;
     return 0;
@@ -227,6 +269,7 @@ static int notesUseL(int player) {
 
 /* the port whose touch Spin Dash button is held (-1 none): that player's binding as well */
 static int sTouchHeld = -1;
+static int sHolding[2]; /* each player's Spin Dash control held now (its binding, the touch button or L) */
 
 void portSpinDashTouchHeld(int port) {
     sTouchHeld = port;
@@ -257,23 +300,72 @@ int portSpinDashPressed(int player, int l) {
             }
         }
     } else if (sL[p].down) {
-        fromL = !sL[p].spent && sL[p].frames < L_TAP && !notesUseL(player);
+        fromL = !sL[p].spent && sL[p].frames < PORT_SPIN_L_TAP && !notesUseL(player);
     }
     sL[p].down = l != 0;
+    sHolding[p] = held || l;
     return press || fromL;
 }
 
-void portSpinDashStartFx(float x, float y, float z) {
+/* each spinner's sound (0 Mario, 1 Luigi): its id, kept until the spin ends (spin.c's spinSoundID, which
+   set_action_state stops). The game's stand-in without Paper Mario 64's sounds, the spin hammer's whoosh, loops
+   until it is stopped: never stopped, it played on past the spin, heard again once the Start menu's mute let go */
+static s32 sSound[2] = {-1, -1};
+static int logOn(void);
+
+void portSpinDashStopFx(int who) {
+    if (who < 0 || who > 1 || sSound[who] == -1) {
+        return;
+    }
+    if (psndSFXChk(sSound[who]) == 0) { /* (still that sound: its slot not taken by another since) */
+        psndSFXOff(sSound[who]);
+        if (logOn()) {
+            printf("[spin] %s's spin sound stopped\n", who ? "Luigi" : "Mario");
+            fflush(stdout);
+        }
+    }
+    sSound[who] = -1;
+}
+
+void portSpinDashStartFx(int who, float x, float y, float z) {
     const int speedy = worn(PORT_PM64_BADGE_SPEEDY_SPIN), attack = worn(PORT_PM64_BADGE_SPIN_ATTACK);
     Vec pos;
+    s32 id;
+    const char* name;
     pos.x = x;
     pos.y = y;
     pos.z = z;
-    psndSFXOn_3D(speedy && attack ? "SOUND_SPEEDY_SPIN_ATTACK|SFX_MARIO_HAMMER_KAITEN2"
-                 : attack         ? "SOUND_SPIN_ATTACK|SFX_MARIO_HAMMER_KAITEN2"
-                 : speedy         ? "SOUND_SPEEDY_SPIN|SFX_MARIO_HAMMER_KAITEN1"
-                                  : "SOUND_SPIN|SFX_MARIO_HAMMER_KAITEN1",
-                 &pos);
+    portSpinDashStopFx(who); /* (the last one's, if still going) */
+    if (pm64Style()) {
+        name = speedy && attack ? "SOUND_SPEEDY_SPIN_ATTACK|SFX_MARIO_HAMMER_KAITEN2"
+               : attack         ? "SOUND_SPIN_ATTACK|SFX_MARIO_HAMMER_KAITEN2"
+               : speedy         ? "SOUND_SPEEDY_SPIN|SFX_MARIO_HAMMER_KAITEN1"
+                                : "SOUND_SPIN|SFX_MARIO_HAMMER_KAITEN1";
+    } else {
+        /* TTYD's own: Tornado Jump's whirlwind loop (battle_mario.c turns it on and off round the jump), the sound
+           a tester's GameCube Spin Dash code plays (playtest2, 11-25: "more fitting"). $TTYD_SPIN_SOUND (comparison
+           clips): kaiten2, the spin hammer's unused second field loop (the sound before); kaiten1, its first loop;
+           turn, the unused SFX_TURN_THROUGH1 as its start, then KAITEN2 */
+        const char* pick = getenv("TTYD_SPIN_SOUND");
+        name = "SFX_BTL_JUMP_TATUMAKI1";
+        if (pick != NULL && strcmp(pick, "kaiten2") == 0) {
+            name = "SFX_MARIO_HAMMER_KAITEN2";
+        } else if (pick != NULL && strcmp(pick, "kaiten1") == 0) {
+            name = "SFX_MARIO_HAMMER_KAITEN1";
+        } else if (pick != NULL && strcmp(pick, "turn") == 0) {
+            name = "SFX_MARIO_HAMMER_KAITEN2";
+            psndSFXOn_3D("SFX_TURN_THROUGH1", &pos);
+        }
+    }
+    id = psndSFXOn_3D(name, &pos);
+    if (logOn()) {
+        printf("[spin] %s's spin sound: %s%s\n", who ? "Luigi" : "Mario",
+               pm64Style() ? "Paper Mario 64's, " : "TTYD's, ", name);
+        fflush(stdout);
+    }
+    if (who >= 0 && who <= 1) {
+        sSound[who] = id;
+    }
     effKemuriEntry(0, x, y, z, 0.0f);
 }
 
@@ -432,6 +524,7 @@ static void stop(MarioWork* mario, const char* why) {
     sSpin.cool = COOLDOWN;
     portSpinDashRibbonEnd(sSpin.ribbon, sSpin.ribbonWork);
     sSpin.ribbon = sSpin.ribbonWork = NULL;
+    portSpinDashStopFx(0); /* its sound with it, however it ended (spin.c: set_action_state) */
 }
 
 static void start(MarioWork* mario) {
@@ -476,17 +569,18 @@ static void start(MarioWork* mario) {
     /* his spin's pose from its first frame, held (the dash's motion would set its run's each frame) */
     if (!(mario->dispFlags & MARIO_DISP_FLAG_POSE_LOCK)) {
         sSpin.asked = mario->animName;
-        marioChgPose(SPIN_POSE);
+        marioChgPose(portSpinDashPoseName());
         mario->dispFlags |= MARIO_DISP_FLAG_POSE_LOCK;
         sSpin.poseLocked = 1;
     }
-    portSpinDashStartFx(mario->position.x, mario->position.y, mario->position.z);
+    portSpinDashStartFx(0, mario->position.x, mario->position.y, mario->position.z);
     sSpin.ribbon = portSpinDashRibbonStart(mario, sSpin.sign);
     sSpin.ribbonWork = portSpinDashRibbonWork(sSpin.ribbon);
     if (logOn()) {
-        printf("[spin] Mario spins at (%.0f, %.0f, %.0f) toward %.0f: %d frames, %.2f a frame (the run's %.2f)%s%s%s%s\n",
+        printf("[spin] Mario spins at (%.0f, %.0f, %.0f) toward %.0f: %d frames, %.2f a frame (the run's %.2f), %s%s%s%s%s\n",
                mario->position.x, mario->position.y, mario->position.z, sSpin.dir, sSpin.shape.frames,
-               sSpin.run * sSpin.shape.scale, sSpin.run, worn(PORT_PM64_BADGE_SPEEDY_SPIN) ? ", Speedy Spin" : "",
+               sSpin.run * sSpin.shape.scale, sSpin.run,
+               sSpin.shape.kaze ? "TTYD's spin (mot_kaze's turn, pose " KAZE_POSE ")" : "Paper Mario 64's spin", worn(PORT_PM64_BADGE_SPEEDY_SPIN) ? ", Speedy Spin" : "",
                worn(PORT_PM64_BADGE_SPIN_ATTACK) ? ", Spin Attack" : "",
                worn(PORT_PM64_BADGE_DIZZY_ATTACK) ? ", Dizzy Attack" : "", sSpin.still ? ", in place" : "");
         fflush(stdout);
@@ -582,7 +676,21 @@ void portSpinDashFrame(void) {
     if (!pressed || sSpin.cool > 0 || !portSpinDashOn() || portStateSyncCoopGuest() || !canStart(mario)) {
         return;
     }
+    if (getenv("TTYD_SPIN_KAZE") != NULL && strcmp(getenv("TTYD_SPIN_KAZE"), "1") == 0) {
+        /* (tests and the owner's clip: the game's unused spin motion as TTYD wrote it, in place, held by the Spin
+           Dash control: mario_motion.c mot_kaze) */
+        printf("[spin] Mario's bare mot_kaze spin (MARIO_MOTION_KAZE) at (%.0f, %.0f, %.0f)\n", mario->position.x,
+               mario->position.y, mario->position.z);
+        fflush(stdout);
+        marioChgMot(MARIO_MOTION_KAZE);
+        sSpin.cool = COOLDOWN;
+        return;
+    }
     start(mario);
+}
+
+int portSpinDashHeld(void) {
+    return sHolding[0];
 }
 
 int portSpinDashMoving(void) {
@@ -599,13 +707,32 @@ void portSpinDashForceMoveSet(void) {
 }
 
 void portSpinDashPoseAsked(const char* name) {
-    if (sSpin.poseLocked && name != NULL) {
-        sSpin.asked = name;
+    MarioWork* mario;
+    if (!sSpin.poseLocked || name == NULL) {
+        return;
     }
+    mario = marioGetPtr();
+    if (mario != NULL && !(mario->flags & MARIO_FLAG_IS_8_BIT) && portSpinDashIsPose(name)) {
+        /* the spin's own pose turned to or from the camera (marioRearAnime, as he goes up or down the screen: it
+           sets which set is drawn, then asks for that set's pose, which the lock would refuse): his at once */
+        if (mario->animName == NULL || strcmp(mario->animName, name) != 0) {
+            mario->animName = name;
+            mario->poseTime = 0;
+            mario->dispFlags &= ~(MARIO_DISP_FLAG_ANIM_SET_2 | MARIO_DISP_FLAG_POSE_UNUSED);
+            mario->trigFlags |= MARIO_TRIG_FLAG_CHG_ANIM;
+        }
+        return;
+    }
+    sSpin.asked = name;
+}
+
+int portSpinDashIsPose(const char* name) {
+    return name != NULL &&
+           (strcmp(name, SPIN_POSE) == 0 || strcmp(name, SPIN_POSE_REAR) == 0 || strcmp(name, KAZE_POSE) == 0);
 }
 
 const char* portSpinDashPoseName(void) {
-    return SPIN_POSE;
+    return pm64Style() ? SPIN_POSE : KAZE_POSE;
 }
 
 int portSpinDashLookAnim(void) {
@@ -672,6 +799,9 @@ NpcEntry* portSpinDashHit(NpcEntry* found, void* kindp) {
 void portSpinDashBattleStart(BattleWork* wp) {
     BattleUnit* best = NULL;
     int i;
+    /* (a spin's sound never into the battle: the field's spins ended with it) */
+    portSpinDashStopFx(0);
+    portSpinDashStopFx(1);
     if (!sDizzy.pending || wp == NULL) {
         return;
     }

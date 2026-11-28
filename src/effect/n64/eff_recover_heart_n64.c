@@ -113,6 +113,7 @@ EffectEntry* effRecoverHeartN64Entry(s32 type, s32 count, f32 x, f32 y, f32 z) {
     s32 k;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "RecoverHeartN64";
     effect->count = 2;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffRecoverHeartN64Work) * 2);
@@ -375,3 +376,27 @@ static void effRecoverHeartDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffRecoverHeartN64Work[] = {
+    {offsetof(EffRecoverHeartN64Work, position), PORT_EFF_WORDS(EffRecoverHeartN64Work, position), 1, 0},
+    {offsetof(EffRecoverHeartN64Work, velX), PORT_EFF_WORDS(EffRecoverHeartN64Work, velX), 1, 0},
+    {offsetof(EffRecoverHeartN64Work, velY), PORT_EFF_WORDS(EffRecoverHeartN64Work, velY), 1, 0},
+    {offsetof(EffRecoverHeartN64Work, velZ), PORT_EFF_WORDS(EffRecoverHeartN64Work, velZ), 1, 0},
+    {offsetof(EffRecoverHeartN64Work, rotZ), PORT_EFF_WORDS(EffRecoverHeartN64Work, rotZ), 1, 0},
+    {offsetof(EffRecoverHeartN64Work, reserved_20), PORT_EFF_WORDS(EffRecoverHeartN64Work, reserved_20), 1, 0},
+    {offsetof(EffRecoverHeartN64Work, offX), PORT_EFF_WORDS(EffRecoverHeartN64Work, offX), 1, 0},
+    {offsetof(EffRecoverHeartN64Work, scaleW), PORT_EFF_WORDS(EffRecoverHeartN64Work, scaleW), 1, 0},
+    {offsetof(EffRecoverHeartN64Work, scaleH), PORT_EFF_WORDS(EffRecoverHeartN64Work, scaleH), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effRecoverHeartMain, sizeof(EffRecoverHeartN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffRecoverHeartN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -1,7 +1,7 @@
 # Paper Mario 64 extras: the boss rush's Start at, the Paper Mario 64 boss list and board, partners by beating their boss, bosses scaled to your level, the ROM unlinked (modes.cpp, pm64_media.cpp, pm64_link.cpp, pm64_board_aurora.c, pause_online_aurora.c, pm64_badges_aurora.c)
 
 Start at
-Start bei
+Beginn
 
 The start (Lord Crump)
 Der Anfang (Lord Crump)
@@ -22,7 +22,7 @@ Paper Mario 64 boss list
 Paper-Mario-64-Bossliste
 
 Each of Paper Mario's bosses on its own (scaled to your level, or as strong as the post-game: the setting below), then back where you were. Losing just brings you back. A star: beaten on this file. Also on the board at the Star Haven corner of Rogueport's plaza.
-Jeder Boss aus Paper Mario einzeln (an deine Stufe angepasst oder so stark wie das Endspiel: die Einstellung darunter), danach zurück, wo du warst. Verlierst du, kommst du einfach zurück. Ein Stern: in dieser Datei besiegt. Auch auf der Tafel in der Sternenhafen-Ecke von Rogueports Platz.
+Jeder Boss aus Paper Mario einzeln (an deine Stufe angepasst oder so stark wie das Endspiel: die Einstellung darunter), danach zurück, wo du warst. Verlierst du, kommst du einfach zurück. Ein Stern: in dieser Datei besiegt. Auch auf der Tafel in der Sternenhafen-Ecke von Rohlingens Platz.
 
 %s and %s
 %s und %s
@@ -39,8 +39,8 @@ Besiegt
 beaten
 besiegt
 
-Paper Mario 64 bosses: Scale to your level
-Paper-Mario-64-Bosse: an deine Stufe anpassen
+Bosses: Scale to your level
+Bosse: an deine Stufe anpassen
 
 Paper Mario 64 bosses fought from the boss list, the board or Boss refights match Mario's level, never stronger than in Paper Mario. Off: as strong as the post-game. The boss rush keeps its own rules.
 Paper-Mario-64-Bosse aus der Bossliste, vom Brett oder aus den Boss-Revanchen passen sich Marios Level an, nie stärker als in Paper Mario. Aus: so stark wie im Spiel nach dem Abspann. Der Boss-Marathon behält seine eigenen Regeln.
@@ -52,10 +52,10 @@ PAPER MARIO 64'S BOSSES\nEach one on its own, then back here. Who will you fight
 BOSSE AUS PAPER MARIO 64\nJeder einzeln, danach zurück hierher. Gegen wen kämpfst du?<o>
 
 More...
-Weiter ...
+Weiter...
 
 Back...
-Zurück ...
+Zurück...
 
 Never mind
 Lieber nicht
@@ -67,7 +67,7 @@ Mid-game loadout
 Ausrüstung zur Spielmitte
 
 Late game loadout
-Ausrüstung zum Spielende
+Ausrüstung fürs späte Spiel
 
 Not now.
 Jetzt nicht.
@@ -81,11 +81,11 @@ Diesen Boss gibt es nicht.
 A Paper Mario badge. Link your Paper Mario ROM again to see it as it is.
 Ein Paper-Mario-Orden. Verknüpfe dein Paper-Mario-ROM wieder, um ihn zu sehen, wie er ist.
 
-Win Paper Mario partners from their bosses
-Paper-Mario-Partner von ihren Bossen gewinnen
+Win partners from their bosses
+Partner von ihren Bossen gewinnen
 
 Each Paper Mario partner waits with its chapter's boss, which comes to Rogueport as the story reaches it (mostly once its TTYD partner has joined): beat the boss there or from the Paper Mario 64 boss list, and the partner joins you. A partner who already joined stays.
-Jeder Paper-Mario-Partner wartet beim Boss seines Kapitels, der nach Rogueport kommt, sobald die Story ihn erreicht (meist, sobald sein TTYD-Partner beigetreten ist): Besiege den Boss dort oder über die Paper-Mario-64-Bossliste, und der Partner schließt sich dir an. Ein Partner, der schon beigetreten ist, bleibt.
+Jeder Paper-Mario-Partner wartet beim Boss seines Kapitels, der nach Rohlingen kommt, sobald die Story ihn erreicht (meist, sobald sein TTYD-Partner beigetreten ist): Besiege den Boss dort oder über die Paper-Mario-64-Bossliste, und der Partner schließt sich dir an. Ein Partner, der schon beigetreten ist, bleibt.
 
 Koopa Bros. (rematch)
 Koopa Bros. (Revanche)

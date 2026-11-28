@@ -47,6 +47,9 @@ EffectEntry* effSmallStarN64Entry(s32 type, s32 count, f32 x, f32 y, f32 z, f32 
     Vec axis;
 
     effect = effEntry();
+    /* (Koops's field shell, type 3: three stars at the launch, one at a wall or an item; the remake names Star_Kick
+     * and Star_Kick_Hit for them, so the one-star bump goes to the table as type 103) */
+    PORT_REMAKE_FX(type == 3 && count == 1 ? 103 : type, x, y, z, 1.0f, effect);
     if (count == 0) {
         return NULL;
     }
@@ -370,3 +373,22 @@ void effSmallStarN64CamChg(EffectEntry* effect, s32 cameraId) {
         w->camera = cameraId;
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffSmallStarN64Work[] = {
+    {offsetof(EffSmallStarN64Work, position), PORT_EFF_WORDS(EffSmallStarN64Work, position), 1, 0},
+    {offsetof(EffSmallStarN64Work, velocity), PORT_EFF_WORDS(EffSmallStarN64Work, velocity), 1, 0},
+    {offsetof(EffSmallStarN64Work, rotation), PORT_EFF_WORDS(EffSmallStarN64Work, rotation), 1, 0},
+    {offsetof(EffSmallStarN64Work, rotVel), PORT_EFF_WORDS(EffSmallStarN64Work, rotVel), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effSmallStarMain, sizeof(EffSmallStarN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffSmallStarN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

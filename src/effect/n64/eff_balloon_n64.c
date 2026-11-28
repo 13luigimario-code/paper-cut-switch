@@ -88,6 +88,7 @@ EffectEntry* effBalloonN64Entry(s32 type, f32 x, f32 y, f32 z, f32 targetScale, 
     work->targetScale = targetScale;
     work->scale = 0.0f;
     work->frame = 0;
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -256,3 +257,26 @@ static void effBalloonDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffBalloonN64Work[] = {
+    {offsetof(EffBalloonN64Work, position), PORT_EFF_WORDS(EffBalloonN64Work, position), 1, 0},
+    {offsetof(EffBalloonN64Work, rotation), PORT_EFF_WORDS(EffBalloonN64Work, rotation), 1, 0},
+    {offsetof(EffBalloonN64Work, targetScale), PORT_EFF_WORDS(EffBalloonN64Work, targetScale), 1, 0},
+    {offsetof(EffBalloonN64Work, scale), PORT_EFF_WORDS(EffBalloonN64Work, scale), 1, 0},
+    {offsetof(EffBalloonN64Work, points[0].x), PORT_EFF_WORDS(EffBalloonN64Work, points[0].x), PORT_EFF_REPS(EffBalloonN64Work, points, EffBalloonN64Point), sizeof(EffBalloonN64Point)},
+    {offsetof(EffBalloonN64Work, points[0].y), PORT_EFF_WORDS(EffBalloonN64Work, points[0].y), PORT_EFF_REPS(EffBalloonN64Work, points, EffBalloonN64Point), sizeof(EffBalloonN64Point)},
+    {offsetof(EffBalloonN64Work, offsetX), PORT_EFF_WORDS(EffBalloonN64Work, offsetX), 1, 0},
+    {offsetof(EffBalloonN64Work, offsetY), PORT_EFF_WORDS(EffBalloonN64Work, offsetY), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effBalloonMain, sizeof(EffBalloonN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffBalloonN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

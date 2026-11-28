@@ -45,6 +45,7 @@ EffectEntry* effStarPowerN64Entry(s32 id, s32 lifetime, f32 x, f32 y, f32 z, f32
     EffStarPowerN64Work* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(id, x, y, z, scale, effect);
     effect->type = "StarPowerN64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffStarPowerN64Work));
@@ -383,3 +384,27 @@ static void effStarPowerDisp(CameraId cameraId, EffectEntry* effect) {
     tri2(16, 18, 19, 0, 16, 19, 17, 0);
     tri2(18, 14, 15, 0, 18, 15, 19, 0);
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffStarPowerN64Work[] = {
+    {offsetof(EffStarPowerN64Work, position), PORT_EFF_WORDS(EffStarPowerN64Work, position), 1, 0},
+    {offsetof(EffStarPowerN64Work, scale), PORT_EFF_WORDS(EffStarPowerN64Work, scale), 1, 0},
+    {offsetof(EffStarPowerN64Work, rotX), PORT_EFF_WORDS(EffStarPowerN64Work, rotX), 1, 0},
+    {offsetof(EffStarPowerN64Work, rotY), PORT_EFF_WORDS(EffStarPowerN64Work, rotY), 1, 0},
+    {offsetof(EffStarPowerN64Work, rotZ), PORT_EFF_WORDS(EffStarPowerN64Work, rotZ), 1, 0},
+    {offsetof(EffStarPowerN64Work, prevRotX), PORT_EFF_WORDS(EffStarPowerN64Work, prevRotX), 1, 0},
+    {offsetof(EffStarPowerN64Work, prevRotY), PORT_EFF_WORDS(EffStarPowerN64Work, prevRotY), 1, 0},
+    {offsetof(EffStarPowerN64Work, prevRotZ), PORT_EFF_WORDS(EffStarPowerN64Work, prevRotZ), 1, 0},
+    {offsetof(EffStarPowerN64Work, prevScale), PORT_EFF_WORDS(EffStarPowerN64Work, prevScale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effStarPowerMain, sizeof(EffStarPowerN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffStarPowerN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

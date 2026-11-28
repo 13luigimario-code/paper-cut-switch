@@ -7,7 +7,9 @@
  * Draw-only, keeps the game's random numbers as they were (the font takes two a letter). Not in a replay
  * (the Journal's entries are the same on both sides, as Records'). Also the 2D draws of ROM pictures the
  * other PM64 pages use (portPm64Quad2D, portPm64AnimDraw2D). */
+#include "port/ui_kit.h"
 #include "port/text_fit.h"
+#include "port/text_scale.h"
 #include "port/pause_settings.h"
 #include "port/platform.h"
 #include "port/party.h"
@@ -35,6 +37,11 @@
 static const float kPageX[2] = {20.0f, 250.0f};
 #define PAGE_W 186.0f
 #define LINES 11
+/* (Large text and a phone's floor, port/include/port/text_scale.h: the Tattle and the name grow (a long Tattle
+   still shrinks to fit its page); the short lines under the sprite and the count box to 1.3, where they end
+   on the page) */
+#define GROW portUiPageGrow()
+#define SHORT_GROW (GROW < 1.3f ? GROW : 1.3f)
 
 static int sOpen, sAt;
 
@@ -165,8 +172,8 @@ int portPm64JournalMain(struct WindowWork* wp) {
             psndSFXOn(SFX_NAME_WORD(0x20035));
         }
     }
-    wp->helpTgtX = BOOK_DX - 128.0f;
-    wp->helpTgtY = BOOK_DY - 172.0f;
+    wp->helpTgtX = BOOK_DX - 112.0f; /* (on the picture at 4:3: at - 128 it hung half off the left edge) */
+    wp->helpTgtY = BOOK_DY - 208.0f; /* (at the box's short count row: at the name its finger hid the first letter, u13_d) */
     help(wp);
     return 0;
 }
@@ -195,7 +202,7 @@ static int layout(f32 x, f32 y, f32 scale, f32 width, GXColor c, const char* tex
     const f32 rowH = 19.0f * scale / 0.62f;
     line[0] = '\0';
     while (*s != '\0') {
-        int w = 0;
+        int w = 0, stats = 0;
         while (*s == ' ' || *s == '\n') {
             s++;
         }
@@ -205,6 +212,37 @@ static int layout(f32 x, f32 y, f32 scale, f32 width, GXColor c, const char* tex
         word[w] = '\0';
         if (w == 0) {
             break;
+        }
+        /* the Tattle's stats box ends on a number ("Defense Power: 0") with no stop, its next box on a new
+           line in the ROM: a stop and a line break there, not "Power: 0 The problem..." */
+        /* (whatever lies between, two breaks or a space: Fuzzy's has no single newline there, u13_d) */
+        const char* next = s;
+        while (*next == ' ' || *next == '\n') {
+            next++;
+        }
+        if (next != s && word[w - 1] >= '0' && word[w - 1] <= '9' && *next >= 'A' && *next <= 'Z' &&
+            w + 2 < (int)sizeof(word)) {
+            word[w++] = '.';
+            word[w] = '\0';
+            stats = 1;
+        }
+        if (stats) {
+            char test[192];
+            snprintf(test, sizeof(test), n > 0 ? "%s %s" : "%s%s", line, word);
+            if (n > 0 && (f32)FontGetMessageWidth(test) * scale > width) {
+                if (draw && rows < LINES * 2) {
+                    textAt(x, y - rowH * (f32)rows, scale, width, c, line);
+                }
+                rows++;
+                snprintf(test, sizeof(test), "%s", word);
+            }
+            if (draw && rows < LINES * 2) {
+                textAt(x, y - rowH * (f32)rows, scale, width, c, test);
+            }
+            rows++;
+            line[0] = '\0';
+            n = 0;
+            continue;
         }
         {
             char test[192];
@@ -273,12 +311,12 @@ void portPm64JournalDisp(struct WindowWork* wp, float x, float y) {
         hp = portPm64BossEntryHp(boss);
         shown = 1;
     }
-    winKirinukiGX(wp, 0, bx - 110.0f, by - 160.0f, 100.0f, 70.0f);
-    centredText(bx - 60.0f, by - 166.0f, 0.7f, 88.0f, black, portTrGame("Paper Mario"));
+    winKirinukiGX(wp, 0, bx - 110.0f, by - 160.0f, 100.0f, 70.0f * SHORT_GROW);
+    centredText(bx - 60.0f, by - 166.0f, 0.7f * SHORT_GROW, 88.0f, black, portTrGame("Paper Mario"));
     snprintf(buf, sizeof(buf), portTrGame("%d met"), met);
-    centredText(bx - 60.0f, by - 184.0f, 0.6f, 88.0f, black, buf);
+    centredText(bx - 60.0f, by - 166.0f - 18.0f * SHORT_GROW, 0.6f * SHORT_GROW, 88.0f, black, buf);
     snprintf(buf, sizeof(buf), "%d/%d", sAt + 1, n);
-    centredText(bx - 60.0f, by - 202.0f, 0.65f, 88.0f, black, buf);
+    centredText(bx - 60.0f, by - 166.0f - 36.0f * SHORT_GROW, 0.65f * SHORT_GROW, 88.0f, black, buf);
     if (shown) {
         const f32 lx = bx + kPageX[0], rx = bx + kPageX[1];
         if (seen && boss >= 0) {
@@ -288,7 +326,7 @@ void portPm64JournalDisp(struct WindowWork* wp, float x, float y) {
         } else {
             snprintf(name, sizeof(name), "?");
         }
-        centredText(lx + PAGE_W / 2.0f, by - 16.0f, 0.8f, PAGE_W, head, name);
+        centredText(lx + PAGE_W / 2.0f, by - 16.0f, 0.8f * GROW, PAGE_W, head, name);
         /* the sprite, playing its idle (drawn dark when not met, as a silhouette) */
         if (sAnimOf != sAt || sAnimGen != portPm64Generation()) {
             sAnimOf = sAt;
@@ -302,38 +340,41 @@ void portPm64JournalDisp(struct WindowWork* wp, float x, float y) {
         }
         portPm64AnimDraw2D(&sAnim, palette, lx + PAGE_W / 2.0f, by - 150.0f, 1.5f, seen ? 0xFFFFFFFFu : 0x302820FFu);
         snprintf(buf, sizeof(buf), portTrGame("No. %d"), sAt + 1);
-        textAt(lx, by - 166.0f, 0.62f, PAGE_W, ink, buf);
+        textAt(lx, by - 166.0f, 0.62f * SHORT_GROW, PAGE_W, ink, buf);
         if (seen) {
             snprintf(buf, sizeof(buf), portTrGame("Max HP %d"), hp);
-            textAt(lx, by - 185.0f, 0.62f, PAGE_W, ink, buf);
+            textAt(lx, by - 166.0f - 19.0f * SHORT_GROW, 0.62f * SHORT_GROW, PAGE_W, ink, buf);
             if (boss >= 0) {
-                textAt(lx, by - 204.0f, 0.62f, PAGE_W, ink, portTrGame("A Paper Mario boss"));
-                portPm64BossEntryTattle(boss, buf, (int)sizeof(buf));
+                textAt(lx, by - 166.0f - 38.0f * SHORT_GROW, 0.62f * SHORT_GROW, PAGE_W, ink, portTrGame("A Paper Mario boss"));
+                if (portPm64BossEntryOwnTattle(boss, 1, buf, (int)sizeof(buf)) == NULL) { /* (Paper Cut's own) */
+                    portPm64BossEntryTattle(boss, buf, (int)sizeof(buf));
+                }
             } else {
                 snprintf(buf, sizeof(buf), portTrGame("Fights as: %s"), portPartyEnemyName(e->host));
-                textAt(lx, by - 204.0f, 0.62f, PAGE_W, ink, buf);
+                textAt(lx, by - 166.0f - 38.0f * SHORT_GROW, 0.62f * SHORT_GROW, PAGE_W, ink, buf);
                 portPm64EnemyTattle(sAt, buf, (int)sizeof(buf));
             }
-            wrapped(rx, by - 22.0f, 0.62f, PAGE_W, ink, buf[0] != '\0' ? buf : portTrGame("(No Tattle in this ROM's text.)"));
+            wrapped(rx + 4.0f, by - 22.0f, 0.62f * GROW, PAGE_W - 14.0f, ink, buf[0] != '\0' ? buf : portTrGame("(No Tattle in this ROM's text.)"));
         } else if (boss >= 0) {
-            wrapped(rx, by - 22.0f, 0.62f, PAGE_W, ink,
+            wrapped(rx + 4.0f, by - 22.0f, 0.62f * GROW, PAGE_W - 14.0f, ink,
                     portTrGame("Not tattled yet. Have Goombella tattle this Paper Mario boss in its fight."));
         } else {
-            wrapped(rx, by - 22.0f, 0.62f, PAGE_W, ink,
+            wrapped(rx + 4.0f, by - 22.0f, 0.62f * GROW, PAGE_W - 14.0f, ink,
                     portTrGame("Not met yet. Paper Mario's enemies turn up in the Pit of 100 Trials and in Master Quest."));
         }
     }
     if (sAt > 0) {
         winTexInit(*wp->res->data);
-        winTexSet(0x17, (Vec){440.0f + bx, 18.0f + by, 0.0f}, (Vec){-1.0f, -1.0f, -1.0f}, white);
+        /* (where the Tattle log has them, win_log.c: on the book's corner as there, and as Records' and Photos') */
+        winTexSet(0x17, (Vec){portUiBookArrowsX(bx, by), 18.0f + by, 0.0f}, (Vec){-1.0f, -1.0f, -1.0f}, white);
         winIconInit();
-        winIconSet(ICON_07E, (Vec){440.0f + bx, by, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
+        winIconSet(ICON_07E, (Vec){portUiBookArrowsX(bx, by), by, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
     }
     if (sAt < n - 1) {
         winTexInit(*wp->res->data);
-        winTexSet(0x17, (Vec){440.0f + bx, (by - 15.0f) - 240.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white);
+        winTexSet(0x17, (Vec){portUiBookArrowsX(bx, by), (by - 15.0f) - 240.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white);
         winIconInit();
-        winIconSet(ICON_080, (Vec){440.0f + bx, by - 240.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
+        winIconSet(ICON_080, (Vec){portUiBookArrowsX(bx, by), by - 240.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
     }
     portRandSetState(seed);
 }
@@ -347,6 +388,6 @@ const char* portPm64JournalMsg(const char* tag) {
         portPauseWrap(portTrGame("Paper Mario's enemies you've met, with Goombario's Tattles."), sHelp, sizeof(sHelp));
         return sHelp;
     }
-    portPauseWrap(portTrGame("L, R: turn the page."), sHelp, sizeof(sHelp));
+    portPauseWrap(portTrGame("{L}{R}: turn the page."), sHelp, sizeof(sHelp));
     return sHelp;
 }

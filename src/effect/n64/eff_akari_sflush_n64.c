@@ -73,6 +73,7 @@ EffectEntry* effAkariSflushN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 z,
     work->b = 50;
     work->count = 0;
     work->scale = 1.0f;
+    PORT_REMAKE_FX(type, x, y, z, size, effect);
     return effect;
 }
 
@@ -191,3 +192,21 @@ static void effAkariSflushDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffAkariSflushN64Work[] = {
+    {offsetof(EffAkariSflushN64Work, position), PORT_EFF_WORDS(EffAkariSflushN64Work, position), 1, 0},
+    {offsetof(EffAkariSflushN64Work, size), PORT_EFF_WORDS(EffAkariSflushN64Work, size), 1, 0},
+    {offsetof(EffAkariSflushN64Work, scale), PORT_EFF_WORDS(EffAkariSflushN64Work, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effAkariSflushMain, sizeof(EffAkariSflushN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffAkariSflushN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

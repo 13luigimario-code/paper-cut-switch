@@ -83,6 +83,7 @@ EffectEntry* effSnowDustN64Entry(s32 type, s32 count, s32 lifetime, f32 x, f32 y
     s32 i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     effect->type = "SnowDustN64";
     effect->count = count + 1;
     work = __memAlloc(HEAP_EFFECT, (count + 1) * sizeof(EffSnowDustN64Work));
@@ -522,3 +523,30 @@ static void effSnowDustDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffSnowDustN64Work[] = {
+    {offsetof(EffSnowDustN64Work, position), PORT_EFF_WORDS(EffSnowDustN64Work, position), 1, 0},
+    {offsetof(EffSnowDustN64Work, width), PORT_EFF_WORDS(EffSnowDustN64Work, width), 1, 0},
+    {offsetof(EffSnowDustN64Work, height), PORT_EFF_WORDS(EffSnowDustN64Work, height), 1, 0},
+    {offsetof(EffSnowDustN64Work, vx), PORT_EFF_WORDS(EffSnowDustN64Work, vx), 1, 0},
+    {offsetof(EffSnowDustN64Work, vy), PORT_EFF_WORDS(EffSnowDustN64Work, vy), 1, 0},
+    {offsetof(EffSnowDustN64Work, pad_20), PORT_EFF_WORDS(EffSnowDustN64Work, pad_20), 1, 0},
+    {offsetof(EffSnowDustN64Work, tx), PORT_EFF_WORDS(EffSnowDustN64Work, tx), 1, 0},
+    {offsetof(EffSnowDustN64Work, ty), PORT_EFF_WORDS(EffSnowDustN64Work, ty), 1, 0},
+    {offsetof(EffSnowDustN64Work, pad_2C), PORT_EFF_WORDS(EffSnowDustN64Work, pad_2C), 1, 0},
+    {offsetof(EffSnowDustN64Work, scale), PORT_EFF_WORDS(EffSnowDustN64Work, scale), 1, 0},
+    {offsetof(EffSnowDustN64Work, u), PORT_EFF_WORDS(EffSnowDustN64Work, u), 1, 0},
+    {offsetof(EffSnowDustN64Work, v), PORT_EFF_WORDS(EffSnowDustN64Work, v), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effSnowDustMain, sizeof(EffSnowDustN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffSnowDustN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

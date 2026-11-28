@@ -170,6 +170,7 @@ EffectEntry* effRippleN64Entry(s32 type, f32 x, f32 y, f32 z, f32 yOffset) {
     EffRippleN64Work* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "RippleN64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffRippleN64Work));
@@ -207,3 +208,24 @@ EffectEntry* effRippleN64Entry(s32 type, f32 x, f32 y, f32 z, f32 yOffset) {
     work->surfaceY = y + yOffset;
     return effect;
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffRippleN64Work[] = {
+    {offsetof(EffRippleN64Work, position), PORT_EFF_WORDS(EffRippleN64Work, position), 1, 0},
+    {offsetof(EffRippleN64Work, scale), PORT_EFF_WORDS(EffRippleN64Work, scale), 1, 0},
+    {offsetof(EffRippleN64Work, scaleY), PORT_EFF_WORDS(EffRippleN64Work, scaleY), 1, 0},
+    {offsetof(EffRippleN64Work, surfaceY), PORT_EFF_WORDS(EffRippleN64Work, surfaceY), 1, 0},
+    {offsetof(EffRippleN64Work, rx), PORT_EFF_WORDS(EffRippleN64Work, rx), 1, 0},
+    {offsetof(EffRippleN64Work, rz), PORT_EFF_WORDS(EffRippleN64Work, rz), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effRippleMain, sizeof(EffRippleN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffRippleN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -73,6 +73,7 @@ EffectEntry* effMagicHoraoN64Entry(s32 type, f32 x, f32 y, f32 z, f32 a, s32 b, 
     work->curScale = a;
     work->vy = 0.0f;
     work->state = 0;
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -261,3 +262,25 @@ static void effMagicHoraoDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffMagicHoraoN64Work[] = {
+    {offsetof(EffMagicHoraoN64Work, position), PORT_EFF_WORDS(EffMagicHoraoN64Work, position), 1, 0},
+    {offsetof(EffMagicHoraoN64Work, vy), PORT_EFF_WORDS(EffMagicHoraoN64Work, vy), 1, 0},
+    {offsetof(EffMagicHoraoN64Work, startScale), PORT_EFF_WORDS(EffMagicHoraoN64Work, startScale), 1, 0},
+    {offsetof(EffMagicHoraoN64Work, targetScale), PORT_EFF_WORDS(EffMagicHoraoN64Work, targetScale), 1, 0},
+    {offsetof(EffMagicHoraoN64Work, curScale), PORT_EFF_WORDS(EffMagicHoraoN64Work, curScale), 1, 0},
+    {offsetof(EffMagicHoraoN64Work, lerpRate), PORT_EFF_WORDS(EffMagicHoraoN64Work, lerpRate), 1, 0},
+    {offsetof(EffMagicHoraoN64Work, scale), PORT_EFF_WORDS(EffMagicHoraoN64Work, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effMagicHoraoMain, sizeof(EffMagicHoraoN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffMagicHoraoN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

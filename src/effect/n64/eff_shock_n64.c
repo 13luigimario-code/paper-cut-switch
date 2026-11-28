@@ -127,6 +127,7 @@ EffectEntry* effShockN64Entry(s32 type, f32 x, f32 y, f32 z, f32 a, f32 b) {
     EffShockN64Work* w;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "ShockN64";
     effect->count = 1;
     w = __memAlloc(HEAP_EFFECT, sizeof(EffShockN64Work));
@@ -328,3 +329,22 @@ static void effShockDisp(CameraId cameraId, EffectEntry* effect) {
         tri2(0x26, 0x25, 0x2f, 0x0, 0x26, 0x2f, 0x2c, 0x0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffShockN64Work[] = {
+    {offsetof(EffShockN64Work, position), PORT_EFF_WORDS(EffShockN64Work, position), 1, 0},
+    {offsetof(EffShockN64Work, scale), PORT_EFF_WORDS(EffShockN64Work, scale), 1, 0},
+    {offsetof(EffShockN64Work, offset), PORT_EFF_WORDS(EffShockN64Work, offset), 1, 0},
+    {offsetof(EffShockN64Work, offset2), PORT_EFF_WORDS(EffShockN64Work, offset2), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effShockMain, sizeof(EffShockN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffShockN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

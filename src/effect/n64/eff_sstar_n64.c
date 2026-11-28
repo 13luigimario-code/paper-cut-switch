@@ -153,6 +153,8 @@ EffectEntry* effSstarN64Entry(s32 type, f32 x, f32 y, f32 z, f32 tx, f32 ty, f32
         PSMTXTrans(w->mtx[i], w->position.x, w->position.y, w->position.z);
     }
     w->idx = -1;
+    /* (a star falling leftwards is an enemy's Shooting Star: type + 100, the remake's mirrored Kirakira_Emy) */
+    PORT_REMAKE_FX(tx < x ? type + 100 : type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -372,3 +374,28 @@ static void effSstarDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffSstarN64Work[] = {
+    {offsetof(EffSstarN64Work, position), PORT_EFF_WORDS(EffSstarN64Work, position), 1, 0},
+    {offsetof(EffSstarN64Work, velocity), PORT_EFF_WORDS(EffSstarN64Work, velocity), 1, 0},
+    {offsetof(EffSstarN64Work, bounce), PORT_EFF_WORDS(EffSstarN64Work, bounce), 1, 0},
+    {offsetof(EffSstarN64Work, rotZ), PORT_EFF_WORDS(EffSstarN64Work, rotZ), 1, 0},
+    {offsetof(EffSstarN64Work, rotZ2), PORT_EFF_WORDS(EffSstarN64Work, rotZ2), 1, 0},
+    {offsetof(EffSstarN64Work, reserved_28), PORT_EFF_WORDS(EffSstarN64Work, reserved_28), 1, 0},
+    {offsetof(EffSstarN64Work, rotSpeed), PORT_EFF_WORDS(EffSstarN64Work, rotSpeed), 1, 0},
+    {offsetof(EffSstarN64Work, screenSpeedX), PORT_EFF_WORDS(EffSstarN64Work, screenSpeedX), 1, 0},
+    {offsetof(EffSstarN64Work, mtx), PORT_EFF_WORDS(EffSstarN64Work, mtx), 1, 0},
+    {offsetof(EffSstarN64Work, scale), PORT_EFF_WORDS(EffSstarN64Work, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effSstarMain, sizeof(EffSstarN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffSstarN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

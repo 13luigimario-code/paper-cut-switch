@@ -108,6 +108,7 @@ EffectEntry* effRubbleN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 z, f32 
     EffRubbleN64Work* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     effect->type = "RubbleN64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffRubbleN64Work));
@@ -245,3 +246,31 @@ static void effRubbleDisp(CameraId cameraId, EffectEntry* effect) {
             break;
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffRubbleN64Work[] = {
+    {offsetof(EffRubbleN64Work, position), PORT_EFF_WORDS(EffRubbleN64Work, position), 1, 0},
+    {offsetof(EffRubbleN64Work, groundY), PORT_EFF_WORDS(EffRubbleN64Work, groundY), 1, 0},
+    {offsetof(EffRubbleN64Work, velX), PORT_EFF_WORDS(EffRubbleN64Work, velX), 1, 0},
+    {offsetof(EffRubbleN64Work, velY), PORT_EFF_WORDS(EffRubbleN64Work, velY), 1, 0},
+    {offsetof(EffRubbleN64Work, velZ), PORT_EFF_WORDS(EffRubbleN64Work, velZ), 1, 0},
+    {offsetof(EffRubbleN64Work, gravity), PORT_EFF_WORDS(EffRubbleN64Work, gravity), 1, 0},
+    {offsetof(EffRubbleN64Work, rotX), PORT_EFF_WORDS(EffRubbleN64Work, rotX), 1, 0},
+    {offsetof(EffRubbleN64Work, rotZ), PORT_EFF_WORDS(EffRubbleN64Work, rotZ), 1, 0},
+    {offsetof(EffRubbleN64Work, rotY), PORT_EFF_WORDS(EffRubbleN64Work, rotY), 1, 0},
+    {offsetof(EffRubbleN64Work, rotVelX), PORT_EFF_WORDS(EffRubbleN64Work, rotVelX), 1, 0},
+    {offsetof(EffRubbleN64Work, rotVelZ), PORT_EFF_WORDS(EffRubbleN64Work, rotVelZ), 1, 0},
+    {offsetof(EffRubbleN64Work, rotVelY), PORT_EFF_WORDS(EffRubbleN64Work, rotVelY), 1, 0},
+    {offsetof(EffRubbleN64Work, scale), PORT_EFF_WORDS(EffRubbleN64Work, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effRubbleMain, sizeof(EffRubbleN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffRubbleN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

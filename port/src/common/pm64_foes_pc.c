@@ -19,8 +19,11 @@
 #include "port/pm64_enemy.h"
 #include "port/pm64_foes.h"
 #include "port/enemy_variant.h"
+#include "port/dungeon_master.h"
+#include "port/labs.h"
 #include "port/settings.h"
 #include "port/statesync.h"
+#include "port/remake_npc_tribe.h"
 #include "battle/battle.h"
 #include "battle/battle_database_common.h"
 #include "battle/battle_unit.h"
@@ -147,12 +150,98 @@ int portPm64FoesMode(void) {
     return sMode != NULL ? *sMode : 0;
 }
 
+/* the dungeon master's battles with "pm64_story_enemies" off: the modes' setting ("pm64_enemies", its mix) picks
+ * the story's fights instead (the dungeon master is a mode too). Offline only: the mix is this player's own. */
+static int dmMix(void) {
+    return portDmPlayer() != 0 && portPm64EnemiesActive();
+}
+
+/* The Lab pm64_integration with "pm64_foes_fit" on (its default): the story's fights have Paper Mario 64's enemies
+ * only in Bowser's places, the Palace of Shadow (Bowser's Castle's counterpart, its Duplighosts) and Bowser's own
+ * levels; nowhere else in the story, the X-Naut Fortress (aji) included. The modes (the Pit of 100 Trials among them:
+ * "pm64_enemies"), the dungeon master's and Master Quest's own mix are the modes' setting's, untouched; Star Haven has
+ * no fights. Off, or the Lab off: every area they fit, as before. */
+static int foesFitHere(void) {
+    static int* sFit;
+    const char* map;
+    if (!portLabOn("pm64_integration")) {
+        return 1;
+    }
+    if (sFit == NULL) {
+        sFit = portSettingsDeclare("pm64_foes_fit", 1, 0, 1); /* (pm64_media.cpp's toggle) */
+    }
+    if (sFit == NULL || *sFit == 0 || gp == NULL) {
+        return 1;
+    }
+    map = gp->currentMapName;
+    return strncmp(map, "las", 3) == 0 || strncmp(map, "kpa", 3) == 0;
+}
+
 int portPm64FoesActive(void) {
-    if (portPm64FoesMode() == 0 || portPm64Linked() == PM64_NONE) {
+    if ((portPm64FoesMode() == 0 && !dmMix()) || portPm64Linked() == PM64_NONE) {
+        return 0;
+    }
+    if (!dmMix() && !foesFitHere()) {
         return 0;
     }
     /* online: only when every player has a ROM linked (the partners' session token says so) */
     return !portStateSyncLinked() || portPm64OnlineToken()[0] != '\0';
+}
+
+int portPm64FoesPicks(unsigned h) {
+    const int mode = portPm64FoesMode();
+    if (mode >= 2) {
+        return 1;
+    }
+    if (mode == 1) {
+        return h % 5u < 2u; /* mixed: two fights in five */
+    }
+    return dmMix() && portPm64ModeFoesPick(h);
+}
+
+/* --- at a depth (the play modes': port/include/port/pm64_enemy.h) --- */
+
+int portPm64EnemyVariantAt(int i, int kind, int chapter, PortEnemyVariant* out) {
+    const Pm64EnemyInfo* e = portPm64EnemyInfo(i);
+    int hp, atk;
+    if (e == NULL || !portPm64EnemyVariant(i, out)) {
+        return 0;
+    }
+    kind = kind > 0 ? kind : e->host;
+    hp = portPm64FoeHp(i, chapter);
+    atk = portPm64FoeAttack(i, chapter);
+    out->hpPercent = 100;
+    out->hpAdd = hp - e->hp;
+    out->attack = atk - hostAttack(kind);
+    if (hostAttack(kind) + out->attack < 1) {
+        out->attack = 1 - hostAttack(kind);
+    }
+    portPm64TattleNumbers(out->tattle, sizeof(out->tattle), hp, atk);
+    return 1;
+}
+
+void portPm64EnemyDepthAdjust(PortEnemyVariant* v, int chapter) {
+    const Pm64EnemyInfo* e;
+    int i, raw, hp, atk;
+    if (v == NULL || v->pm64 <= 0 || chapter < 0 || (e = portPm64EnemyInfo(v->pm64 - 1)) == NULL) {
+        return;
+    }
+    i = v->pm64 - 1;
+    raw = e->hp * v->hpPercent / 100;
+    hp = portPm64FoeHp(i, chapter) * v->hpPercent / 100;
+    v->hpAdd += hp - raw;
+    /* (its own attack change kept over the depth's: the maker's default, the table's, is its host's hit) */
+    atk = portPm64FoeAttack(i, chapter) - hostAttack(v->baseKind);
+    v->attack += atk - e->attack;
+    if (hostAttack(v->baseKind) + v->attack < 1) {
+        v->attack = 1 - hostAttack(v->baseKind);
+    }
+}
+
+int portPm64DepthOfLevel(int level) {
+    /* Mario's level as the story has it by each chapter's end (PM64's and TTYD's alike: about 3 a chapter) */
+    const int c = (level + 1) / 3;
+    return c < 0 ? 0 : c > 8 ? 8 : c;
 }
 
 int portPm64FoesChapter(const char* map) {
@@ -227,14 +316,17 @@ static int pickedFight(NpcEntry* npc) {
     if (!any) {
         return 0;
     }
-    if (portPm64FoesMode() >= 2) {
-        return 1;
-    }
-    /* mixed: two fights in five, the same ones every time */
-    return hashStr(hashStr(2166136261u, gp->currentMapName, 16), npc->description, 32) % 5u < 2u;
+    /* All every one; Mixed two fights in five, the same ones every time (the dungeon master's mix likewise) */
+    return portPm64FoesPicks(hashStr(hashStr(2166136261u, gp->currentMapName, 16), npc->description, 32));
 }
 
+/* (a helper NPC, evt_npc_slave_entry's: a Hammer Bro's hammer, a Dry Bones' bone, a Chomp's chain, holding its
+   master's fight and named after it, goes by its master's pick: never a PM64 hammer from a TTYD Hammer Bro, or its
+   battle not the one its master's look promised) */
 static int picked(NpcEntry* npc) {
+    if (npc != NULL && npc->master != NULL) {
+        npc = npc->master;
+    }
     return npc != NULL && (npc->flags & NPC_FLAG_ENEMY) != 0 && pickedFight(npc);
 }
 
@@ -290,6 +382,41 @@ static void fieldLog(NpcEntry* npc, int slot, int enemy) {
     fflush(stdout);
 }
 
+/* The animation an NPC's pose plays now, by its GameCube tribe name. Not npc->currentAnim: that is only what an
+ * init-type event last set by hand (evt_npc.c: wNpcEventType 1), and npcdrv.c's walk/stay/run switch on the NPC's
+ * speed (NPC_FLAG_MOVE_ANIM) and its damage pose set the pose alone, so a field enemy read that way stood in its
+ * first pose however it walked, chased or was hit. The pose's own (portPm64PoseAnimName); one the remake look
+ * renamed for a tribe slot (portRemakeTribeAnim) is read back as the tribe's own name for that slot, so its letter
+ * ("KUR_W_1": walk) says the state either way. */
+static const char* fieldAnimName(const NpcEntry* npc) {
+    const NpcTribeInfo* t = npc->tribe;
+    const char* now = portPm64PoseAnimName(npc->poseId, npc->currentAnim);
+    int slot;
+    if (t == NULL || now == NULL) {
+        return now != NULL ? now : npc->currentAnim;
+    }
+    for (slot = 0; slot < PORT_TRIBE_SLOTS; slot++) {
+        const char* gc = slot == PORT_TRIBE_STOP   ? t->stopAnimation
+                         : slot == PORT_TRIBE_STAY ? t->stayAnim
+                         : slot == PORT_TRIBE_TALK ? t->talkAnim
+                         : slot == PORT_TRIBE_WALK ? t->walkAnimation
+                         : slot == PORT_TRIBE_RUN  ? t->runAnimation
+                                                   : t->damageAnimation;
+        const char* shown;
+        if (gc == NULL) {
+            continue;
+        }
+        if (strcmp(now, gc) == 0) {
+            return gc;
+        }
+        shown = portRemakeTribeAnim(t, slot, gc, npc->poseId);
+        if (shown != NULL && shown != gc && strcmp(now, shown) == 0) {
+            return gc;
+        }
+    }
+    return now;
+}
+
 int portPm64FoeFieldPose(int poseId, int* enemy, const char** animName) {
     int i;
     if (gp == NULL || gp->inBattle || poseId < 0) {
@@ -321,11 +448,49 @@ int portPm64FoeFieldPose(int poseId, int* enemy, const char** animName) {
     for (i = 0; i < sFieldCount; i++) {
         if (sField[i].poseId == poseId) {
             *enemy = sField[i].enemy;
-            *animName = sField[i].npc->currentAnim;
+            *animName = fieldAnimName(sField[i].npc);
             return 1;
         }
     }
     return 0;
+}
+
+struct NpcEntry* portPm64FoeFieldNpc(int poseId) {
+    int i;
+    for (i = 0; gp != NULL && sFieldFrame == gp->retraceCount && i < sFieldCount; i++) {
+        if (sField[i].poseId == poseId) {
+            return sField[i].npc;
+        }
+    }
+    return NULL;
+}
+
+int portPm64FoeFieldMoving(int poseId) {
+    int i;
+    for (i = 0; gp != NULL && sFieldFrame == gp->retraceCount && i < sFieldCount; i++) {
+        const NpcEntry* npc = sField[i].npc;
+        const NpcTribeInfo* t;
+        const char* now;
+        float dx, dz;
+        if (sField[i].poseId != poseId) {
+            continue;
+        }
+        t = npc->tribe;
+        now = fieldAnimName(npc);
+        /* (only a name its tribe plays both standing and walking or running) */
+        if (t == NULL || now == NULL || t->stayAnim == NULL || strcmp(now, t->stayAnim) != 0 ||
+            ((t->walkAnimation == NULL || strcmp(t->walkAnimation, t->stayAnim) != 0) &&
+             (t->runAnimation == NULL || strcmp(t->runAnimation, t->stayAnim) != 0))) {
+            return -1;
+        }
+        if ((npc->flags & NPC_FLAG_MOVE_ANIM) && npc->moveAnimState >= 1) {
+            return npc->moveAnimState - 1; /* (npcdrv.c's own pick: 1 stay, 2 walk, 3 run) */
+        }
+        dx = npc->position.x - npc->prevPosition.x;
+        dz = npc->position.z - npc->prevPosition.z;
+        return dx * dx + dz * dz > 0.01f ? 1 : 0; /* (a script moving it: walking while it goes) */
+    }
+    return -1;
 }
 
 /* the ROM's Tattle with its "Max HP: N" and "Attack Power: N" as they are here */
@@ -388,18 +553,11 @@ int portPm64FoesArm(BattleWork* wp) {
         for (k = 0; k < n; k++) {
             dup |= list[k].baseKind == kind;
         }
-        if (dup || e < 0 || !portPm64EnemyVariant(e, &list[n])) {
+        if (dup || e < 0 || !portPm64EnemyVariantAt(e, kind, chapter, &list[n])) {
             continue;
         }
         hp = portPm64FoeHp(e, chapter);
         atk = portPm64FoeAttack(e, chapter);
-        list[n].hpPercent = 100;
-        list[n].hpAdd = hp - portPm64EnemyInfo(e)->hp;
-        list[n].attack = atk - hostAttack(kind);
-        if (hostAttack(kind) + list[n].attack < 1) {
-            list[n].attack = 1 - hostAttack(kind);
-        }
-        portPm64TattleNumbers(list[n].tattle, sizeof(list[n].tattle), hp, atk);
         {
             const char* log = getenv("TTYD_PM64_LOG"); /* (tests) */
             if (log != NULL && log[0] != '\0' && log[0] != '0') {

@@ -260,7 +260,7 @@ int portPm64EnemyHp(int pm64) {
     return kEnemies[pm64 - 1].hp;
 }
 
-/* --- in the Pit and Master Quest --- */
+/* --- in the modes (port/include/port/pm64_enemy.h, "Paper Mario 64 enemies in the modes") --- */
 
 int portPm64EnemiesActive(void) {
     static int* sOn;
@@ -270,45 +270,78 @@ int portPm64EnemiesActive(void) {
     return *sOn != 0 && portPm64Linked() != PM64_NONE && !portStateSyncLinked();
 }
 
-void portPm64EnemiesArm(const int* kinds, int count, unsigned seed) {
+int portPm64ModeFoesMix(void) {
+    static int* sMix;
+    if (sMix == NULL) {
+        sMix = portSettingsDeclare("pm64_enemies_mix", 1, 0, 3);
+    }
+    return 25 * ((*sMix < 0 ? 0 : *sMix > 3 ? 3 : *sMix) + 1);
+}
+
+int portPm64ModeFoesPick(unsigned h) {
+    /* (the hash's high bits: its low ones follow the last characters hashed) */
+    h ^= h >> 16;
+    h *= 0x7FEB352Du;
+    h ^= h >> 15;
+    return (int)(h % 100u) < portPm64ModeFoesMix();
+}
+
+int portPm64CousinOf(int kind, int standIns, unsigned pick) {
+    int k, options = 0;
+    for (k = 0; k < ENEMIES; k++) {
+        options += kEnemies[k].host == kind && (standIns || !portPm64EnemyStandIn(k));
+    }
+    if (options == 0) {
+        return -1;
+    }
+    options = (int)(pick % (unsigned)options);
+    for (k = 0; k < ENEMIES; k++) {
+        if (kEnemies[k].host == kind && (standIns || !portPm64EnemyStandIn(k)) && options-- == 0) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+int portPm64ModeFoesArm(const int* kinds, const int* hp, int count, int chapter, int keepHp, unsigned seed) {
     PortEnemyVariant list[PORT_VARIANT_ARMED_MAX];
-    int n = 0, i, k;
+    const PortEnemyVariant* armed;
+    int n, i, k, added = 0;
+    /* next to what's armed already (the Enemy maker's, Master Quest's variant= lines: theirs win for their kinds) */
+    n = portEnemyVariantArmed(&armed);
+    n = n > PORT_VARIANT_ARMED_MAX ? PORT_VARIANT_ARMED_MAX : n;
+    memcpy(list, armed, sizeof(PortEnemyVariant) * (size_t)n);
     for (i = 0; i < count && n < PORT_VARIANT_ARMED_MAX; i++) {
-        int dup = 0, pick = -1, options = 0;
+        int dup = 0, pick;
         for (k = 0; k < n; k++) {
             dup |= list[k].baseKind == kinds[i];
         }
-        if (dup) {
+        seed = seed * 1103515245u + 12345u;
+        if (dup || (pick = portPm64CousinOf(kinds[i], 1, seed >> 16)) < 0 ||
+            !portPm64EnemyVariantAt(pick, kinds[i], chapter, &list[n])) {
             continue;
         }
-        for (k = 0; k < ENEMIES; k++) {
-            options += kEnemies[k].host == kinds[i];
+        if (keepHp && hp != NULL && hp[i] > 0) {
+            /* (its own HP: the dojo's dummy never falls) */
+            list[n].hpPercent = 100;
+            list[n].hpAdd = hp[i] - kEnemies[pick].hp;
         }
-        seed = seed * 1103515245u + 12345u;
-        /* each kind with a counterpart: one battle in two */
-        if (options == 0 || ((seed >> 16) & 1) == 0) {
-            continue;
-        }
-        seed = seed * 1103515245u + 12345u;
-        options = (int)((seed >> 16) % (unsigned)options);
-        for (k = 0; k < ENEMIES; k++) {
-            if (kEnemies[k].host == kinds[i] && options-- == 0) {
-                pick = k;
-                break;
-            }
-        }
-        if (pick >= 0 && portPm64EnemyVariant(pick, &list[n])) {
+        {
             const char* log = getenv("TTYD_PM64_LOG"); /* (tests) */
             if (log != NULL && log[0] != '\0' && log[0] != '0') {
-                printf("[pm64] enemies: %s for kind %d\n", kEnemies[pick].english, kinds[i]);
+                printf("[pm64] enemies: %s for kind %d, depth %d, HP %d, attack %+d\n", kEnemies[pick].english,
+                       kinds[i], chapter, kEnemies[pick].hp * list[n].hpPercent / 100 + list[n].hpAdd,
+                       list[n].attack);
                 fflush(stdout);
             }
-            n++;
         }
+        n++;
+        added++;
     }
-    if (n > 0) {
+    if (added > 0) {
         portEnemyVariantArm(list, n);
     }
+    return added;
 }
 
 /* --- the draw --- */
@@ -366,9 +399,117 @@ static Pm64Anim* playOf(int poseId, int sprite, int anim) {
     return &sPlay[i].a;
 }
 
-/* the PM64 enemy a battle pose belongs to (its index), and whether it's the
- * unit's first drawn part (the others draw nothing); -1 none */
-static int enemyOfPose(int poseId, int* main, const BattleUnit** unitOut) {
+/* poses told to stand as a PM64 enemy that are no battle unit's (portPm64EnemyPoseAs: the Tattle cards duel) */
+#define POSES_AS 24
+static struct {
+    int poseId;
+    int enemy1; /* (enemy + 1; 0 free) */
+    u32 frame;
+} sPoseAs[POSES_AS];
+
+static int poseAsFresh(int i) {
+    return sPoseAs[i].enemy1 > 0 && gp != NULL && gp->retraceCount - sPoseAs[i].frame <= 2u;
+}
+
+void portPm64EnemyPoseAs(int poseId, int i) {
+    int k, slot = -1;
+    if (poseId < 0 || gp == NULL) {
+        return;
+    }
+    for (k = 0; k < POSES_AS && slot < 0; k++) {
+        slot = sPoseAs[k].enemy1 > 0 && sPoseAs[k].poseId == poseId ? k : slot;
+    }
+    if (i < 0 || i >= ENEMIES) {
+        if (slot >= 0) {
+            sPoseAs[slot].enemy1 = 0;
+        }
+        return;
+    }
+    for (k = 0; k < POSES_AS && slot < 0; k++) {
+        slot = !poseAsFresh(k) ? k : slot;
+    }
+    if (slot >= 0) {
+        sPoseAs[slot].poseId = poseId;
+        sPoseAs[slot].enemy1 = i + 1;
+        sPoseAs[slot].frame = gp->retraceCount;
+    }
+}
+
+/* the PM64 enemy a pose was told to stand as (portPm64EnemyPoseAs), -1 none */
+static int poseAs(int poseId) {
+    int k;
+    for (k = 0; poseId >= 0 && k < POSES_AS; k++) {
+        if (sPoseAs[k].poseId == poseId && poseAsFresh(k)) {
+            return sPoseAs[k].enemy1 - 1;
+        }
+    }
+    return -1;
+}
+
+/* --- a PM64 enemy's other parts in battle ---
+ * A TTYD host is often several parts: what it throws (a Lakitu's Spiny egg, a Hammer Bro's hammers, a Dry Bones'
+ * bones and the heap a friend rises from, a Pokey's knocked-off or thrown segment), a Chain Chomp's links, a body
+ * swapped for another (a Pokey one segment shorter, a Bill Blaster's raised barrel). The cousin is drawn once, on
+ * its body; each other part shown is the cousin's own thing from the same sprite, as PM64's battle draws it
+ * (lakitu.inc.c's PRT_SPINY_BALL SpinyLargeSpin, hammer_bro.inc.c's Hammer, dry_bones.inc.c's Bone and BonePile,
+ * stone_chomp.inc.c's Chain, pokey.inc.c's Projectile). Drawn nothing before (11-25, #support: "64 Lakitu attacks
+ * are invisible"): a shown part not here (a Magikoopa's broom, left as it falls: PM64 has none) stays TTYD's own
+ * model, as the field's helpers do (kHelpers). */
+#define PART_NOTHING (-3) /* (shown, but the cousin's body stands for it: drawn nothing) */
+static const struct {
+    short sprite;            /* the cousin's */
+    signed char from, to;    /* the host's part numbers */
+    signed char row;         /* the thing's row in the cousin's sprite, PART_NOTHING */
+} kBattleParts[] = {
+    {72, 2, 2, 12},          /* Lakitu: the Spiny egg, SpinyLargeSpin */
+    {89, 2, 6, 13},          /* Hammer Bro: the hammers, Hammer */
+    {82, 2, 5, 15},          /* Dry Bones: the bones, Bone */
+    {82, 6, 6, 1},           /* Dry Bones: the heap a friend rises from, BonePile */
+    {52, 2, 9, 2},           /* Stone Chomp: the links, Chain */
+    {48, 5, 5, 22},          /* Pokeys: a segment knocked off or thrown, Projectile */
+    {45, 2, 2, 2},           /* Bill Blaster: the barrel raised to fire up (the body hidden), Fire */
+    {45, 3, 3, PART_NOTHING}, /* Bill Blaster: its base then (the barrel stands for the whole) */
+};
+
+/* part's row as the cousin's own thing (kBattleParts), PART_NOTHING; -1 not one (the body, or TTYD's own) */
+static int partThing(int sprite, const BattleUnitPart* part) {
+    const int n = part != NULL && part->kindPartParams != NULL ? (int)part->kindPartParams->partNum : 1;
+    size_t k;
+    for (k = 0; n > 1 && k < sizeof(kBattleParts) / sizeof(kBattleParts[0]); k++) {
+        if (kBattleParts[k].sprite == sprite && n >= kBattleParts[k].from && n <= kBattleParts[k].to) {
+            return kBattleParts[k].row;
+        }
+    }
+    return -1;
+}
+
+/* the part a PM64 enemy's unit draws its cousin on: its main part while that's shown (a Pokey's moves down to
+ * the shorter body it swaps in), else the first one shown that's no thing of the cousin's (kBattleParts), else
+ * its first */
+static const BattleUnitPart* bodyPart(const BattleUnit* unit, int sprite) {
+    const BattleUnitPart* part;
+    const BattleUnitPart* shown = NULL;
+    const BattleUnitPart* first = NULL;
+    for (part = unit->parts; part != NULL; part = part->nextPart) {
+        if (part->poseId < 0) {
+            continue;
+        }
+        first = first != NULL ? first : part;
+        if ((part->attributes & PART_ATTR_HIDDEN) != 0 || partThing(sprite, part) != -1) {
+            continue;
+        }
+        if ((part->attributes & PART_ATTR_MAIN) != 0) {
+            return part;
+        }
+        shown = shown != NULL ? shown : part;
+    }
+    return shown != NULL ? shown : first;
+}
+
+/* the PM64 enemy a battle pose belongs to (its index), and whether it's the unit's body (bodyPart: the cousin
+ * drawn there); *thing: another part's row as the cousin's own thing, PART_NOTHING, -1 TTYD's own; -1 none */
+static int enemyOfPose(int poseId, int* main, int* thing, const BattleUnit** unitOut,
+                       const BattleUnitPart** partOut) {
     BattleWork* wp = _battleWorkPointer;
     int i;
     if (wp == NULL || gp == NULL || !gp->inBattle) {
@@ -378,24 +519,98 @@ static int enemyOfPose(int poseId, int* main, const BattleUnit** unitOut) {
         const BattleUnit* unit = BattleGetUnitPtr(wp, i);
         const PortEnemyVariant* v;
         const BattleUnitPart* part;
-        int first = 1;
         if (unit == NULL || unit->alliance != 1 || (v = portEnemyVariantOf(unit)) == NULL || v->pm64 <= 0 ||
             v->pm64 > ENEMIES) {
             continue;
         }
         for (part = unit->parts; part != NULL; part = part->nextPart) {
-            if (part->poseId < 0) {
-                continue;
-            }
-            if (part->poseId == poseId) {
-                *main = first;
+            if (part->poseId >= 0 && part->poseId == poseId) {
+                const int sprite = kEnemies[v->pm64 - 1].sprite;
+                *main = part == bodyPart(unit, sprite);
+                *thing = *main ? -1 : partThing(sprite, part);
                 *unitOut = unit;
+                *partOut = part;
                 return v->pm64 - 1;
             }
-            first = 0;
         }
     }
     return -1;
+}
+
+/* a Pokey's row on a shorter body (its part n, n - 1 segments gone: TTYD swaps in a body part per height): PM64's
+ * row for that height (the sprite's rows go four, three, two, one high: Still4 ... Still1, Windup3 Throw3 ...,
+ * BurnHurt4 BurnStill4 ...); one high has nothing left to throw: Idle1 */
+static int pokeyRow(int row, int part) {
+    const int gone = part - 1;
+    if (gone <= 0 || gone > 3) {
+        return row;
+    }
+    if (row >= 0 && row <= 15) {
+        return row / 4 * 4 + (row % 4 + gone > 3 ? 3 : row % 4 + gone);
+    }
+    if (row >= 16 && row <= 21) {
+        return row + 2 * gone <= 21 ? row + 2 * gone : 7;
+    }
+    if (row >= 24 && row <= 31) {
+        return row + 2 * gone <= 31 ? row + 2 * gone : 30 + (row & 1);
+    }
+    if (row >= 33 && row <= 40) {
+        const int g = row >= 37 ? 37 : 33;
+        return g + (row - g + gone > 3 ? 3 : row - g + gone);
+    }
+    return row;
+}
+
+/* tests: the frame (+ 1) each was last drawn (portPm64EnemyDrawnLately) */
+static u32 sDrawnThing, sDrawnHeld, sDrawnBody[ENEMIES];
+
+int portPm64EnemyDrawnLately(const char* what) {
+    u32 at = 0;
+    int i;
+    if (what == NULL || gp == NULL || !gp->inBattle) {
+        return 0;
+    }
+    if (strcmp(what, "thing") == 0) {
+        at = sDrawnThing;
+    } else if (strcmp(what, "held") == 0) {
+        at = sDrawnHeld;
+    } else {
+        for (i = 0; i < ENEMIES; i++) {
+            at = strcmp(kEnemies[i].english, what) == 0 && sDrawnBody[i] > at ? sDrawnBody[i] : at;
+        }
+    }
+    return at != 0 && gp->retraceCount + 1 - at <= 2u;
+}
+
+/* $TTYD_PM64_LOG: a part drawn as the cousin's thing or body, each change once (tests:
+   "[pm64] part: Lakitu part 2 (JGM_P_1) as its thing: row 12") */
+static void partLog(int poseId, const Pm64EnemyInfo* e, int n, const char* pose, const char* as, int row) {
+    static struct {
+        int pose1, row;
+    } sLast[8];
+    static int sLog = -1;
+    int i, slot = -1;
+    if (sLog < 0) {
+        const char* v = getenv("TTYD_PM64_LOG");
+        sLog = v != NULL && v[0] != '\0' && v[0] != '0';
+    }
+    if (!sLog) {
+        return;
+    }
+    for (i = 0; i < 8 && slot < 0; i++) {
+        slot = sLast[i].pose1 == poseId + 1 ? i : slot;
+    }
+    if (slot >= 0 && sLast[slot].row == row) {
+        return;
+    }
+    for (i = 0; i < 8 && slot < 0; i++) {
+        slot = sLast[i].pose1 == 0 ? i : slot;
+    }
+    slot = slot < 0 ? (int)(gp->retraceCount % 8u) : slot;
+    sLast[slot].pose1 = poseId + 1;
+    sLast[slot].row = row;
+    printf("[pm64] part: %s part %d (%s) as %s: row %d\n", e->english, n, pose != NULL ? pose : "-", as, row);
+    fflush(stdout);
 }
 
 /* Every battle state of a PM64 enemy and the animation it plays in each, by the NPC sprite archive index; idle,
@@ -678,11 +893,12 @@ static int stateOf(const BattleUnit* unit, const BattleUnitPart* part, const cha
 
 /* the animation enemy e plays for its host's pose (see stateOf); a battle's changes logged with $TTYD_PM64_LOG
  * (tests: "[pm64] anim: Koopa Troopa flipped (NKT_S_2): row 15") */
+static const char* const kStateName[ST_COUNT] = {
+    "idle",       "walk",    "hurt",          "run",          "jump",           "attack",     "talk",
+    "asleep",     "still",   "dizzy",         "burnt",        "burn hurt",      "knocked out", "flipped",
+    "flipped hurt", "flipped asleep", "flipped still", "flipped dizzy", "flipped struggle"};
+
 static int animOf(const Pm64EnemyInfo* e, const char* pose, const BattleUnit* unit, const BattleUnitPart* part) {
-    static const char* const kStateName[ST_COUNT] = {
-        "idle",       "walk",    "hurt",          "run",          "jump",           "attack",     "talk",
-        "asleep",     "still",   "dizzy",         "burnt",        "burn hurt",      "knocked out", "flipped",
-        "flipped hurt", "flipped asleep", "flipped still", "flipped dizzy", "flipped struggle"};
     static struct {
         const BattleUnit* unit;
         int st;
@@ -711,6 +927,42 @@ static int animOf(const Pm64EnemyInfo* e, const char* pose, const BattleUnit* un
         }
     }
     return row;
+}
+
+/* A host's pose that holds its thing up on the body part itself (a Lakitu's Spiny egg, picked up a turn before
+ * it's thrown: TTYD's JGM_S_2, its holding pose table's every stance), or throws it: the cousin's row for it, and
+ * the thing drawn held over its head as PM64's lifts its part (lakitu.inc.c: LiftSpiny, the ball SpinyLargeStill
+ * 30 up; ThrowSpiny as it lets go). Without it the PM64 Lakitu stood empty-handed with a spiked egg on its head:
+ * nothing showed a stomp would hurt. */
+static const struct {
+    short sprite;
+    const char* pose;  /* the host's pose */
+    signed char row;   /* the body's row (over a standing one: a status's stays) */
+    signed char thing; /* the row held up, -1 none */
+    signed char up;    /* how far up (PM64 units) */
+} kHeld[] = {
+    {72, "JGM_S_2", 19, 11, 30}, /* Lakitu: LiftSpiny, the Spiny egg over its head */
+    {72, "JGM_A_2", 19, 11, 30}, /* Lakitu: the same as it brings one up */
+    {72, "JGM_A_3", 21, -1, 0},  /* Lakitu: ThrowSpiny (the egg its own part then: kBattleParts) */
+};
+
+/* kHeld's entry for the host's pose, -1 none; *row: the body's (a standing row taken over) */
+static int heldOf(int sprite, const char* pose, int* row) {
+    size_t k;
+    for (k = 0; pose != NULL && k < sizeof(kHeld) / sizeof(kHeld[0]); k++) {
+        if (kHeld[k].sprite == sprite && strcmp(kHeld[k].pose, pose) == 0) {
+            const Pm64EnemyInfo* e = NULL;
+            int i;
+            for (i = 0; i < ENEMIES && e == NULL; i++) {
+                e = kEnemies[i].sprite == sprite ? &kEnemies[i] : NULL;
+            }
+            if (e != NULL && (*row == e->idle || *row == rowOf(e, ST_ATTACK))) {
+                *row = kHeld[k].row;
+            }
+            return kHeld[k].thing >= 0 ? (int)k : -1;
+        }
+    }
+    return -1;
 }
 
 /* a draw in another colour (sTintOn: the swarm's dark hearts), or added on top (sGlowOn: a charged glow) */
@@ -931,8 +1183,9 @@ static int drawOnPose(int poseId, float (*mtx)[4], int xluMode, float rotY, floa
         return 0;
     }
     /* the host isn't drawn (a pose drawn with disableDraw still draws its shapes, in the last material set:
-       another model's textures on it); its paper turn steps once a frame (portAnimPoseStepTurn) */
-    if (xluMode != 1) {
+       another model's textures on it); its paper turn steps once a frame (portAnimPoseStepTurn), in the stage the
+       look draws in (stage 1; a menu's stage 2: portPm64LookStage) */
+    if (!portPm64LookStage(poseId, xluMode)) {
         return 1;
     }
     turn = portAnimPoseStepTurn(poseId, rotY, &flip);
@@ -1087,14 +1340,191 @@ static int rowExtent(int poseId, int sprite, int row, float* bottom, float* heig
     return 1;
 }
 
+/* tests (TTYD_PM64_LOG): each change of the animation a field enemy plays, by its pose: the PM64 enemy, its state,
+ * the TTYD animation its host's pose plays and the PM64 row drawn ("[pm64] field anim: Goomba walk (KUR_W_1): row 2") */
+static void fieldAnimLog(int poseId, const Pm64EnemyInfo* e, const char* pose, int st, int row) {
+    static struct {
+        int pose1, row;
+        const Pm64EnemyInfo* e;
+        char name[32];
+    } sLast[16];
+    static int sLog = -1;
+    const char* name = pose != NULL ? pose : "-";
+    int i, slot = -1;
+    if (sLog < 0) {
+        const char* v = getenv("TTYD_PM64_LOG");
+        sLog = v != NULL && v[0] != '\0' && v[0] != '0';
+    }
+    if (!sLog) {
+        return;
+    }
+    for (i = 0; i < 16 && slot < 0; i++) {
+        slot = sLast[i].pose1 == poseId + 1 ? i : slot;
+    }
+    for (i = 0; i < 16 && slot < 0; i++) {
+        slot = sLast[i].pose1 == 0 ? i : slot;
+    }
+    slot = slot < 0 ? (int)(gp->retraceCount % 16u) : slot;
+    if (sLast[slot].pose1 == poseId + 1 && sLast[slot].row == row && sLast[slot].e == e &&
+        strncmp(sLast[slot].name, name, sizeof(sLast[slot].name) - 1) == 0) {
+        return;
+    }
+    sLast[slot].pose1 = poseId + 1;
+    sLast[slot].row = row;
+    sLast[slot].e = e;
+    snprintf(sLast[slot].name, sizeof(sLast[slot].name), "%s", name);
+    printf("[pm64] field anim: %s %s (%s): row %d\n", e->english, st >= 0 ? kStateName[st] : "own", name, row);
+    fflush(stdout);
+}
+
+/* A field animation of a TTYD host with a PM64 row of its own, not its state's (by the host's animation name): a
+ * Swooper hanging from the ceiling ("BSA_S_2") hangs as PM64's does (IdleHang), not flying in place */
+static const struct {
+    const char* enemy;
+    const char* anim;
+    signed char row;
+} kFieldOwn[] = {
+    {"Swooper", "BSA_S_2", 12}, /* IdleHang */
+};
+
+/* The row a field enemy plays for its host's animation name (stateOf's letter, as in battle); one its tribe plays
+ * both standing and moving (a Swooper's "BSA_S_1") by how it moves (portPm64FoeFieldMoving: 1 walking, 2 running);
+ * *st the state (-1: kFieldOwn's) */
+static int fieldRowOf(const Pm64EnemyInfo* e, const char* pose, int moving, int* st) {
+    size_t k;
+    for (k = 0; pose != NULL && k < sizeof(kFieldOwn) / sizeof(kFieldOwn[0]); k++) {
+        if (strcmp(e->english, kFieldOwn[k].enemy) == 0 && strcmp(pose, kFieldOwn[k].anim) == 0) {
+            *st = -1;
+            return kFieldOwn[k].row;
+        }
+    }
+    *st = stateOf(NULL, NULL, pose);
+    if (*st == ST_IDLE && moving > 0) {
+        *st = moving >= 2 ? ST_RUN : ST_WALK;
+    }
+    return rowOf(e, *st);
+}
+
+/* --- what a PM64 field enemy throws (its TTYD host's helper NPC: evt_npc_slave_entry, npc->master set) ---
+ * A helper holds its master's fight, so it was found as the master's cousin and drawn as the whole enemy in the
+ * pose its animation's letter named: the Hammer Bro threw himself (on an iPhone: "throws himself
+ * instead of a hammer"), a Dry Bones threw a Dry Bones, a Chain Chomp's links were Stone Chomps. Each is drawn as
+ * the cousin's own thrown thing instead, from the same sprite, spinning as PM64 spins it (its battle's
+ * SetPartRotation step each PM64 frame, 30 a second: half a step each of TTYD's 60) about its middle, its top
+ * tumbling the way it flies. A helper PM64 has no sprite for (a Magikoopa's bolt: PM64's is an effect,
+ * EFFECT_SHAPE_SPELL; a Chain Chomp's stake) stays TTYD's own model. */
+static const struct {
+    short sprite;      /* the cousin's */
+    const char* anim;  /* the helper's TTYD animation; NULL any */
+    signed char row;   /* the thrown thing's row in the cousin's sprite */
+    signed char spin;  /* degrees a TTYD frame, 0 none */
+} kHelpers[] = {
+    {89, NULL, 13, 10},     /* Hammer Bro: Hammer (hammer_bro.inc.c EVS_Attack_HammerThrow: 20 a frame) */
+    {82, NULL, 15, 30},     /* Dry Bones: Bone (dry_bones.inc.c EVS_SpinBone: 60 a frame) */
+    {52, "WAN_S_1B", 2, 0}, /* Stone Chomp: Chain, for its links (stone_chomp.inc.c) */
+};
+
+/* 1 if one of the field NPC's helpers (a Hammer Bro's hammer) is out of its hand: shown, not parked out of sight */
+static int helperOut(const NpcEntry* npc) {
+    int k;
+    for (k = 0; npc != NULL && k < 4; k++) {
+        const NpcEntry* s = npc->slaves[k];
+        if (s != NULL && (s->flags & NPC_FLAG_USED) && !(s->flags & NPC_FLAG_HIDDEN) && s->position.y > -500.0f) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* the way a helper flies across the screen (+1 right, -1 left); the last way it moved while it doesn't */
+#define HELPER_DIRS 8
+static int helperDir(int poseId, const NpcEntry* npc) {
+    static struct {
+        int pose1, dir;
+    } sDir[HELPER_DIRS];
+    CameraEntry* cam = camGetCurPtr();
+    const float dx = npc->position.x - npc->prevPosition.x, dz = npc->position.z - npc->prevPosition.z;
+    int i, slot = -1;
+    for (i = 0; i < HELPER_DIRS && slot < 0; i++) {
+        slot = sDir[i].pose1 == poseId + 1 ? i : slot;
+    }
+    if (slot < 0) {
+        slot = (int)(gp->retraceCount % HELPER_DIRS);
+        sDir[slot].pose1 = poseId + 1;
+        sDir[slot].dir = -1; /* (PM64's enemies face and throw left) */
+    }
+    if (cam != NULL && dx * dx + dz * dz > 0.01f) {
+        const float fx = cam->cameraAt.x - cam->cameraPos.x, fz = cam->cameraAt.z - cam->cameraPos.z;
+        sDir[slot].dir = dx * -fz + dz * fx > 0.0f ? 1 : -1; /* (the camera's right: (-fz, fx)) */
+    }
+    return sDir[slot].dir;
+}
+
+static int animBox(const Pm64Anim* a, float box[4]);
+
+/* helper NPC npc of a field enemy wandering as e, drawn as e's thrown thing; 0: one PM64 has none of (the host's
+   own model is drawn) */
+static int drawFieldHelper(int poseId, const NpcEntry* npc, const Pm64EnemyInfo* e, const char* poseName,
+                           float (*mtx)[4], int xluMode, float rotY, float scale) {
+    size_t k;
+    for (k = 0; k < sizeof(kHelpers) / sizeof(kHelpers[0]); k++) {
+        const float s = scale * pm64Factor();
+        float box[4], cx, cy, a;
+        Mtx m, t;
+        if (kHelpers[k].sprite != e->sprite ||
+            (kHelpers[k].anim != NULL && (poseName == NULL || strcmp(poseName, kHelpers[k].anim) != 0))) {
+            continue;
+        }
+        fieldAnimLog(poseId, e, poseName, -1, kHelpers[k].row);
+        if (!animBox(playOf(poseId, e->sprite, kHelpers[k].row), box)) {
+            return 1; /* (its frames not read: nothing, never the TTYD hammer under a PM64 look) */
+        }
+        cx = 0.5f * (box[0] + box[1]) * s;
+        cy = 0.5f * (box[2] + box[3]) * s;
+        /* the host's own spin (its z turn: hbross_find_event's evt_npc_add_rotate, 30 a frame) taken back out
+           (npcdrv.c mtx_setup: T Ry Rx Rz S, its scale commuting with a turn about z) and PM64's put in: resting on
+           its point as the host's model does, turned about its middle, mirrored as it flies right */
+        PSMTXRotRad(t, 'z', -0.017453292f * npc->rotation.z);
+        PSMTXConcat(mtx, t, m);
+        PSMTXTrans(t, 0.0f, cy - box[2] * s, 0.0f);
+        PSMTXConcat(m, t, m);
+        if (helperDir(poseId, npc) > 0) {
+            PSMTXScale(t, -1.0f, 1.0f, 1.0f);
+            PSMTXConcat(m, t, m);
+        }
+        a = 0.017453292f * (float)((gp->retraceCount * (unsigned)kHelpers[k].spin) % 360u);
+        PSMTXRotRad(t, 'z', a);
+        PSMTXConcat(m, t, m);
+        PSMTXTrans(t, -cx, -cy, 0.0f);
+        PSMTXConcat(m, t, m);
+        {
+            CoolSet cool = {0};
+            const int r = drawOnPose(poseId, m, xluMode, rotY, s, 1, e->sprite, e->palette, kHelpers[k].row, &cool);
+            coolFlush(poseId, &cool);
+            return r;
+        }
+    }
+    return 0;
+}
+
 int portPm64EnemyDrawPose(int poseId, float (*mtx)[4], int xluMode, float rotY, float scale) {
     const BattleUnit* unit = NULL;
-    const BattleUnitPart* part;
+    const BattleUnitPart* own = NULL;
     const Pm64EnemyInfo* e;
     const char* poseName = NULL;
-    int main = 0, idx;
+    int main = 0, thing = -1, idx;
     if (poseId < 0 || portPm64Linked() == PM64_NONE) {
         return 0;
+    }
+    if ((idx = poseAs(poseId)) >= 0) {
+        /* a Tattle cards duel's unit on the stage: no battle unit, a pose told to stand as enemy idx */
+        CoolSet cool = {0};
+        int r;
+        e = &kEnemies[idx];
+        r = drawOnPose(poseId, mtx, xluMode, rotY, scale * pm64Factor(), 1, e->sprite, e->palette,
+                       animOf(e, portPm64PoseAnimName(poseId, NULL), NULL, NULL), &cool);
+        coolFlush(poseId, &cool);
+        return r;
     }
     if (gp != NULL && !gp->inBattle) {
         /* a field enemy wandering as its PM64 cousin (the story's, port/include/port/pm64_foes.h) */
@@ -1102,14 +1532,25 @@ int portPm64EnemyDrawPose(int poseId, float (*mtx)[4], int xluMode, float rotY, 
             return 0;
         }
         CoolSet cool = {0};
-        int r;
+        const NpcEntry* npc = portPm64FoeFieldNpc(poseId);
+        int r, row, st;
         e = &kEnemies[idx];
-        r = drawOnPose(poseId, mtx, xluMode, rotY, scale * pm64Factor(), 1, e->sprite, e->palette,
-                       animOf(e, poseName, NULL, NULL), &cool);
+        if (npc != NULL && npc->master != NULL) {
+            /* a helper (a Hammer Bro's hammer): the cousin's thrown thing, else the host's own (Magikoopa magic) */
+            return drawFieldHelper(poseId, npc, e, poseName, mtx, xluMode, rotY, scale);
+        }
+        row = fieldRowOf(e, poseName, portPm64FoeFieldMoving(poseId), &st);
+        if (e->sprite == 89 && helperOut(npc) && (row == 2 || row == 4 || row == 7 || row == 10)) {
+            /* the hammer out of his hand (thrown, not yet back): PM64's Hammer Bro without one, IdleDisarmed,
+               WalkDisarmed, RunDisarmed, TalkDisarmed */
+            row = row == 2 ? 3 : row == 4 ? 6 : row == 7 ? 9 : 11;
+        }
+        fieldAnimLog(poseId, e, poseName, st, row);
+        r = drawOnPose(poseId, mtx, xluMode, rotY, scale * pm64Factor(), 1, e->sprite, e->palette, row, &cool);
         coolFlush(poseId, &cool);
         return r;
     }
-    if ((idx = enemyOfPose(poseId, &main, &unit)) < 0) {
+    if ((idx = enemyOfPose(poseId, &main, &thing, &unit, &own)) < 0) {
         /* a Paper Mario 64 boss (its own unit: port/include/port/pm64_foes.h) */
         BattleWork* wp = _battleWorkPointer;
         int i, sprite, palette, anim, glow = 0, age = 0, r;
@@ -1168,13 +1609,12 @@ int portPm64EnemyDrawPose(int poseId, float (*mtx)[4], int xluMode, float rotY, 
         }
         return 0;
     }
-    e = &kEnemies[idx];
-    for (part = unit->parts; part != NULL; part = part->nextPart) {
-        if (part->poseId == poseId) {
-            /* (the pose it plays: a status-picked one leaves poseName as the last set by hand) */
-            poseName = portPm64PoseAnimName(poseId, part->poseName);
-        }
+    if (!main && thing == -1) {
+        return 0; /* (a part shown that PM64 has no thing for: TTYD's own model, kBattleParts) */
     }
+    e = &kEnemies[idx];
+    /* (the pose it plays: a status-picked one leaves poseName as the last set by hand) */
+    poseName = portPm64PoseAnimName(poseId, own->poseName);
     /* PM64's size beside Mario; the TTYD host's own design size (its base scale, in the unit's matrix) taken back
        out, so the cousin is its own size (a status's size change stays) */
     if (unit->baseScale.y > 0.05f) {
@@ -1182,15 +1622,37 @@ int portPm64EnemyDrawPose(int poseId, float (*mtx)[4], int xluMode, float rotY, 
     }
     {
         CoolSet cool = {0};
-        const BattleUnitPart* own = NULL;
-        int r;
-        for (part = unit->parts; part != NULL; part = part->nextPart) {
-            own = part->poseId == poseId ? part : own;
-        }
+        const int n = own != NULL && own->kindPartParams != NULL ? (int)own->kindPartParams->partNum : 1;
+        int r, row, held;
         e = &kEnemies[enemyAsNow(idx, unit)]; /* (a winged one brought down: its grounded cousin) */
-        r = drawOnPose(poseId, mtx, xluMode, rotY, scale * pm64Factor(), main, e->sprite, e->palette,
-                       animOf(e, poseName, unit, own), &cool);
+        if (!main && thing >= 0) {
+            /* another part shown: the cousin's own thing (kBattleParts), not a second cousin, not nothing */
+            partLog(poseId, e, n, poseName, "its thing", thing);
+            sDrawnThing = gp->retraceCount + 1;
+            return drawOnPose(poseId, mtx, xluMode, rotY, scale * pm64Factor(), 1, e->sprite, e->palette, thing, NULL);
+        }
+        row = animOf(e, poseName, unit, own);
+        held = heldOf(e->sprite, poseName, &row);
+        if (held >= 0 && main) {
+            /* what it holds up over its head, as PM64 lifts it (a part of the actor's own there) */
+            float m[3][4];
+            const float s = scale * pm64Factor();
+            liftMtx(mtx, m, (float)kHeld[held].up * 0.5f * s);
+            m[2][3] += 0.5f; /* (a hair nearer than the body) */
+            drawOnPose(poseId, m, xluMode, rotY, s, 1, e->sprite, e->palette, kHeld[held].thing, NULL);
+            partLog(poseId, e, n, poseName, "held", kHeld[held].thing);
+            sDrawnHeld = gp->retraceCount + 1;
+        }
+        if (main && n > 1) {
+            /* the body on another part (a Pokey one segment shorter: its own rows for that height) */
+            row = e->sprite == 48 ? pokeyRow(row, n) : row;
+            partLog(poseId, e, n, poseName, "its body", row);
+        }
+        r = drawOnPose(poseId, mtx, xluMode, rotY, scale * pm64Factor(), main, e->sprite, e->palette, row, &cool);
         coolFlush(poseId, &cool);
+        if (main) {
+            sDrawnBody[e - kEnemies] = gp->retraceCount + 1;
+        }
         return r;
     }
 }
@@ -1295,8 +1757,16 @@ int portPm64TattleCapture(int kind, int cardPose, unsigned tw, unsigned th) {
     float vine = 0.0f, box[4] = {0.0f, 0.0f, 0.0f, 0.0f}, b[4], cx, cy, hx, hy, dist;
     Mtx44 pm;
     Mtx view, keep, m;
+    u = NULL;
+    enemy = poseAs(cardPose); /* (a Tattle cards duel's card picture: no battle unit, told by its pose) */
+    if (enemy >= 0) {
+        sprite = kEnemies[enemy].sprite;
+        palette = kEnemies[enemy].palette;
+        row = kEnemies[enemy].idle;
+    }
     if (portPm64Linked() == PM64_NONE || cardPose < 0 || tw == 0 || th == 0 ||
-        (u = cardUnit(kind, &sprite, &palette, &row, &enemy)) == NULL || portPm64NpcSprite(sprite) == NULL ||
+        (enemy < 0 && (u = cardUnit(kind, &sprite, &palette, &row, &enemy)) == NULL) ||
+        portPm64NpcSprite(sprite) == NULL ||
         (pose = animPoseGetAnimPosePtr(cardPose)) == NULL || (cam = camGetCurPtr()) == NULL) {
         return 0;
     }
@@ -1416,7 +1886,10 @@ int portPm64TattleCapture(int kind, int cardPose, unsigned tw, unsigned th) {
 int gPortPm64RowfPose = -1;
 Pm64FieldLook gPortPm64FieldLooks[PM64_FIELD_LOOKS] = {
     {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1},
+    {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1},
+    {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1}, {-1},
 };
+_Static_assert(PM64_FIELD_LOOKS == 36, "one -1 above for each look");
 
 int portPm64TexOpaqueBounds(const void* tex, int texW, int w, int h, int* x0, int* y0, int* x1, int* y1) {
     const unsigned char* t = (const unsigned char*)tex;
@@ -1445,7 +1918,9 @@ int portPm64TexOpaqueBounds(const void* tex, int texW, int w, int h, int* x0, in
 
 /* each field boss's head as last drawn: the top centre of its main row's visible pixels, in the world */
 static Vec sFieldHead[PM64_FIELD_LOOKS];
-static int sFieldHeadPose[PM64_FIELD_LOOKS] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}; /* its pose */
+static int sFieldHeadPose[PM64_FIELD_LOOKS] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+                                              -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+                                              -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}; /* its pose */
 
 /* row's visible pixels as it plays now (sprite pixels: x about its middle, y up from its feet): 0 none */
 static int rowOpaque(int poseId, const Pm64FieldLook* l, int row, float* lo, float* hi, float* bottom, float* top) {
@@ -1661,14 +2136,14 @@ static void marioLookLog(int poseId, const char* name, int battle, int player, i
     sLast[i].battle = battle;
     if (player < 0) {
         printf("[pm64] mario look: %s (%s) as TTYD's model (a paper form) at frame %u\n", name != NULL ? name : "-",
-               battle ? "battle" : "field", frame);
+               battle == 2 ? "menu" : battle ? "battle" : "field", frame);
     } else {
         /* (his height: Mario1's idle in pixels, half a unit each, at PM64's size beside Mario; the pose's own
            draw scale over it, the menus' and the battle's, as for TTYD's model) */
         px = portPm64MarioHeightPx();
         printf("[pm64] mario look: %s (%s) as player sprite %d anim %d, %.1f units tall (TTYD Mario 21.8, draw scale "
                "%.2f) at frame %u\n",
-               name != NULL ? name : "-", battle ? "battle" : "field", player, anim, 0.5f * px * pm64Factor(), scale,
+               name != NULL ? name : "-", battle == 2 ? "menu" : battle ? "battle" : "field", player, anim, 0.5f * px * pm64Factor(), scale,
                frame);
     }
     fflush(stdout);
@@ -1787,12 +2262,14 @@ int portPm64MediaDrawPose(int poseId, float (*mtx)[4], int xluMode, float rotY, 
            pose->paperId) is TTYD's model folded, which PM64 has no frames of: drawn as TTYD's (not his PM64 idle
            standing where a plane or boat should be); the Spin Hammer's spin (p_kaiten_h) stays his PM64 spin. */
         const int battle = gp->inBattle != 0;
+        /* (the log's "menu": a menu's figure, drawn in stage 2 alone: the Mario page, the Wardrobe's stage) */
+        const int logWhere = battle ? 1 : xluMode == 2 && portPm64LookStage(poseId, xluMode) ? 2 : 0;
         int player;
         if (portPm64PlayerSprite(PM64_PLAYER_MARIO1) == NULL) {
             return 0;
         }
         anim = portPm64MarioLookAnim(name, battle, lookFrames(poseId, name), &player);
-        if (!battle && name != NULL && portSpinDashLookAnim() >= 0 && strcmp(name, portSpinDashPoseName()) == 0) {
+        if (!battle && name != NULL && portSpinDashLookAnim() >= 0 && portSpinDashIsPose(name)) {
             /* the Spin Dash: PM64's own spin from its start (src/world/action/spin.c), shaded, with its afterimage */
             anim = portSpinDashLookAnim();
             player = PM64_PLAYER_MARIO1;
@@ -1800,10 +2277,10 @@ int portPm64MediaDrawPose(int poseId, float (*mtx)[4], int xluMode, float rotY, 
         }
         if (pose->paperId != -1 && player == PM64_PLAYER_MARIO1) {
             sSpinLook.on = 0;
-            marioLookLog(poseId, name, battle, -1, -1, scale);
+            marioLookLog(poseId, name, logWhere, -1, -1, scale);
             return 0;
         }
-        marioLookLog(poseId, name, battle, player, anim, scale);
+        marioLookLog(poseId, name, logWhere, player, anim, scale);
         sprite = -1 - player;
         scale *= pm64Factor();
     } else {
@@ -1856,9 +2333,37 @@ void portPm64NoteDrawn(int poseId) {
     snprintf(n->map, sizeof(n->map), "%s", gp->currentMapName);
 }
 
+/* --- the stage a look draws in (pm64_media.h portPm64LookStage) ---
+ * Each pose's last stage-1 draw and its current run of stage-2 draws (retraceCount + 1; 0: never). A pose drawn in
+ * stage 2 with no stage 1 within STAGE_GAP frames, past its run's first frame, is a menu's figure: the look draws
+ * there (the first frame left out, so a pose drawn 2 then 1, party.c, never draws twice before its stage 1 is seen) */
+#define STAGE_GAP 4u
+static unsigned sStage1At[HOST_POSES], sStage2At[HOST_POSES], sStage2From[HOST_POSES];
+
+int portPm64LookStage(int poseId, int xluMode) {
+    unsigned now;
+    if (xluMode != 1 && xluMode != 2) {
+        return 0;
+    }
+    if (poseId < 0 || poseId >= HOST_POSES || gp == NULL) {
+        return xluMode == 1;
+    }
+    now = gp->retraceCount + 1u;
+    if (xluMode == 1) {
+        sStage1At[poseId] = now;
+        return 1;
+    }
+    if (sStage2At[poseId] == 0 || now - sStage2At[poseId] > STAGE_GAP) {
+        sStage2From[poseId] = now;
+    }
+    sStage2At[poseId] = now;
+    return (sStage1At[poseId] == 0 || now - sStage1At[poseId] > STAGE_GAP) && now != sStage2From[poseId];
+}
+
 void portPm64NoteReleased(int poseId) {
     if (poseId >= 0 && poseId < HOST_POSES) {
         sHostNote[poseId].stretch = 0;
+        sStage1At[poseId] = sStage2At[poseId] = sStage2From[poseId] = 0; /* (its id another pose's next) */
     }
 }
 

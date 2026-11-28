@@ -7,7 +7,11 @@
 #include "port/file_pc.h"
 #include "port/file_write.h"
 #include "port/pm64.h"
+#include "port/pm64_music.h"
+#include "port/pm64_poses.h"
+#include "port/pm64_rom_id.h"
 #include "port/settings.h"
+#include "port/versions.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,109 +30,25 @@ static uint16_t be16(const uint8_t* p) {
     return (uint16_t)(p[0] << 8 | p[1]);
 }
 
-/* --- SHA-1 (FIPS 180-1), for knowing the ROM */
-
-typedef struct {
-    uint32_t h[5];
-    uint64_t len;
-    uint8_t buf[64];
-    size_t n;
-} Sha1;
-
-static uint32_t rol(uint32_t v, int s) {
-    return v << s | v >> (32 - s);
-}
-
-static void sha1Block(Sha1* c, const uint8_t* p) {
-    uint32_t w[80], a, b, d, e, f, k, t, cc;
-    int i;
-    for (i = 0; i < 16; i++) {
-        w[i] = be32(p + i * 4);
-    }
-    for (; i < 80; i++) {
-        w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
-    }
-    a = c->h[0];
-    b = c->h[1];
-    cc = c->h[2];
-    d = c->h[3];
-    e = c->h[4];
-    for (i = 0; i < 80; i++) {
-        if (i < 20) {
-            f = (b & cc) | (~b & d);
-            k = 0x5A827999;
-        } else if (i < 40) {
-            f = b ^ cc ^ d;
-            k = 0x6ED9EBA1;
-        } else if (i < 60) {
-            f = (b & cc) | (b & d) | (cc & d);
-            k = 0x8F1BBCDC;
-        } else {
-            f = b ^ cc ^ d;
-            k = 0xCA62C1D6;
-        }
-        t = rol(a, 5) + f + e + k + w[i];
-        e = d;
-        d = cc;
-        cc = rol(b, 30);
-        b = a;
-        a = t;
-    }
-    c->h[0] += a;
-    c->h[1] += b;
-    c->h[2] += cc;
-    c->h[3] += d;
-    c->h[4] += e;
-}
-
-static void sha1(const uint8_t* data, size_t size, uint8_t out[20]) {
-    Sha1 c = {{0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0}, 0, {0}, 0};
-    size_t i;
-    uint64_t bits = (uint64_t)size * 8;
-    for (i = 0; i + 64 <= size; i += 64) {
-        sha1Block(&c, data + i);
-    }
-    memcpy(c.buf, data + i, size - i);
-    c.n = size - i;
-    c.buf[c.n++] = 0x80;
-    if (c.n > 56) {
-        memset(c.buf + c.n, 0, 64 - c.n);
-        sha1Block(&c, c.buf);
-        c.n = 0;
-    }
-    memset(c.buf + c.n, 0, 56 - c.n);
-    for (i = 0; i < 8; i++) {
-        c.buf[56 + i] = (uint8_t)(bits >> (56 - 8 * i));
-    }
-    sha1Block(&c, c.buf);
-    for (i = 0; i < 5; i++) {
-        out[i * 4] = (uint8_t)(c.h[i] >> 24);
-        out[i * 4 + 1] = (uint8_t)(c.h[i] >> 16);
-        out[i * 4 + 2] = (uint8_t)(c.h[i] >> 8);
-        out[i * 4 + 3] = (uint8_t)c.h[i];
-    }
-}
-
-/* --- the versions: their SHA-1 (as the decomp's ver/<v>/checksum.sha1) and
+/* --- the versions (known by their SHA-1: port/src/common/pm64_rom_id.c) and
  * where each segment is */
 
 typedef struct {
     int version;
-    const char* sha1;
     uint32_t sprites;          /* the sprite section (its size is in its header) */
     uint32_t msg[4][2];        /* message archives: English (or the only one), German, French, Spanish */
     uint32_t audio[2];         /* the SBN */
 } RomLayout;
 
 static const RomLayout kLayouts[] = {
-    {PM64_US, "3837f44cda784b466c9a2d99df70d77c322b97a0", 0x1943000,
+    {PM64_US, 0x1943000,
      {{0x1B83000, 0x1C84D30}, {0, 0}, {0, 0}, {0, 0}}, {0xF00000, 0x1942C40}},
-    {PM64_JP, "b9cca3ff260b9ff427d981626b82f96de73586d3", 0x1A40000,
+    {PM64_JP, 0x1A40000,
      {{0x1D40000, 0x1DDBE60}, {0, 0}, {0, 0}, {0, 0}}, {0xFC0000, 0x1A01AF0}},
-    {PM64_PAL, "2111d39265a317414d359e35a7d971c4dfa5f9e1", 0x1DF0000,
+    {PM64_PAL, 0x1DF0000,
      {{0x2030000, 0x21B0000}, {0x21B0000, 0x2330000}, {0x2330000, 0x24B0000}, {0x24B0000, 0x2600000}},
      {0x13A0000, 0x1DE2C40}},
-    {PM64_IQUE, "5c724685085eba796537573dd6f84aaddedc8582", 0x1943000,
+    {PM64_IQUE, 0x1943000,
      {{0x1B83000, 0x1C3CDA0}, {0, 0}, {0, 0}, {0, 0}}, {0xF00000, 0x1942C40}},
 };
 
@@ -207,19 +127,33 @@ static void envLink(void) {
         printf("[pm64] TTYD_PM64_ROM: unlinked\n");
     } else if ((v = portPm64LinkFile(rom, err, sizeof(err))) != PM64_NONE) {
         printf("[pm64] TTYD_PM64_ROM: linked %s\n", portPm64VersionName(v));
+        if (getenv("TTYD_PM64_LOUDNESS") != NULL) { /* (tests: each mapped song's level) */
+            portPm64LoudnessReport(atoi(getenv("TTYD_PM64_LOUDNESS")));
+        }
     } else {
         printf("[pm64] TTYD_PM64_ROM: refused: %s\n", err);
     }
     fflush(stdout);
 }
 
+static void textSelfTest(void);
+
 static void readIndex(void) {
+    static int sSelfTest;
     char path[1024];
     uint8_t head[20];
     FILE* f;
     long long fileSize;
     int i;
     envLink();
+    if (!sSelfTest) {
+        /* (looked at once: portPm64Linked is asked for every model drawn, and a getenv each time walked the whole
+           environment) */
+        sSelfTest = 1;
+        if (getenv("TTYD_PM64_TEXT_SELFTEST") != NULL) {
+            textSelfTest();
+        }
+    }
     if (sCache.read) {
         return;
     }
@@ -318,36 +252,68 @@ const uint8_t* portPm64Segment(uint32_t tag, size_t* size) {
 
 /* --- linking */
 
-/* any byte order to big-endian (.z64) in place; 0 if it isn't an N64 ROM */
-static int toBigEndian(uint8_t* rom, size_t size) {
-    size_t i;
-    if (size < 0x1000 || (size & 3) != 0) {
-        return 0;
+/* --- the Japanese and iQue releases' text (tools/port/gen_pm64_text_tables.py from the PM64 decomp's message
+ * splitter, tools/splat_ext/pm_msg.py and its msg*.yaml): their character sets, and where each US message is in
+ * the Japanese release (the iQue one numbers them as the US one does) */
+typedef struct {
+    const char* utf8;
+    const char* sjis; /* the JP release's font's Shift-JIS; "" not in it */
+} Pm64Glyph;
+#include "pm64_text_tables.inc"
+#define US_TO_JP_COUNT ((int)(sizeof(kUsToJp) / sizeof(kUsToJp[0])))
+
+/* US message id us as the linked version's (0: it hasn't got it) */
+static uint32_t msgFromUs(uint32_t us, int version) {
+    int lo = 0, hi = US_TO_JP_COUNT - 1;
+    if (version != PM64_JP) {
+        return us;
     }
-    if (rom[0] == 0x80 && rom[1] == 0x37 && rom[2] == 0x12 && rom[3] == 0x40) {
-        return 1;
-    }
-    if (rom[0] == 0x37 && rom[1] == 0x80 && rom[2] == 0x40 && rom[3] == 0x12) { /* .v64: 16-bit swapped */
-        for (i = 0; i < size; i += 2) {
-            const uint8_t t = rom[i];
-            rom[i] = rom[i + 1];
-            rom[i + 1] = t;
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2;
+        if (kUsToJp[mid][0] == us) {
+            return kUsToJp[mid][1];
         }
-        return 1;
-    }
-    if (rom[0] == 0x40 && rom[1] == 0x12 && rom[2] == 0x37 && rom[3] == 0x80) { /* .n64: little-endian words */
-        for (i = 0; i < size; i += 4) {
-            uint8_t t = rom[i];
-            rom[i] = rom[i + 3];
-            rom[i + 3] = t;
-            t = rom[i + 1];
-            rom[i + 1] = rom[i + 2];
-            rom[i + 2] = t;
+        if (kUsToJp[mid][0] < us) {
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
         }
-        return 1;
     }
-    /* the iQue's image has no N64 boot header word: known by its hash alone */
-    return 2;
+    return us; /* (the same id in both) */
+}
+
+/* the linked version's message id as the US one; one the US release hasn't got kept as the ROM's own
+ * (PM64_MSG_NATIVE) */
+static int byJp(const void* a, const void* b) {
+    const uint32_t x = ((const uint32_t*)a)[1], y = ((const uint32_t*)b)[1];
+    return x < y ? -1 : x > y;
+}
+
+static uint32_t msgToUs(uint32_t own, int version) {
+    static uint32_t sByJp[US_TO_JP_COUNT][2]; /* kUsToJp by its JP ids, made once */
+    static int sMade;
+    int lo = 0, hi = US_TO_JP_COUNT - 1;
+    if (version != PM64_JP || own == 0) {
+        return own;
+    }
+    if (!sMade) {
+        memcpy(sByJp, kUsToJp, sizeof(sByJp));
+        qsort(sByJp, US_TO_JP_COUNT, sizeof(sByJp[0]), byJp);
+        sMade = 1;
+    }
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2;
+        if (sByJp[mid][1] == own) {
+            return sByJp[mid][0];
+        }
+        if (sByJp[mid][1] < own) {
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    /* no pair: the same id in both, unless that US message moved (then this one is the Japanese release's own) */
+    return msgFromUs(own, version) == own ? own : own | PM64_MSG_NATIVE;
 }
 
 /* gMoveTable: found by its Headbonk 1 entry (name, flags, short description
@@ -356,11 +322,14 @@ static int toBigEndian(uint8_t* rom, size_t size) {
 #define MOVE_SIZE 0x14
 #define MOVE_COUNT 0xB9
 #define MOVE_HEADBONK1 0x83
-static long findMoves(const uint8_t* rom, size_t size) {
+static long findMoves(const uint8_t* rom, size_t size, int version) {
+    /* (a Japanese ROM numbers its messages its own way: the same messages by their Japanese ids) */
+    const uint32_t shortDesc = msgFromUs(0x00280002, version), fullDesc = msgFromUs(0x00280007, version);
+    const uint32_t nameSec = msgFromUs(0x002B0001, version) >> 16;
     size_t at;
     for (at = 8; at + 16 <= size; at += 4) {
-        if (be32(rom + at) == 0x00280002 && be32(rom + at + 4) == 0x00280007 &&
-            (be32(rom + at - 8) >> 16) == 0x2B) {
+        if (be32(rom + at) == shortDesc && be32(rom + at + 4) == fullDesc &&
+            (be32(rom + at - 8) >> 16) == nameSec) {
             const size_t entry = at - 8;
             if (entry >= (size_t)MOVE_HEADBONK1 * MOVE_SIZE &&
                 entry - (size_t)MOVE_HEADBONK1 * MOVE_SIZE + (size_t)MOVE_COUNT * MOVE_SIZE <= size) {
@@ -403,7 +372,6 @@ static long findItems(const uint8_t* rom, size_t size) {
 int portPm64LinkRom(void* romData, size_t size, char* err, size_t errSize) {
     uint8_t* rom = (uint8_t*)romData;
     const RomLayout* L = NULL;
-    uint8_t digest[20];
     char hex[41];
     char path[1024], tmp[1100];
     struct {
@@ -418,23 +386,26 @@ int portPm64LinkRom(void* romData, size_t size, char* err, size_t errSize) {
     if (err != NULL && errSize > 0) {
         err[0] = '\0';
     }
-    if (rom == NULL || !toBigEndian(rom, size)) {
+    if (rom == NULL || !portPm64RomToBigEndian(rom, size)) {
         snprintf(err, errSize, "That file isn't an N64 ROM.");
         return PM64_NONE;
     }
-    sha1(rom, size, digest);
-    for (i = 0; i < 20; i++) {
-        snprintf(hex + i * 2, 3, "%02x", digest[i]);
-    }
-    for (i = 0; i < (int)(sizeof(kLayouts) / sizeof(kLayouts[0])); i++) {
-        if (!strcmp(hex, kLayouts[i].sha1)) {
-            L = &kLayouts[i];
+    portPm64Sha1Hex(rom, size, hex);
+    {
+        const int known = portPm64VersionBySha1(hex);
+        for (i = 0; known != PM64_NONE && i < (int)(sizeof(kLayouts) / sizeof(kLayouts[0])); i++) {
+            if (kLayouts[i].version == known) {
+                L = &kLayouts[i];
+            }
         }
     }
     if (L == NULL) {
+        /* (what its header claims, for the log and the page's refusal: a changed copy of a release, or
+           another game) */
+        const int claims = portPm64RomHeaderVersion(rom, size);
         snprintf(err, errSize,
-                 "That isn't a Paper Mario ROM Paper Cut knows (US, Japan, Europe or iQue, unmodified). SHA-1 %s",
-                 hex);
+                 "That isn't a Paper Mario ROM Paper Cut knows (US, Japan, Europe or iQue, unmodified). SHA-1 %s%s%s",
+                 hex, claims != PM64_NONE ? "; its header: Paper Mario, " : "", portPm64VersionName(claims));
         return PM64_NONE;
     }
     /* the sprite section: its header's last offset is its size */
@@ -458,7 +429,7 @@ int portPm64LinkRom(void* romData, size_t size, char* err, size_t errSize) {
     segs[n].from = L->audio[0];
     segs[n].size = L->audio[1] - L->audio[0];
     n++;
-    if ((moves = findMoves(rom, size)) >= 0) {
+    if ((moves = findMoves(rom, size, L->version)) >= 0) {
         segs[n].tag = PM64_SEG_MOVES;
         segs[n].from = (uint32_t)moves;
         segs[n].size = MOVE_COUNT * MOVE_SIZE;
@@ -648,6 +619,7 @@ void portPm64Unlink(void) {
     forget();
     cachePath(path, sizeof(path), 0);
     portRemove(path);
+    portPm64PosesForget(); /* (the poses' tables made with it: pm64_poses_pc.cpp) */
     sCache.read = 1; /* (nothing to read now) */
 }
 
@@ -1148,7 +1120,8 @@ static int parseSprite(Pm64Sprite* s) {
                 ok = 0;
             }
         }
-        s->tex = (void**)calloc((size_t)s->rasterCount * (size_t)(s->paletteCount + 1) + 1, sizeof(void*));
+        /* (each raster's textures by palette, then the same again in the paper look: portPm64RasterPaperTexture) */
+        s->tex = (void**)calloc(2 * (size_t)s->rasterCount * (size_t)(s->paletteCount + 1) + 1, sizeof(void*));
         ok = ok && s->tex != NULL;
     }
     return ok;
@@ -1460,6 +1433,204 @@ const void* portPm64RasterTextureCut(const Pm64Sprite* s, int i, int pal, unsign
     return out;
 }
 
+/* portPm64RasterTextureSmooth's: made on first use and kept, as the cut ones (whole and tone: the poses' own
+   tables, kept for the game's life, so their address tells them apart) */
+#define SMOOTH_MAX 256
+static struct {
+    const Pm64Sprite* s;
+    unsigned gen;
+    int i, pal;
+    unsigned mask, edge, notNear;
+    short rect[4];
+    const short* whole;
+    const unsigned char (*tone)[4];
+    uint8_t* tex;
+} sSmooth[SMOOTH_MAX];
+static int sSmoothN;
+
+/* Scale2x (EPX) on colour labels (w x h into 2w x 2h): each pixel four, a corner taking its two neighbours' label
+   where they agree and the other two differ (tools/port/pm64_sprite.py _scale2x) */
+static void scale2x(const signed char* in, int w, int h, signed char* out) {
+    int x, y;
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+            const signed char p = in[y * w + x];
+            const signed char a = y > 0 ? in[(y - 1) * w + x] : -1;
+            const signed char b = x + 1 < w ? in[y * w + x + 1] : -1;
+            const signed char c = x > 0 ? in[y * w + x - 1] : -1;
+            const signed char d = y + 1 < h ? in[(y + 1) * w + x] : -1;
+            signed char* o = out + (size_t)(2 * y) * (2 * w) + 2 * x;
+            o[0] = (c == a && c != d && a != b) ? a : p;
+            o[1] = (a == b && a != c && b != d) ? b : p;
+            o[2 * w] = (d == c && d != b && c != a) ? c : p;
+            o[2 * w + 1] = (b == d && b != a && d != c) ? d : p;
+        }
+    }
+}
+
+/* (portPm64RasterTextureSmooth: kept at its own, mask's indices and every opaque pixel inside whole) */
+static int smoothBase(const uint8_t* pixels, const uint8_t* rgba, int w, int x, int y, unsigned mask,
+                      const short* whole) {
+    const int at = y * w + x;
+    const int c = (at & 1) ? (pixels[at >> 1] & 15) : (pixels[at >> 1] >> 4);
+    if ((mask >> c) & 1) {
+        return 1;
+    }
+    return whole != NULL && x >= whole[0] && x < whole[0] + whole[2] && y >= whole[1] && y < whole[1] + whole[3] &&
+           rgba[(size_t)at * 4 + 3] != 0;
+}
+
+const void* portPm64RasterTextureSmooth(const Pm64Sprite* s, int i, int pal, unsigned mask, unsigned edge,
+                                        unsigned notNear, const short rect[4], const short whole[4],
+                                        const unsigned char tone[8][4], int* texW, int* texH) {
+    const uint8_t* r;
+    const uint8_t* pixels;
+    uint8_t* rgba;
+    uint8_t* big;
+    uint8_t* out;
+    signed char* lab;
+    signed char* lab2;
+    signed char* lab4;
+    uint8_t col[16][4];
+    int w, h, k, x, y, rx, ry, rw, rh, W, H, pw, ph;
+    mask &= 0xFFFF;
+    edge &= 0xFFFF;
+    notNear &= 0xFFFF;
+    if (mask == 0) {
+        mask = 0xFFFF;
+    }
+    if (whole != NULL && whole[2] <= 0) {
+        whole = NULL;
+    }
+    if (tone != NULL && tone[0][0] == 0) {
+        tone = NULL;
+    }
+    if (!portPm64SpriteRaster(s, i, &w, &h, NULL) || w == 0 || h == 0) {
+        return NULL;
+    }
+    if (pal < 0 || pal >= s->paletteCount) {
+        pal = -1;
+    }
+    rx = rect[0];
+    ry = rect[1];
+    rw = rect[2] > 0 ? rect[2] : w;
+    rh = rect[3] > 0 ? rect[3] : h;
+    if (rect[2] <= 0) {
+        rx = ry = 0;
+    }
+    pw = rw + 2;
+    ph = rh + 2;
+    W = pw * PM64_SMOOTH_UP;
+    H = ph * PM64_SMOOTH_UP;
+    if (texW != NULL) {
+        *texW = (W + 3) / 4 * 4;
+    }
+    if (texH != NULL) {
+        *texH = (H + 3) / 4 * 4;
+    }
+    for (k = 0; k < sSmoothN; k++) {
+        if (sSmooth[k].s == s && sSmooth[k].gen == portPm64Generation() && sSmooth[k].i == i &&
+            sSmooth[k].pal == pal && sSmooth[k].mask == mask && sSmooth[k].edge == edge &&
+            sSmooth[k].notNear == notNear && sSmooth[k].rect[0] == rx && sSmooth[k].rect[1] == ry &&
+            sSmooth[k].rect[2] == rw && sSmooth[k].rect[3] == rh && sSmooth[k].whole == whole &&
+            sSmooth[k].tone == tone) {
+            return sSmooth[k].tex;
+        }
+    }
+    if (sSmoothN >= SMOOTH_MAX) {
+        return NULL;
+    }
+    r = s->data + s->raster[i];
+    if (be32(r) + (size_t)(w * h + 1) / 2 > s->size) {
+        return NULL;
+    }
+    rgba = (uint8_t*)malloc((size_t)w * h * 4);
+    lab = (signed char*)malloc((size_t)pw * ph);
+    lab2 = (signed char*)malloc((size_t)pw * ph * 4);
+    lab4 = (signed char*)malloc((size_t)W * H);
+    big = (uint8_t*)calloc((size_t)W * H, 4);
+    out = (uint8_t*)calloc((size_t)((W + 3) / 4) * ((H + 3) / 4), 64);
+    if (rgba == NULL || lab == NULL || lab2 == NULL || lab4 == NULL || big == NULL || out == NULL ||
+        !portPm64SpriteRGBA(s, i, pal, rgba)) {
+        free(rgba);
+        free(lab);
+        free(lab2);
+        free(lab4);
+        free(big);
+        free(out);
+        return NULL;
+    }
+    pixels = s->data + be32(r);
+#define CI_AT(x, y) (((y) * w + (x)) & 1 ? (pixels[((y) * w + (x)) >> 1] & 15) : (pixels[((y) * w + (x)) >> 1] >> 4))
+    /* the rect's pixels as colour labels (the palette index; -1 clear), a clear pixel round them: kept as
+       portPm64RasterTextureCut keeps them, whole's with mask's */
+    memset(lab, -1, (size_t)pw * ph);
+    for (y = 0; y < rh; y++) {
+        for (x = 0; x < rw; x++) {
+            const int sx = rx + x, sy = ry + y;
+            int c, keep = 0;
+            if (sx >= 0 && sx < w && sy >= 0 && sy < h) {
+                c = CI_AT(sx, sy);
+                keep = smoothBase(pixels, rgba, w, sx, sy, mask, whole);
+                if (!keep && ((edge >> c) & 1)) {
+                    int dx, dy, touch = 0, near = 0;
+                    for (dy = -1; dy <= 1; dy++) {
+                        for (dx = -1; dx <= 1; dx++) {
+                            if ((dx == 0 && dy == 0) || sx + dx < 0 || sx + dx >= w || sy + dy < 0 || sy + dy >= h) {
+                                continue;
+                            }
+                            touch |= smoothBase(pixels, rgba, w, sx + dx, sy + dy, mask, whole);
+                            near |= (notNear >> CI_AT(sx + dx, sy + dy)) & 1;
+                        }
+                    }
+                    keep = touch && !near;
+                }
+                keep = keep && rgba[((size_t)sy * w + sx) * 4 + 3] != 0;
+                if (keep) {
+                    lab[(y + 1) * pw + x + 1] = (signed char)c;
+                    memcpy(col[c], rgba + ((size_t)sy * w + sx) * 4, 4);
+                }
+            }
+        }
+    }
+#undef CI_AT
+    for (k = 0; tone != NULL && k < 8 && tone[k][0] != 0; k++) {
+        if (tone[k][0] < 16) {
+            memcpy(col[tone[k][0]], tone[k] + 1, 3);
+        }
+    }
+    /* Scale2x twice: the pixel steps become slopes, a one-pixel line (a pupil, a lid's edge) stays */
+    scale2x(lab, pw, ph, lab2);
+    scale2x(lab2, pw * 2, ph * 2, lab4);
+    for (k = 0; k < W * H; k++) {
+        if (lab4[k] >= 0) {
+            memcpy(big + (size_t)k * 4, col[lab4[k]], 4);
+        }
+    }
+    tileRGBA(big, W, H, out);
+    free(rgba);
+    free(lab);
+    free(lab2);
+    free(lab4);
+    free(big);
+    sSmooth[sSmoothN].s = s;
+    sSmooth[sSmoothN].gen = portPm64Generation();
+    sSmooth[sSmoothN].i = i;
+    sSmooth[sSmoothN].pal = pal;
+    sSmooth[sSmoothN].mask = mask;
+    sSmooth[sSmoothN].edge = edge;
+    sSmooth[sSmoothN].notNear = notNear;
+    sSmooth[sSmoothN].rect[0] = (short)rx;
+    sSmooth[sSmoothN].rect[1] = (short)ry;
+    sSmooth[sSmoothN].rect[2] = (short)rw;
+    sSmooth[sSmoothN].rect[3] = (short)rh;
+    sSmooth[sSmoothN].whole = whole;
+    sSmooth[sSmoothN].tone = tone;
+    sSmooth[sSmoothN].tex = out;
+    sSmoothN++;
+    return out;
+}
+
 /* GX RGBA8 tiles of rgba (w x h) into out ((w+3)/4 x (h+3)/4 tiles, zeroed) */
 static void tileRGBA(const uint8_t* rgba, int w, int h, uint8_t* out) {
     const int tw = (w + 3) / 4, th = (h + 3) / 4;
@@ -1481,6 +1652,77 @@ static void tileRGBA(const uint8_t* rgba, int w, int h, uint8_t* out) {
             }
         }
     }
+}
+
+const void* portPm64RasterPaperTexture(const Pm64Sprite* cs, int i, int pal, int* texW, int* texH) {
+    /* the paper's white, a little warm, as the Thousand-Year Door's characters' edges */
+    static const uint8_t kPaper[3] = {0xFA, 0xF7, 0xEE};
+    const int pad = PM64_PAPER_PAD;
+    Pm64Sprite* s = (Pm64Sprite*)cs;
+    int w, h, pw, ph, slot, x, y, dx, dy;
+    uint8_t* rgba;
+    uint8_t* paper;
+    uint8_t* out;
+    if (!portPm64SpriteRaster(s, i, &w, &h, NULL) || w == 0 || h == 0) {
+        return NULL;
+    }
+    if (pal < 0 || pal >= s->paletteCount) {
+        pal = -1;
+    }
+    pw = w + 2 * pad;
+    ph = h + 2 * pad;
+    if (texW != NULL) {
+        *texW = (pw + 3) / 4 * 4;
+    }
+    if (texH != NULL) {
+        *texH = (ph + 3) / 4 * 4;
+    }
+    slot = s->rasterCount * (s->paletteCount + 1) + i * (s->paletteCount + 1) + (pal + 1);
+    if (s->tex[slot] != NULL) {
+        return s->tex[slot];
+    }
+    rgba = (uint8_t*)malloc((size_t)w * h * 4);
+    paper = (uint8_t*)calloc((size_t)pw * ph, 4);
+    out = (uint8_t*)calloc((size_t)((pw + 3) / 4) * ((ph + 3) / 4), 64);
+    if (rgba == NULL || paper == NULL || out == NULL || !portPm64SpriteRGBA(s, i, pal, rgba)) {
+        free(rgba);
+        free(paper);
+        free(out);
+        return NULL;
+    }
+    /* the sprite's own pixels, pad in from each side; round them (every clear pixel within the pad of one of its
+       pixels) the paper's edge: solid out to two pixels, a soft rim past that */
+    for (y = 0; y < ph; y++) {
+        for (x = 0; x < pw; x++) {
+            uint8_t* o = paper + ((size_t)y * pw + x) * 4;
+            const int sx = x - pad, sy = y - pad;
+            int best = 99;
+            if (sx >= 0 && sx < w && sy >= 0 && sy < h && rgba[((size_t)sy * w + sx) * 4 + 3] >= 128) {
+                memcpy(o, rgba + ((size_t)sy * w + sx) * 4, 4);
+                continue;
+            }
+            for (dy = -pad; dy <= pad; dy++) {
+                for (dx = -pad; dx <= pad; dx++) {
+                    const int ax = sx + dx, ay = sy + dy, d = dx * dx + dy * dy;
+                    if (d < best && ax >= 0 && ax < w && ay >= 0 && ay < h && rgba[((size_t)ay * w + ax) * 4 + 3] >= 128) {
+                        best = d;
+                    }
+                }
+            }
+            if (best <= 5) {
+                memcpy(o, kPaper, 3);
+                o[3] = 0xFF;
+            } else if (best <= 10) {
+                memcpy(o, kPaper, 3);
+                o[3] = 0x70;
+            }
+        }
+    }
+    tileRGBA(paper, pw, ph, out);
+    free(rgba);
+    free(paper);
+    s->tex[slot] = out;
+    return out;
 }
 
 /* --- animations */
@@ -1709,8 +1951,14 @@ void portPm64AnimStep(Pm64Anim* a, float frames) {
 const uint8_t* portPm64MessageRaw(uint32_t id, int lang, size_t* len) {
     size_t size, end;
     const uint8_t* m;
-    const uint32_t sec = id >> 16, idx = id & 0xFFFF;
-    uint32_t i, so, mo;
+    uint32_t sec, idx, i, so, mo;
+    /* (a US id as the ROM's own: a Japanese ROM's are elsewhere) */
+    id = (id & PM64_MSG_NATIVE) ? id & ~PM64_MSG_NATIVE : msgFromUs(id, portPm64Linked());
+    if (id == 0) {
+        return NULL; /* (a US message the Japanese release hasn't got) */
+    }
+    sec = id >> 16;
+    idx = id & 0xFFFF;
     if (lang < 0 || lang > 3 || (m = portPm64Segment(kMsgTags[lang], &size)) == NULL) {
         m = portPm64Segment(PM64_SEG_MESSAGES, &size);
     }
@@ -1788,7 +2036,87 @@ static int putUtf8(char* out, size_t size, size_t* n, unsigned cp) {
     return 1;
 }
 
-int portPm64MessageText(uint32_t id, int lang, char* out, size_t outSize) {
+static int putStr(char* out, size_t size, size_t* n, const char* s) {
+    const size_t k = strlen(s);
+    if (*n + k + 1 > size) {
+        return 0;
+    }
+    memcpy(out + *n, s, k);
+    *n += k;
+    return 1;
+}
+
+/* the Japanese release's text: a charset (kana, Latin, kanji, buttons) chosen by 0xF3..0xF6 and kept, kana at
+ * first (the decomp's pm_msg.py, CHARSET_JP_COMMON); as UTF-8, or (sjis) the Japanese release's Shift-JIS: -2 if
+ * its font hasn't a letter of it */
+static int decodeJp(const uint8_t* m, size_t len, int sjis, char* out, size_t outSize, size_t* n) {
+    static const Pm64Glyph kSpace = {"\xE3\x80\x80", "\x81\x40"}; /* 0xF8: a full-width space */
+    static const Pm64Glyph kDash = {"\xE3\x83\xBC", "\x81\x5B"};  /* 0xA4 0xA5 0xA6: a long dash, as ー */
+    const Pm64Glyph* set = kJpKana;
+    size_t setSize = sizeof(kJpKana) / sizeof(kJpKana[0]), i;
+    for (i = 0; i < len; i++) {
+        const uint8_t c = m[i];
+        const Pm64Glyph* g = NULL;
+        const char* plain = NULL;
+        if (c < 0xF0) {
+            if (set == kJpKana && c == 0xA4 && i + 2 < len && m[i + 1] == 0xA5 && m[i + 2] == 0xA6) {
+                g = &kDash;
+                i += 2;
+            } else if (c < setSize) {
+                g = &set[c];
+            }
+        } else if (c == 0xF0 || c == 0xFB) {
+            plain = "\n";
+        } else if (c == 0xF7 || c == 0xF9) {
+            plain = " ";
+        } else if (c == 0xF8) {
+            g = &kSpace;
+        } else if (c == 0xF2) {
+            i += 1; /* a pause */
+        } else if (c >= 0xF3 && c <= 0xF6) {
+            set = c == 0xF3 ? kJpKana : c == 0xF4 ? kJpLatin : c == 0xF5 ? kJpKanji : kJpButtons;
+            setSize = c == 0xF3   ? sizeof(kJpKana) / sizeof(kJpKana[0])
+                      : c == 0xF4 ? sizeof(kJpLatin) / sizeof(kJpLatin[0])
+                      : c == 0xF5 ? sizeof(kJpKanji) / sizeof(kJpKanji[0])
+                                  : sizeof(kJpButtons) / sizeof(kJpButtons[0]);
+        } else if (c == 0xFC) {
+            if (i + 1 < len && (m[i + 1] == 0x05 || m[i + 1] == 0x0C)) {
+                i += 5;
+            } else if (i + 1 < len && (m[i + 1] == 0x08 || m[i + 1] == 0x09)) {
+                i += 2;
+            } else {
+                i += 1;
+            }
+        } else if (c == 0xFF) {
+            /* a button drawn in a box: FF 24, FF 05 <colour>, F6 <button>, FF 25 (one mark; the charset stays) */
+            if (i + 8 < len && m[i + 1] == 0x24 && m[i + 2] == 0xFF && m[i + 3] == 0x05 && m[i + 5] == 0xF6 &&
+                m[i + 7] == 0xFF && m[i + 8] == 0x25) {
+                if (m[i + 6] < sizeof(kJpButtons) / sizeof(kJpButtons[0])) {
+                    g = &kJpButtons[m[i + 6]];
+                }
+                i += 8;
+            } else {
+                i += 1 + (size_t)ffArgs(m + i + 1, len - i - 1);
+            }
+        }
+        if (g != NULL) {
+            if (g->utf8[0] == '\0') {
+                continue; /* (a code with no letter) */
+            }
+            if (sjis && g->sjis[0] == '\0') {
+                return -2; /* (a letter the game's font hasn't got) */
+            }
+            plain = sjis ? g->sjis : g->utf8;
+        }
+        if (plain != NULL && !putStr(out, outSize, n, plain)) {
+            break;
+        }
+    }
+    return 0;
+}
+
+/* the message id of language lang as text: UTF-8, or (sjis: a Japanese ROM's only) Shift-JIS; -1 none */
+static int decode(uint32_t id, int lang, int sjis, char* out, size_t outSize) {
     /* the standard font's 0x5F..0x8F, then 0xA2..0xA5 */
     static const unsigned short kLatin[] = {
         0xB0, 0xC0, 0xC1, 0xC2, 0xC4, 0xC7, 0xC8, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF, 0xD1, 0xD2, 0xD3,
@@ -1798,40 +2126,51 @@ int portPm64MessageText(uint32_t id, int lang, char* out, size_t outSize) {
     size_t len, i, n = 0;
     const uint8_t* m;
     const int v = portPm64Linked();
-    if (outSize == 0 || v == PM64_JP || v == PM64_IQUE || (m = portPm64MessageRaw(id, lang, &len)) == NULL) {
+    if (outSize == 0 || (m = portPm64MessageRaw(id, lang, &len)) == NULL) {
         if (outSize > 0) {
             out[0] = '\0';
         }
         return -1;
     }
-    for (i = 0; i < len; i++) {
-        const uint8_t c = m[i];
-        unsigned cp = 0;
-        if (c >= 0x01 && c <= 0x5E) {
-            cp = c == 0x3C ? 0xA5 : (unsigned)c + 0x20;
-        } else if (c >= 0x5F && c <= 0x8F) {
-            cp = kLatin[c - 0x5F];
-        } else if (c >= 0xA2 && c <= 0xA5) {
-            cp = kQuotes[c - 0xA2];
-        } else if (c == 0xF7 || c == 0xF8) {
-            cp = ' ';
-        } else if (c == 0xF0 || c == 0xFB) {
-            cp = '\n';
-        } else if (c == 0xF2) {
-            i += 1; /* a pause */
-        } else if (c == 0xFC) { /* a style: some take their place and size */
-            if (i + 1 < len && (m[i + 1] == 0x05 || m[i + 1] == 0x0C)) {
-                i += 5;
-            } else if (i + 1 < len && (m[i + 1] == 0x08 || m[i + 1] == 0x09)) {
-                i += 2;
-            } else {
-                i += 1;
-            }
-        } else if (c == 0xFF) {
-            i += 1 + (size_t)ffArgs(m + i + 1, len - i - 1);
+    if (v == PM64_JP) {
+        if (decodeJp(m, len, sjis, out, outSize, &n) < 0) {
+            out[0] = '\0';
+            return -1;
         }
-        if (cp != 0 && !putUtf8(out, outSize, &n, cp)) {
-            break;
+    } else {
+        for (i = 0; i < len; i++) {
+            const uint8_t c = m[i];
+            unsigned cp = 0;
+            if (v == PM64_IQUE && c >= PM64_IQUE_LEAD0 && c < PM64_IQUE_LEAD0 + PM64_IQUE_LEADS && i + 1 < len) {
+                /* the iQue release's two-byte letters (CHARSET_IQUE) */
+                cp = m[i + 1] < PM64_IQUE_WIDTH ? kIque[c - PM64_IQUE_LEAD0][m[i + 1]] : 0;
+                i++;
+            } else if (c >= 0x01 && c <= 0x5E) {
+                cp = c == 0x3C ? 0xA5 : (unsigned)c + 0x20;
+            } else if (c >= 0x5F && c <= 0x8F) {
+                cp = kLatin[c - 0x5F];
+            } else if (c >= 0xA2 && c <= 0xA5) {
+                cp = kQuotes[c - 0xA2];
+            } else if (c == 0xF7 || c == 0xF8) {
+                cp = ' ';
+            } else if (c == 0xF0 || c == 0xFB) {
+                cp = '\n';
+            } else if (c == 0xF2) {
+                i += 1; /* a pause */
+            } else if (c == 0xFC) { /* a style: some take their place and size */
+                if (i + 1 < len && (m[i + 1] == 0x05 || m[i + 1] == 0x0C)) {
+                    i += 5;
+                } else if (i + 1 < len && (m[i + 1] == 0x08 || m[i + 1] == 0x09)) {
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            } else if (c == 0xFF) {
+                i += 1 + (size_t)ffArgs(m + i + 1, len - i - 1);
+            }
+            if (cp != 0 && !putUtf8(out, outSize, &n, cp)) {
+                break;
+            }
         }
     }
     /* no line breaks at the ends */
@@ -1840,6 +2179,72 @@ int portPm64MessageText(uint32_t id, int lang, char* out, size_t outSize) {
     }
     out[n] = '\0';
     return (int)n;
+}
+
+/* the game is the Japanese release (its font's Shift-JIS) */
+static int japaneseRelease(void) {
+    const PortVersionInfo* self = portVersionSelf();
+    return self != NULL && self->id[3] == 'J';
+}
+
+int portPm64TextSjis(void) {
+    return portPm64Linked() == PM64_JP && japaneseRelease();
+}
+
+int portPm64MessageText(uint32_t id, int lang, char* out, size_t outSize) {
+    const int v = portPm64Linked();
+    /* (the text the game can show: a Japanese ROM's on the Japanese release, in its font; the iQue's Chinese
+       nowhere yet. Else -1, and each caller's own text stands: the English names, the game's moves) */
+    if (v == PM64_IQUE || (v == PM64_JP && !japaneseRelease())) {
+        if (outSize > 0) {
+            out[0] = '\0';
+        }
+        return -1;
+    }
+    return decode(id, lang, v == PM64_JP, out, outSize);
+}
+
+int portPm64MessageUtf8(uint32_t id, int lang, char* out, size_t outSize) {
+    return decode(id, lang, 0, out, outSize);
+}
+
+/* $TTYD_PM64_TEXT_SELFTEST: the Japanese and iQue decoding checked without a ROM of either (the tests'
+ * pm64_text_selftest), on made-up messages in the decomp's character codes (nothing of a ROM), and the message
+ * numbers both ways; "[pm64] text self-test: ..." once a launch */
+static void textSelfTest(void) {
+    /* クリオ, then the kanji set: 国, kana again: あ, a boxed A button, a full-width space, a long dash */
+    static const uint8_t kJp[] = {0x58, 0x78, 0x55, 0xF5, 0x0D, 0xF3, 0x00, 0xFF, 0x24, 0xFF, 0x05,
+                                  0x10, 0xF6, 0x00, 0xFF, 0x25, 0xF8, 0xA4, 0xA5, 0xA6};
+    static const char kJpUtf8[] = "\xE3\x82\xAF\xE3\x83\xAA\xE3\x82\xAA\xE5\x9B\xBD\xE3\x81\x82" "A"
+                                  "\xE3\x80\x80\xE3\x83\xBC";
+    static const char kJpSjis[] = "\x83\x4E\x83\x8A\x83\x49\x8D\x91\x82\xA0" "A" "\x81\x40\x81\x5B";
+    /* 栗 (the first of the iQue set) and an A */
+    static const uint8_t kIq[] = {0x5F, 0x01, 0x21};
+    char out[64];
+    size_t n = 0;
+    int ok, okJp8, okJpS, okIq, i;
+    okJp8 = decodeJp(kJp, sizeof(kJp), 0, out, sizeof(out), &n) == 0 && (out[n] = '\0', 1) &&
+            strcmp(out, kJpUtf8) == 0;
+    n = 0;
+    okJpS = decodeJp(kJp, sizeof(kJp), 1, out, sizeof(out), &n) == 0 && (out[n] = '\0', 1) &&
+            strcmp(out, kJpSjis) == 0;
+    n = 0;
+    okIq = 1;
+    for (i = 0; i + 1 < (int)sizeof(kIq); i++) {
+        if (kIq[i] >= PM64_IQUE_LEAD0 && kIq[i] < PM64_IQUE_LEAD0 + PM64_IQUE_LEADS) {
+            okIq = okIq && putUtf8(out, sizeof(out), &n, kIque[kIq[i] - PM64_IQUE_LEAD0][kIq[i + 1]]);
+            i++;
+        }
+    }
+    okIq = okIq && putUtf8(out, sizeof(out), &n, (unsigned)kIq[2] + 0x20);
+    out[n] = '\0';
+    okIq = okIq && strcmp(out, "\xE6\xA0\x97" "A") == 0; /* font_chars: not drawn (a self-test's bytes) */
+    /* Goombario's name: 1D0007 in the US release, 20000E in the Japanese one */
+    ok = msgFromUs(0x1D0007, PM64_JP) == 0x20000E && msgToUs(0x20000E, PM64_JP) == 0x1D0007 &&
+         msgFromUs(0x1D0007, PM64_US) == 0x1D0007;
+    printf("[pm64] text self-test: Japanese as UTF-8 %s, as Shift-JIS %s, iQue %s, message numbers %s\n",
+           okJp8 ? "ok" : "FAILED", okJpS ? "ok" : "FAILED", okIq ? "ok" : "FAILED", ok ? "ok" : "FAILED");
+    fflush(stdout);
 }
 
 /* --- moves */
@@ -1858,10 +2263,10 @@ int portPm64Move(int index, Pm64Move* out) {
     }
     e = t + index * MOVE_SIZE;
     if (out != NULL) {
-        out->nameMsg = be32(e);
+        out->nameMsg = msgToUs(be32(e), portPm64Linked());
         out->flags = be32(e + 4);
-        out->shortDescMsg = be32(e + 8);
-        out->fullDescMsg = be32(e + 12);
+        out->shortDescMsg = msgToUs(be32(e + 8), portPm64Linked());
+        out->fullDescMsg = msgToUs(be32(e + 12), portPm64Linked()); /* (US ids, as everywhere) */
         out->category = (signed char)e[16];
         out->costFP = (signed char)e[17];
         out->costBP = (signed char)e[18];
@@ -1896,10 +2301,10 @@ int portPm64Item(int index, Pm64Item* out) {
     }
     e = t + index * ITEM_SIZE;
     if (out != NULL) {
-        out->nameMsg = be32(e);
+        out->nameMsg = msgToUs(be32(e), portPm64Linked());
         out->sellValue = (int16_t)be16(e + 0xC);
-        out->fullDescMsg = be32(e + 0x10);
-        out->shortDescMsg = be32(e + 0x14);
+        out->fullDescMsg = msgToUs(be32(e + 0x10), portPm64Linked());
+        out->shortDescMsg = msgToUs(be32(e + 0x14), portPm64Linked());
         out->typeFlags = (int16_t)be16(e + 0x18);
         out->potencyA = (int8_t)e[0x1B];
         out->potencyB = (int8_t)e[0x1C];

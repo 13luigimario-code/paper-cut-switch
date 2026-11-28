@@ -110,6 +110,7 @@ EffectEntry* effHoraoSpellN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 z, 
     work->color2G = 230;
     work->color2B = 50;
     work->color2A = 255;
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     return effect;
 }
 
@@ -272,3 +273,20 @@ static void effHoraoSpellDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffHoraoSpellN64Work[] = {
+    {offsetof(EffHoraoSpellN64Work, position), PORT_EFF_WORDS(EffHoraoSpellN64Work, position), 1, 0},
+    {offsetof(EffHoraoSpellN64Work, scale), PORT_EFF_WORDS(EffHoraoSpellN64Work, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effHoraoSpellMain, sizeof(EffHoraoSpellN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffHoraoSpellN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

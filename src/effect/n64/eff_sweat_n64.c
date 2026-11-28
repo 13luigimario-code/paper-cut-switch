@@ -36,6 +36,7 @@ EffectEntry* effSweatN64Entry(s32 type, f32 x, f32 y, f32 z, f32 base, f32 angle
     Mtx mtx;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     count = 1;
     switch (type) {
         case 0:
@@ -233,3 +234,22 @@ static void effSweatDisp(CameraId cameraId, EffectEntry* effect) {
     }
 }
 #pragma opt_loop_invariants reset
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffSweatN64Work[] = {
+    {offsetof(EffSweatN64Work, position), PORT_EFF_WORDS(EffSweatN64Work, position), 1, 0},
+    {offsetof(EffSweatN64Work, rot), PORT_EFF_WORDS(EffSweatN64Work, rot), 1, 0},
+    {offsetof(EffSweatN64Work, pad_14), PORT_EFF_WORDS(EffSweatN64Work, pad_14), 1, 0},
+    {offsetof(EffSweatN64Work, velocity), PORT_EFF_WORDS(EffSweatN64Work, velocity), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effSweatMain, sizeof(EffSweatN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffSweatN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

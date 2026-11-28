@@ -197,6 +197,7 @@ EffectEntry* effReleaseN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 z, f32
     s32 sub;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     effect->type = "ReleaseN64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffReleaseN64Work));
@@ -592,3 +593,21 @@ static void effReleaseDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffReleaseN64Work[] = {
+    {offsetof(EffReleaseN64Work, position), PORT_EFF_WORDS(EffReleaseN64Work, position), 1, 0},
+    {offsetof(EffReleaseN64Work, scale), PORT_EFF_WORDS(EffReleaseN64Work, scale), 1, 0},
+    {offsetof(EffReleaseN64Work, size), PORT_EFF_WORDS(EffReleaseN64Work, size), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effReleaseMain, sizeof(EffReleaseN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffReleaseN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

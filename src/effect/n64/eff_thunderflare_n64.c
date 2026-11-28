@@ -35,6 +35,7 @@ EffectEntry* effThunderflareN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 z
     s32 i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     effect->type = "ThunderflareN64";
     effect->count = 31;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffThunderflareN64Elem) * 31);
@@ -212,3 +213,23 @@ static void effThunderflareDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffThunderflareN64Elem[] = {
+    {offsetof(EffThunderflareN64Elem, position), PORT_EFF_WORDS(EffThunderflareN64Elem, position), 1, 0},
+    {offsetof(EffThunderflareN64Elem, rotA), PORT_EFF_WORDS(EffThunderflareN64Elem, rotA), 1, 0},
+    {offsetof(EffThunderflareN64Elem, rotB), PORT_EFF_WORDS(EffThunderflareN64Elem, rotB), 1, 0},
+    {offsetof(EffThunderflareN64Elem, scale), PORT_EFF_WORDS(EffThunderflareN64Elem, scale), 1, 0},
+    {offsetof(EffThunderflareN64Elem, dist), PORT_EFF_WORDS(EffThunderflareN64Elem, dist), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effThunderflareMain, sizeof(EffThunderflareN64Elem), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffThunderflareN64Elem},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

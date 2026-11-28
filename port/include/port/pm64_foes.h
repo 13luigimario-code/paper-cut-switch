@@ -23,6 +23,11 @@ extern "C" {
  * players all have one). */
 int portPm64FoesMode(void);
 int portPm64FoesActive(void);
+/* A story fight whose room-and-enemy hash is h is picked: All every one, Mixed two in five; with the setting off
+ * and a dungeon master (a mode: port/include/port/dungeon_master.h), the modes' "pm64_enemies" mix. */
+int portPm64FoesPicks(unsigned h);
+/* The chapter (0..8) a Mario level stands for (about 3 levels a chapter): the depth of a mode that has no floors. */
+int portPm64DepthOfLevel(int level);
 /* The chapter (0 prologue .. 8) the story's area map belongs to, -1 none (the Pit, the play modes' maps). */
 int portPm64FoesChapter(const char* map);
 /* PM64 enemy index (port/include/port/pm64_enemy.h) the field NPC wanders as; -1 none. */
@@ -30,6 +35,13 @@ struct NpcEntry;
 int portPm64FoeOfNpc(struct NpcEntry* npc);
 /* The field draw: the NPC pose poseId drawn as its PM64 cousin; 1 if it was (pm64_enemy_pc.c). */
 int portPm64FoeFieldPose(int poseId, int* enemy, const char** animName);
+/* For a field NPC drawn as its cousin whose tribe plays one animation for standing and moving (a Swooper's
+ * "BSA_S_1": its name can't say which): 1 walking, 2 running, 0 standing; -1 when the name says it. */
+int portPm64FoeFieldMoving(int poseId);
+/* The field NPC drawn on poseId this frame (after portPm64FoeFieldPose found it); NULL none. A helper NPC (its
+ * master set: a Hammer Bro's hammer, a Dry Bones' bone, a Chain Chomp's links) is drawn as its master's cousin's
+ * own thrown thing, not as the cousin (pm64_enemy_pc.c). */
+struct NpcEntry* portPm64FoeFieldNpc(int poseId);
 /* Btl_UnitSetup, before (pm64_media_aurora.c): this fight's PM64 cousins armed when its field NPC was picked;
  * 1 if any were. */
 struct BattleWork;
@@ -70,6 +82,10 @@ int portPm64BossEntryCount(void);
 const char* portPm64BossEntryEnglish(int i);
 const char* portPm64BossEntryName(int i, char* out, int size);
 const char* portPm64BossEntryTattle(int i, char* out, int size);
+/* With the Lab tattles_plus on, the bosses with no Tattle in the ROM (Kammy Koopa, the Light Bulb, Jr. Troopa's
+ * first fight) have entries too, with Paper Cut's own Tattle (port/include/port/tattles_plus.h): that text in the
+ * menu language (game: 1 the game's font, 0 UTF-8), its pages as line breaks; NULL for a ROM's Tattle. */
+const char* portPm64BossEntryOwnTattle(int i, int game, char* out, int size);
 int portPm64BossEntryHp(int i);
 int portPm64BossEntryLook(int i, int* sprite, int* palette, int* idle);
 int portPm64BossEntryTattled(int i);
@@ -89,6 +105,23 @@ int portPm64BossVine(const struct BattleUnit* unit, int* rowA, int* rowB, float*
 /* The story's PM64 enemies with no cousin here (Forest Fuzzies and Hyper Goombas in Boggly Woods, Shy Guys...):
  * units of the boss engine's, put into the fights picked in the areas they fit (Aurora: its hook registered). */
 void portPm64FoeUnitsInit(void);
+
+/* Paper Mario 64 enemies in the modes (Aurora: pm64_media_aurora.c; port/include/port/pm64_enemy.h's
+ * "pm64_enemies"): the play mode whose fight is being set up or fought, and its depth as a story chapter (0..8;
+ * -1 none): the Pit's floor, the Paper Tower's floor, the boss rush's step, the endless Glitz Pit's round, Master
+ * Quest's chapter, the raid's (8), the dojo's and versus' by level. The roguelike is none (its floors are its own). */
+enum {
+    PM64_MODE_NONE, PM64_MODE_PIT, PM64_MODE_TOWER, PM64_MODE_RAID, PM64_MODE_MQ, PM64_MODE_RUSH,
+    PM64_MODE_GLITZ, PM64_MODE_DOJO, PM64_MODE_VERSUS, PM64_MODES
+};
+int portPm64ModeNow(int* depth);
+const char* portPm64ModeName(int mode); /* (English, for the log) */
+/* A fight of a mode being set up (npcSetupBattleInfo, after: pm64_bosses_aurora.c): picked by the mix (a new draw
+ * each time), and the decision kept for the battle that fight's group starts (Btl_UnitSetup's cousins). */
+struct NpcBattleInfo;
+struct BattleGroupSetup;
+int portPm64ModeFoesDecide(void);
+void portPm64ModeFoesRecord(const struct NpcBattleInfo* info, const struct BattleGroupSetup* group, int picked);
 
 #ifdef __cplusplus
 }

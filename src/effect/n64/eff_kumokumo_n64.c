@@ -8,6 +8,9 @@
 #include <dolphin/mtx.h>
 #include "system.h"
 #include "version.h"
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
 // US effect texture ids are 0x1C lower for these entries.
 #define EFF_TEX(id) ((id) - VERSION_PICK(0, 0x1C))
 
@@ -208,6 +211,7 @@ EffectEntry* effKumokumoN64Entry(s32 type, s32 time, f32 x, f32 y, f32 z, f32 ro
     s32 i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     count = 11;
     if (type == 1) {
         count = 1;
@@ -385,6 +389,11 @@ static void effKumokumoMain(EffectEntry* effect) {
     if (type == 3) {
         work->rot -= 2.0f;
     }
+    /* the remake gust turned as the disp turns the cloud: its puffs drift +x rolled by rot (Flurrie's field breath
+     * -25 or 205 by her facing, Gale Force 0 or 180), upside down past 90 so it stays upright; the sets blow -x
+     * as authored */
+    PORT_REMAKE_FX_ORIENT(effect, -camGetPtr(CAMERA_3D)->viewYaw, 0.0f, work->rot, 0,
+                          type != 3 && work->rot >= 90.0f, 0, 1);
     work++;
     for (i = 1; i < effect->count; i++, work++) {
         if (work->delay != 0) {
@@ -657,3 +666,31 @@ static void effKumokumoDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffKumokumoN64Particle[] = {
+    {offsetof(EffKumokumoN64Particle, x), PORT_EFF_WORDS(EffKumokumoN64Particle, x), 1, 0},
+    {offsetof(EffKumokumoN64Particle, y), PORT_EFF_WORDS(EffKumokumoN64Particle, y), 1, 0},
+    {offsetof(EffKumokumoN64Particle, z), PORT_EFF_WORDS(EffKumokumoN64Particle, z), 1, 0},
+    {offsetof(EffKumokumoN64Particle, s1), PORT_EFF_WORDS(EffKumokumoN64Particle, s1), 1, 0},
+    {offsetof(EffKumokumoN64Particle, ds1), PORT_EFF_WORDS(EffKumokumoN64Particle, ds1), 1, 0},
+    {offsetof(EffKumokumoN64Particle, t1), PORT_EFF_WORDS(EffKumokumoN64Particle, t1), 1, 0},
+    {offsetof(EffKumokumoN64Particle, dt1), PORT_EFF_WORDS(EffKumokumoN64Particle, dt1), 1, 0},
+    {offsetof(EffKumokumoN64Particle, s2), PORT_EFF_WORDS(EffKumokumoN64Particle, s2), 1, 0},
+    {offsetof(EffKumokumoN64Particle, ds2), PORT_EFF_WORDS(EffKumokumoN64Particle, ds2), 1, 0},
+    {offsetof(EffKumokumoN64Particle, t2), PORT_EFF_WORDS(EffKumokumoN64Particle, t2), 1, 0},
+    {offsetof(EffKumokumoN64Particle, dt2), PORT_EFF_WORDS(EffKumokumoN64Particle, dt2), 1, 0},
+    {offsetof(EffKumokumoN64Particle, rot), PORT_EFF_WORDS(EffKumokumoN64Particle, rot), 1, 0},
+    {offsetof(EffKumokumoN64Particle, scale), PORT_EFF_WORDS(EffKumokumoN64Particle, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effKumokumoMain, sizeof(EffKumokumoN64Particle), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffKumokumoN64Particle},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -91,6 +91,7 @@ EffectEntry* effFireSparkN64Entry(s32 type, s32 count, s32 lifetime, f32 x, f32 
     for (i = 1; i < count; i++, work++) {
         work->index = (s32)(-(f32)i * step) - 1;
     }
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -248,3 +249,27 @@ static void effFireSparkDisp(CameraId cameraId, EffectEntry* effect) {
         tri2(0, 1, 2, 0, 0, 2, 3, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffFireSparkN64Work[] = {
+    {offsetof(EffFireSparkN64Work, position), PORT_EFF_WORDS(EffFireSparkN64Work, position), 1, 0},
+    {offsetof(EffFireSparkN64Work, rangeX), PORT_EFF_WORDS(EffFireSparkN64Work, rangeX), 1, 0},
+    {offsetof(EffFireSparkN64Work, rangeY), PORT_EFF_WORDS(EffFireSparkN64Work, rangeY), 1, 0},
+    {offsetof(EffFireSparkN64Work, scale), PORT_EFF_WORDS(EffFireSparkN64Work, scale), 1, 0},
+    {offsetof(EffFireSparkN64Work, vel), PORT_EFF_WORDS(EffFireSparkN64Work, vel), 1, 0},
+    {offsetof(EffFireSparkN64Work, velTgt), PORT_EFF_WORDS(EffFireSparkN64Work, velTgt), 1, 0},
+    {offsetof(EffFireSparkN64Work, uv), PORT_EFF_WORDS(EffFireSparkN64Work, uv), 1, 0},
+    {offsetof(EffFireSparkN64Work, speedY), PORT_EFF_WORDS(EffFireSparkN64Work, speedY), 1, 0},
+    {offsetof(EffFireSparkN64Work, speedZ), PORT_EFF_WORDS(EffFireSparkN64Work, speedZ), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effFireSparkMain, sizeof(EffFireSparkN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffFireSparkN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

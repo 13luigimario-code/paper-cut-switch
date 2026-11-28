@@ -39,6 +39,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "port/pm64.h"
+#include "port/pixl.h"
 #include "driver/animdrv.h"
 #include "port/settings.h"
 #include "port/versions.h"
@@ -542,7 +543,7 @@ int portPm64MarioAttr(struct HitEntry* hit) {
             sLogged = gp->retraceCount;
         }
     }
-    return attr;
+    return pixlMarioAttr(attr, hit); /* (a Pixl's own: Carrie over spikes, Dottie on water; port/include/port/pixl.h) */
 }
 
 static void ridePoseFrame(int on, int p, const char* who);
@@ -1256,15 +1257,18 @@ static const struct {
     {"mri_11", NULL, 0xFF},  /* the Great Tree's widest hollow: "so spacious... inside a tree" */
 };
 
-/* the PM64 message language that is the game's text language, -1 none: Japanese (a JP ROM's text isn't
- * decoded) and Italian (no Paper Mario in it) have none; the European release's German, French and Spanish
+/* the PM64 message language that is the game's text language, -1 none: Japanese only with a Japanese ROM,
+ * Italian none (no Paper Mario in it); the European release's German, French and Spanish
  * only with a European ROM, which has them (port/include/port/pm64.h) */
 int portPm64TextLanguage(void) {
     static const uint32_t kSeg[4] = {PM64_SEG_MESSAGES, PM64_SEG_MESSAGES_DE, PM64_SEG_MESSAGES_FR,
                                      PM64_SEG_MESSAGES_ES};
     const PortVersionInfo* v = portVersionSelf();
-    if (v == NULL || v->id[3] == 'J') {
+    if (v == NULL) {
         return -1;
+    }
+    if (v->id[3] == 'J') {
+        return portPm64TextSjis() ? 0 : -1; /* (a Japanese ROM's text, in the game's font: pm64_pc.c) */
     }
     if (v->id[3] != 'P') {
         return 0; /* (the US release's text is English) */
@@ -1306,21 +1310,25 @@ const char* portPm64FieldTattle(const char* npc, const char* tag) {
         }
         return tag;
     }
-    /* his pages (a line break, a wait and the next page: a blank line) as the game's, the lines rewrapped */
-    for (i = 0; i < n && o + 8 < sizeof(text); i++) {
+    /* his pages (a line break, a wait and the next page: a blank line) as the game's, the lines rewrapped. A
+       Japanese ROM's Shift-JIS isn't rewrapped: its pages get their key wait here (a bare <p> made none), and
+       msgdrv.c's page guard splits a page past three lines */
+    for (i = 0; i < n && o + 16 < sizeof(text); i++) {
         if (raw[i] == '\n' && i + 1 < n && raw[i + 1] == '\n') {
-            memcpy(text + o, "<p>", 3);
-            o += 3;
+            const char* page = portPm64TextSjis() ? "\n<k>\n<p>\n" : "<p>";
+            memcpy(text + o, page, strlen(page));
+            o += strlen(page);
             while (i + 1 < n && raw[i + 1] == '\n') {
                 i++;
             }
         } else {
-            text[o++] = raw[i] == '\n' ? ' ' : raw[i];
+            text[o++] = raw[i] == '\n' && !portPm64TextSjis() ? ' ' : raw[i];
         }
     }
     memcpy(text + o, "<k>", 4);
 #ifdef PORT_MODS
-    portModsSetMessage(kTag, portGameLayout(text, 30, 3));
+    /* (a Japanese ROM's Shift-JIS keeps its own lines: the layout reads UTF-8 letters) */
+    portModsSetMessage(kTag, portPm64TextSjis() ? text : portGameLayout(text, 30, 3));
     said = kTag;
 #endif
     if (logOn()) {
@@ -1341,6 +1349,7 @@ void portPm64FieldFrame(void) {
     bowFrame();
     testJoin();
     portPm64JoinFrame();
+    portPm64WattStaticFrame();
     watt = outNow() == PM64_PARTNER_WATT;
     if (!gp->inBattle) {
         logRoom();

@@ -115,6 +115,7 @@ EffectEntry* effCoolLeafN64Entry(s32 type, f32 x, f32 y, f32 z) {
                 break;
         }
     }
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -342,3 +343,27 @@ static void effCoolLeafDisp(CameraId cameraId, EffectEntry* effect) {
         tri2(6, 5, 4, 4, 7, 6, 4, 4);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffCoolLeafN64Work[] = {
+    {offsetof(EffCoolLeafN64Work, position), PORT_EFF_WORDS(EffCoolLeafN64Work, position), 1, 0},
+    {offsetof(EffCoolLeafN64Work, vx), PORT_EFF_WORDS(EffCoolLeafN64Work, vx), 1, 0},
+    {offsetof(EffCoolLeafN64Work, vy), PORT_EFF_WORDS(EffCoolLeafN64Work, vy), 1, 0},
+    {offsetof(EffCoolLeafN64Work, angleZ), PORT_EFF_WORDS(EffCoolLeafN64Work, angleZ), 1, 0},
+    {offsetof(EffCoolLeafN64Work, spin), PORT_EFF_WORDS(EffCoolLeafN64Work, spin), 1, 0},
+    {offsetof(EffCoolLeafN64Work, angleY), PORT_EFF_WORDS(EffCoolLeafN64Work, angleY), 1, 0},
+    {offsetof(EffCoolLeafN64Work, ax), PORT_EFF_WORDS(EffCoolLeafN64Work, ax), 1, 0},
+    {offsetof(EffCoolLeafN64Work, ay), PORT_EFF_WORDS(EffCoolLeafN64Work, ay), 1, 0},
+    {offsetof(EffCoolLeafN64Work, az), PORT_EFF_WORDS(EffCoolLeafN64Work, az), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effCoolLeafMain, sizeof(EffCoolLeafN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffCoolLeafN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

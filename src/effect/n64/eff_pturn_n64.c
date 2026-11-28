@@ -125,6 +125,7 @@ EffectEntry* effPturnN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 z) {
     work[1].rot = 0.0f;
     work[1].age = 0;
     work[1].alpha = 255;
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -390,3 +391,24 @@ static void pturn_num_dispp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_PturnElem[] = {
+    {offsetof(PturnElem, pos), PORT_EFF_WORDS(PturnElem, pos), 1, 0},
+    {offsetof(PturnElem, vel), PORT_EFF_WORDS(PturnElem, vel), 1, 0},
+    {offsetof(PturnElem, y20), PORT_EFF_WORDS(PturnElem, y20), 1, 0},
+    {offsetof(PturnElem, scale), PORT_EFF_WORDS(PturnElem, scale), 1, 0},
+    {offsetof(PturnElem, scale2), PORT_EFF_WORDS(PturnElem, scale2), 1, 0},
+    {offsetof(PturnElem, rot), PORT_EFF_WORDS(PturnElem, rot), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effPturnMain, sizeof(PturnElem), PORT_EFF_ELEMS_BLOCK, sEffRuns_PturnElem},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

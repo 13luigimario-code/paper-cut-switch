@@ -125,6 +125,7 @@ EffectEntry* effFireRingN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 z, f3
     work->r = 255;
     work->g = 255;
     work->b = 64;
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     return effect;
 }
 
@@ -260,3 +261,24 @@ static void effFireRingDisp(CameraId cameraId, EffectEntry* effect) {
     tri2(37, 54, 55, 0, 37, 55, 56, 0);
     tri2(38, 57, 58, 0, 38, 58, 59, 0);
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffFireRingN64Work[] = {
+    {offsetof(EffFireRingN64Work, position), PORT_EFF_WORDS(EffFireRingN64Work, position), 1, 0},
+    {offsetof(EffFireRingN64Work, reserved_10), PORT_EFF_WORDS(EffFireRingN64Work, reserved_10), 1, 0},
+    {offsetof(EffFireRingN64Work, scale), PORT_EFF_WORDS(EffFireRingN64Work, scale), 1, 0},
+    {offsetof(EffFireRingN64Work, scaleVel), PORT_EFF_WORDS(EffFireRingN64Work, scaleVel), 1, 0},
+    {offsetof(EffFireRingN64Work, uv), PORT_EFF_WORDS(EffFireRingN64Work, uv), 1, 0},
+    {offsetof(EffFireRingN64Work, uvVel), PORT_EFF_WORDS(EffFireRingN64Work, uvVel), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effFireRingMain, sizeof(EffFireRingN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffFireRingN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

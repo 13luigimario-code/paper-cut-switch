@@ -63,6 +63,7 @@ EffectEntry* effOpukuWcurtainN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 
         work->speed[i] = -1.0f + 0.01f * (f32)(rand() % 11);
         work->speed[i] *= 0.5f;
     }
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     return effect;
 }
 
@@ -200,3 +201,22 @@ static void effOpukuWcurtainDisp(CameraId cameraId, EffectEntry* effect) {
         tri2(frame, frame + 2, frame + 1, frame, frame + 1, frame + 2, frame + 3, frame);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffOpukuWcurtainN64Work[] = {
+    {offsetof(EffOpukuWcurtainN64Work, position), PORT_EFF_WORDS(EffOpukuWcurtainN64Work, position), 1, 0},
+    {offsetof(EffOpukuWcurtainN64Work, scale), PORT_EFF_WORDS(EffOpukuWcurtainN64Work, scale), 1, 0},
+    {offsetof(EffOpukuWcurtainN64Work, offset), PORT_EFF_WORDS(EffOpukuWcurtainN64Work, offset), 1, 0},
+    {offsetof(EffOpukuWcurtainN64Work, speed), PORT_EFF_WORDS(EffOpukuWcurtainN64Work, speed), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effOpukuWcurtainMain, sizeof(EffOpukuWcurtainN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffOpukuWcurtainN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

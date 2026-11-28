@@ -10,6 +10,7 @@ Sprites by the ROM's NPC sprite number: 0..7 the field partners (Goombario, Koop
 Watt, Sushie, Lakilester), 8..15 their battle sprites (pm64_partner_pc.c kWho).
 """
 import glob
+import math
 import os
 import struct
 import sys
@@ -93,6 +94,39 @@ def _list(d, at, most=256):
 _ROMS = {}
 
 
+SMOOTH_UP = 4  # texels a sprite pixel (pm64_pc.c PM64_SMOOTH_UP): two Scale2x steps
+
+
+def _scale2x(lab):
+    """Scale2x (EPX) on colour labels: each pixel four, a corner taking its two neighbours' label where they agree
+    (and the other two differ), so a one-pixel feature (a pupil, a lid's line) stays and a diagonal step becomes a
+    slope"""
+    h, w = len(lab), len(lab[0])
+    out = [[-1] * (2 * w) for _ in range(2 * h)]
+    for y in range(h):
+        for x in range(w):
+            p = lab[y][x]
+            a = lab[y - 1][x] if y > 0 else -1
+            b = lab[y][x + 1] if x + 1 < w else -1
+            c = lab[y][x - 1] if x > 0 else -1
+            d = lab[y + 1][x] if y + 1 < h else -1
+            e0 = a if (c == a and c != d and a != b) else p
+            e1 = b if (a == b and a != c and b != d) else p
+            e2 = c if (d == c and d != b and c != a) else p
+            e3 = d if (b == d and b != a and d != c) else p
+            out[2 * y][2 * x], out[2 * y][2 * x + 1], out[2 * y + 1][2 * x], out[2 * y + 1][2 * x + 1] = e0, e1, e2, e3
+    return out
+
+
+def smooth_labels(lab, w, h, col):
+    """lab: rows of colour labels (-1 clear), col: label -> RGBA. The (w + 2) x (h + 2) pixels about it (a clear
+    pixel round), SMOOTH_UP texels each (Scale2x twice): (W, H, rows of RGBA)"""
+    big = [[-1] * (w + 2)] + [[-1] + list(r) + [-1] for r in lab] + [[-1] * (w + 2)]
+    big = _scale2x(_scale2x(big))
+    W, H = (w + 2) * SMOOTH_UP, (h + 2) * SMOOTH_UP
+    return W, H, [[tuple(col[v]) if v >= 0 else (0, 0, 0, 0) for v in r] for r in big]
+
+
 class Sprite:
     def __init__(self, index, rom=None):
         path = find_rom(rom)
@@ -142,14 +176,20 @@ class Sprite:
         w, h, idx = self.indices(i)
         return w, h, [[cols[c] for c in row] for row in idx]
 
-    def cut(self, i, pal=-1, rect=None, idx=None, edge=None, not_near=None):
-        """the rect of raster i (default all) with only idx's pixels (and edge's touching one, none of not_near's),
-        as (w, h, rows of RGBA): pm64_pc.c portPm64RasterTextureCut, cropped"""
+    def cut(self, i, pal=-1, rect=None, idx=None, edge=None, not_near=None, whole=None):
+        """the rect of raster i (default all) with only idx's pixels and every opaque one inside whole (x y w h, when
+        given), and edge's touching one of those and none of not_near's, as (w, h, rows of RGBA): pm64_pc.c
+        portPm64RasterTextureCut, cropped"""
         w, h, ci = self.indices(i)
         _w, _h, px = self.rgba(i, pal)
         keep_all = not idx and not edge
         idx, edge, nn = set(idx or range(16)), set(edge or ()), set(not_near or ())
         x0, y0, rw, rh = rect if rect and rect[2] > 0 else (0, 0, w, h)
+
+        def base(x, y):
+            # (idx's pixels, and every opaque one inside whole; an edge pixel touching one of them is kept too)
+            return ci[y][x] in idx or (whole is not None and whole[0] <= x < whole[0] + whole[2] and
+                                       whole[1] <= y < whole[1] + whole[3] and px[y][x][3] > 0)
         out = []
         for y in range(y0, y0 + rh):
             row = []
@@ -158,14 +198,33 @@ class Sprite:
                     row.append((0, 0, 0, 0))
                     continue
                 c = ci[y][x]
-                keep = keep_all or c in idx
+                keep = keep_all or base(x, y)
                 if not keep and c in edge:
-                    nb = [ci[y + dy][x + dx] for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+                    nb = [(x + dx, y + dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
                           if (dx or dy) and 0 <= x + dx < w and 0 <= y + dy < h]
-                    keep = any(n in idx for n in nb) and not any(n in nn for n in nb)
+                    keep = any(base(*q) for q in nb) and not any(ci[q[1]][q[0]] in nn for q in nb)
                 row.append(px[y][x] if keep else (0, 0, 0, 0))
             out.append(row)
         return rw, rh, out
+
+    def cut_smooth(self, i, pal=-1, rect=None, idx=None, edge=None, not_near=None, whole=None, tone=None):
+        """cut()'s pixels at the model's resolution: the rect and a clear pixel round it, SMOOTH_UP texels a pixel
+        (Scale2x twice), so a feature's pixel steps become slopes and its one-pixel lines stay (pm64_pc.c
+        portPm64RasterTextureSmooth, the same steps); tone: [(index, r, g, b)], those indices' colours instead
+        (the model's own). (w, h, rows of RGBA)"""
+        w, h, ci = self.indices(i)
+        rw_, rh_, cut = self.cut(i, pal, rect, idx, edge, not_near, whole if whole and whole[2] > 0 else None)
+        x0, y0 = (rect[0], rect[1]) if rect and rect[2] > 0 else (0, 0)
+        lab = [[ci[y0 + y][x0 + x] if cut[y][x][3] else -1 for x in range(rw_)] for y in range(rh_)]
+        col = {}
+        for y in range(rh_):
+            for x in range(rw_):
+                if lab[y][x] >= 0:
+                    col[lab[y][x]] = cut[y][x]
+        for c, r, g, b in tone or ():
+            if c in col:
+                col[c] = (r, g, b, col[c][3])
+        return smooth_labels(lab, rw_, rh_, col)
 
     def comps(self, anim):
         out = []

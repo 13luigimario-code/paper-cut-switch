@@ -6,22 +6,40 @@ Paper Mario 64's
 Paper Mario 64's and the game's, by area
 64と　ゲームの　エリアごと
 
-Your music: the music folder's files play in place of the tracks they are named after. Shuffled: each room's music is another of the game's, field music for field music, battle music for battle music; scenes, jingles and fanfares stay as they are. With yours, the folder's files join in. Paper Mario 64's: with your Paper Mario ROM linked (Enhancements > Paper Mario 64), each place and battle plays a fitting Paper Mario song, everywhere or in about half the areas. Only you hear it.
-じぶんの　音がく（musicフォルダの　ファイルが　おなじ名前の　きょくと　かわる）　シャッフル（へやの　音がくが　ゲームの　ほかの　きょくに　なります）　マリオストーリーの（リンクした　ROMの　きょくが　ながれます）
+Your music: the music folder's files play in place of the tracks they are named after. Shuffled: each room's music is another of the game's, field music for field music, battle music for battle music; scenes, jingles and fanfares stay as they are. With yours, the folder's files join in. Paper Mario 64's: with your Paper Mario ROM linked (Games and mods), each place and battle plays a fitting Paper Mario song, everywhere or in about half the areas. The remake's: the music you extracted from your own copy of the remake, from the folder you pick (Link the remake), everywhere or in about half the areas. Only you hear it.
+じぶんの　音がく（musicフォルダの　ファイルが　おなじ名前の　きょくと　かわる）　シャッフル（へやの　音がくが　ゲームの　ほかの　きょくに　なります）　マリオストーリーの（リンクした　ROMの　きょくが　ながれます）　リメイクの（えらんだ　フォルダの　きょくが　ながれます）
 
 New Paper Mario 64 enemy
 64の　あたらしい　てき
 
-Paper Mario 64 enemies
-マリオストーリーの　てき
+Paper Mario 64 enemies in the modes
+モードに　マリオストーリーの　てき
 
-With your Paper Mario ROM linked: in the Pit of 100 Trials and in Master Quest, about half the battles have Paper Mario's own enemies in place of their TTYD cousins (Goombas, Koopas, Fuzzies, Clefts, Dry Bones, Magikoopas and more), drawn from your ROM with its HP and Tattles; they fight with their cousins' moves. Also in the Enemy maker. Not online.
-リンクした　ROMの　てきが　100かいダンジョンと　マスタークエストに　でます（オンラインでは　でません）
+With your Paper Mario ROM linked: Paper Mario's own enemies come into every battle mode: the Pit of 100 Trials, Master Quest, the boss rush, the endless Glitz Pit, the Paper Tower, the raid, the dojo, versus, the card duel and the dungeon master's battles. Goombas, Koopas, Fuzzies, Clefts, Dry Bones and the rest take their TTYD cousins' places; Shy Guys, Clubbas, Duplighosts and others with no cousin join with their own moves. Their HP and attack grow with the mode's floor, step or chapter. Not online.
+リンクした　ROMの　てきが　すべての　バトルモードに　でます（オンラインでは　でません）
+
+Enemies in the modes: how many
+モードの　てき　どれくらい
+
+How many of a mode's fights have Paper Mario's enemies (and how many of a card player's cards are theirs).
+マリオストーリーの　てきが　でる　バトルの　わりあい
+
+A quarter of the fights
+バトルの　４ぶんの１
+
+Half the fights
+バトルの　はんぶん
+
+Three quarters of the fights
+バトルの　４ぶんの３
+
+Every fight
+すべての　バトル
 
 Tattle Log: Paper Mario 64
 せつめいログ　64
 
-Link your Paper Mario ROM (Enhancements > Paper Mario 64) to see these.
+Link your Paper Mario ROM (Games and mods > Paper Mario 64: link and partners) to see these.
 ROMを　リンクして　ください
 
 %d of %d met in battle
@@ -58,7 +76,7 @@ Paper Mario's enemies you've met, with Goombario's Tattles.
 Paper Mario 64 badges
 マリオストーリーの　バッジ
 
-With your Paper Mario ROM linked: Rowf comes from Toad Town to the Star Haven corner of Rogueport's plaza with Paper Mario badges TTYD hasn't got: Dizzy Stomp, Mega Jump, Mega Smash, Power Quake, Mega Quake, Triple Dip, Damage Dodge, Peekaboo, Pay-Off and Attack FX A to E, with their names, descriptions and icons from your ROM; with Paper Mario Spin Dash on, Speedy Spin, Spin Attack and Dizzy Attack too. Online only when every player has a ROM linked.
+With your Paper Mario ROM linked: Rowf comes from Toad Town to the Star Haven corner of Rogueport's plaza with Paper Mario badges TTYD hasn't got: Dizzy Stomp, Mega Jump, Mega Smash, Power Quake, Mega Quake, Triple Dip, Damage Dodge, Peekaboo, Pay-Off and Attack FX A to E, with their names, descriptions and icons from your ROM; with Spin Dash on, Speedy Spin, Spin Attack and Dizzy Attack too. Online only when every player has a ROM linked.
 マリオストーリーの　ROMを　リンクすると　ワンローが　バッジを　うりに　きます
 
 Hello there! I'm Rowf. I've come\nall the way from Toad Town\nwith my badges.<p>Badges like these you won't\nfind anywhere around here!\nHave a look!<k>

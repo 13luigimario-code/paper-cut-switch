@@ -3,6 +3,7 @@
 // Paper Mario 64 boss list (each boss on its own, a star on the beaten ones; the same at the Star Haven corner's
 // board, pm64_board_aurora.c).
 #include "port/companion_menu.h"
+#include "port/labs.h"
 #include "port/modes.h"
 #include "port/pause_forms.h"
 #include "port/pm64.h"
@@ -94,7 +95,7 @@ void star(bool beaten) {
 
 void bossListSection(int inGame) {
   if (portPm64Linked() == PM64_NONE) {
-    ImGui::TextWrapped("%s", portTr("Link your Paper Mario ROM (Enhancements > Paper Mario 64) to see these."));
+    ImGui::TextWrapped("%s", portTr("Link your Paper Mario ROM (Games and mods > Paper Mario 64: link and partners) to see these."));
     return;
   }
   ImGui::TextWrapped("%s", portTr(kListNote));
@@ -196,11 +197,11 @@ const char* listAct(int id, int dir) {
                                                                                  : why;
 }
 
-const PortPauseForm kListForm = {"Enhancements", "Paper Mario 64 boss list", listRows, listAct};
+const PortPauseForm kListForm = {"Enhancements", "Paper Mario 64 bosses: list", listRows, listAct};
 
 void tattleSection(int) {
   if (portPm64Linked() == PM64_NONE) {
-    ImGui::TextWrapped("%s", portTr("Link your Paper Mario ROM (Enhancements > Paper Mario 64) to see these."));
+    ImGui::TextWrapped("%s", portTr("Link your Paper Mario ROM (Games and mods > Paper Mario 64: link and partners) to see these."));
     return;
   }
   int seen = 0;
@@ -245,67 +246,103 @@ void tattleSection(int) {
   }
 }
 
+// ---------------------------------------------------------------- settings merge 3: one choice each
+// Each reads and writes the old keys (kept as saved, so an older settings.txt reads as it played), and each old
+// sub-row is a value of it. Their own rows went; boss music and level matching stay on, as by default.
+
+int key(const char* k) {
+  const int* v = portSettingsFind(k);
+  return v != nullptr ? *v : 0;
+}
+void setKey(const char* k, int value) {
+  if (int* v = portSettingsFind(k)) {
+    *v = value;
+  }
+}
+
+// Paper Mario 64 bosses: where they wait. pm64_bosses (the rush's and refights'), pm64_story_bosses (in the story),
+// pm64_boss_places (0 Rogueport, 1 their chapters: one place or the other, never both). Star Haven is no choice of its
+// own: the refight hall, where every boss beaten waits as a memory (pm64_story_aurora.c) whenever the bosses are on.
+// An older file's 2 (both) and its "In Star Haven" (pm64_haven_bosses) are their chapters.
+const char* const kBossWhere[] = {"Off", "Boss rush and refights only", "In Rogueport", "In their chapters"};
+int bossesGet() {
+  if (key("pm64_bosses") == 0 || portPm64Linked() == PM64_NONE) {
+    return 0;
+  }
+  if (key("pm64_story_bosses") == 0) {
+    return 1;
+  }
+  return key("pm64_boss_places") == 0 ? 2 : 3;
+}
+void bossesSet(int v) {
+  setKey("pm64_bosses", v > 0 ? 1 : 0);
+  if (v == 0) {
+    return;
+  }
+  setKey("pm64_story_bosses", v >= 2 ? 1 : 0);
+  if (v >= 2) {
+    setKey("pm64_boss_places", v - 2);
+  }
+}
+
+// Paper Mario 64 enemies: pm64_enemies (the modes'), pm64_story_enemies (0 off, 1 mixed, 2 all: the story's),
+// pm64_foes_fit (the story's only in Bowser's places)
+const char* const kFoesWhere[] = {"Off", "In the modes", "In the modes and Bowser's places",
+                                  "In the modes and every area they fit"};
+int foesGet() {
+  const int modes = key("pm64_enemies"), story = key("pm64_story_enemies");
+  if (story == 0) {
+    return modes != 0 ? 1 : 0;
+  }
+  return key("pm64_foes_fit") != 0 ? 2 : 3; // (story enemies without the modes': read as with them)
+}
+void foesSet(int v) {
+  setKey("pm64_enemies", v > 0 ? 1 : 0);
+  setKey("pm64_story_enemies", v >= 2 ? 1 : 0); // (the story's "All" went: Mixed)
+  if (v >= 2) {
+    setKey("pm64_foes_fit", v == 2 ? 1 : 0);
+  }
+}
+
+// PM64 sounds: pm64_sfx (its characters'), pm64_sfx_general (everyday actions')
+const char* const kSounds[] = {"Off", "Its characters", "Everywhere"};
+int soundsGet() { return key("pm64_sfx_general") != 0 ? 2 : key("pm64_sfx") != 0 ? 1 : 0; }
+void soundsSet(int v) {
+  setKey("pm64_sfx", v > 0 ? 1 : 0);
+  setKey("pm64_sfx_general", v == 2 ? 1 : 0);
+}
+
 struct Pm64MediaSettings {
   Pm64MediaSettings() {
     portSettingsDeclare("pm64_enemies", 0, 0, 1);
-    portSettingsAddToggle("Enhancements", "Paper Mario 64 enemies",
-                          "With your Paper Mario ROM linked: in the Pit of 100 Trials and in Master Quest, about "
-                          "half the battles have Paper Mario's own enemies in place of their TTYD cousins (Goombas, "
-                          "Koopas, Fuzzies, Clefts, Dry Bones, Magikoopas and more), drawn from your ROM with its "
-                          "HP and Tattles; they fight with their cousins' moves. Also in the Enemy maker. Not online.",
-                          PORT_SETTING_CHANGES_PLAY, "pm64_enemies",
-                          "paper mario 64 pm64 n64 enemies pit master quest goomba koopa tattle");
+    // inside Paper Mario 64 enemies' row (shown while the modes have them): the share of the modes' fights
+    static const char* const kMix[] = {"A quarter of the fights", "Half the fights", "Three quarters of the fights",
+                                       "Every fight"};
+    portSettingsDeclare("pm64_enemies_mix", 1, 0, 3);
+    portSettingsAddChoice("Enhancements", "Enemies in the modes: how many",
+                          "How many of a mode's fights have Paper Mario's enemies (and how many of a card player's "
+                          "cards are theirs).",
+                          PORT_SETTING_CHANGES_PLAY, "pm64_enemies_mix", kMix, 4,
+                          "paper mario 64 pm64 n64 enemies modes mix share ratio how many");
+    portSettingsSetShown("pm64_enemies_mix", [] {
+      const int* on = portSettingsFind("pm64_enemies");
+      return on != nullptr && *on != 0 ? 1 : 0;
+    });
     static const char* const kStory[] = {"Off", "Mixed", "All"};
     portSettingsDeclare("pm64_story_enemies", 0, 0, 2);
-    portSettingsAddChoice("Enhancements", "Paper Mario 64 enemies in the story",
-                          "With your Paper Mario ROM linked: the story's fights can have Paper Mario's own enemies "
-                          "that fit the area (Goombas and Koopas in Petal Meadows, Dry Bones in the Palace...), "
-                          "wandering in the field as their sprites and fighting with Paper Mario's HP and attack "
-                          "scaled to the chapter. Mixed: some fights, the same ones every time; All: every fight "
-                          "they fit. Bosses and story-scripted fights stay as they are. From the next room.",
-                          PORT_SETTING_CHANGES_PLAY, "pm64_story_enemies", kStory, 3,
-                          "paper mario 64 pm64 n64 enemies story fights field goomba koopa remix");
-    portSettingsDeclare("pm64_bosses", 0, 0, 1);
-    portSettingsAddToggle("Modes", "Paper Mario 64 bosses",
-                          "With your Paper Mario ROM linked: the boss rush ends with Paper Mario's bosses, as strong "
-                          "as the game's post-game, and they can be fought any time in Boss refights: Jr. Troopa, the "
-                          "Koopa Bros., Tutankoopa, Tubba Blubba, General Guy, Lava Piranha, Huff N. Puff, the Crystal "
-                          "King, Kammy Koopa and Bowser, drawn from your ROM. They also wait in Rogueport as the story "
-                          "reaches them. Not online.",
-                          PORT_SETTING_CHANGES_PLAY, "pm64_bosses",
-                          "paper mario 64 pm64 n64 bosses boss rush refight jr troopa bowser crystal king");
-    // its sub-option: each boss standing in Rogueport from its point in the story (pm64_story_aurora.c)
+    portSettingsDeclare("pm64_foes_fit", 1, 0, 1);
+    portSettingsDeclare("pm64_bosses", 1, 0, 1); // (on: with a ROM linked it is "In their chapters" unless the player picked; without one nothing happens)
     portSettingsDeclare("pm64_story_bosses", 1, 0, 1);
-    portSettingsAddToggle("Modes", "Paper Mario 64 bosses in the story",
-                          "With your Paper Mario ROM linked: each Paper Mario boss comes to Rogueport as the story "
-                          "reaches it (Jr. Troopa once Goombella joins, the Koopa Bros. once Koops does, and so on; "
-                          "the Crystal King, Kammy Koopa and Bowser near the end) and waits there until it's beaten. "
-                          "Walk into it or talk to it to fight, scaled to your level; lose and it's still there. Off: "
-                          "they're fought from the Paper Mario 64 boss list and the board.",
-                          PORT_SETTING_CHANGES_PLAY, "pm64_story_bosses",
-                          "paper mario 64 pm64 n64 bosses story rogueport encounter jr troopa partners");
-    portSettingsSetShown("pm64_story_bosses", [] {
-      const int* bosses = portSettingsFind("pm64_bosses");
-      return bosses != nullptr && *bosses != 0 ? 1 : 0;
-    });
-    // its sub-option (shown while it's on): each boss's own battle theme (port/include/port/pm64_music.h)
+    static const char* const kPlaces[] = {"Rogueport", "Their chapters", "Both"};
+    portSettingsDeclare("pm64_boss_places", 1, 0, 1);
+    portSettingsDeclare("pm64_haven_bosses", 1, 0, 1); // (no longer read: Star Haven's memories follow the bosses setting)
     portSettingsDeclare("pm64_boss_music", 1, 0, 1);
-    portSettingsAddToggle("Modes", "Paper Mario 64 bosses play their own music",
-                          "With your Paper Mario ROM linked: each Paper Mario boss fights to its own battle theme "
-                          "from your ROM (the Koopa Bros.', Jr. Troopa's, Tubba Blubba's, Bowser's final battle and "
-                          "the rest), whatever the Soundtrack setting. Off: the game's boss music. Only you hear it.",
-                          0, "pm64_boss_music",
-                          "paper mario 64 pm64 n64 bosses music battle theme song soundtrack");
-    portSettingsSetShown("pm64_boss_music", [] {
-      const int* bosses = portSettingsFind("pm64_bosses");
-      return bosses != nullptr && *bosses != 0 ? 1 : 0;
-    });
     portSettingsDeclare("pm64_badges", 0, 0, 1);
     portSettingsAddToggle("Enhancements", "Paper Mario 64 badges",
                           "With your Paper Mario ROM linked: Rowf comes from Toad Town to the Star Haven corner of "
                           "Rogueport's plaza with Paper Mario badges TTYD hasn't got: Dizzy Stomp, Mega Jump, Mega "
                           "Smash, Power Quake, Mega Quake, Triple Dip, Damage Dodge, Peekaboo, Pay-Off and Attack FX "
-                          "A to E, with their names, descriptions and icons from your ROM; with Paper Mario Spin Dash "
+                          "A to E, with their names, descriptions and icons from your ROM; with Spin Dash "
                           "on, Speedy Spin, Spin Attack and Dizzy Attack too. Online only when every player has a ROM "
                           "linked.",
                           PORT_SETTING_CHANGES_PLAY, "pm64_badges",
@@ -325,33 +362,50 @@ struct Pm64MediaSettings {
                           "With your Paper Mario ROM linked: while Mario does a Special move, one of the seven Star "
                           "Spirits looks on from the top of the screen, drawn from your ROM.",
                           0, "pm64_star_spirits", "paper mario 64 pm64 star spirits eldstar special move cameo");
+    portSettingsDeclare("pm64_paper_look", 0, 0, 1); // pm64_partner_pc.c's drawSpriteTint, pm64_pc.c's paper texture
+    portSettingsAddToggle("Cosmetics", "TTYD look",
+                          "Draws the Paper Mario 64 partners as Thousand-Year Door paper models. Off: their own "
+                          "sprites.",
+                          0, "pm64_paper_look", "paper mario 64 pm64 partners paper look cut-out outline style 58");
     portSettingsDeclare("pm64_sfx", 1, 0, 1); // port/include/port/pm64_sfx.h
-    portSettingsAddToggle("Audio", "Paper Mario sound effects",
-                          "With your Paper Mario ROM linked: the Paper Mario partners, the Paper Mario enemies, the "
-                          "Star Spirits and the Star Haven corner make Paper Mario's own sounds, read from your ROM: "
-                          "Goombario's Headbonk, Kooper's shell, Bombette's fuse and blast, Parakarry's wings, Watt's "
-                          "sparks, Sushie's splash, Lakilester's cloud and Spiny. Off: the game's own sounds. Only "
-                          "you hear it.",
-                          0, "pm64_sfx", "paper mario 64 pm64 n64 sound effects sfx partners goombario kooper");
     portSettingsDeclare("pm64_sfx_general", 0, 0, 1); // port/include/port/pm64_sfx.h
-    portSettingsAddToggle("Audio", "Paper Mario sounds for everyday actions",
-                          "With your Paper Mario ROM linked: Mario's jump and hammer, coins, hearts, flowers, Star "
-                          "Points, items and the menus' cursor use Paper Mario's sounds, read from your ROM. Only "
-                          "you hear it.",
-                          0, "pm64_sfx_general", "paper mario 64 pm64 n64 sound effects sfx jump hammer coin menu");
     portSettingsAddSection("Enhancements", "Tattle Log: Paper Mario 64", nullptr, 0, tattleSection,
                            "paper mario 64 pm64 tattle log enemies goombario");
-    portSettingsAddSection("Enhancements", "Paper Mario 64 boss list", nullptr, PORT_SETTING_CHANGES_PLAY,
+    portSettingsAddSection("Enhancements", "Paper Mario 64 bosses: list", nullptr, PORT_SETTING_CHANGES_PLAY,
                            bossListSection,
                            "paper mario 64 pm64 bosses list fight jr troopa koopa bros tubba bowser star partners");
     portPauseAddForm(&kListForm);
     portSettingsDeclare("pm64_boss_scale", 1, 0, 1); // (modes_aurora.c, pm64_bosses_aurora.c)
-    portSettingsAddToggle("Enhancements", "Paper Mario 64 bosses: Scale to your level",
-                          "Paper Mario 64 bosses fought from the boss list, the board or Boss refights match Mario's "
-                          "level, never stronger than in Paper Mario. Off: as strong as the post-game. The boss rush "
-                          "keeps its own rules.",
-                          PORT_SETTING_CHANGES_PLAY, "pm64_boss_scale",
-                          "paper mario 64 pm64 bosses scale level hp attack easier boss list");
+    portSettingsAddChoiceOf("Enhancements", "Paper Mario 64 bosses",
+                            "With your Paper Mario ROM linked: Jr. Troopa, the Koopa Bros., Tutankoopa, Tubba Blubba, "
+                            "General Guy, Lava Piranha, Huff N. Puff, the Crystal King, Kammy Koopa and Bowser, drawn "
+                            "from your ROM, end the boss rush and can be fought any time in Boss refights, each to "
+                            "its own battle theme and matched to Mario's level. Where they wait as the story "
+                            "reaches them: Rogueport, or the chapter they belong to (a Shine Sprite when beaten "
+                            "there). Beaten ones wait in Star Haven to refight. Not online.",
+                            PORT_SETTING_CHANGES_PLAY, "pm64_bosses_where", bossesGet, bossesSet, kBossWhere, 4,
+                            "paper mario 64 pm64 n64 bosses boss rush refight story rogueport chapters star haven "
+                            "memories jr troopa bowser crystal king music level");
+    portSettingsAddChoiceOf("Enhancements", "Paper Mario 64 enemies",
+                            "With your Paper Mario ROM linked: Paper Mario's own enemies in every battle mode (the "
+                            "Pit, Master Quest, the boss rush, the Glitz Pit, the Paper Tower, the raid, the dojo, "
+                            "versus, the card duel and the dungeon master's), their HP and attack growing with the "
+                            "mode. In the story too: in Bowser's places, or in every area they fit, wandering the "
+                            "field and fighting as strong as the chapter. Bosses and scripted fights stay as they "
+                            "are. Not online.",
+                            PORT_SETTING_CHANGES_PLAY, "pm64_enemies_where", foesGet, foesSet, kFoesWhere, 4,
+                            "paper mario 64 pm64 n64 enemies modes pit master quest boss rush tower raid dojo versus "
+                            "cards dungeon master story fights field bowser palace goomba koopa");
+    portSettingsSetInside("Enemies in the modes: how many", "Paper Mario 64 enemies"); // (in its panel: owner)
+    portSettingsAddChoiceOf("Audio", "PM64 sounds",
+                            "With your Paper Mario ROM linked, its sounds read from your ROM. Its characters: the "
+                            "Paper Mario partners and enemies, the Star Spirits and the Star Haven corner. "
+                            "Everywhere: Mario's jump and hammer, coins, hearts, items and the menus' cursor too. "
+                            "Only you hear it.",
+                            0, "pm64_sounds", soundsGet, soundsSet, kSounds, 3,
+                            "paper mario 64 pm64 n64 sound effects sfx partners goombario kooper jump hammer coin "
+                            "menu");
+    portSettingsSetInside("Tattle Log: Paper Cut", "Tattle Log: Paper Mario 64"); // (one panel, two pages)
   }
 } sPm64Media;
 

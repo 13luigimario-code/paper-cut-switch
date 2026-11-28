@@ -49,6 +49,7 @@ EffectEntry* effOnpuN64Entry(s32 type, f32 x, f32 y, f32 z) {
     EffOnpuN64Work* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "OnpuN64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffOnpuN64Work));
@@ -179,3 +180,24 @@ static void effOnpuDisp(CameraId cameraId, EffectEntry* effect) {
     GXBegin(GX_TRIANGLES, GX_VTXFMT0, 6);
     tri2(0, 1, 2, 0, 0, 2, 3, 0);
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffOnpuN64Work[] = {
+    {offsetof(EffOnpuN64Work, position), PORT_EFF_WORDS(EffOnpuN64Work, position), 1, 0},
+    {offsetof(EffOnpuN64Work, scale), PORT_EFF_WORDS(EffOnpuN64Work, scale), 1, 0},
+    {offsetof(EffOnpuN64Work, vx), PORT_EFF_WORDS(EffOnpuN64Work, vx), 1, 0},
+    {offsetof(EffOnpuN64Work, vy), PORT_EFF_WORDS(EffOnpuN64Work, vy), 1, 0},
+    {offsetof(EffOnpuN64Work, targetVx), PORT_EFF_WORDS(EffOnpuN64Work, targetVx), 1, 0},
+    {offsetof(EffOnpuN64Work, targetVy), PORT_EFF_WORDS(EffOnpuN64Work, targetVy), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effOnpuMain, sizeof(EffOnpuN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffOnpuN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

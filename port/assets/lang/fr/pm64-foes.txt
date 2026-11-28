@@ -21,8 +21,8 @@ Avec ta ROM de Paper Mario liée : l'enchaînement de boss se termine par les bo
 Ordinary attacks can't get through that barrier. A Star Power special will break it!
 Les attaques normales ne traversent pas cette barrière. Une attaque spéciale de pouvoir stellaire la brisera !
 
-Paper Mario 64 bosses play their own music
-Les boss de Paper Mario 64 avec leur propre musique
+Bosses play their own music
+Musique des boss
 
 With your Paper Mario ROM linked: each Paper Mario boss fights to its own battle theme from your ROM (the Koopa Bros.', Jr. Troopa's, Tubba Blubba's, Bowser's final battle and the rest), whatever the Soundtrack setting. Off: the game's boss music. Only you hear it.
 Avec ta ROM de Paper Mario liée : chaque boss de Paper Mario se bat sur son propre thème de combat tiré de ta ROM (celui des Frères Koopa, de Koopa Jr., de Tubba Blubba, le combat final contre Bowser et les autres), quelle que soit la bande-son choisie. Désactivé : la musique de boss du jeu. Toi seul l'entends.

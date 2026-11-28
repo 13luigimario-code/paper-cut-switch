@@ -28,6 +28,7 @@ EffectEntry* effSnowN64Entry(s32 lifetime, f32 x, f32 y, f32 z) {
     EffSnowN64Work* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(lifetime, x, y, z, 1.0f, effect);
     effect->type = "SnowN64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffSnowN64Work));
@@ -148,3 +149,24 @@ static void effSnowDisp(CameraId cameraId, EffectEntry* effect) {
     GXPosition3f32(-16.0f, 0.0f, -16.0f);
     GXTexCoord2f32(0.0f, 2.0f);
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffSnowN64Work[] = {
+    {offsetof(EffSnowN64Work, position), PORT_EFF_WORDS(EffSnowN64Work, position), 1, 0},
+    {offsetof(EffSnowN64Work, velocity), PORT_EFF_WORDS(EffSnowN64Work, velocity), 1, 0},
+    {offsetof(EffSnowN64Work, rotX), PORT_EFF_WORDS(EffSnowN64Work, rotX), 1, 0},
+    {offsetof(EffSnowN64Work, rotY), PORT_EFF_WORDS(EffSnowN64Work, rotY), 1, 0},
+    {offsetof(EffSnowN64Work, rotSpeedX), PORT_EFF_WORDS(EffSnowN64Work, rotSpeedX), 1, 0},
+    {offsetof(EffSnowN64Work, rotSpeedY), PORT_EFF_WORDS(EffSnowN64Work, rotSpeedY), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effSnowMain, sizeof(EffSnowN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffSnowN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

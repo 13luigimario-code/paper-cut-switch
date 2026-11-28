@@ -5,8 +5,11 @@
  * Their effects are our own code on the game's machinery:
  * - most are the game's badges (portBadgeGrants, as the Paper Cut badge set's): Attack FX A-E are TTYD's
  *   five Attack FX; Mega Jump, Mega Smash, Power Quake and Mega Quake are two or three of TTYD's Power
- *   Jump, Power Smash and Quake Hammer (the game's own power levels: each copy one more, at more FP);
+ *   Jump, Power Smash and Quake Hammer (the game's own power levels: each copy one more);
  *   Triple Dip two Double Dips; Damage Dodge a Defend Plus;
+ * - their moves charge Paper Mario 64's own FP, as their text says (0.6.0, the owner's call on a Discord report:
+ *   as copies they cost TTYD's doubling, Mega Quake 12 FP for its 7): portPm64BadgeWeaponFp, called by
+ *   BtlUnit_GetWeaponCost (battle_unit.c), so the menu shows and the move pays the same;
  * - Dizzy Stomp: TTYD's Sleepy Stomp worn, its weapon making the enemy dizzy instead of asleep, named and
  *   told as Dizzy Stomp (while no real Sleepy Stomp is worn);
  * - Peekaboo: every enemy's HP shown, tattled or not (battle_seq_command.c BattleDrawEnemyHP);
@@ -19,6 +22,7 @@
  * Only with a ROM linked and "pm64_badges" on; online only when every player has the ROM (the hello's
  * pm64, portPm64PartnersActive). Their ids are past the game's (port/include/port/battlex.h). */
 #include "port/battlex.h"
+#include "port/brothers.h"
 #include "port/pm64.h"
 #include "port/pm64_media.h"
 #include "port/pm64_spin.h"
@@ -31,6 +35,7 @@
 #include "mario/mario_pouch.h"
 #include "mario/mariost.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct Pm64Badge {
@@ -39,6 +44,7 @@ typedef struct Pm64Badge {
     unsigned icon;     /* the icon archive's offset of its picture (a "pair": CI4 32x32, two palettes) */
     short grants[PORT_BADGE_GRANTS];
     short looks;       /* the TTYD badge it sorts beside */
+    signed char fp;    /* its move's FP in Paper Mario 64 (the decomp's move_table.yaml costFP), when no ROM says */
 } Pm64Badge;
 
 static const Pm64Badge kBadges[] = {
@@ -47,12 +53,12 @@ static const Pm64Badge kBadges[] = {
     {"Attack FX C", 88, 0x21F00, {ITEM_ATTACK_FX_B}, ITEM_ATTACK_FX_B},
     {"Attack FX D", 85, 0x21840, {ITEM_ATTACK_FX_Y}, ITEM_ATTACK_FX_Y},
     {"Attack FX E", 87, 0x21CC0, {ITEM_ATTACK_FX_P}, ITEM_ATTACK_FX_P},
-    {"Dizzy Stomp", 34, 0x17F40, {ITEM_SLEEPY_STOMP}, ITEM_SLEEPY_STOMP},
-    {"Mega Jump", 45, 0x1BE40, {ITEM_POWER_JUMP, ITEM_POWER_JUMP}, ITEM_POWER_JUMP},
-    {"Mega Smash", 23, 0x1C500, {ITEM_POWER_SMASH, ITEM_POWER_SMASH}, ITEM_POWER_SMASH},
-    {"Power Quake", 20, 0x16440, {ITEM_QUAKE_HAMMER, ITEM_QUAKE_HAMMER}, ITEM_QUAKE_HAMMER},
-    {"Mega Quake", 14, 0x16680, {ITEM_QUAKE_HAMMER, ITEM_QUAKE_HAMMER, ITEM_QUAKE_HAMMER}, ITEM_QUAKE_HAMMER},
-    {"Triple Dip", 54, 0x1B540, {ITEM_DOUBLE_DIP, ITEM_DOUBLE_DIP}, ITEM_DOUBLE_DIP},
+    {"Dizzy Stomp", 34, 0x17F40, {ITEM_SLEEPY_STOMP}, ITEM_SLEEPY_STOMP, 2},
+    {"Mega Jump", 45, 0x1BE40, {ITEM_POWER_JUMP, ITEM_POWER_JUMP}, ITEM_POWER_JUMP, 6},
+    {"Mega Smash", 23, 0x1C500, {ITEM_POWER_SMASH, ITEM_POWER_SMASH}, ITEM_POWER_SMASH, 6},
+    {"Power Quake", 20, 0x16440, {ITEM_QUAKE_HAMMER, ITEM_QUAKE_HAMMER}, ITEM_QUAKE_HAMMER, 4},
+    {"Mega Quake", 14, 0x16680, {ITEM_QUAKE_HAMMER, ITEM_QUAKE_HAMMER, ITEM_QUAKE_HAMMER}, ITEM_QUAKE_HAMMER, 7},
+    {"Triple Dip", 54, 0x1B540, {ITEM_DOUBLE_DIP, ITEM_DOUBLE_DIP}, ITEM_DOUBLE_DIP, 6},
     {"Damage Dodge", 51, 0x1F680, {ITEM_DEFEND_PLUS}, ITEM_DEFEND_PLUS},
     {"Peekaboo", 118, 0x213C0, {0}, ITEM_TIMING_TUTOR},
     {"Pay-Off", 99, 0x19EC0, {0}, ITEM_REFUND},
@@ -62,6 +68,7 @@ static const Pm64Badge kBadges[] = {
     {"Dizzy Attack", 107, 0x1D700, {0}, ITEM_HEAD_RATTLE},
 };
 #define BADGES (int)(sizeof(kBadges) / sizeof(kBadges[0]))
+typedef char kTripleDipId[PORT_PM64_BADGE_TRIPLE_DIP == PORT_PM64_BADGE_MIN + 10 ? 1 : -1];
 typedef char kBadgesFit[BADGES <= PORT_PM64_BADGE_COUNT + PORT_PM64_BADGE2_COUNT ? 1 : -1];
 typedef char kSpinIds[PORT_PM64_BADGE_SPEEDY_SPIN == PORT_PM64_BADGE_MIN + 14 &&
                               PORT_PM64_BADGE_DIZZY_ATTACK == PORT_PM64_BADGE2_MIN
@@ -131,31 +138,15 @@ const char* portPm64BadgeEnglish(int id) {
     return i >= 0 ? kBadges[i].english : "";
 }
 
-/* A move with no name of its own (0: Speedy Spin, Spin Attack, Dizzy Attack, the field badges) is named by its
- * badge item's: the item table's entry with the same full description; 0 when there's none */
-static uint32_t itemNameOf(uint32_t fullDescMsg) {
-    Pm64Item it;
-    int k;
-    for (k = 0; fullDescMsg != 0 && portPm64Item(k, &it); k++) {
-        if (it.fullDescMsg == fullDescMsg) {
-            return it.nameMsg;
-        }
-    }
-    return 0;
-}
-
 /* the badge's name and description from the ROM (UTF-8); 0 without them */
 int portPm64BadgeText(int id, char* name, size_t nameSize, char* desc, size_t descSize) {
     const int i = badgeOf(id);
     Pm64Move m;
-    uint32_t nameMsg;
     name[0] = desc[0] = '\0';
     if (i < 0 || !portPm64Move(kBadges[i].move, &m)) {
         return 0;
     }
-    /* (message 0 is the archive's first, "a": never a name) */
-    nameMsg = m.nameMsg != 0 ? m.nameMsg : itemNameOf(m.fullDescMsg);
-    if (nameMsg == 0 || portPm64MessageText(nameMsg, 0, name, nameSize) <= 0) {
+    if (portPm64MessageText(m.nameMsg, 0, name, nameSize) <= 0) {
         snprintf(name, nameSize, "%s", kBadges[i].english);
     }
     portPm64MessageText(m.fullDescMsg, 0, desc, descSize);
@@ -173,6 +164,122 @@ int portPm64BadgeWorn(int id) {
         n += p->equippedBadges[i] == id;
     }
     return n;
+}
+
+/* --- their FP (0.6.0): Paper Mario 64's own, not their TTYD copies' stacked cost --- */
+
+static int moveFpOf(int i) {
+    Pm64Move m;
+    if (portPm64Move(kBadges[i].move, &m) && m.costFP > 0) {
+        return m.costFP; /* (the ROM's own move table: what its text says) */
+    }
+    return kBadges[i].fp; /* (no ROM linked: the badge kept from a save) */
+}
+
+int portPm64BadgeMoveFp(int id) {
+    const int i = badgeOf(id);
+    return i >= 0 ? moveFpOf(i) : 0;
+}
+
+int portPm64BadgeWeaponFp(const void* unitPtr, int itemId, int count, int* ttydCount, int* fp) {
+    const BattleUnit* unit = (const BattleUnit*)unitPtr;
+    PouchData* p = pouchGetPtr();
+    int j, k, copies = 0, sum = 0;
+    *ttydCount = count;
+    *fp = 0;
+    if (p == NULL || itemId == 0 || !badgesWork() || portBrothersPartnerUnit(unitPtr)) {
+        return 0; /* (Brothers mode's Luigi: his own moves, one badge's cost: portBrothersWeaponBadge) */
+    }
+    if (itemId == ITEM_DOUBLE_DIP) {
+        return 0; /* (Double Dip's cost doesn't scale with copies: a PM64 Triple Dip's two leave it TTYD's) */
+    }
+    if (itemId == ITEM_TRIPLE_DIP) {
+        /* the Triple Dip choice (badgeWeapon_3KaiItem): one move, whoever gives it; TTYD's cost when a TTYD
+           Triple Dip or two TTYD Double Dips give it, else the PM64 Triple Dip's own */
+        const int pm = portPm64BadgeWorn(PORT_PM64_BADGE_TRIPLE_DIP);
+        if (pm == 0 || count > 0 || unit == NULL || unit->currentKind != UNIT_MARIO ||
+            pouchEquipCheckBadge(ITEM_DOUBLE_DIP) - 2 * pm >= 2) {
+            return 0;
+        }
+        *ttydCount = 0;
+        *fp = moveFpOf(badgeOf(PORT_PM64_BADGE_TRIPLE_DIP));
+        return 1;
+    }
+    /* each PM64 badge worn that counts as this move: its copies off the count, its own FP added once */
+    for (j = 0; j < MAX_BADGES; j++) {
+        const int i = badgeOf(p->equippedBadges[j]);
+        int n = 0;
+        if (i < 0) {
+            continue;
+        }
+        for (k = 0; k < PORT_BADGE_GRANTS && kBadges[i].grants[k] != 0; k++) {
+            n += kBadges[i].grants[k] == itemId;
+        }
+        if (n > 0) {
+            copies += n;
+            sum += moveFpOf(i);
+        }
+    }
+    if (copies == 0) {
+        return 0;
+    }
+    *ttydCount = count - copies;
+    *fp = sum;
+    return 1;
+}
+
+/* $TTYD_FP_LOG: the FP each PM64-touched move shows in the battle menu (BtlUnit_GetWeaponCost, what the menu
+   draws and the move pays), logged as it changes: "[fp] shown Quake Hammer: 10 FP (TTYD-priced copies 1, PM64 FP 7,
+   Flower Saver 0)" (tests/port/testpass/pm64_fp_*.json) */
+static void fpLog(void) {
+    static int sOn = -1;
+    static int sLast[6] = {-1, -1, -1, -1, -1, -1};
+    static const struct {
+        BattleWeapon* w;
+        const char* name;
+    } kMoves[6] = {
+        {&badgeWeapon_GatsunJump, "Power Jump"}, {&badgeWeapon_NemuraseFumi, "Sleepy Stomp"},
+        {&badgeWeapon_GatsunHammer, "Power Smash"}, {&badgeWeapon_JishinHammer, "Quake Hammer"},
+        {&badgeWeapon_2KaiItem, "Double Dip"}, {&badgeWeapon_3KaiItem, "Triple Dip"},
+    };
+    BattleUnit* mario;
+    int i;
+    if (sOn < 0) {
+        sOn = getenv("TTYD_FP_LOG") != NULL;
+    }
+    if (!sOn) {
+        return;
+    }
+    if (gp == NULL || !gp->inBattle || _battleWorkPointer == NULL ||
+        (mario = BattleGetMarioPtr(_battleWorkPointer)) == NULL) {
+        for (i = 0; i < 6; i++) {
+            sLast[i] = -1;
+        }
+        return;
+    }
+    for (i = 0; i < 6; i++) {
+        const int itemId = kMoves[i].w->itemId;
+        /* (the move is in the menu: the dips by the unit's counts, the rest by the badges worn) */
+        const int there = itemId == ITEM_TRIPLE_DIP   ? mario->badgesEquipped.TripleDip
+                          : itemId == ITEM_DOUBLE_DIP ? mario->badgesEquipped.DoubleDip
+                                                      : pouchEquipCheckBadge(itemId);
+        const int count = pouchEquipCheckBadge(itemId); /* (as BtlUnit_GetWeaponCost counts) */
+        int cost, ttyd = count, fp = 0;
+        if (there <= 0) {
+            continue;
+        }
+        cost = BtlUnit_GetWeaponCost(mario, kMoves[i].w);
+        if (cost == sLast[i]) {
+            continue;
+        }
+        sLast[i] = cost;
+        if (!portPm64BadgeWeaponFp(mario, itemId, count, &ttyd, &fp)) {
+            ttyd = count;
+            fp = 0;
+        }
+        printf("[fp] shown %s: %d FP (TTYD-priced copies %d, PM64 FP %d, Flower Saver %d)\n", kMoves[i].name, cost,
+               ttyd, fp, (int)mario->badgesEquipped.FlowerSaver);
+    }
 }
 
 int portPm64Peekaboo(void) {
@@ -389,6 +496,7 @@ static int sSwapped;
 void portPm64BadgesBattleFrame(void) {
     PouchData* p = pouchGetPtr();
     int want = 0, i, real = 0;
+    fpLog();
     if (gp != NULL && gp->inBattle && p != NULL && portPm64BadgeWorn(PORT_PM64_BADGE_DIZZY_STOMP) > 0) {
         for (i = 0; i < MAX_BADGES; i++) {
             real += p->equippedBadges[i] == ITEM_SLEEPY_STOMP;

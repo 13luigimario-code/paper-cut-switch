@@ -94,6 +94,7 @@ EffectEntry* effStardust2N64Entry(s32 type, s32 count, s32 camera, f32 x, f32 y,
     f32 nm;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "Stardust2N64";
     effect->count = count + 1;
     w = __memAlloc(HEAP_EFFECT, sizeof(EffStardust2N64Work) * (count + 1));
@@ -453,3 +454,21 @@ void effStardust2N64SetDrawCam(EffectEntry* effect, s32 camera) {
     EffStardust2N64Work* w = effect->userdata;
     w->camera = camera;
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffStardust2N64Work[] = {
+    {offsetof(EffStardust2N64Work, position), PORT_EFF_WORDS(EffStardust2N64Work, position), 1, 0},
+    {offsetof(EffStardust2N64Work, velocity), PORT_EFF_WORDS(EffStardust2N64Work, velocity), 1, 0},
+    {offsetof(EffStardust2N64Work, scale), PORT_EFF_WORDS(EffStardust2N64Work, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effStardust2Main, sizeof(EffStardust2N64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffStardust2N64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

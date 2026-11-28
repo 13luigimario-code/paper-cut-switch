@@ -70,6 +70,7 @@ EffectEntry* effKemuri11N64Entry(s32 type, f32 x, f32 y, f32 z) {
     s32 i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     switch (type) {
         case 0:
             type = 3;
@@ -471,3 +472,27 @@ static void main_dl(EffectEntry* effect, Mtx camMtx) {
         tri2(16, 17, 18, 0, 16, 18, 19, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffKemuri11N64Work[] = {
+    {offsetof(EffKemuri11N64Work, position), PORT_EFF_WORDS(EffKemuri11N64Work, position), 1, 0},
+    {offsetof(EffKemuri11N64Work, velocity), PORT_EFF_WORDS(EffKemuri11N64Work, velocity), 1, 0},
+    {offsetof(EffKemuri11N64Work, scale), PORT_EFF_WORDS(EffKemuri11N64Work, scale), 1, 0},
+    {offsetof(EffKemuri11N64Work, rotY), PORT_EFF_WORDS(EffKemuri11N64Work, rotY), 1, 0},
+    {offsetof(EffKemuri11N64Work, rotZ), PORT_EFF_WORDS(EffKemuri11N64Work, rotZ), 1, 0},
+    {offsetof(EffKemuri11N64Work, texS), PORT_EFF_WORDS(EffKemuri11N64Work, texS), 1, 0},
+    {offsetof(EffKemuri11N64Work, texSVel), PORT_EFF_WORDS(EffKemuri11N64Work, texSVel), 1, 0},
+    {offsetof(EffKemuri11N64Work, texT), PORT_EFF_WORDS(EffKemuri11N64Work, texT), 1, 0},
+    {offsetof(EffKemuri11N64Work, texTVel), PORT_EFF_WORDS(EffKemuri11N64Work, texTVel), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effKemuri11Main, sizeof(EffKemuri11N64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffKemuri11N64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

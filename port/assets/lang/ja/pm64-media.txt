@@ -6,23 +6,41 @@ Paper Mario 64's
 Paper Mario 64's and the game's, by area
 マリオストーリーとゲームの、エリアごと
 
-Your music: the music folder's files play in place of the tracks they are named after. Shuffled: each room's music is another of the game's, field music for field music, battle music for battle music; scenes, jingles and fanfares stay as they are. With yours, the folder's files join in. Paper Mario 64's: with your Paper Mario ROM linked (Enhancements > Paper Mario 64), each place and battle plays a fitting Paper Mario song, everywhere or in about half the areas. Only you hear it.
-じぶんの音楽：musicフォルダのファイルが、同じ名前の曲の代わりに流れます。シャッフル：部屋ごとの音楽がゲームの別の曲になります（フィールドはフィールド、バトルはバトル）。イベント・ジングル・ファンファーレはそのままです。じぶんのと一緒なら、フォルダのファイルも加わります。マリオストーリーの：マリオストーリーのROMをリンクしていれば（機能の追加 > マリオストーリー）、場所やバトルごとに合ったマリオストーリーの曲が、すべてのエリアか約半分のエリアで流れます。聞こえるのはあなただけです。
+Your music: the music folder's files play in place of the tracks they are named after. Shuffled: each room's music is another of the game's, field music for field music, battle music for battle music; scenes, jingles and fanfares stay as they are. With yours, the folder's files join in. Paper Mario 64's: with your Paper Mario ROM linked (Games and mods), each place and battle plays a fitting Paper Mario song, everywhere or in about half the areas. The remake's: the music you extracted from your own copy of the remake, from the folder you pick (Link the remake), everywhere or in about half the areas. Only you hear it.
+じぶんの音楽：musicフォルダのファイルが、同じ名前の曲の代わりに流れます。シャッフル：部屋ごとの音楽がゲームの別の曲になります（フィールドはフィールド、バトルはバトル）。イベント・ジングル・ファンファーレはそのままです。じぶんのと一緒なら、フォルダのファイルも加わります。マリオストーリーの：マリオストーリーのROMをリンクしていれば（ゲームとMOD）、場所やバトルごとに合ったマリオストーリーの曲が、すべてのエリアか約半分のエリアで流れます。リメイクの：あなた自身のリメイクから取り出した音楽が、選んだフォルダから流れます（リメイクをリンク）、全体または約半分のエリアで。聞こえるのはあなただけです。
 
 New Paper Mario 64 enemy
 マリオストーリーの新しい敵
 
-Paper Mario 64 enemies
-マリオストーリーの敵
+Paper Mario 64 enemies in the modes
+モードにマリオストーリーの敵
 
-With your Paper Mario ROM linked: in the Pit of 100 Trials and in Master Quest, about half the battles have Paper Mario's own enemies in place of their TTYD cousins (Goombas, Koopas, Fuzzies, Clefts, Dry Bones, Magikoopas and more), drawn from your ROM with its HP and Tattles; they fight with their cousins' moves. Also in the Enemy maker. Not online.
-マリオストーリーのROMをリンクしていれば：100階ダンジョンとマスタークエストで、バトルの約半分にTTYDの仲間の代わりにマリオストーリーの敵が出ます（クリボー、ノコノコ、チョロプー、イシコロ、カロン、カメックなど）。ROMから描かれ、HPとせつめいもROMのものです。技は仲間のものを使います。敵メーカーでも使えます。オンラインでは出ません。
+With your Paper Mario ROM linked: Paper Mario's own enemies come into every battle mode: the Pit of 100 Trials, Master Quest, the boss rush, the endless Glitz Pit, the Paper Tower, the raid, the dojo, versus, the card duel and the dungeon master's battles. Goombas, Koopas, Fuzzies, Clefts, Dry Bones and the rest take their TTYD cousins' places; Shy Guys, Clubbas, Duplighosts and others with no cousin join with their own moves. Their HP and attack grow with the mode's floor, step or chapter. Not online.
+マリオストーリーのROMをリンクしていれば：すべてのバトルモードにマリオストーリーの敵が出ます。100階ダンジョン、マスタークエスト、ボスラッシュ、エンドレスのガチンコ闘技場、ペーパータワー、レイド、道場、対戦、カードバトル、ダンジョンマスターのバトルです。クリボー、ノコノコ、チョロプー、イシコロ、カロンなどはTTYDの仲間の代わりに出ます。ヘイホー、ガボン、ニセモノーなど仲間のいない敵は自分の技で加わります。HPと攻撃力はモードの階、段階、章とともに上がります。オンラインでは出ません。
+
+Enemies in the modes: how many
+モードの敵：どれくらい
+
+How many of a mode's fights have Paper Mario's enemies (and how many of a card player's cards are theirs).
+モードのバトルのうち、マリオストーリーの敵が出る割合です（カードの対戦相手のカードのうち、その敵のカードの割合も）。
+
+A quarter of the fights
+バトルの4分の1
+
+Half the fights
+バトルの半分
+
+Three quarters of the fights
+バトルの4分の3
+
+Every fight
+すべてのバトル
 
 Tattle Log: Paper Mario 64
 せつめいログ：マリオストーリー
 
-Link your Paper Mario ROM (Enhancements > Paper Mario 64) to see these.
-見るには、マリオストーリーのROMをリンクしてください（機能の追加 > マリオストーリー）。
+Link your Paper Mario ROM (Games and mods > Paper Mario 64: link and partners) to see these.
+見るには、マリオストーリーのROMをリンクしてください（ゲームとMOD > マリオストーリー：リンクとなかま）。
 
 %d of %d met in battle
 %d / %d バトルで会った
@@ -58,8 +76,8 @@ Paper Mario's enemies you've met, with Goombario's Tattles.
 Paper Mario 64 badges
 マリオストーリーのバッジ
 
-With your Paper Mario ROM linked: Rowf comes from Toad Town to the Star Haven corner of Rogueport's plaza with Paper Mario badges TTYD hasn't got: Dizzy Stomp, Mega Jump, Mega Smash, Power Quake, Mega Quake, Triple Dip, Damage Dodge, Peekaboo, Pay-Off and Attack FX A to E, with their names, descriptions and icons from your ROM; with Paper Mario Spin Dash on, Speedy Spin, Spin Attack and Dizzy Attack too. Online only when every player has a ROM linked.
-マリオストーリーのROMをリンクすると、ワンローがキノコタウンからゴロツキタウン広場のスターヘブンの角にやって来て、TTYDにないマリオストーリーのバッジを売ります：ピヨピヨジャンプ、メガジャンプ、メガナグーリ、パワーシェイク、メガシェイク、トリプルアイテム、ダメージダウン、HPミエール、ダメージコイン、こうかおんA～E。名前・説明・アイコンはROMから。マリオストーリーのスピンダッシュがオンなら、スピードスピン、スピンアタック、ピヨピヨアタックも。オンラインでは全員がROMをリンクしているときだけ。
+With your Paper Mario ROM linked: Rowf comes from Toad Town to the Star Haven corner of Rogueport's plaza with Paper Mario badges TTYD hasn't got: Dizzy Stomp, Mega Jump, Mega Smash, Power Quake, Mega Quake, Triple Dip, Damage Dodge, Peekaboo, Pay-Off and Attack FX A to E, with their names, descriptions and icons from your ROM; with Spin Dash on, Speedy Spin, Spin Attack and Dizzy Attack too. Online only when every player has a ROM linked.
+マリオストーリーのROMをリンクすると、ワンローがキノコタウンからゴロツキタウン広場のスターヘブンの角にやって来て、TTYDにないマリオストーリーのバッジを売ります：ピヨピヨジャンプ、メガジャンプ、メガナグーリ、パワーシェイク、メガシェイク、トリプルアイテム、ダメージダウン、HPミエール、ダメージコイン、こうかおんA～E。名前・説明・アイコンはROMから。スピンダッシュがオンなら、スピードスピン、スピンアタック、ピヨピヨアタックも。オンラインでは全員がROMをリンクしているときだけ。
 
 Hello there! I'm Rowf. I've come\nall the way from Toad Town\nwith my badges.<p>Badges like these you won't\nfind anywhere around here!\nHave a look!<k>
 やあ！ ワンローだよ。\nキノコタウンから\nバッジを持ってきたんだ。<p>このあたりじゃ\n見かけないバッジばかりさ！\n見ていってよ！<k>

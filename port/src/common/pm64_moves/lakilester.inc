@@ -257,21 +257,66 @@ static void lakiSpinTargets(float degrees) {
  * time, 1000 more each breath, to 5000), then he breathes in (HurricaneInhale) until it falls as far below 5000;
  * how hard it blows (to 750) steps up through each exhale, and the enemies that can be blown away spin 13 + 4 a
  * frame per 100 of it, set straight again at the end. The game's numbers, step for step, one step a PM64 frame
- * (two TTYD frames); it doesn't hang on the buttons. Not here: PM64's blue breath stream (a puff ahead of his mouth every 6 frames of exhaling instead)
- * and the clouds racing across the stage. Blocks. */
+ * (two TTYD frames); it doesn't hang on the buttons. His breath is PM64's: the blue stream out of his mouth while he
+ * blows out (fx_huff_puff_breath, TTYD's port eff/n64 kumokumo in PM64's colours, growing with the breath, gone while
+ * he breathes in), the clouds racing across the stage, two every (7 - intensity / 2) frames, faster as it blows
+ * (fx_moving_cloud: eff/n64 kumokumo_chip), and a sound as each breath out and in starts. Blocks. */
+static EffectEntry* sLakiBreath;
+static void* sLakiBreathWork;
+
+static void lakiBreathEnd(void) {
+    if (effStillOurs(sLakiBreath, sLakiBreathWork, "KumokumoN64")) {
+        effSoftDelete(sLakiBreath);
+    }
+    sLakiBreath = NULL;
+    sLakiBreathWork = NULL;
+}
+
+/* two clouds across the stage, as PM64's: one in front, big and fast, one behind, small and slower */
+static void lakiClouds(float face, int level) {
+    float y = (float)(176 - irand(100));
+    effKumokumoChipN64Entry(1, -220.0f * face, y, 50.0f, 220.0f * face, y - (float)(irand(100) + 100), 50.0f,
+                            PM64_PER_FRAME((float)irand(1000) / 300.0f + 5.75f + (float)level),
+                            (float)irand(1000) / 3000.0f + 0.5f);
+    y = (float)(176 - irand(100));
+    effKumokumoChipN64Entry(1, -220.0f * face, y, -50.0f, 220.0f * face, y - (float)(irand(100) + 100), -50.0f,
+                            PM64_PER_FRAME((float)irand(1000) / 300.0f + 2.75f + (float)(level / 2)),
+                            (float)irand(1000) / 4000.0f + 0.1f);
+}
+
 static USER_FUNC(lakilesterHurricane) {
     static struct {
         int frame, phase, breath, ceiling, saved, step;
-        int intensity, power;
+        int intensity, power, size, pm64Frame, said;
         float spun;
     } h;
     const BattleUnit* unit = evtUnit(event, event->args[0]);
     const float halfPi = 1.5707963f;
+    const float face = unit != NULL && unit->faceDirection < 0 ? -1.0f : 1.0f;
     int i, level;
     if (unit == NULL) {
+        lakiBreathEnd();
         return EVT_RETURN_DONE;
     }
     if (isFirstCall) {
+        EffKumokumoN64Particle* b;
+        lakiBreathEnd();
+        sLakiBreath = effKumokumoN64Entry(0, 0, unit->position.x, -1000.0f, unit->position.z + 5.0f,
+                                          face < 0.0f ? 180.0f : 0.0f, -2.0f, 1.0f);
+        sLakiBreathWork = sLakiBreath != NULL ? sLakiBreath->userdata : NULL;
+        if (sLakiBreathWork != NULL) {
+            /* (PM64's prim 20 80 255, env 200 240 240) */
+            b = (EffKumokumoN64Particle*)sLakiBreathWork;
+            b->r1 = 20;
+            b->g1 = 80;
+            b->b1 = 255;
+            b->r2 = 200;
+            b->g2 = 240;
+            b->b2 = 240;
+        }
+        h.size = 0;
+        h.pm64Frame = 0;
+        h.said = 0;
         h.frame = 0;
         h.phase = 0;
         h.breath = 0;
@@ -288,6 +333,7 @@ static USER_FUNC(lakilesterHurricane) {
     }
     if (h.frame >= PM64_FRAMES(165)) {
         lakiSpinTargets(-h.spun);
+        lakiBreathEnd();
         return EVT_RETURN_DONE;
     }
     /* (every TTYD frame: the spin at half PM64's per-frame step; the breath steps once a PM64 frame) */
@@ -298,13 +344,30 @@ static USER_FUNC(lakilesterHurricane) {
     if (i >= 0 && h.breath != 0) {
         sForced[i].anim = (signed char)(h.breath > 0 ? 23 : 22);
     }
-    if (h.breath > 0 && h.frame % PM64_FRAMES(6) == 0) {
-        const float face = unit->faceDirection < 0 ? -1.0f : 1.0f;
-        effKemuTestEntry(5, unit->position.x + face * 12.0f, unit->position.y + 15.0f, unit->position.z + 5.0f, 1.0f);
+    /* the breath out of his mouth (12 ahead, 15 up) while he blows out, as big as the breath has grown; away while
+       he breathes in */
+    if (effStillOurs(sLakiBreath, sLakiBreathWork, "KumokumoN64")) {
+        EffKumokumoN64Particle* b = (EffKumokumoN64Particle*)sLakiBreathWork;
+        b->x = unit->position.x + face * 12.0f;
+        b->y = h.breath > 0 ? unit->position.y + 15.0f : -1000.0f;
+        b->z = unit->position.z + 5.0f;
+        b->scale = 1.0f + (float)(h.size / 100) / 50.0f;
+    }
+    /* a sound as each breath out and in starts (PM64: EXHALE, INHALE) */
+    if (h.breath > 0 && h.said != 1) {
+        psndSFXOn("SOUND_LAKILESTER_HURRICANE_EXHALE|SFX_BTL_CLAUD_BREATH1");
+        h.said = 1;
+    } else if (h.breath < 0 && h.said == 1) {
+        psndSFXOn("SOUND_LAKILESTER_HURRICANE_INHALE|SFX_BTL_CLAUD_BREATH1");
+        h.said = -1;
     }
     h.frame++;
     if (h.frame % PM64_FRAMES(1) != 0) {
         return EVT_RETURN_BLOCK;
+    }
+    /* the racing clouds (PM64's frame counter: every 7 - intensity / 2 of its frames) */
+    if (h.pm64Frame++ % (7 - level / 2) == 0) {
+        lakiClouds(face, level);
     }
     /* the breath's next step */
     for (;;) {
@@ -361,6 +424,13 @@ static USER_FUNC(lakilesterHurricane) {
             continue;
         }
         break;
+    }
+    /* (the breath grows while he blows out, never shrinks: PM64's breathSizeIncrease) */
+    if (h.phase == 0) {
+        h.size += h.intensity / 4;
+        if (h.size > 10000) {
+            h.size = 10000;
+        }
     }
     return EVT_RETURN_BLOCK;
 }
@@ -637,7 +707,7 @@ static EVT_BEGIN(sHurricaneEvt)
     CALL(btlevtcmd_StartAC, 1)
     /* (PM64: the camera draws back to take in the stage over 150 frames) */
     PM64_CAM_STAGE
-    CALL(evt_snd_sfxon, STRING("SOUND_LAKILESTER_HURRICANE_EXHALE|SFX_BTL_CLAUD_BREATH1"), 0)
+    CALL(evt_snd_sfxon, STRING("SOUND_LAKILESTER_HURRICANE_WIND|SFX_BTL_CLAUD_BREATH1"), 0)
     BEGIN_SIBLING_EVENT
         CALL(lakilesterHurricane, BTL_UNIT_SELF)
     END_SIBLING_EVENT

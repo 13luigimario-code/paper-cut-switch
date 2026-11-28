@@ -99,6 +99,7 @@ EffectEntry* effTimestampN64Entry(s32 type, f32 x, f32 y, f32 z, f32 scale, s32 
         work->delay[i] = pos_data[i * 3 + 2];
         p += 3;
     }
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     return effect;
 }
 
@@ -269,3 +270,27 @@ static void effTimestampDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffTimestampN64Work[] = {
+    {offsetof(EffTimestampN64Work, position), PORT_EFF_WORDS(EffTimestampN64Work, position), 1, 0},
+    {offsetof(EffTimestampN64Work, scale), PORT_EFF_WORDS(EffTimestampN64Work, scale), 1, 0},
+    {offsetof(EffTimestampN64Work, scale2), PORT_EFF_WORDS(EffTimestampN64Work, scale2), 1, 0},
+    {offsetof(EffTimestampN64Work, posX), PORT_EFF_WORDS(EffTimestampN64Work, posX), 1, 0},
+    {offsetof(EffTimestampN64Work, posY), PORT_EFF_WORDS(EffTimestampN64Work, posY), 1, 0},
+    {offsetof(EffTimestampN64Work, posZ), PORT_EFF_WORDS(EffTimestampN64Work, posZ), 1, 0},
+    {offsetof(EffTimestampN64Work, rotX), PORT_EFF_WORDS(EffTimestampN64Work, rotX), 1, 0},
+    {offsetof(EffTimestampN64Work, rotY), PORT_EFF_WORDS(EffTimestampN64Work, rotY), 1, 0},
+    {offsetof(EffTimestampN64Work, rotZ), PORT_EFF_WORDS(EffTimestampN64Work, rotZ), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effTimestampMain, sizeof(EffTimestampN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffTimestampN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

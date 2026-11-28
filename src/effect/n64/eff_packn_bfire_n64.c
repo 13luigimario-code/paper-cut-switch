@@ -61,6 +61,7 @@ EffectEntry* effPacknBfireN64Entry(s32 type, s32 frames, s32 life, f32 x, f32 y,
     f32 angle;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     count = (type == 2) ? 8 : 1;
     effect->type = "PacknBfireN64";
     effect->count = count;
@@ -313,3 +314,31 @@ static void effPacknBfireDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffPacknBfireWork[] = {
+    {offsetof(EffPacknBfireWork, pos), PORT_EFF_WORDS(EffPacknBfireWork, pos), 1, 0},
+    {offsetof(EffPacknBfireWork, tgt), PORT_EFF_WORDS(EffPacknBfireWork, tgt), 1, 0},
+    {offsetof(EffPacknBfireWork, scaleArg), PORT_EFF_WORDS(EffPacknBfireWork, scaleArg), 1, 0},
+    {offsetof(EffPacknBfireWork, uvx), PORT_EFF_WORDS(EffPacknBfireWork, uvx), 1, 0},
+    {offsetof(EffPacknBfireWork, uvy), PORT_EFF_WORDS(EffPacknBfireWork, uvy), 1, 0},
+    {offsetof(EffPacknBfireWork, duvx), PORT_EFF_WORDS(EffPacknBfireWork, duvx), 1, 0},
+    {offsetof(EffPacknBfireWork, duvy), PORT_EFF_WORDS(EffPacknBfireWork, duvy), 1, 0},
+    {offsetof(EffPacknBfireWork, reserved_5c), PORT_EFF_WORDS(EffPacknBfireWork, reserved_5c), 1, 0},
+    {offsetof(EffPacknBfireWork, vel), PORT_EFF_WORDS(EffPacknBfireWork, vel), 1, 0},
+    {offsetof(EffPacknBfireWork, sy), PORT_EFF_WORDS(EffPacknBfireWork, sy), 1, 0},
+    {offsetof(EffPacknBfireWork, sx), PORT_EFF_WORDS(EffPacknBfireWork, sx), 1, 0},
+    {offsetof(EffPacknBfireWork, rot), PORT_EFF_WORDS(EffPacknBfireWork, rot), 1, 0},
+    {offsetof(EffPacknBfireWork, drot), PORT_EFF_WORDS(EffPacknBfireWork, drot), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effPacknBfireMain, sizeof(EffPacknBfireWork), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffPacknBfireWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

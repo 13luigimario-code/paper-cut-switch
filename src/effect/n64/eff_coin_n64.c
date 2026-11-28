@@ -6,6 +6,9 @@
 #include "memory.h"
 #include <dolphin/gx.h>
 #include <dolphin/mtx.h>
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
 
 typedef struct EffCoinN64Work {
     s32 type;     // 0x0
@@ -56,6 +59,7 @@ EffectEntry* effCoinN64Entry(s32 type, s32 unused, f32 x, f32 y, f32 z, f32 scal
     s32 i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     effect->type = "CoinN64";
     effect->count = 5;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffCoinN64Work) * 5);
@@ -113,6 +117,12 @@ static void effCoinMain(EffectEntry* effect) {
             work->delay = -1;
         }
     }
+#ifdef TARGET_PC
+    /* PC port: the remake's coin (remake_3d_fx.inc's PROP row: item/Item_Coin, C1_M_Touch) stands at the coins'
+     * point facing the camera, as the GameCube's sprites face it; it plays its hop and turn once, past these 14
+     * frames */
+    PORT_REMAKE_FX_POSE(effect, position.x, position.y, position.z, -camGetPtr(CAMERA_3D)->viewYaw, 255, 1, 1);
+#endif
     dispEntry(CAMERA_3D, dispCalcZ(&position), 2, (DispCallback)effCoinDisp, effect);
 }
 
@@ -173,3 +183,20 @@ static void effCoinDisp(CameraId cameraId, EffectEntry* effect) {
         tri2(0, 1, 2, 0, 0, 2, 3, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffCoinN64Work[] = {
+    {offsetof(EffCoinN64Work, position), PORT_EFF_WORDS(EffCoinN64Work, position), 1, 0},
+    {offsetof(EffCoinN64Work, scale), PORT_EFF_WORDS(EffCoinN64Work, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effCoinMain, sizeof(EffCoinN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffCoinN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

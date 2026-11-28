@@ -22,6 +22,7 @@ extern "C" {
 #define PORT_ICON_PM64_BADGE2_BASE (PORT_ICON_PM64_BASE + 0x30) /* (past the recipes' icons) */
 enum {
     PORT_PM64_BADGE_DIZZY_STOMP = 0x1A0 + 5,
+    PORT_PM64_BADGE_TRIPLE_DIP = 0x1A0 + 10,
     PORT_PM64_BADGE_PEEKABOO = 0x1A0 + 12,
     PORT_PM64_BADGE_PAY_OFF = 0x1A0 + 13,
     /* the spin badges (0.5.1): the Spin Dash's (port/include/port/pm64_spin.h) */
@@ -40,6 +41,15 @@ int portPm64BadgeGrants(int id, const short** grants);
 const char* portPm64BadgeEnglish(int id);
 int portPm64BadgeText(int id, char* name, size_t nameSize, char* desc, size_t descSize);
 int portPm64BadgeWorn(int id);
+/* 0.6.0: a PM64 badge's move charges Paper Mario 64's own FP (the ROM's move table, as its text says), not its
+ * TTYD look-alike copies' stacked cost. For the battle weapon of item itemId whose cost TTYD scales by the copies
+ * worn (count, pouchEquipCheckBadge's): 1 when PM64 badges take part, *ttydCount the copies left that are TTYD's
+ * own (scaled as TTYD scales them), *fp the PM64 badges' own FP summed (added after; Flower Saver after both);
+ * Triple Dip's (ITEM_TRIPLE_DIP) the PM64 badge's FP when no TTYD badge gives it. 0: TTYD's cost as it is.
+ * unit: the BattleUnit paying (Brothers mode's Luigi pays his own way: port/brothers.h) */
+int portPm64BadgeWeaponFp(const void* unit, int itemId, int count, int* ttydCount, int* fp);
+/* a PM64 badge's move's FP (the ROM's, else the move table's as the decomp has it), 0 when it has no move */
+int portPm64BadgeMoveFp(int id);
 int portPm64Peekaboo(void);
 int portPm64PayOff(void);
 /* the item table's entries (BP, price, icon), again after a link or unlink */
@@ -60,6 +70,16 @@ void portPm64BadgesInit(void);
 /* Aurora, once (portPm64MediaInit): the Paper Mario 64 boss list's board at the Star Haven corner of Rogueport's
  * plaza, beside Rowf (pm64_board_aurora.c; with a ROM linked, not online or in a replay). */
 void portPm64BoardInit(void);
+/* Star Haven, the PM64 partners' room (pm64_haven_aurora.c; the Lab "pm64_integration"): its map ("tik_hv" on
+ * tik_05's files) and the plaza's sign, once (portPm64MediaInit); it is open now (Lab on, a ROM linked, past the
+ * prologue, no replay); the map Rowf and the board stand in (it, or the plaza gor_01); Mario is in it; Rowf's and
+ * the board's places there. */
+void portPm64HavenInit(void);
+int portPm64HavenOn(void);
+const char* portPm64HavenMap(void);
+int portPm64HavenHere(void);
+void portPm64HavenRowfAt(float* x, float* y, float* z, float* ry);
+void portPm64HavenBoardAt(float* x, float* y, float* z);
 /* Aurora, once: the Star Spirits over a Special move (pm64_touches_aurora.c, setting "pm64_star_spirits"). */
 void portPm64TouchesInit(void);
 
@@ -105,6 +125,12 @@ int portPm64MediaDrawPose(int poseId, float (*mtx)[4], int xluMode, float rotY, 
  * "[pm64] host model shown: ..." when it was Paper Mario 64 just before, or is one of Paper Cut's pc_pm64_ NPCs) */
 void portPm64NoteDrawn(int poseId);
 void portPm64NoteReleased(int poseId);
+/* Whether a Paper Mario 64 look (a sprite in a pose's place, or what it adds over a model) draws in this call of
+ * the pose's draw, stage xluMode (pm64_enemy_pc.c). The field and the battle draw a pose in stages 1, 2 and 3 (or
+ * 2 then 1, party.c): the look draws once, in stage 1. The menus draw their figures in stage 2 alone (win_mario.c's
+ * Mario and badge pages, the Wardrobe's stage): there it draws in stage 2, from the pose's second frame drawn so,
+ * when no stage 1 came (never nothing: PM64-look Mario was missing from the Start menu). 0 for stage 3. */
+int portPm64LookStage(int poseId, int xluMode);
 void portPm64HostDrawCheck(int poseId, int xluMode);
 /* Paper Mario 64's bosses standing in Rogueport (pm64_story_aurora.c): each one's NPC pose drawn as the boss's
  * sprite, set each frame (pose -1: none). sprite, palette, its row; layer: rows drawn over it (-1 none); vineA/B:
@@ -114,7 +140,7 @@ typedef struct Pm64FieldLook {
     float vine, scale;
     float hover; /* how high it floats over the floor, the field's units (Huff N. Puff: as in its battle) */
 } Pm64FieldLook;
-#define PM64_FIELD_LOOKS 12
+#define PM64_FIELD_LOOKS 36 /* (the story bosses: Rogueport's, their chapters' and Star Haven's) */
 extern Pm64FieldLook gPortPm64FieldLooks[PM64_FIELD_LOOKS];
 /* a Paper Mario 64 boss fight's own boss as it stands in the field (pm64_bosses_aurora.c): its look, pose -1;
  * talking: its talk row. 0 none (no ROM, no such fight). */
@@ -130,6 +156,8 @@ int portPm64FieldLookBounds(int i, float* halfWidth, float* bottom, float* top);
 int portPm64TexOpaqueBounds(const void* tex, int texW, int w, int h, int* x0, int* y0, int* x1, int* y1);
 /* The story's encounters with Paper Mario 64's bosses in Rogueport (pm64_story_aurora.c): its hooks. */
 void portPm64StoryInit(void);
+/* The PM64 partners standing about the world while not in the party (pm64_npcs_aurora.c, GitHub #82): its hooks. */
+void portPm64NpcsInit(void);
 
 /* --- Mario's Paper Mario 64 look (pm64_player_pc.c; the Wardrobe's row, setting "pm64_mario_look") */
 /* The player's sprites (0 Mario1, 1 its back, 2.. MarioB1.. as the decomp's player_sprite_names.yaml), made

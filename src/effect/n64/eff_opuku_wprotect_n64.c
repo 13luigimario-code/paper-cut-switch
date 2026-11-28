@@ -79,6 +79,7 @@ EffectEntry* effOpukuWprotectN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 
     work->g[1] = -5;
     work->g[2] = -9;
     work->g[3] = -13;
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     return effect;
 }
 
@@ -360,3 +361,27 @@ static void effOpukuWprotectDisp(CameraId cameraId, EffectEntry* effect) {
     tri2(4, 5, 9, 0, 4, 9, 8, 0);
     tri2(5, 10, 11, 0, 5, 11, 9, 0);
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffOpukuWprotectN64Work[] = {
+    {offsetof(EffOpukuWprotectN64Work, position), PORT_EFF_WORDS(EffOpukuWprotectN64Work, position), 1, 0},
+    {offsetof(EffOpukuWprotectN64Work, scale), PORT_EFF_WORDS(EffOpukuWprotectN64Work, scale), 1, 0},
+    {offsetof(EffOpukuWprotectN64Work, wobble), PORT_EFF_WORDS(EffOpukuWprotectN64Work, wobble), 1, 0},
+    {offsetof(EffOpukuWprotectN64Work, scroll), PORT_EFF_WORDS(EffOpukuWprotectN64Work, scroll), 1, 0},
+    {offsetof(EffOpukuWprotectN64Work, a), PORT_EFF_WORDS(EffOpukuWprotectN64Work, a), 1, 0},
+    {offsetof(EffOpukuWprotectN64Work, b), PORT_EFF_WORDS(EffOpukuWprotectN64Work, b), 1, 0},
+    {offsetof(EffOpukuWprotectN64Work, c), PORT_EFF_WORDS(EffOpukuWprotectN64Work, c), 1, 0},
+    {offsetof(EffOpukuWprotectN64Work, d), PORT_EFF_WORDS(EffOpukuWprotectN64Work, d), 1, 0},
+    {offsetof(EffOpukuWprotectN64Work, e), PORT_EFF_WORDS(EffOpukuWprotectN64Work, e), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effOpukuWprotectMain, sizeof(EffOpukuWprotectN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffOpukuWprotectN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

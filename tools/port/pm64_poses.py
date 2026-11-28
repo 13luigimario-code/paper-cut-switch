@@ -3,17 +3,24 @@
 row a partner plays, keyframes of our own on the joints of its TTYD model (c_kurio .. c_resaresa), so the model
 moves part by part as the sprite does, frame for frame, locked to the sprite row's clock.
 
-The poses (v1) are port/assets/luigi/pm64_<name>_poses.json, written by hand. This tool checks them and turns them into C tables (port/src/common/pm64_<name>_poses.inc): a recipe
-(anim_recipe.h) the game bakes onto the model at startup, one animation per row ("PF06": field row 6, "PB12":
-battle row 12), on the model's still pose (Z_1, or "face"'s frame), and the rows' table (frames, loop, events,
-the owner's sprite list).
+The poses (v2) are port/assets/luigi/pm64_<name>_poses.json, written by hand: our numbers only, every time and drawing
+the ROM's sprite animations give written as a reference (pm64_pose_rom.py: "e3" the row's 4th change of the sprite,
+"c1" the raster component 1 shows then, "frames": "rom"), which the player's own ROM fills in. The game makes its
+tables from them on the device when a ROM is linked (port/src/common/pm64_poses_pc.cpp, the same steps as here): a
+recipe (anim_recipe.h) baked onto the model, one animation per row ("PF06": field row 6, "PB12": battle row 12), on
+the model's still pose (Z_1, or "face"'s frame), and the rows' table (frames, loop, events, the sprite list). This
+tool checks them, needs the ROM ($TTYD_PM64_ROM) for the references, and writes the rig's numbers the game needs
+(port/src/common/pm64_<name>_rig.inc). After a hand edit in numbers: pm64_pose_rom.py refs NAME.
 
   pm64_poses.py check [NAME ...] [--disc DIR] [--no-disc]
         every poses file (or NAME's): the format, every joint name against the model's rig on the disc, every row
         against the rows pm64_partner_pc.c plays, keyframes in range; then baked as the game bakes it and the model
-        checked (ttyd_anim.check_model); the .inc up to date. Exit 1 on any error. Prints each partner's coverage.
+        checked (ttyd_anim.check_model); the rig .inc up to date. Exit 1 on any error. Prints each partner's coverage.
   pm64_poses.py write [NAME ...] [--disc DIR]
-        the .inc files (a stub for a partner with no poses file yet, so the game always builds)
+        the rig .inc files (pm64_<name>_rig.inc)
+  pm64_poses.py expand NAME OUT [--disc DIR]
+        the tables the game makes on the device, as C, to OUT (outside the repository: they hold the ROM's times):
+        for comparing the device's tables (pm64_poses_pc.cpp's $TTYD_PM64_POSES_DUMP) by hand
   pm64_poses.py rows NAME
         every row the partner's sprite plays (field and battle), with the names that reach it
   pm64_poses.py rig NAME [--disc DIR]
@@ -40,8 +47,8 @@ step (held to the next key: frame-exact sprite frames), linear, in (quadratic), 
 last key to its first at "frames". "root" moves the whole model (the rig's top joint: turning about the feet).
 "face": a model animation (and "@frame") whose pose the row starts from instead of the still pose (T_1@7: the
 mouth open); its r/t/s are then on top of that.
-Optional: "exact": false (the partner's own mark: not yet frame-exact), and at the top "sprite_rows": [rows] the
-owner approved to stay sprites in play (the gallery still draws them posed).
+Optional: "exact": false (the partner's own mark: not yet frame-exact), and at the top "sprite_rows": [rows] that
+stay sprites in play (the gallery still draws them posed).
 """
 import argparse
 import csv
@@ -74,6 +81,9 @@ A_NAMES = ["A_IDLE", "A_WALK", "A_RUN", "A_JUMP", "A_FALL", "A_TALK", "A_HURT", 
 B_NAMES = ["B_IDLE", "B_WALK", "B_RUN", "B_JUMP", "B_FALL", "B_TALK", "B_HURT", "B_GLAD", "B_MOVE", "B_LOW", "B_KO",
            "B_STILL", "B_SLEEP", "B_DIZZY", "B_GUARD", "B_APPEAL", "B_ITEM", "B_BURNHURT", "B_BURNT", "B_VICTORY"]
 EASES = ("step", "linear", "in", "out", "inout")
+# a channel's largest move from one key to the next (the first key's from rest): anim_recipe_pc.c bakes each step in
+# 16ths of a unit and fails one past 100000 ("a value out of range"), so the row would go unposed in the game
+BAKE_STEP = 100000 / 16.0
 # rows pm64_partner_pc.c plays by hand (battleAnim, wattSparks), not from its tables: (partner, battle, row, why)
 EXTRA_ROWS = [
     (2, 1, 14, "battleAnim K_KOOPER_SHELL: into the shell"),
@@ -85,14 +95,14 @@ EXTRA_ROWS = [
     (5, 1, 16, "wattSparks: the sparks overlay while charged"),
 ]
 CHANNELS = {"t": ("tx", "ty", "tz"), "r": ("rx", "ry", "rz"), "s": ("sx", "sy", "sz")}
-KNOWN_ANIM = {"pm64", "frames", "loop", "keys", "face", "from_model", "events", "exact", "approved", "tex", "show",
+KNOWN_ANIM = {"mouth_open", "natural", "stride", "pm64", "frames", "loop", "keys", "face", "from_model", "events", "exact", "approved", "tex", "show",
               "hide", "vis", "tint", "parts", "sprite_parts", "recolor", "notes", "note", "_help"}
-KNOWN_TOP = {"version", "partner", "model", "joints", "anims", "sprite_rows", "approved_rows", "texture_edits", "_help",
+KNOWN_TOP = {"mouth", "natural", "version", "partner", "model", "joints", "anims", "sprite_rows", "approved_rows", "texture_edits", "_help",
              "notes", "note"}
 EXTRA_TEX, EXTRA_SHOW, EXTRA_HIDE, EXTRA_TINT = 0, 1, 2, 3
-RULE_RECT, RULE_IN_ELLIPSE, RULE_OUT_ELLIPSE, RULE_LUMA, RULE_NEAR = 1, 2, 4, 8, 16
-ACT_RGB, ACT_CLEAR, ACT_BASE, ACT_GRAY, ACT_PALETTE = 0, 1, 2, 3, 4
-PART_FLIP, PART_OFF = 1, 2
+RULE_RECT, RULE_IN_ELLIPSE, RULE_OUT_ELLIPSE, RULE_LUMA, RULE_NEAR, RULE_TICKS = 1, 2, 4, 8, 16, 32
+ACT_RGB, ACT_CLEAR, ACT_BASE, ACT_GRAY, ACT_PALETTE, ACT_WARP, ACT_TIMES = 0, 1, 2, 3, 4, 5, 6
+PART_FLIP, PART_OFF, PART_SMOOTH = 1, 2, 4
 
 
 def poses_path(name):
@@ -100,7 +110,7 @@ def poses_path(name):
 
 
 def inc_path(name):
-    return os.path.join(REPO, "port", "src", "common", "pm64_%s_poses.inc" % name)
+    return os.path.join(REPO, "port", "src", "common", "pm64_%s_rig.inc" % name)
 
 
 def anim_name(battle, row):
@@ -338,6 +348,279 @@ def track_points(pts, frames, loop):
     return out
 
 
+# --- natural motion (owner 2026-11-24, playtest2: "faces and bodies not moving in a natural way"): the hand fits
+# match each sprite frame, so parts wobble on their own and jump on PM64's 2-frame holds. Baked, every channel of a
+# joint is held still where it barely moves (its range under NATURAL_DEAD: the fit's noise, not a move the sprite
+# means), else smoothed over its keys (1 2 1, round the loop) and eased in and out between them; a part a key hides
+# (a scale of 0) keeps its steps. The sprite features on the model (sprite_parts: eyes, mouths, faces) are held to
+# their joint the same way: still where they only jitter, smoothed where they move. "natural": false on a row (or
+# the whole file) keeps its keys as written.
+NATURAL_DEAD = {"t": 0.75, "r": 8.0, "s": 0.1}
+NATURAL_JITTER = 3.5
+NATURAL_PART_DEAD = {"at": 1.5, "px": 0.06, "rz": 10.0, "z": 1.0}
+# a walk or run (the row's PM64 anim is a Walk or a Run, or "stride": true on it) keeps its stride (playtest2: Kooper's
+# feet stayed planted while the sprite's legs strode): a one-pixel lift or a few degrees of swing is the step, not
+# the fit's noise, so the dead zones shrink to below a pixel; a short cycle (under NATURAL_STRIDE_KEYS keys, the
+# sprite's own r0 r1 r2 r1 steps) is never taken for flicking; and the smoothing keeps each channel's full swing.
+NATURAL_STRIDE_DEAD = {"t": 0.3, "r": 2.0, "s": 0.03}
+NATURAL_STRIDE_PART_DEAD = {"at": 0.5, "px": 0.02, "rz": 3.0, "z": 0.5}
+NATURAL_STRIDE_KEYS = 6
+# a walk or run's flicking is judged by frequency, not by travel: Parakarry's run flap (a big swing every 6 keys) went
+# round the loop many times, so its travel was 13 times its range and it was held flat; a key-to-key flick is what a
+# 1 2 1 smoothing wipes out (over NATURAL_FLICK of the channel's spread left as the difference), a flap mostly stays
+NATURAL_FLICK = 0.6
+
+
+def _smooth121(vals, loop):
+    n = len(vals)
+    if n < 3:
+        return list(vals)
+    out = list(vals)
+    for i in range(n):
+        if not loop and (i == 0 or i == n - 1):
+            continue
+        a, b = vals[(i - 1) % n], vals[(i + 1) % n]
+        out[i] = 0.25 * a + 0.5 * vals[i] + 0.25 * b
+    return out
+
+
+def _keep_swing(vals, sm):
+    """the smoothed keys stretched back round their mean to the keys' own range: the kinks go, the stride stays"""
+    m = sum(vals) / len(vals)
+    rng, srng = max(vals) - min(vals), max(sm) - min(sm)
+    if srng <= 1e-9 or rng <= 1e-9:
+        return sm
+    g = min(rng / srng, 2.0)
+    return [m + (v - m) * g for v in sm]
+
+
+def is_stride(a):
+    """the row is a walk or a run (see NATURAL_STRIDE_DEAD)"""
+    if "stride" in a:
+        return bool(a["stride"])
+    return re.search(r"\b\w*(Walk|Run)\w*\b|\bA_WALK\b|\bA_RUN\b", str(a.get("pm64", ""))) is not None
+
+
+def _flicky(vals, loop):
+    """the keys mostly flick key to key (see NATURAL_FLICK): what the smoothing takes away, against the spread"""
+    if len(vals) < NATURAL_STRIDE_KEYS:
+        return False
+    m = sum(vals) / len(vals)
+    spread = math.sqrt(sum((v - m) ** 2 for v in vals) / len(vals))
+    if spread <= 1e-9:
+        return False
+    sm = _smooth121(vals, loop)
+    left = math.sqrt(sum((v - w) ** 2 for v, w in zip(vals, sm)) / len(vals))
+    return left > NATURAL_FLICK * spread
+
+
+def _jittery(vals, loop):
+    """the keys flick back and forth more than a move would (their total travel over NATURAL_JITTER times their range:
+    a part popping between two places frame to frame, as Bow's bow did): the fit's noise"""
+    rng = max(vals) - min(vals)
+    if rng <= 0 or len(vals) < 4:
+        return False
+    travel = sum(abs(b - a) for a, b in zip(vals, vals[1:])) + (abs(vals[0] - vals[-1]) if loop else 0.0)
+    return travel > NATURAL_JITTER * rng
+
+
+# a big turn (over NATURAL_TURN degrees) between two of the sprite's frames that it holds a long while (NATURAL_HOLD
+# frames or more) is held, then made in the last NATURAL_TURN_FRAMES before the next frame, as the sprite snaps: eased
+# over the whole hold, the part swept round through in-betweens the sprite never has, the head or the arm coming
+# off its body half way (Kooper on his back, Parakarry knocked out; the battle audit 11-24)
+NATURAL_TURN = 60.0
+NATURAL_HOLD = 8
+NATURAL_TURN_FRAMES = 4
+# a turn over NATURAL_SNAP degrees is no turn the sprite makes but a change of drawing the fit matched by turning the
+# part round (Kooper's head on his back: -25 then 82 degrees, both reading as his head on the ground): it snaps
+NATURAL_SNAP = 90.0
+
+
+def hold_big_turns(cp, frames, loop, key="v"):
+    """cp [(f, v, ease)]: a hold key added NATURAL_TURN_FRAMES before each big turn's end (see NATURAL_TURN)"""
+    if frames is None or len(cp) < 2:
+        return cp
+    out = []
+    n = len(cp)
+    for i in range(n):
+        f0, v0, e0 = cp[i]
+        out.append(cp[i])
+        if i + 1 < n:
+            f1, v1 = cp[i + 1][0], cp[i + 1][1]
+        elif loop:
+            f1, v1 = cp[0][0] + frames, cp[0][1]
+        else:
+            continue
+        if e0 != "step" and abs(v1 - v0) > NATURAL_TURN and f1 - f0 >= NATURAL_HOLD:
+            if abs(v1 - v0) > NATURAL_SNAP:
+                out[-1] = (f0, v0, "step")
+                continue
+            h = f1 - NATURAL_TURN_FRAMES
+            if h < frames:
+                out.append((h, v0, e0))
+    return out
+
+
+def natural_points(cp, ch, loop, stride=False, swing=False, frames=None):
+    """a channel's keys [(f, v, ease)] made natural (see NATURAL_DEAD, NATURAL_STRIDE_DEAD, NATURAL_TURN)"""
+    vals = [v for _f, v, _e in cp]
+    if len(vals) < 2 or (ch == "s" and any(abs(v) < 1e-6 for v in vals)):
+        return cp
+    if ch == "s" and min(vals) < 0.0 < max(vals):
+        # a mirror (the scale's sign flips: Kooper's shell turning over in his Shell Toss spin) keeps its steps: eased,
+        # the part narrowed through nothing to an edge-on sliver between the sprite's frames (the battle audit 11-24)
+        return cp
+    dead = NATURAL_STRIDE_DEAD if stride else NATURAL_DEAD
+    jit = _flicky(vals, loop) if stride else _jittery(vals, loop)
+    if swing and max(vals) - min(vals) >= dead[ch]:
+        jit = False  # (another axis of the joint's turn swings: its axes go together, Parakarry's run wings)
+    if max(vals) - min(vals) < dead[ch] or jit:
+        m = sum(vals) / len(vals)
+        return [(f, m, "linear") for f, _v, _e in cp]
+    sm = _smooth121(vals, loop)
+    if stride:
+        sm = _keep_swing(vals, sm)
+    out = [(f, v, "inout") for (f, _v, _e), v in zip(cp, sm)]
+    return hold_big_turns(out, frames, loop) if ch == "r" and not stride else out
+
+
+def unwrap_turns(pts, loop=False):
+    """a joint's turn keys [(f, [rx, ry, rz], ease)] each the short way round from the key before (+-360 as needed):
+    the model eases between the values as written, so a fit's 144 then -91 swung the long way, 235 degrees back
+    through the in-between, where the sprite turned 125 on (Watt's spin, the battle audit 11-24). A loop's axis that
+    would end over half a turn from where it began keeps its keys as written: its wrap, last key to first, would spin
+    the long way round instead (only Parakarry's hidden model wings, whose fit flips about +-180)"""
+    out, prev = [], None
+    for f, v, e in pts:
+        v = list(v)
+        if prev is not None:
+            for c in range(3):
+                while v[c] - prev[c] > 180.0:
+                    v[c] -= 360.0
+                while v[c] - prev[c] < -180.0:
+                    v[c] += 360.0
+        out.append((f, v, e))
+        prev = v
+    if loop and out:
+        for c in range(3):
+            if abs(out[-1][1][c] - out[0][1][c]) > 180.0:
+                for (_f, v, _e), (_f2, w, _e2) in zip(out, pts):
+                    v[c] = float(w[c])
+    return out
+
+
+def plane_swap(keys):
+    """the joint's keys turn it between facing the camera and edge-on (an x or y turn crossing 45 degrees by over 40 from
+    one key to the next): the fit shows one of two planes a frame and folds the other away (Parakarry's wings in his
+    hurt and knocked-out rows, raster 12 then 13). Its keys stay as written, steps: eased, both planes stood half
+    turned and twisted between the sprite's frames (the battle audit 11-24)"""
+    rs, held = [], [0.0, 0.0, 0.0]
+    for k in keys:
+        if "r" in k:
+            held = [float(x) for x in k["r"]]
+        rs.append(held)
+    for c in (0, 1):
+        for a, b in zip(rs, rs[1:]):
+            if abs(b[c] - a[c]) > 40.0 and max(abs(a[c]), abs(b[c])) > 45.0:
+                return True
+    return False
+
+
+def snap_row(a):
+    """the row changes drawing only after long holds (NATURAL_HOLD frames or more between its keys) and the fit turns a
+    part over NATURAL_SNAP degrees across one of those changes: a sprite's two-drawing hurt or knocked-out loop
+    (Kooper on his back, Parakarry knocked out). Its keys stay steps, every joint and feature changing together on the
+    sprite's frame: eased, each joint went its own way through the long hold, and the in-betweens put the head off the
+    body (the battle audit 11-24)"""
+    fs = sorted({float(k["f"]) for ks in (a.get("keys") or {}).values() for k in ks})
+    if len(fs) < 2 or min(b - a_ for a_, b in zip(fs, fs[1:])) < NATURAL_HOLD:
+        return False
+    for ks in (a.get("keys") or {}).values():
+        ks = sorted(ks, key=lambda k: float(k["f"]))
+        pts, held = [], [0.0, 0.0, 0.0]
+        for k in ks:
+            if "r" in k:
+                held = [float(x) for x in k["r"]]
+            pts.append((float(k["f"]), list(held), "linear"))
+        u = unwrap_turns(pts)
+        for p0, p1 in zip(u, u[1:]):
+            if any(abs(p1[1][c] - p0[1][c]) > NATURAL_SNAP for c in range(3)):
+                return True
+    return False
+
+
+def natural_on(doc, a):
+    return a.get("natural", doc.get("natural", True)) is not False
+
+
+def natural_part_keys(keys, loop, stride=False, frames=None):
+    """a followed sprite feature's keys with their place, size and turn held or smoothed (NATURAL_PART_DEAD)"""
+    keys = [dict(k) for k in keys]
+    if len(keys) < 2:
+        return keys
+    for name, n in (("at", 2), ("px", 2), ("rz", 1), ("z", 1)):
+        if not any(name in k for k in keys):
+            continue
+        dflt = [0.5, 0.5] if name == "px" else [0.0, 0.0] if name == "at" else 0.0
+        cur = []
+        held = dflt
+        for k in keys:
+            held = k.get(name, held)
+            cur.append([float(x) for x in held] if n == 2 else float(held))
+        for c in range(n):
+            vals = [v[c] if n == 2 else v for v in cur]
+            dead = NATURAL_STRIDE_PART_DEAD if stride else NATURAL_PART_DEAD
+            jit = _flicky(vals, loop) if stride else _jittery(vals, loop)
+            if max(vals) - min(vals) < dead[name] or jit:
+                vals = [sum(vals) / len(vals)] * len(vals)
+            else:
+                sm = _smooth121(vals, loop)
+                vals = _keep_swing(vals, sm) if stride else sm
+            for i, v in enumerate(vals):
+                if n == 2:
+                    cur[i][c] = v
+                else:
+                    cur[i] = v
+        for k, v in zip(keys, cur):
+            k[name] = [round(x, 4) for x in v] if n == 2 else round(v, 4)
+    if frames is not None and not stride:
+        # (a big turn of the feature held, then made at the end, as its joint's: hold_big_turns)
+        out = []
+        for i, k in enumerate(keys):
+            out.append(k)
+            nxt = keys[i + 1] if i + 1 < len(keys) else (dict(keys[0], f=keys[0]["f"] + frames) if loop else None)
+            if nxt is None:
+                continue
+            if abs(float(nxt.get("rz", 0.0)) - float(k.get("rz", 0.0))) > NATURAL_TURN and                     nxt["f"] - k["f"] >= NATURAL_HOLD and nxt["f"] - NATURAL_TURN_FRAMES < frames:
+                big = abs(float(nxt.get("rz", 0.0)) - float(k.get("rz", 0.0))) > NATURAL_SNAP
+                out.append(dict(k, f=nxt["f"] - (1 if big else NATURAL_TURN_FRAMES)))
+        keys = out
+    return keys
+
+
+def mouth_keys(doc, a, src):
+    """the row's joint keys, its mouth closed: the file's "mouth" ({"base": "Z_1", "joints": {"<joint>": {"r": [..],
+    "t": [..], "s": [..]}}}) pins those joints still at those values on a row posed from that base, unless the row
+    opens it ("mouth_open": true, or a "tex" key on one of them: the sprite's open-mouth frames). The model's own
+    jaw stays shut where the sprite's is (playtest2: Kooper's and Parakarry's TTYD mouths hung open as they walked)."""
+    keys = dict(a.get("keys") or {})
+    m = doc.get("mouth")
+    if not m or a.get("mouth_open") or (m.get("base", "Z_1") != src):
+        return keys
+    joints = m.get("joints") or {}
+    texed = set((a.get("tex") or {}).keys())
+    for j, ks in keys.items():
+        if any(k.get("tex") for k in ks):
+            texed.add(j)
+    if texed & set(joints):
+        return keys
+    for j, pin in joints.items():
+        k = {"f": 0, "ease": "linear"}
+        k.update({ch: list(v) for ch, v in pin.items()})
+        keys[j] = [k]
+    return keys
+
+
 def recipe_of(doc, rows, info):
     """(the recipe for anim_recipe: {"model", "anims"}, [(battle, row, anim, frames, loop, exact, sprite, events,
     extras, tint)]); info: rig_info"""
@@ -359,9 +642,10 @@ def recipe_of(doc, rows, info):
             fa, _sep, ff = str(face).partition("@")
             src, rng = fa, [float(ff or 0), float(ff or 0)]
         add = {}
-        for joint, keys in (a.get("keys") or {}).items():
+        for joint, keys in mouth_keys(doc, a, src).items():
             groups = tops if joint == "root" else [joint]
             keys = sorted(keys, key=lambda k: float(k["f"]))
+            swap = plane_swap(keys) or snap_row(a)
             for ch, names in CHANNELS.items():
                 if not any(ch in k for k in keys):
                     continue
@@ -372,10 +656,22 @@ def recipe_of(doc, rows, info):
                     if ch in k:
                         held = [float(x) for x in k[ch]]
                     pts.append((float(k["f"]), list(held), k.get("ease", "linear")))
+                if ch == "r":
+                    pts = unwrap_turns(pts, loop)
+                # a walk or run's turn: its three axes kept or held together (one axis swinging keeps the others; a
+                # wing held on two axes and turned on the third is a pose the sprite never has)
+                swing = False
+                if ch == "r" and is_stride(a):
+                    for c in range(3):
+                        vs = [v[c] for _f, v, _e in pts]
+                        if max(vs) - min(vs) >= 4 * NATURAL_STRIDE_DEAD["r"] and not _flicky(vs, loop):
+                            swing = True
                 for c in range(3):
                     cp = [(f, v[c], e) for f, v, e in pts]
                     if all(abs(v - (1.0 if ch == "s" else 0.0)) < 1e-9 for _f, v, _e in cp):
                         continue
+                    if natural_on(doc, a) and not swap:
+                        cp = natural_points(cp, ch, loop, is_stride(a), swing, frames)
                     for g in groups:
                         add.setdefault(g, {})[names[c]] = track_points(cp, frames, loop)
         spec = {"from": src, "range": rng, "end": float(frames), "loop": loop}
@@ -467,16 +763,21 @@ def sprite_tracks(a):
     return out
 
 
-RULE_KEYS = {"rect", "inside_ellipse", "outside_ellipse", "luma_min", "luma_max", "near", "tol", "to", "to_gray",
-             "to_palette", "note"}
+RULE_KEYS = {"times", "rect", "inside_ellipse", "outside_ellipse", "luma_min", "luma_max", "near", "tol", "to", "to_gray", "f",
+             "to_palette", "warp", "note"}
 
 
 def rules_of(doc, a, info):
     """the row's recolour rules for the C table, in order: the file's "texture_edits" (every row), then the row's
     "recolor"; each {"<joint>" or "*": [rule, ...]}. A rule: conditions (all must hold) "rect" [x, y, w, h],
     "inside_ellipse" / "outside_ellipse" [cx, cy, rx, ry] (texture pixels from the top left), "luma_min" /
-    "luma_max", "near" [[r, g, b], ...] with "tol"; then one of "to": [r, g, b] | "clear" | "base", "to_gray":
-    [[luma in, grey out], ...], "to_palette": {"component", "from", "to"}. The first rule a texel matches wins."""
+    "luma_max", "near" [[r, g, b], ...] with "tol", "f" [from, to] (only while the row's frame is from..to-1: the
+    row's first 32 rules); then one of "to": [r, g, b] | "clear" | "base", "times": [r, g, b] (the texel times
+    that colour, its shading kept: Bow's white Boo body in her sprite's mint), "to_gray":
+    [[luma in, grey out], ...], "to_palette": {"component", "from", "to"}. The first rule a texel matches wins.
+    "warp": {"centre": [x, y], "knots": [[target deg, source deg, reach, core, shift], ...]} (its only condition
+    "f"; texture pixels, degrees from +x toward +y) moves the texture's own texels round the centre before the rules
+    (_warp_texels): the art's own spikes, outline and shading copied to new turns and lengths, nothing painted."""
     out = []
     for pre, src in ((1, doc.get("texture_edits") or {}), (0, a.get("recolor") or {})):
         for joint, rules in src.items():
@@ -496,9 +797,23 @@ def rules_of(doc, a, info):
                 near = [[int(c) for c in x] for x in (r.get("near") or [])][:4]
                 if near:
                     when |= RULE_NEAR
+                f0, f1 = 0, 0
+                if "f" in r:
+                    when |= RULE_TICKS
+                    f0, f1 = int(r["f"][0]), int(r["f"][1])
                 act, rgb, gray, comp, pf, pt = ACT_RGB, [0, 0, 0], [], 0, -1, -2
                 to = r.get("to")
-                if "to_gray" in r:
+                warp = None
+                if "warp" in r:
+                    # (the texture's own texels moved round its centre: box[0..1] the centre, the knots apart)
+                    act = ACT_WARP
+                    box = [float(r["warp"]["centre"][0]), float(r["warp"]["centre"][1]), 0.0, 0.0]
+                    warp = tuple(sorted(((float(q[0]) % 360.0, float(q[1]) % 360.0, float(q[2]),
+                                          float(q[3]) if len(q) > 3 else 0.0, float(q[4]) if len(q) > 4 else 0.0)
+                                         for q in r["warp"]["knots"]), key=lambda q: q[0]))
+                elif "times" in r:
+                    act, rgb = ACT_TIMES, [int(x) for x in r["times"]][:3]
+                elif "to_gray" in r:
                     act, gray = ACT_GRAY, [[int(x), int(y)] for x, y in r["to_gray"]][:8]
                 elif "to_palette" in r:
                     tp = r["to_palette"] or {}
@@ -512,7 +827,47 @@ def rules_of(doc, a, info):
                 else:
                     rgb = [int(x) for x in to]
                 out.append((shape, when, act, box, ell, lo, hi, near, int(r.get("tol", 24)), rgb, gray, comp, pf, pt,
-                            pre))
+                            pre, f0, f1, warp))
+    return out
+
+
+def _warp_texels(w, h, rows, cx, cy, knots):
+    """a warp rule on a texture (pm64_models_pc.c warpTexels, the same arithmetic): every texel takes the texel at the
+    turn and reach round the centre mapped by the knots (target deg, source deg, reach factor, core radius, shift),
+    sorted by target and wrapping round; between two knots the source angle goes the short way and the rest
+    linearly; two knots at one target angle make a jump. Inside the core the reach is kept; past it the texel is at
+    core + shift + the distance beyond the core times the factor (a spike longer or shorter, the body whole; a
+    valley's outline laid farther out). Off the texture: clear."""
+    n = len(knots)
+    out = []
+    for y in range(h):
+        orow = []
+        for x in range(w):
+            dx, dy = x + 0.5 - cx, y + 0.5 - cy
+            r = math.sqrt(dx * dx + dy * dy)
+            th = math.degrees(math.atan2(dy, dx)) % 360.0
+            i = n - 1
+            for q in range(n):
+                if knots[q][0] <= th:
+                    i = q
+            j = (i + 1) % n
+            span = (knots[j][0] - knots[i][0]) % 360.0
+            off = (th - knots[i][0]) % 360.0
+            t = off / span if span > 1e-6 else 0.0
+            d = (knots[j][1] - knots[i][1] + 180.0) % 360.0 - 180.0
+            sa = math.radians(knots[i][1] + t * d)
+            k = knots[i][2] + t * (knots[j][2] - knots[i][2])
+            rc = knots[i][3] + t * (knots[j][3] - knots[i][3])
+            sh = knots[i][4] + t * (knots[j][4] - knots[i][4])
+            rs = r if r <= rc else rc + sh + (r - rc) * k
+            sx = int(math.floor(cx + rs * math.cos(sa)))
+            sy = int(math.floor(cy + rs * math.sin(sa)))
+            if 0 <= sx < w and 0 <= sy < h:
+                c = rows[sy][sx]
+                orow.append(c if len(c) > 3 else tuple(c) + (255,))
+            else:
+                orow.append((0, 0, 0, 0))
+        out.append(orow)
     return out
 
 
@@ -539,9 +894,20 @@ def check_rules(where, src, info, known, rep):
             for x in r:
                 if x not in RULE_KEYS:
                     rep.note("%s: unknown field %r (ignored)" % (kw, x))
-            acts = [x for x in ("to", "to_gray", "to_palette") if x in r]
+            acts = [x for x in ("to", "times", "to_gray", "to_palette", "warp") if x in r]
             if len(acts) != 1:
-                rep.err("%s: one of \"to\", \"to_gray\", \"to_palette\"" % kw)
+                rep.err("%s: one of \"to\", \"to_gray\", \"to_palette\", \"warp\"" % kw)
+            if "warp" in r:
+                wp = r["warp"]
+                ok = isinstance(wp, dict) and isinstance(wp.get("centre"), list) and len(wp["centre"]) == 2 and \
+                    isinstance(wp.get("knots"), list) and 2 <= len(wp["knots"]) <= 64 and \
+                    all(isinstance(q, list) and len(q) in (3, 4, 5) and all(isinstance(v, (int, float)) for v in q)
+                        for q in wp["knots"])
+                if not ok:
+                    rep.err("%s: warp must be {\"centre\": [x, y], \"knots\": 2..64 [target deg, source deg, reach"
+                            "(, core, shift)]}" % kw)
+                elif any(x in r for x in ("rect", "inside_ellipse", "outside_ellipse", "luma_min", "luma_max", "near")):
+                    rep.err("%s: a warp moves the whole texture: \"f\" is its only condition" % kw)
             to = r.get("to")
             if "to" in r and not (to in ("clear", "base") or (isinstance(to, list) and len(to) == 3 and
                                                               all(isinstance(v, int) and 0 <= v <= 255 for v in to))):
@@ -555,6 +921,11 @@ def check_rules(where, src, info, known, rep):
                     rep.err("%s: %s must be 4 numbers (texture pixels)" % (kw, fld))
             if "near" in r and not (isinstance(r["near"], list) and 0 < len(r["near"]) <= 4):
                 rep.err("%s: near must be 1..4 [r, g, b] colours" % kw)
+            if "f" in r and not (isinstance(r["f"], list) and len(r["f"]) == 2 and
+                                 all(isinstance(v, int) and v >= 0 for v in r["f"]) and r["f"][0] < r["f"][1]):
+                rep.err("%s: f must be [from, to], whole frames, from < to" % kw)
+            if "f" in r and i >= 32:
+                rep.err("%s: only a row's first 32 rules can have \"f\"" % kw)
 
 
 _IDENT = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
@@ -597,7 +968,8 @@ def follow_rest(info, a, joint):
 
 def parts_of(a, info):
     """the C table's part keys: [(f, track, shape, raster, component, flags, palette, mask, edge, notNear, rect[4],
-    uv[4], at[2], px[2], z, rz, joint, rest[3][4])], a track's keys together in f order"""
+    uv[4], at[2], px[2], z, rz, joint, rest[3][4], followMode, whole[4], tone[(index, r, g, b)])], a track's keys
+    together in f order"""
     out = []
     for t, (name, plane, _hides, keys) in enumerate(sprite_tracks(a)):
         j = plane.lstrip("|") if plane else None
@@ -605,13 +977,29 @@ def parts_of(a, info):
         jo, rest = follow_rest(info, a, fol) if fol and not j else (-1, _IDENT)
         fm = {"full": 0, "translate": 1, "translate_scale": 2}.get(
             (a.get("sprite_parts") or {}).get(name, {}).get("follow_mode", "full"), 0) if not name.startswith("parts:") else 0
-        for k in sorted(keys, key=lambda k: k["f"]):
+        smooth = bool((a.get("sprite_parts") or {}).get(name, {}).get("smooth")) and not j \
+            if not name.startswith("parts:") else False
+        ks = sorted(keys, key=lambda k: k["f"])
+        if fol and not j and a.get("natural", True) is not False and snap_row(a):
+            # (a snapping row's features change with it: each held to its next key's frame, then eased one frame)
+            fr = int(a["frames"])
+            seq = []
+            for i, k in enumerate(ks):
+                seq.append(k)
+                nf = ks[i + 1]["f"] if i + 1 < len(ks) else (ks[0]["f"] + fr if a.get("loop", True) else None)
+                if nf is not None and nf - k["f"] > 1 and nf - 1 < fr:
+                    seq.append(dict(k, f=nf - 1))
+            ks = seq
+        elif fol and not j and a.get("natural", True) is not False:
+            ks = natural_part_keys(ks, bool(a.get("loop", True)), is_stride(a), int(a["frames"]))
+        for k in ks:
             r = k.get("raster", "frame")
             pal = k.get("palette", "frame" if r == "frame" else "own")
             off = bool(k.get("off")) or r == -1 or r is None
             out.append((int(k["f"]), t, info["shape"][j] if j else -1, -1 if r in ("frame", -1, None) else int(r),
                         int(k.get("component", 0)),
-                        (PART_FLIP if k.get("flip") else 0) | (PART_OFF if off else 0),
+                        (PART_FLIP if k.get("flip") else 0) | (PART_OFF if off else 0) |
+                        (PART_SMOOTH if smooth else 0),
                         -2 if pal == "frame" else -1 if pal == "own" else int(pal),
                         _bits(k.get("idx", k.get("mask"))), _bits(k.get("edge")),
                         _bits(k.get("edge_not_near", k.get("not_near"))),
@@ -619,7 +1007,9 @@ def parts_of(a, info):
                         info["uv"][j] if j else [0.0, 0.0, 1.0, 1.0],
                         [float(x) for x in (k.get("at") or [0.0, 0.0])],
                         [float(x) for x in (k.get("px") or [0.5, 0.5])],
-                        float(k.get("z", 0.0)), float(k.get("rz", 0.0)), jo, rest, fm))
+                        float(k.get("z", 0.0)), float(k.get("rz", 0.0)), jo, rest, fm,
+                        [int(x) for x in (k.get("whole") or [0, 0, 0, 0])] if smooth else [0, 0, 0, 0],
+                        [tuple(int(v) for v in t) for t in (k.get("tone") or [])] if smooth else []))
     return out
 
 
@@ -645,8 +1035,8 @@ def _vec(v):
 
 def check_doc(name, doc, rows, disc, rep):
     p, model = PARTNERS[name]
-    if doc.get("version") != 1:
-        rep.err("version must be 1")
+    if doc.get("version") != 2:
+        rep.err("version must be 2 (references for the ROM's times: pm64_pose_rom.py refs %s)" % name)
     if doc.get("partner") != name:
         rep.err("partner must be %r" % name)
     if doc.get("model") != model:
@@ -740,12 +1130,15 @@ def check_doc(name, doc, rows, disc, rep):
             fmode = (a.get("sprite_parts") or {}).get(tname, {}).get("follow_mode") if not tname.startswith("parts:") else None
             if fmode is not None and fmode not in ("full", "translate", "translate_scale"):
                 rep.err("%s: follow_mode must be \"full\", \"translate\" or \"translate_scale\"" % pw)
+            smo = (a.get("sprite_parts") or {}).get(tname, {}).get("smooth") if not tname.startswith("parts:") else None
+            if smo is not None and (not isinstance(smo, bool) or (smo and plane is not None)):
+                rep.err("%s: smooth must be true or false, and only on a quad (no \"plane\")" % pw)
             if info is not None and info["body"] is not None:
                 big = info["area"][info["body"]]
                 for j in list(hides) + ([plane] if plane else []):
                     jj = str(j).lstrip("|")
                     if info["area"].get(jj, 0.0) >= 0.5 * big:
-                        rep.note("%s: WARNING %s is a body plane (%s): the owner's rule is that the body stays the "
+                        rep.note("%s: WARNING %s is a body plane (%s): the rule is that the body stays the "
                                  "TTYD model; sprite pixels are for features only" % (
                                      pw, j, "hidden" if j in hides else "drawn as the sprite"))
             for j in hides:
@@ -788,6 +1181,17 @@ def check_doc(name, doc, rows, disc, rep):
                 if rc is not None and not (isinstance(rc, list) and len(rc) == 4 and
                                            all(isinstance(x, int) and 0 <= x <= 512 for x in rc)):
                     rep.err("%s: rect must be [x, y, w, h] in the raster's pixels (from its top left)" % kw)
+                tn = k.get("tone")
+                if tn is not None and not (smo and isinstance(tn, list) and len(tn) <= 8 and all(
+                        isinstance(t, list) and len(t) == 4 and all(isinstance(v, int) for v in t) and
+                        1 <= t[0] < 16 and all(0 <= v <= 255 for v in t[1:]) for t in tn)):
+                    rep.err("%s: tone must be up to 8 [index 1..15, r, g, b] (that index's colour instead), and "
+                            "only on a smooth quad" % kw)
+                wh = k.get("whole")
+                if wh is not None and not (isinstance(wh, list) and len(wh) == 4 and
+                                           all(isinstance(x, int) and 0 <= x <= 512 for x in wh) and smo):
+                    rep.err("%s: whole must be [x, y, w, h] in the raster's pixels (every pixel in it kept), and only "
+                            "on a smooth quad" % kw)
                 for fld in ("idx", "mask", "edge", "edge_not_near", "not_near"):
                     v = k.get(fld)
                     if v is not None and not (isinstance(v, list) and all(isinstance(x, int) and 0 <= x < 16
@@ -805,7 +1209,8 @@ def check_doc(name, doc, rows, disc, rep):
                         rep.err("%s: %s must be a number" % (kw, fld))
                 for x in k:
                     if x not in ("f", "raster", "component", "palette", "rect", "idx", "mask", "edge",
-                                 "edge_not_near", "not_near", "at", "px", "z", "rz", "flip", "off", "note"):
+                                 "edge_not_near", "not_near", "at", "px", "z", "rz", "flip", "off", "note",
+                                 "whole", "tone"):
                         rep.note("%s: unknown field %r (ignored)" % (kw, x))
         if nplanes > 12 or nquads > 12:
             rep.err("%s: more than 12 plane parts or 12 quads in a row (the game keeps 12 of each a frame)" % where)
@@ -879,11 +1284,20 @@ def check_doc(name, doc, rows, disc, rep):
                 rep.err("%s: must be a non-empty list of keys" % jw)
                 continue
             last = None
+            prev = {}  # (each channel's last keyed value: the bake's range)
             for i, k in enumerate(ks):
                 kw = "%s[%d]" % (jw, i)
                 if not isinstance(k, dict):
                     rep.err("%s: must be an object" % kw)
                     continue
+                for c in "rts":
+                    if c in k and _vec(k[c]):
+                        was = prev.get(c, [1.0, 1.0, 1.0] if c == "s" else [0.0, 0.0, 0.0])
+                        d = max(abs(x - y) for x, y in zip(k[c], was))
+                        if d > BAKE_STEP:
+                            rep.err("%s: %s moves %g from the key before (the bake takes %g a key: "
+                                    "anim_recipe_pc.c's 16ths up to 100000)" % (kw, c, d, BAKE_STEP))
+                        prev[c] = list(k[c])
                 f = k.get("f")
                 if not isinstance(f, (int, float)) or isinstance(f, bool):
                     rep.err("%s: f must be a number" % kw)
@@ -936,11 +1350,51 @@ def check_doc(name, doc, rows, disc, rep):
         rep.note("not exact and not approved (sprites in play until approved): %s" % ", ".join(held))
     if doc.get("texture_edits") is not None:
         check_rules("texture_edits", doc["texture_edits"], info, known, rep)
+    check_rasters(name, anims, rows, rep)
     missing = sorted(set(rows["played"]) - set(seen))
-    rep.note("coverage: %d of the %d rows the sprite plays have poses%s" % (
+    rep.note("coverage:%d of the %d rows the sprite plays have poses%s" % (
         len(set(rows["played"]) & set(seen)), len(rows["played"]),
         ("; missing (sprites): " + ", ".join("%s%d" % ("B" if b else "F", r) for b, r in missing)) if missing else ""))
     return info
+
+
+def check_rasters(name, anims, rows, rep):
+    """each sprite part key's raster against the row's own sheet (F rows the world sprite, B rows the battle one):
+    it must be a raster that sheet draws over the key's frames (one both sheets share passes). A row copied across
+    sheets kept the other sheet's raster numbers: wrong faces, which the outline check can't see. Needs the ROM."""
+    import pm64_sprite
+    if pm64_sprite.find_rom(None) is None:
+        rep.note("no PM64 ROM ($TTYD_PM64_ROM): the sprite parts' rasters not checked against their sheets")
+        return
+    sheets = {}
+    for key, a in anims.items():
+        if not isinstance(a, dict) or not a.get("sprite_parts"):
+            continue
+        try:
+            b, r = row_of(key, rows)
+            n = int(a.get("frames", 0))
+        except (ValueError, TypeError):
+            continue
+        if b not in sheets:
+            sheets[b] = pm64_sprite.Sprite(SPRITE_OF[name] + 8 * b, None)
+        spr = sheets[b]
+        if r >= len(spr.anims) or n <= 0:
+            continue
+        st = pm64_sprite.play(spr, r, n + 1)
+        for pn, part in a["sprite_parts"].items():
+            ks = sorted([k for k in (part or {}).get("keys") or [] if isinstance(k, dict)], key=lambda k: k.get("f", 0))
+            for i, k in enumerate(ks):
+                if not isinstance(k.get("raster"), int) or k["raster"] < 0 or k.get("hide"):
+                    continue
+                f0 = int(k.get("f", 0))
+                f1 = int(ks[i + 1].get("f", n + 1)) if i + 1 < len(ks) else n + 1
+                drawn = set()
+                for f in range(f0, max(f0 + 1, min(f1, n + 1))):
+                    drawn |= {c[0] for c in st[min(f, len(st) - 1)]}
+                if k["raster"] not in drawn:
+                    rep.err("anims[%s].sprite_parts[%s] f%d: raster %d isn't one the %s sheet draws there (it draws "
+                            "%s): a key from the other sheet?" % (key, pn, f0, k["raster"], "battle" if b else "world",
+                                                                  sorted(x for x in drawn if x >= 0)))
 
 
 def bake(name, doc, disc, rows, info):
@@ -1014,22 +1468,42 @@ def inc_text(name, doc, rows, info):
 
     def fl(x):
         return repr(float(x)) + "f"
-    for f, tr, sh, ra, co, flg, pal, mask, edge, nn, rect, uv, at, px, z, rz, jo, rest, fm in pa:
-        out.append("    {%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, {%d, %d, %d, %d}, {%s}, {%s}, {%s}, %s, %s, %d, {%s}, %d}," % (
+    for f, tr, sh, ra, co, flg, pal, mask, edge, nn, rect, uv, at, px, z, rz, jo, rest, fm, whole, tone in pa:
+        # (whole and tone only where a smooth quad has them: the C struct's trailing fields, zero otherwise)
+        tail = ""
+        if whole[2] > 0 or tone:
+            tail = ", {%d, %d, %d, %d}" % tuple(whole)
+        if tone:
+            tail += ", {%s}" % ", ".join("{%d, %d, %d, %d}" % t for t in tone)
+        out.append("    {%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, {%d, %d, %d, %d}, {%s}, {%s}, {%s}, %s, %s, %d, {%s}, %d%s}," % (
             f, tr, sh, ra, co, flg, pal, mask, edge, nn, rect[0], rect[1], rect[2], rect[3],
             ", ".join(fl(x) for x in uv), ", ".join(fl(x) for x in at), ", ".join(fl(x) for x in px), fl(z), fl(rz),
-            jo, ", ".join("{%s}" % ", ".join(fl(x) for x in r3) for r3 in rest), fm))
+            jo, ", ".join("{%s}" % ", ".join(fl(x) for x in r3) for r3 in rest), fm, tail))
     if not pa:
         out.append("    {0},")
     out.append("};")
+    # (a warp's knots: their own table, only where used, so the rules' trailing fields stay zero elsewhere)
+    warps, woff = [], []
+    for r in ru:
+        woff.append(len(warps) // 5)
+        if r[17]:
+            for q in r[17]:
+                warps += list(q)
+    if warps:
+        out.append("static const float kPm64%sPoseWarp[] = {" % cap)
+        for i in range(0, len(warps), 5):
+            out.append("    %s, %s, %s, %s, %s," % tuple(fl(x) for x in warps[i:i + 5]))
+        out.append("};")
     out.append("static const Pm64PoseRule kPm64%sPoseRules[] = {" % cap)
-    for shape, when, act, box, ell, lo, hi, near, tol, rgb, gray, comp, pf, pt, pre in ru:
+    for ri, rule in enumerate(ru):
+        shape, when, act, box, ell, lo, hi, near, tol, rgb, gray, comp, pf, pt, pre, f0, f1, warp = rule
         nc = (near + [[0, 0, 0]] * 4)[:4]
         gr = (gray + [[0, 0]] * 8)[:8]
-        out.append("    {%d, %d, %d, {%s}, {%s}, %d, %d, %d, %d, {%s}, {%d, %d, %d}, %d, {%s}, %d, %d, %d, %d}," % (
+        wt = ", %d, kPm64%sPoseWarp + %d" % (len(warp), cap, 5 * woff[ri]) if warp else ""
+        out.append("    {%d, %d, %d, {%s}, {%s}, %d, %d, %d, %d, {%s}, {%d, %d, %d}, %d, {%s}, %d, %d, %d, %d, %d, %d%s}," % (
             shape, when, act, ", ".join(fl(x) for x in box), ", ".join(fl(x) for x in ell), lo, hi, len(near),
             min(tol, 255), ", ".join("{%d, %d, %d}" % tuple(c) for c in nc), rgb[0], rgb[1], rgb[2], len(gray),
-            ", ".join("{%d, %d}" % tuple(g) for g in gr), comp, pf, pt, pre))
+            ", ".join("{%d, %d}" % tuple(g) for g in gr), comp, pf, pt, pre, f0, f1, wt))
     if not ru:
         out.append("    {0},")
     out.append("};")
@@ -1042,11 +1516,73 @@ JSON_OVERRIDE = {}
 
 
 def load(name):
+    """the poses file with its references filled in from the ROM (pm64_pose_rom.py)"""
+    import pm64_pose_rom
     path = JSON_OVERRIDE.get(name) or poses_path(name)
     if not os.path.isfile(path):
         return None
     with open(path, encoding="utf-8") as f:
-        return json.load(f)
+        doc = json.load(f)
+    if doc.get("version") == pm64_pose_rom.FORMAT:
+        doc = pm64_pose_rom.resolve(name, doc, pm64_pose_rom.Timing(name))
+    return doc
+
+
+def _rests(doc, info):
+    """[(joint, src, frame, group index, rest)]: every rest a followed quad of the file's rows starts from"""
+    out, seen = [], set()
+    for a in doc["anims"].values():
+        for name, plane, _hides, _keys in sprite_tracks(a):
+            fol = (a.get("sprite_parts") or {}).get(name, {}).get("follow") if not name.startswith("parts:") else None
+            if not fol or plane:
+                continue
+            j = info["tops"][0] if fol == "root" else fol.lstrip("|")
+            src, fr = "Z_1", 0.0
+            if a.get("face") and not a.get("from_model"):
+                fa, _sep, ff = str(a["face"]).partition("@")
+                src, fr = fa, float(ff or 0)
+            if (j, src, fr) in seen:
+                continue
+            seen.add((j, src, fr))
+            gi, rest = follow_rest(info, a, fol)
+            out.append((j, src, fr, gi, rest))
+    return out
+
+
+def rig_inc_text(name, doc, info):
+    """the rig's numbers the device's tables need (pm64_poses_pc.cpp): the disc's model, not the ROM"""
+    import anim_recipe
+    cap = name.capitalize()
+    model = PARTNERS[name][1]
+
+    def fl(x):
+        return repr(float(x)) + "f"
+    pose = info["pose"]
+    out = ["/* Made by tools/port/pm64_poses.py write from the disc's %s: don't edit. The rig's numbers the poses' tables" % model,
+           " * need (pm64_poses_pc.cpp makes them on the device from port/assets/luigi/pm64_%s_poses.json and the" % name,
+           " * player's ROM): each joint's shape, visibility index, texture slot (-1 none) and texture area, and the rest a",
+           " * quad following a joint starts from. */", ""]
+    out.append("static const char* const kPm64%sRigTops[] = {%s};" % (cap, ", ".join('"%s"' % t for t in info["tops"])))
+    out.append("static const Pm64RigJoint kPm64%sRigJoints[] = {" % cap)
+    for g in pose.groups():
+        n = g.name.lstrip("|")
+        uv = info["uv"][n]
+        sl = info["slot"][n]
+        out.append('    {"%s", %d, %d, %d, %d, {%s}},' % (n, info["shape"][n], info["vis"][n], -1 if sl is None else sl,
+                                                       0 if uv is None else 1,
+                                                       ", ".join(fl(x) for x in (uv or [0.0, 0.0, 0.0, 0.0]))))
+    out.append("};")
+    rests = _rests(doc, info) if doc else []
+    out.append("static const Pm64RigRest kPm64%sRigRests[] = {" % cap)
+    for j, src, fr, gi, rest in rests:
+        out.append('    {"%s", "%s", %s, %d, {%s}},' % (j, src, anim_recipe._cnum(fr), gi,
+                                                    ", ".join("{%s}" % ", ".join(fl(x) for x in r3) for r3 in rest)))
+    if not rests:
+        out.append('    {"", "", 0.0, -1, {{0.0f}}},')
+    out.append("};")
+    out.append("static const Pm64Rig kPm64%sRig = {kPm64%sRigTops, %d, kPm64%sRigJoints, %d, kPm64%sRigRests, %d};" % (
+        cap, cap, len(info["tops"]), cap, len(pose.groups()), cap, len(rests)))
+    return "\n".join(out) + "\n"
 
 
 def info_of(name, disc):
@@ -1086,14 +1622,14 @@ def cmd_check(a):
             if a.names:
                 print("%s: no %s yet" % (name, poses_path(name)))
                 bad = 1
-            want = inc_text(name, None, rows, None)
+            want = None
         else:
             info = check_doc(name, doc, rows, disc, rep)
             if not rep.errors and disc is not None:
                 why = bake(name, doc, disc, rows, info)
                 if why:
                     rep.err(why)
-            want = inc_text(name, doc, rows, info) if not rep.errors and info is not None else None
+            want = rig_inc_text(name, doc, info) if not rep.errors and info is not None else None
         if want is not None and disc is None:
             rep.note("no disc: the .inc not compared")
         elif want is not None and not a.no_inc and not a.json:
@@ -1133,12 +1669,30 @@ def cmd_write(a):
                 continue
             if info is None:
                 raise SystemExit("pm64_poses write: needs the disc (--disc) for the rig's top joint")
-        text = inc_text(name, doc, rows, info)
+        if doc is None:
+            continue
+        text = rig_inc_text(name, doc, info)
         old = open(inc_path(name), encoding="utf-8").read() if os.path.isfile(inc_path(name)) else None
         if old != text:
             open(inc_path(name), "w", encoding="utf-8", newline="\n").write(text)
             print("wrote " + inc_path(name))
     return bad
+
+
+def cmd_expand(a):
+    name = a.name
+    disc = Disc(a.disc or default_disc())
+    rows = c_rows()[PARTNERS[name][0]]
+    doc = load(name)
+    rep = Report(name)
+    info = check_doc(name, doc, rows, disc, rep)
+    if rep.errors:
+        raise SystemExit("%s: %d error(s) (pm64_poses.py check %s)" % (name, len(rep.errors), name))
+    if os.path.abspath(a.out).startswith(os.path.abspath(REPO) + os.sep):
+        raise SystemExit("expand: OUT must be outside the repository (the tables hold the ROM's times)")
+    open(a.out, "w", encoding="utf-8", newline="\n").write(inc_text(name, doc, rows, info))
+    print("wrote " + a.out)
+    return 0
 
 
 def cmd_rows(a):
@@ -1216,7 +1770,17 @@ def preview_tris(pose, images, info, doc, a, anim, frame, loop, spr, state, scal
             continue
         pal = -1 if pal < 0 else pal
         bits = lambda m: [i for i in range(16) if (m >> i) & 1]  # noqa: E731
-        im = spr.cut(ra, pal, rect if rect[2] > 0 else None, bits(mask), bits(edge), bits(nn))
+        if flg & PART_SMOOTH and sh < 0:
+            # (smooth: the rect and a clear pixel round it, at the model's resolution; the quad grows by that pixel)
+            import pm64_sprite
+            im = spr.cut_smooth(ra, pal, rect if rect[2] > 0 else None, bits(mask), bits(edge), bits(nn), k[19],
+                                k[20])
+            up = float(pm64_sprite.SMOOTH_UP)
+            im_px = (im[0] / up, im[1] / up)
+            at = (at[0] - px[0], at[1] + px[1])
+        else:
+            im = spr.cut(ra, pal, rect if rect[2] > 0 else None, bits(mask), bits(edge), bits(nn))
+            im_px = (im[0], im[1])
         if sh >= 0:
             planes[sh] = (im, uv, bool(flg & PART_FLIP))
         else:
@@ -1229,7 +1793,7 @@ def preview_tris(pose, images, info, doc, a, anim, frame, loop, spr, state, scal
                             for c in range(4)] for r in range(3)]
                     if k[18]:
                         # (place only, or place and size: the model's axes, moved with the quad's middle)
-                        w0_, h0_ = im[0] * px[0], im[1] * px[1]
+                        w0_, h0_ = im_px[0] * px[0], im_px[1] * px[1]
                         c0 = (at[0] + 0.5 * w0_, at[1] - 0.5 * h0_, z)
                         cw = CS._mulv(fol, *c0)
                         sc = [math.sqrt(sum(fol[r][ax] ** 2 for r in range(3))) for ax in range(3)] if k[18] == 2 \
@@ -1237,7 +1801,7 @@ def preview_tris(pose, images, info, doc, a, anim, frame, loop, spr, state, scal
                         fol = [[sc[0] if r == 0 and c == 0 else sc[1] if r == 1 and c == 1 else
                                 sc[2] if r == 2 and c == 2 else 0.0 for c in range(3)] +
                                [cw[r] - sc[r] * c0[r]] for r in range(3)]
-            w0, h0 = im[0] * px[0], im[1] * px[1]
+            w0, h0 = im_px[0] * px[0], im_px[1] * px[1]
             cx, cy = at[0] + 0.5 * w0, at[1] - 0.5 * h0
             c, s = math.cos(math.radians(rz)), math.sin(math.radians(rz))
             corners = []
@@ -1253,7 +1817,8 @@ def preview_tris(pose, images, info, doc, a, anim, frame, loop, spr, state, scal
                                 (255, 255, 255, 255)))
             quads.append((z, corners, im))
     mats = ev.world_matrices(node, vis)
-    rules = rules_of(doc, a, info)
+    rules = [r for k, r in enumerate(rules_of(doc, a, info))
+             if not r[1] & RULE_TICKS or (k < 32 and r[15] <= frame < r[16])]
     tris = []
     for gi, g in enumerate(pose.groups()):
         if g.shape < 0 or mats[gi] is None:
@@ -1326,6 +1891,10 @@ def _recolored(im, rules, shape, spr, state):
                 hist[q] = hist.get(q, 0) + 1
     bq = max(hist, key=hist.get) if hist else (0, 0, 0)
     base = tuple(v * 255 // 31 for v in bq)
+    for r in mine:
+        if r[2] == ACT_WARP and r[17]:
+            rows = _warp_texels(w, h, rows, r[3][0], r[3][1], r[17])
+    mine = [r for r in mine if r[2] != ACT_WARP]
     out = []
     for y, row in enumerate(rows):
         orow = []
@@ -1349,7 +1918,7 @@ def _apply_rules(mine, c, fx, fy, base, pals):
     nc = c
     if True:
         if True:
-            for (sh, when, act, box, ell, lo, hi, near, tol, rgb, gray, comp, pf, pt, _pre) in mine:
+            for (sh, when, act, box, ell, lo, hi, near, tol, rgb, gray, comp, pf, pt, _pre, _f0, _f1, _wp) in mine:
                 if when & RULE_RECT and not (box[0] <= fx < box[0] + box[2] and box[1] <= fy < box[1] + box[3]):
                     continue
                 if when & (RULE_IN_ELLIPSE | RULE_OUT_ELLIPSE):
@@ -1364,6 +1933,8 @@ def _apply_rules(mine, c, fx, fy, base, pals):
                     continue
                 if act == ACT_RGB:
                     nc = tuple(rgb) + (255,)
+                elif act == ACT_TIMES:
+                    nc = tuple(c[i] * rgb[i] // 255 for i in range(3)) + tuple(c[3:4] or (255,))
                 elif act == ACT_CLEAR:
                     nc = (0, 0, 0, 0)
                 elif act == ACT_BASE:
@@ -1407,6 +1978,22 @@ def sprite_tris(spr, state, upx, scale, ox, oy):
             pts.append((ox + wx * upx * scale, oy - wy * upx * scale, i, uv, (255, 255, 255, 255)))
         tris += [(i, i, (pts[0], pts[1], pts[2]), im), (i, i, (pts[0], pts[2], pts[3]), im)]
     return tris
+
+
+_TINTED = {}
+
+
+def tinted(images, t):
+    """the model's textures times a row's plain tint [r, g, b] (as the game draws it: the material colour), for the
+    sheet; a keyed tint or none: the textures as they are"""
+    if not (isinstance(t, list) and t and not isinstance(t[0], dict)):
+        return images
+    key = (id(images), tuple(t[:3]))
+    if key not in _TINTED:
+        m = [x / 255.0 for x in t[:3]]
+        _TINTED[key] = [(w, h, [[(int(px[0] * m[0]), int(px[1] * m[1]), int(px[2] * m[2])) + tuple(px[3:]) for px in row]
+                                 for row in rr]) for w, h, rr in images]
+    return _TINTED[key]
 
 
 def cmd_sheet(a):
@@ -1475,7 +2062,8 @@ def cmd_sheet(a):
                     d0 = [sum(wm[r][q] * rest[q][0] for q in range(3)) for r in range(3)]
                     upx *= math.sqrt(sum(v * v for v in d0))
             ox, oy = (i * (2 if sprites else 1)) * cw + cw / 2.0, r * ch + ch - 6 * scale
-            for _z, _g, tri, im in preview_tris(pose, images, info, doc, arow, pose.anim(an), float(f), loop, spr, st,
+            for _z, _g, tri, im in preview_tris(pose, tinted(images, arow.get("tint")), info, doc, arow,
+                                                 pose.anim(an), float(f), loop, spr, st,
                                                  scale, ox, oy):
                 CS._raster(img, W, H, tri, im)
             if sprites and states:
@@ -1542,6 +2130,13 @@ def _near(px, col, tol):
     return abs(px[0] - col[0]) + abs(px[1] - col[1]) + abs(px[2] - col[2]) <= tol
 
 
+def _mark_edge(px):
+    """a cyan mark's edge blended with the magenta sheet (a mark on a sub-pixel puts (186, 69, 255) beside it): on
+    the line from KEY to MARK. Counted as a body, it put the model's or the sprite's bottom ~4.7 units low on every
+    shot of a run (every frame failed extent)."""
+    return px[2] >= 200 and abs(px[0] + px[1] - 255) <= 40
+
+
 def _blobs(w, h, bpp, rows, col, tol):
     """centres of the pixels near col, split in two by x (left, right)"""
     pts = []
@@ -1594,12 +2189,16 @@ def diff_shot(path, tol_key=90, tol_mark=60):
     y1 = min(h, int(max(ly, ry)))
     x0 = max(0, int(lx - APART * 0.5 * k))
     x1 = min(w, int(rx + APART * 0.5 * k) + 1)
+    # (the marks' own band, 2.5 units and more under the feet: a mark's edge blended with the sheet isn't a body)
+    edge_y = min(ly, ry) - 2.5 * k
     for y in range(y0, y1):
         r = rows[y]
         for x in range(x0, x1):
             o = x * bpp
             px = r[o:o + 3]
             if _near(px, KEY, tol_key) or _near(px, MARK, tol_mark):
+                continue
+            if y >= edge_y and _mark_edge(px):
                 continue
             (left if x < mid else right).append((x, y))
     mc, mcen, mext = _mask_stats(left, la[0], la[1], k)
@@ -1685,6 +2284,10 @@ def main(argv):
     w = sub.add_parser("write")
     w.add_argument("names", nargs="*")
     w.add_argument("--disc")
+    e = sub.add_parser("expand")
+    e.add_argument("name", choices=list(PARTNERS))
+    e.add_argument("out")
+    e.add_argument("--disc")
     r = sub.add_parser("rows")
     r.add_argument("name", choices=list(PARTNERS))
     g = sub.add_parser("rig")
@@ -1708,7 +2311,7 @@ def main(argv):
     if a.cmd is None:
         print(__doc__)
         return 2
-    return {"check": cmd_check, "write": cmd_write, "rows": cmd_rows, "rig": cmd_rig, "sheet": cmd_sheet,
+    return {"check": cmd_check, "write": cmd_write, "expand": cmd_expand, "rows": cmd_rows, "rig": cmd_rig, "sheet": cmd_sheet,
             "diff": cmd_diff}[a.cmd](a)
 
 

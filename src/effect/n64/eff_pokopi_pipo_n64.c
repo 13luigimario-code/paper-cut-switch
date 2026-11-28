@@ -99,6 +99,7 @@ EffectEntry* effPokopiPipoN64Entry(s32 type, s32 duration, f32 x, f32 y, f32 z, 
     work->scaleIdx = -1;
     work->scaleX = 1.0f;
     work->scaleY = 1.0f;
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     return effect;
 }
 
@@ -203,3 +204,29 @@ static void effPokopiPipoDisp(CameraId cameraId, EffectEntry* effect) {
     GXBegin(GX_TRIANGLES, GX_VTXFMT0, 6);
     tri2(0, 1, 2, 0, 0, 2, 3, 0);
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffPokopiPipoN64Work[] = {
+    {offsetof(EffPokopiPipoN64Work, position), PORT_EFF_WORDS(EffPokopiPipoN64Work, position), 1, 0},
+    {offsetof(EffPokopiPipoN64Work, start), PORT_EFF_WORDS(EffPokopiPipoN64Work, start), 1, 0},
+    {offsetof(EffPokopiPipoN64Work, end), PORT_EFF_WORDS(EffPokopiPipoN64Work, end), 1, 0},
+    {offsetof(EffPokopiPipoN64Work, scale), PORT_EFF_WORDS(EffPokopiPipoN64Work, scale), 1, 0},
+    {offsetof(EffPokopiPipoN64Work, velX), PORT_EFF_WORDS(EffPokopiPipoN64Work, velX), 1, 0},
+    {offsetof(EffPokopiPipoN64Work, velY), PORT_EFF_WORDS(EffPokopiPipoN64Work, velY), 1, 0},
+    {offsetof(EffPokopiPipoN64Work, velZ), PORT_EFF_WORDS(EffPokopiPipoN64Work, velZ), 1, 0},
+    {offsetof(EffPokopiPipoN64Work, angle), PORT_EFF_WORDS(EffPokopiPipoN64Work, angle), 1, 0},
+    {offsetof(EffPokopiPipoN64Work, angleVel), PORT_EFF_WORDS(EffPokopiPipoN64Work, angleVel), 1, 0},
+    {offsetof(EffPokopiPipoN64Work, scaleX), PORT_EFF_WORDS(EffPokopiPipoN64Work, scaleX), 1, 0},
+    {offsetof(EffPokopiPipoN64Work, scaleY), PORT_EFF_WORDS(EffPokopiPipoN64Work, scaleY), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effPokopiPipoMain, sizeof(EffPokopiPipoN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffPokopiPipoN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -71,6 +71,7 @@ EffectEntry* effRotHammerFailN64Entry(s32 type, s32 time, f32 x, f32 y, f32 z, f
     child->velocity.x = (f32)sin(zero);
     child->velocity.y = zero;
     child->velocity.z = (f32)cos(zero);
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     return effect;
 }
 
@@ -191,3 +192,23 @@ static void effRotHammerFailDisp(CameraId cameraId, EffectEntry* effect) {
         tri2(0, 1, 2, 0, 0, 2, 3, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffRotHammerFailN64Work[] = {
+    {offsetof(EffRotHammerFailN64Work, position), PORT_EFF_WORDS(EffRotHammerFailN64Work, position), 1, 0},
+    {offsetof(EffRotHammerFailN64Work, velocity), PORT_EFF_WORDS(EffRotHammerFailN64Work, velocity), 1, 0},
+    {offsetof(EffRotHammerFailN64Work, scaleY), PORT_EFF_WORDS(EffRotHammerFailN64Work, scaleY), 1, 0},
+    {offsetof(EffRotHammerFailN64Work, scaleX), PORT_EFF_WORDS(EffRotHammerFailN64Work, scaleX), 1, 0},
+    {offsetof(EffRotHammerFailN64Work, progress), PORT_EFF_WORDS(EffRotHammerFailN64Work, progress), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effRotHammerFailMain, sizeof(EffRotHammerFailN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffRotHammerFailN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

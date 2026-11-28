@@ -90,6 +90,7 @@ EffectEntry* effConfettiN64Entry(s32 type, s32 life, f32 x, f32 y, f32 z, f32 sc
     f32 r;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     mod = type % 10;
     switch (mod) {
         case 0:
@@ -354,3 +355,21 @@ static void effConfettiDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffConfettiN64Work[] = {
+    {offsetof(EffConfettiN64Work, position), PORT_EFF_WORDS(EffConfettiN64Work, position), 1, 0},
+    {offsetof(EffConfettiN64Work, velocity), PORT_EFF_WORDS(EffConfettiN64Work, velocity), 1, 0},
+    {offsetof(EffConfettiN64Work, accelY), PORT_EFF_WORDS(EffConfettiN64Work, accelY), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effConfettiMain, sizeof(EffConfettiN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffConfettiN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

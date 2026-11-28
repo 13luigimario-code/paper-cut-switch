@@ -30,6 +30,7 @@ EffectEntry* effGuruguruN64Entry(s32 type, s32 num, f32 x, f32 y, f32 z, f32 rad
     s32 i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "GuruguruN64";
     effect->count = num + 1;
     work = __memAlloc(HEAP_EFFECT, (num + 1) * sizeof(EffGuruguruN64Work));
@@ -145,3 +146,25 @@ static void effGuruguruDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffGuruguruN64Work[] = {
+    {offsetof(EffGuruguruN64Work, position), PORT_EFF_WORDS(EffGuruguruN64Work, position), 1, 0},
+    {offsetof(EffGuruguruN64Work, radius), PORT_EFF_WORDS(EffGuruguruN64Work, radius), 1, 0},
+    {offsetof(EffGuruguruN64Work, targetRadius), PORT_EFF_WORDS(EffGuruguruN64Work, targetRadius), 1, 0},
+    {offsetof(EffGuruguruN64Work, rotZ), PORT_EFF_WORDS(EffGuruguruN64Work, rotZ), 1, 0},
+    {offsetof(EffGuruguruN64Work, rotZSpeed), PORT_EFF_WORDS(EffGuruguruN64Work, rotZSpeed), 1, 0},
+    {offsetof(EffGuruguruN64Work, rotX), PORT_EFF_WORDS(EffGuruguruN64Work, rotX), 1, 0},
+    {offsetof(EffGuruguruN64Work, scale), PORT_EFF_WORDS(EffGuruguruN64Work, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effGuruguruMain, sizeof(EffGuruguruN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffGuruguruN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

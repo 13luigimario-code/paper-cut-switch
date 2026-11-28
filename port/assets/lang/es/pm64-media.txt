@@ -6,23 +6,41 @@ La de Paper Mario 64
 Paper Mario 64's and the game's, by area
 La de Paper Mario 64 y la del juego, por zona
 
-Your music: the music folder's files play in place of the tracks they are named after. Shuffled: each room's music is another of the game's, field music for field music, battle music for battle music; scenes, jingles and fanfares stay as they are. With yours, the folder's files join in. Paper Mario 64's: with your Paper Mario ROM linked (Enhancements > Paper Mario 64), each place and battle plays a fitting Paper Mario song, everywhere or in about half the areas. Only you hear it.
-Tu música: los archivos de la carpeta music suenan en lugar de las pistas cuyo nombre llevan. Mezclada: la música de cada sala es otra del juego, de campo por de campo, de combate por de combate; escenas, sintonías y fanfarrias quedan igual. Con la tuya, se suman los archivos de la carpeta. La de Paper Mario 64: con tu ROM de Paper Mario vinculada (Mejoras > Paper Mario 64), cada lugar y combate suena con una canción de Paper Mario que encaja, en todas partes o en cerca de la mitad de las zonas. Solo tú lo oyes.
+Your music: the music folder's files play in place of the tracks they are named after. Shuffled: each room's music is another of the game's, field music for field music, battle music for battle music; scenes, jingles and fanfares stay as they are. With yours, the folder's files join in. Paper Mario 64's: with your Paper Mario ROM linked (Games and mods), each place and battle plays a fitting Paper Mario song, everywhere or in about half the areas. The remake's: the music you extracted from your own copy of the remake, from the folder you pick (Link the remake), everywhere or in about half the areas. Only you hear it.
+Tu música: los archivos de la carpeta music suenan en lugar de las pistas cuyo nombre llevan. Mezclada: la música de cada sala es otra del juego, de campo por de campo, de combate por de combate; escenas, sintonías y fanfarrias quedan igual. Con la tuya, se suman los archivos de la carpeta. La de Paper Mario 64: con tu ROM de Paper Mario vinculada (Juegos y mods), cada lugar y combate suena con una canción de Paper Mario que encaja, en todas partes o en cerca de la mitad de las zonas. La del remake: la música que extrajiste de tu propia copia del remake, de la carpeta que elijas (Vincular el remake), en todas partes o en cerca de la mitad de las zonas. Solo tú lo oyes.
 
 New Paper Mario 64 enemy
 Nuevo enemigo de Paper Mario 64
 
-Paper Mario 64 enemies
-Enemigos de Paper Mario 64
+Paper Mario 64 enemies in the modes
+Enemigos de Paper Mario 64 en los modos
 
-With your Paper Mario ROM linked: in the Pit of 100 Trials and in Master Quest, about half the battles have Paper Mario's own enemies in place of their TTYD cousins (Goombas, Koopas, Fuzzies, Clefts, Dry Bones, Magikoopas and more), drawn from your ROM with its HP and Tattles; they fight with their cousins' moves. Also in the Enemy maker. Not online.
-Con tu ROM de Paper Mario vinculada: en el Foso de las 100 Pruebas y en Master Quest, cerca de la mitad de los combates tienen los enemigos de Paper Mario en lugar de sus primos de TTYD (Goombas, Koopas, Fuzzies, Clefts, Huesitos, Magikoopas y más), dibujados desde tu ROM con sus PS y comentarios; luchan con los movimientos de sus primos. También en el creador de enemigos. No en línea.
+With your Paper Mario ROM linked: Paper Mario's own enemies come into every battle mode: the Pit of 100 Trials, Master Quest, the boss rush, the endless Glitz Pit, the Paper Tower, the raid, the dojo, versus, the card duel and the dungeon master's battles. Goombas, Koopas, Fuzzies, Clefts, Dry Bones and the rest take their TTYD cousins' places; Shy Guys, Clubbas, Duplighosts and others with no cousin join with their own moves. Their HP and attack grow with the mode's floor, step or chapter. Not online.
+Con tu ROM de Paper Mario vinculada: los enemigos de Paper Mario llegan a todos los modos de combate: el Foso de las 100 Pruebas, Master Quest, la contrarreloj de jefes, el Coliseo Glitz sin fin, la Torre de Papel, la incursión, el dojo, el versus, el duelo de cartas y los combates del amo del calabozo. Goombas, Koopas, Fuzzies, Clefts, Huesitos y los demás ocupan el lugar de sus primos de TTYD; Shy Guys, Clubbas, Duplighosts y otros sin primo se unen con sus propios movimientos. Sus PS y su ataque crecen con el piso, la etapa o el capítulo del modo. No en línea.
+
+Enemies in the modes: how many
+Enemigos en los modos: cuántos
+
+How many of a mode's fights have Paper Mario's enemies (and how many of a card player's cards are theirs).
+Cuántos combates de un modo tienen enemigos de Paper Mario (y cuántas cartas de un jugador de cartas son suyas).
+
+A quarter of the fights
+Una cuarta parte de los combates
+
+Half the fights
+La mitad de los combates
+
+Three quarters of the fights
+Tres cuartas partes de los combates
+
+Every fight
+Todos los combates
 
 Tattle Log: Paper Mario 64
 Registro de comentarios: Paper Mario 64
 
-Link your Paper Mario ROM (Enhancements > Paper Mario 64) to see these.
-Vincula tu ROM de Paper Mario (Mejoras > Paper Mario 64) para verlos.
+Link your Paper Mario ROM (Games and mods > Paper Mario 64: link and partners) to see these.
+Vincula tu ROM de Paper Mario (Juegos y mods > Paper Mario 64: vínculo y compañeros) para verlos.
 
 %d of %d met in battle
 %d de %d vistos en combate
@@ -58,8 +76,8 @@ Los enemigos de Paper Mario que has visto, con los chismorreos de Goombario.
 Paper Mario 64 badges
 Medallas de Paper Mario 64
 
-With your Paper Mario ROM linked: Rowf comes from Toad Town to the Star Haven corner of Rogueport's plaza with Paper Mario badges TTYD hasn't got: Dizzy Stomp, Mega Jump, Mega Smash, Power Quake, Mega Quake, Triple Dip, Damage Dodge, Peekaboo, Pay-Off and Attack FX A to E, with their names, descriptions and icons from your ROM; with Paper Mario Spin Dash on, Speedy Spin, Spin Attack and Dizzy Attack too. Online only when every player has a ROM linked.
-Con tu ROM de Paper Mario vinculada: Rowf llega desde Toad Town a la esquina de Star Haven de la plaza de Villa Viciosa con medallas de Paper Mario que TTYD no tiene: Dizzy Stomp, Mega Jump, Mega Smash, Power Quake, Mega Quake, Triple Dip, Damage Dodge, Peekaboo, Pay-Off y Attack FX A a E, con sus nombres, descripciones e iconos de tu ROM; con el Spin Dash de Paper Mario activado, también Speedy Spin, Spin Attack y Dizzy Attack. En línea, solo si todos los jugadores tienen una ROM vinculada.
+With your Paper Mario ROM linked: Rowf comes from Toad Town to the Star Haven corner of Rogueport's plaza with Paper Mario badges TTYD hasn't got: Dizzy Stomp, Mega Jump, Mega Smash, Power Quake, Mega Quake, Triple Dip, Damage Dodge, Peekaboo, Pay-Off and Attack FX A to E, with their names, descriptions and icons from your ROM; with Spin Dash on, Speedy Spin, Spin Attack and Dizzy Attack too. Online only when every player has a ROM linked.
+Con tu ROM de Paper Mario vinculada: Rowf llega desde Toad Town a la esquina de Star Haven de la plaza de Villa Viciosa con medallas de Paper Mario que TTYD no tiene: Dizzy Stomp, Mega Jump, Mega Smash, Power Quake, Mega Quake, Triple Dip, Damage Dodge, Peekaboo, Pay-Off y Attack FX A a E, con sus nombres, descripciones e iconos de tu ROM; con el Spin Dash activado, también Speedy Spin, Spin Attack y Dizzy Attack. En línea, solo si todos los jugadores tienen una ROM vinculada.
 
 Hello there! I'm Rowf. I've come\nall the way from Toad Town\nwith my badges.<p>Badges like these you won't\nfind anywhere around here!\nHave a look!<k>
 ¡Hola! Soy Rowf. He venido\ndesde Toad Town con\nmis medallas.<p>¡Medallas como estas no\nlas encontrarás por aquí!\n¡Echa un vistazo!<k>

@@ -67,6 +67,7 @@ EffectEntry* effExpBomN64Entry(f32 x, f32 y, f32 z) {
     int i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(-1, x, y, z, 1.0f, effect);
     effect->type = "ExpBomN64";
     effect->count = 10;
     data = __memAlloc(HEAP_EFFECT, sizeof(effExpBomData) * 10);
@@ -288,3 +289,23 @@ static void effExpBomDisp(CameraId camId, void* param) {
         GXTexCoord2f32(0.0f, 1.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_effExpBomData[] = {
+    {offsetof(effExpBomData, position), PORT_EFF_WORDS(effExpBomData, position), 1, 0},
+    {offsetof(effExpBomData, offsetX), PORT_EFF_WORDS(effExpBomData, offsetX), 1, 0},
+    {offsetof(effExpBomData, offsetY), PORT_EFF_WORDS(effExpBomData, offsetY), 1, 0},
+    {offsetof(effExpBomData, velX), PORT_EFF_WORDS(effExpBomData, velX), 1, 0},
+    {offsetof(effExpBomData, velY), PORT_EFF_WORDS(effExpBomData, velY), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effExpBomMain, sizeof(effExpBomData), PORT_EFF_ELEMS_BLOCK, sEffRuns_effExpBomData},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

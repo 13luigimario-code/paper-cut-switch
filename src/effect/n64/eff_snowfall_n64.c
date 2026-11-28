@@ -168,6 +168,8 @@ EffectEntry* effSnowfallN64Entry(s32 arg, s32 count) {
         p->velocity.z *= 0.5f;
         p->timer = 0;
     }
+    /* (the remake's snow sets are placed by their own emitters, from the battle stage's centre) */
+    PORT_REMAKE_FX(-1, 0.0f, 0.0f, 0.0f, 1.0f, effect);
     return effect;
 }
 
@@ -320,3 +322,21 @@ static void effSnowfallDisp(CameraId cameraId, EffectEntry* effect) {
     }
 }
 #undef W
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffSnowfallWork[] = {
+    {offsetof(EffSnowfallWork, position), PORT_EFF_WORDS(EffSnowfallWork, position), 1, 0},
+    {offsetof(EffSnowfallWork, p[0].position), PORT_EFF_WORDS(EffSnowfallWork, p[0].position), PORT_EFF_REPS(EffSnowfallWork, p, EffSnowfallParticle), sizeof(EffSnowfallParticle)},
+    {offsetof(EffSnowfallWork, p[0].velocity), PORT_EFF_WORDS(EffSnowfallWork, p[0].velocity), PORT_EFF_REPS(EffSnowfallWork, p, EffSnowfallParticle), sizeof(EffSnowfallParticle)},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effSnowfallMain, sizeof(EffSnowfallWork), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffSnowfallWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

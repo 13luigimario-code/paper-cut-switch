@@ -40,6 +40,7 @@ EffectEntry* effGlassN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 z, f32 s
     EffGlassN64Work* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     effect->type = "GlassN64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffGlassN64Work));
@@ -226,3 +227,28 @@ static void effGlassDisp(CameraId cameraId, EffectEntry* effect) {
         tri2(0, 4, 3, 0, 4, 2, 3, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffGlassN64Work[] = {
+    {offsetof(EffGlassN64Work, position), PORT_EFF_WORDS(EffGlassN64Work, position), 1, 0},
+    {offsetof(EffGlassN64Work, scale), PORT_EFF_WORDS(EffGlassN64Work, scale), 1, 0},
+    {offsetof(EffGlassN64Work, rotZ), PORT_EFF_WORDS(EffGlassN64Work, rotZ), 1, 0},
+    {offsetof(EffGlassN64Work, rotY), PORT_EFF_WORDS(EffGlassN64Work, rotY), 1, 0},
+    {offsetof(EffGlassN64Work, texV), PORT_EFF_WORDS(EffGlassN64Work, texV), 1, 0},
+    {offsetof(EffGlassN64Work, texVSpeed), PORT_EFF_WORDS(EffGlassN64Work, texVSpeed), 1, 0},
+    {offsetof(EffGlassN64Work, vx), PORT_EFF_WORDS(EffGlassN64Work, vx), 1, 0},
+    {offsetof(EffGlassN64Work, vy), PORT_EFF_WORDS(EffGlassN64Work, vy), 1, 0},
+    {offsetof(EffGlassN64Work, vz), PORT_EFF_WORDS(EffGlassN64Work, vz), 1, 0},
+    {offsetof(EffGlassN64Work, gravity), PORT_EFF_WORDS(EffGlassN64Work, gravity), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effGlassMain, sizeof(EffGlassN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffGlassN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -112,6 +112,7 @@ EffectEntry* effMagic2N64Entry(s32 type, s32 life, f32 x, f32 y, f32 z, f32 scal
     EffMagic2N64Work* w;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     effect->type = "Magic2N64";
     effect->count = 1;
     w = __memAlloc(HEAP_EFFECT, sizeof(EffMagic2N64Work));
@@ -403,3 +404,26 @@ static void magic2_4_dl(void) {
     tri2(24, 25, 23, 0, 24, 23, 22, 0);
     tri2(15, 14, 25, 0, 15, 25, 24, 0);
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffMagic2N64Work[] = {
+    {offsetof(EffMagic2N64Work, position), PORT_EFF_WORDS(EffMagic2N64Work, position), 1, 0},
+    {offsetof(EffMagic2N64Work, offset), PORT_EFF_WORDS(EffMagic2N64Work, offset), 1, 0},
+    {offsetof(EffMagic2N64Work, scale), PORT_EFF_WORDS(EffMagic2N64Work, scale), 1, 0},
+    {offsetof(EffMagic2N64Work, scaleTarget), PORT_EFF_WORDS(EffMagic2N64Work, scaleTarget), 1, 0},
+    {offsetof(EffMagic2N64Work, f50), PORT_EFF_WORDS(EffMagic2N64Work, f50), 1, 0},
+    {offsetof(EffMagic2N64Work, f54), PORT_EFF_WORDS(EffMagic2N64Work, f54), 1, 0},
+    {offsetof(EffMagic2N64Work, f58), PORT_EFF_WORDS(EffMagic2N64Work, f58), 1, 0},
+    {offsetof(EffMagic2N64Work, f5c), PORT_EFF_WORDS(EffMagic2N64Work, f5c), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effMagic2Main, sizeof(EffMagic2N64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffMagic2N64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

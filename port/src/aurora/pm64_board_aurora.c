@@ -42,7 +42,9 @@ static int jp(void) {
 }
 
 static const char* tx(const char* english) {
-    return jp() ? portTrGame(english) : portTr(english);
+    /* (the pick's name is put in once, by msgSearch as the message is looked up; portTr's would be
+     * swapped back there) */
+    return jp() ? portTrGameNoPlayAs(english) : portTrNoPlayAs(english);
 }
 
 static const char* partnerName(int p) {
@@ -112,7 +114,7 @@ static void setSelect(const char* tag, char rows[][160], int n) {
     static char sText[1400];
     int i, widest = 0, at;
     for (i = 0; i < n; i++) {
-        const int len = (int)FontGetMessageWidth(rows[i]);
+        const int len = (int)portModsMessageWidth(rows[i]);
         widest = len > widest ? len : widest;
     }
     /* (its top at y 89, the 2D units: under the question's last line, the bubble's third with its heading
@@ -274,6 +276,12 @@ static EVT_BEGIN(board_spawn)
     RETURN
 EVT_END()
 
+/* in Star Haven (the Lab pm64_integration, pm64_haven_aurora.c): LW(0..2) its place there */
+static EVT_BEGIN(board_spawn_haven)
+    CALL(evt_mobj_signboard, STRING(BOARD), LW(0), LW(1), LW(2), PTR(board_read), 0)
+    RETURN
+EVT_END()
+
 static int boardOn(void) {
     return portPm64BossesReady() && swByteGet(0) >= STORY_STG1_00_PETAL_MEADOWS;
 }
@@ -281,8 +289,9 @@ static int boardOn(void) {
 static int sAsked; /* this visit's board asked for */
 
 static void frameHook(void) {
-    if (gp == NULL || seqGetSeq() != SEQ_GAME || gp->inBattle || strcmp(gp->currentMapName, "gor_01") != 0) {
-        if (seqGetSeq() != SEQ_GAME || (gp != NULL && strcmp(gp->currentMapName, "gor_01") != 0)) {
+    const char* map = portPm64HavenMap(); /* (the plaza's corner, or Star Haven with the Lab on) */
+    if (gp == NULL || seqGetSeq() != SEQ_GAME || gp->inBattle || strcmp(gp->currentMapName, map) != 0) {
+        if (seqGetSeq() != SEQ_GAME || (gp != NULL && strcmp(gp->currentMapName, map) != 0)) {
             sAsked = 0; /* (a battle in the plaza keeps the room's objects) */
         }
         return;
@@ -290,7 +299,19 @@ static void frameHook(void) {
     if (sAsked || seqCheckSeq() || !boardOn() || mobjNameToPtrNoAssert(BOARD) != NULL) {
         return;
     }
-    evtEntry(board_spawn, 10, 0);
+    if (strcmp(map, "gor_01") != 0) {
+        float x, y, z;
+        EventEntry* e;
+        portPm64HavenBoardAt(&x, &y, &z);
+        e = evtEntry(board_spawn_haven, 10, 0);
+        if (e != NULL) {
+            e->lwData[0] = (EvtWord)(int)x;
+            e->lwData[1] = (EvtWord)(int)y;
+            e->lwData[2] = (EvtWord)(int)z;
+        }
+    } else {
+        evtEntry(board_spawn, 10, 0);
+    }
     sAsked = 1;
 }
 

@@ -39,8 +39,8 @@ Sconfitto
 beaten
 sconfitto
 
-Paper Mario 64 bosses: Scale to your level
-Boss di Paper Mario 64: adatta al tuo livello
+Bosses: Scale to your level
+Boss: adatta al tuo livello
 
 Paper Mario 64 bosses fought from the boss list, the board or Boss refights match Mario's level, never stronger than in Paper Mario. Off: as strong as the post-game. The boss rush keeps its own rules.
 I boss di Paper Mario 64 dalla lista dei boss, dalla bacheca o dalle Rivincite con i boss si adattano al livello di Mario, mai più forti che in Paper Mario. No: forti come dopo il finale. La serie di boss mantiene le sue regole.
@@ -67,7 +67,7 @@ Mid-game loadout
 Equipaggiamento di metà gioco
 
 Late game loadout
-Equipaggiamento di fine gioco
+Equipaggiamento di partita avanzata
 
 Not now.
 Non ora.
@@ -81,8 +81,8 @@ Questo boss non esiste.
 A Paper Mario badge. Link your Paper Mario ROM again to see it as it is.
 Una medaglia di Paper Mario. Collega di nuovo la tua ROM di Paper Mario per vederla com'è.
 
-Win Paper Mario partners from their bosses
-Vinci i compagni di Paper Mario contro i loro boss
+Win partners from their bosses
+Vinci i compagni contro i loro boss
 
 Each Paper Mario partner waits with its chapter's boss, which comes to Rogueport as the story reaches it (mostly once its TTYD partner has joined): beat the boss there or from the Paper Mario 64 boss list, and the partner joins you. A partner who already joined stays.
 Ogni compagno di Paper Mario aspetta con il boss del suo capitolo, che arriva a Fannullopoli quando la storia arriva a lui (di solito una volta unito il suo compagno di TTYD): sconfiggi il boss lì o dalla lista dei boss di Paper Mario 64, e il compagno si unirà a te. Un compagno che si è già unito resta.

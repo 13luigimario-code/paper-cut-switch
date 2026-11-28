@@ -147,6 +147,8 @@ EffectEntry* effWhirlwindN64Entry(s32 type, MarioWork* target, f32 scale, s32 li
         work->g = col_g[idx];
         work->b = col_b[idx];
     }
+    PORT_REMAKE_FX(type, target != NULL ? target->position.x : 0.0f, target != NULL ? target->position.y : 0.0f,
+                   target != NULL ? target->position.z : 0.0f, scale, effect);
     return effect;
 }
 
@@ -311,3 +313,23 @@ static void effWhirlwindDisp(CameraId cameraId, EffectEntry* effect) {
         tri2(19, 18, 25, 0, 19, 25, 24, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffWhirlwindN64Work[] = {
+    {offsetof(EffWhirlwindN64Work, position), PORT_EFF_WORDS(EffWhirlwindN64Work, position), 1, 0},
+    {offsetof(EffWhirlwindN64Work, scale), PORT_EFF_WORDS(EffWhirlwindN64Work, scale), 1, 0},
+    {offsetof(EffWhirlwindN64Work, baseScale), PORT_EFF_WORDS(EffWhirlwindN64Work, baseScale), 1, 0},
+    {offsetof(EffWhirlwindN64Work, rot), PORT_EFF_WORDS(EffWhirlwindN64Work, rot), 1, 0},
+    {offsetof(EffWhirlwindN64Work, vel), PORT_EFF_WORDS(EffWhirlwindN64Work, vel), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effWhirlwindMain, sizeof(EffWhirlwindN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffWhirlwindN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -256,10 +256,12 @@ static USER_FUNC(sushieDeflate) {
     return EVT_RETURN_DONE;
 }
 
-/* sushieWaterFx(kind, unit, up): Water Block's effects (TTYD's ports of PM64's own: eff/n64 opuku_*):
+/* sushieWaterFx(kind, unit, up): Water Block's effects (TTYD's ports of PM64's own: eff/n64 opuku_*, stardust):
  *   1 her arc of water from her (5.5 back, 15.5 up) onto unit, 30 frames, 1 to 2 big (PM64: N(PlaySquirtFX))
  *   2 a waterfall over unit, up above it, 50 frames (EFFECT_WATERFALL)
- *   3 the block of water round unit, 1.5 big (N(PlayWaterBlockFX)) */
+ *   3 the block of water round unit, 1.5 big (N(PlayWaterBlockFX))
+ *   4 sparkles, up above unit (EFFECT_SPARKLES 4: PM64's fx_sparkles is eff/n64 stardust; not the charge's red
+ *     glow it once was) */
 static USER_FUNC(sushieWaterFx) {
     const int kind = evtGetValue(event, event->args[0]);
     const BattleUnit* unit = evtUnit(event, event->args[1]);
@@ -276,6 +278,8 @@ static USER_FUNC(sushieWaterFx) {
         effOpukuWcurtainN64Entry(0, PM64_FRAMES(50), unit->position.x, unit->position.y + up, unit->position.z, 1.0f);
     } else if (kind == 3) {
         effOpukuWprotectN64Entry(0, PM64_FRAMES(90), unit->position.x, unit->position.y + up, unit->position.z, 1.5f);
+    } else if (kind == 4) {
+        effStardustN64Entry(4, unit->position.x, unit->position.y + up, unit->position.z, 50.0f);
     }
     return EVT_RETURN_DONE;
 }
@@ -404,7 +408,8 @@ static USER_FUNC(sushieTidalWave) {
                     w.drift = (float)(irand(5) - 2);
                 }
                 w.leap ^= 1;
-                psndSFXOn(w.leap ? "SFX_BTL_STAGE_FALL_WATER1" : "SFX_PARTY_BATTLE_JUMP1");
+                psndSFXOn(w.leap ? "SOUND_TIDAL_WAVE_LEAP_A|" PM64_WATER_SFX
+                                 : "SOUND_TIDAL_WAVE_LEAP_B|SFX_PARTY_BATTLE_JUMP1");
             }
         }
         if (!crossed && (w.y < 0.0f || w.y > 130.0f)) {
@@ -420,7 +425,8 @@ static USER_FUNC(sushieTidalWave) {
                     w.drift = (float)(irand(5) - 2);
                 }
                 w.leap ^= 1;
-                psndSFXOn(w.leap ? "SFX_BTL_STAGE_FALL_WATER1" : "SFX_PARTY_BATTLE_JUMP1");
+                psndSFXOn(w.leap ? "SOUND_TIDAL_WAVE_LEAP_A|" PM64_WATER_SFX
+                                 : "SOUND_TIDAL_WAVE_LEAP_B|SFX_PARTY_BATTLE_JUMP1");
             }
         }
         if (crossed) {
@@ -456,7 +462,7 @@ static USER_FUNC(sushieTidalWave) {
                 f->scaleY = s;
             }
             if (w.time == PM64_FRAMES(70)) {
-                psndSFXOn("SFX_BTL_STAGE_FALL_WATER1");
+                psndSFXOn("SOUND_TIDAL_WAVE_WATER|" PM64_WATER_SFX); /* (PM64: here, not as the wave starts) */
                 effOpukuJetwrainN64Entry(0, -50.0f * dir, 20.0f, 0.0f, 1.0f, PM64_FRAMES(120)); /* the ripple */
             }
             if (w.time != 0) {
@@ -532,7 +538,7 @@ static EVT_BEGIN(sSquirtEvt)
     ELSE
         CALL(btlevtcmd_SetScale, BTL_UNIT_SELF, FLOAT(1.0f), FLOAT(1.0f), FLOAT(1.0f))
     END_IF
-    CALL(evt_snd_sfxon, STRING("SOUND_SUSHIE_SQUIRT|SFX_BTL_STAGE_FALL_WATER1"), 0)
+    CALL(evt_snd_sfxon, STRING("SOUND_SUSHIE_SQUIRT|" PM64_WATER_SFX), 0)
     PM64_CAM_STAGE
     CALL(pm64SetAnim, BTL_UNIT_SELF, 10, -1)
     IF_INT_NOT_EQUAL(LW(5), 1)
@@ -571,8 +577,9 @@ EVT_END()
  * lights for 24 TTYD frames; a press while it's lit wins, a press before it (or twice) loses that chance. The
  * chance's outcome is read after each ResultAC (GetResultAC, AcGetOutputParam: synced online). The chance won is the turns: 3, 2, 1
  * (Ultra rank: 4, 3, 2; PM64's three-chances quality, not in the decomp here). None won: she hops home.
- * Won: she spits (SpitArc; camera a little wider) an arc of water onto Mario (30 frames; she celebrates 65
- * later); 45 frames on a waterfall pours over him (83 up, 50 frames) and, 20 later, five sparkles fall down him
+ * Won: she spits (SpitArc; camera a little wider; the fountain's sound) an arc of water onto Mario (30 frames; she
+ * celebrates 65 later); 45 frames on a waterfall pours over him (83 up, 50 frames; the block's sound, as PM64: each
+ * once, never the looping stage water) and, 20 later, five sparkles fall down him
  * (100 to 20 up, 5 frames apart); 40 frames on the block of water forms round him (1.5); 30 frames on his
  * defense goes up 1 for the turns (TTYD's defense-up for PM64's water block: no fire immunity in TTYD), 4
  * frames, the camera back. She hops home (Run, 10 frames) and turns round at once. */
@@ -666,19 +673,19 @@ static EVT_BEGIN(sWaterBlockEvt)
     CALL(pm64SetAnim, BTL_UNIT_SELF, 12, -1)
     CALL(evt_btl_camera_set_zoom, 0, 220)
     BEGIN_SIBLING_EVENT
-        CALL(evt_snd_sfxon, STRING("SOUND_CREATE_WATER_BLOCK|SFX_BTL_STAGE_FALL_WATER1"), 0)
+        CALL(evt_snd_sfxon, STRING("SOUND_SUSHIE_FOUNTAIN|" PM64_WATER_SFX), 0)
         CALL(sushieWaterFx, 1, LW(3), 0)
         WAIT_FRAMES(PM64_FRAMES(65))
         CALL(pm64SetAnim, BTL_UNIT_SELF, 17, -1)
     END_SIBLING_EVENT
     WAIT_FRAMES(PM64_FRAMES(45))
     CALL(sushieWaterFx, 2, LW(3), 83)
-    CALL(evt_snd_sfxon, STRING("SFX_BTL_STAGE_FALL_WATER1"), 0)
+    CALL(evt_snd_sfxon, STRING("SOUND_CREATE_WATER_BLOCK|" PM64_WATER_SFX), 0)
     BEGIN_SIBLING_EVENT
         WAIT_FRAMES(PM64_FRAMES(20))
         SET_VALUE(LW(0), 100)
         LOOP(5)
-            CALL(pm64Fx, 1, LW(3), LW(0))
+            CALL(sushieWaterFx, 4, LW(3), LW(0))
             SUBTRACT(LW(0), 20)
             WAIT_FRAMES(PM64_FRAMES(5))
         END_LOOP
@@ -792,7 +799,6 @@ static EVT_BEGIN(sTidalWaveEvt)
     CALL(btlevtcmd_StopAC)
     PM64_CAM_STAGE
     WAIT_FRAMES(PM64_FRAMES(10))
-    CALL(evt_snd_sfxon, STRING("SOUND_TIDAL_WAVE_WATER|SFX_BTL_STAGE_FALL_WATER1"), 0)
     CALL(sushieTidalWave)
     CALL(btlevtcmd_GetPos, BTL_UNIT_SELF, LW(0), LW(1), LW(2))
     CALL(btlevtcmd_SetPos, BTL_UNIT_SELF, -260, 0, LW(2))

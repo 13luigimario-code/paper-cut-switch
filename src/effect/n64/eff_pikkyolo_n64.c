@@ -106,6 +106,7 @@ EffectEntry* effPikkyoloN64Entry(s32 type, s32 life, f32 x, f32 y, f32 z, f32 sc
         work->b1 *= 0.6f;
         work->rot = rand() % 360;
     }
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     return effect;
 }
 
@@ -199,3 +200,22 @@ static void effPikkyoloDisp(CameraId cameraId, EffectEntry* effect) {
         tri2((i & 3) * 4, (i & 3) * 4 + 1, (i & 3) * 4 + 2, (i & 3) * 4, (i & 3) * 4, (i & 3) * 4 + 2, (i & 3) * 4 + 3, (i & 3) * 4);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffPikkyoloN64Work[] = {
+    {offsetof(EffPikkyoloN64Work, position), PORT_EFF_WORDS(EffPikkyoloN64Work, position), 1, 0},
+    {offsetof(EffPikkyoloN64Work, velocity), PORT_EFF_WORDS(EffPikkyoloN64Work, velocity), 1, 0},
+    {offsetof(EffPikkyoloN64Work, scale), PORT_EFF_WORDS(EffPikkyoloN64Work, scale), 1, 0},
+    {offsetof(EffPikkyoloN64Work, rot), PORT_EFF_WORDS(EffPikkyoloN64Work, rot), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effPikkyoloMain, sizeof(EffPikkyoloN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffPikkyoloN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

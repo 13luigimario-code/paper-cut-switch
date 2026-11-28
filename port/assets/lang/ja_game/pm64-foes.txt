@@ -21,8 +21,8 @@ With your Paper Mario ROM linked: the boss rush ends with Paper Mario's bosses, 
 Ordinary attacks can't get through that barrier. A Star Power special will break it!
 ふつうの　こうげきは　この　バリアを　とおりません　スターパワーの　わざで　こわせます！
 
-Paper Mario 64 bosses play their own music
-マリオストーリーの　ボスは　じぶんの　きょくで
+Bosses play their own music
+ボスは　じぶんの　きょくで
 
 With your Paper Mario ROM linked: each Paper Mario boss fights to its own battle theme from your ROM (the Koopa Bros.', Jr. Troopa's, Tubba Blubba's, Bowser's final battle and the rest), whatever the Soundtrack setting. Off: the game's boss music. Only you hear it.
 リンクした　マリオストーリーの　ROMで　マリオストーリーの　ボスが　ROMから　よんだ　それぞれの　バトルきょくで　たたかいます　サウンドトラックの　せっていには　かんけい　ありません　オフ：ゲームの　ボスきょく　きこえるのは　あなただけです

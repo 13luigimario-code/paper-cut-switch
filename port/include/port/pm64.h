@@ -48,6 +48,10 @@ enum {
 /* The linked ROM's version (PM64_US..PM64_IQUE), or PM64_NONE. Reads the
  * cache's index from the user folder on first call. */
 int portPm64Linked(void);
+/* settings_aurora.c's portSettingsLoad, once settings.txt is read: a file from before the one Paper Mario 64
+ * partners choice (mark pm64_partners_060) with the partners on and "Partners around the world" off gets them
+ * around the world once, as every value of the choice has them (pm64_link.cpp) */
+void portPm64PartnersCarryOver(void);
 /* "US", "Japan", "Europe", "iQue" (English, for the settings page), or "" */
 const char* portPm64VersionName(int version);
 /* Links the ROM in rom (size bytes, any byte order; the buffer is the
@@ -75,6 +79,8 @@ void portPm64LinkPick(void);
 /* Each frame: a ROM picked or dropped is linked. Returns how the last try went, translated and
  * short, for the launcher ("" none yet). */
 const char* portPm64LinkPoll(void);
+/* Nonzero while a ROM queued or picked is still being read or linked (portPm64LinkPoll goes on with it). */
+int portPm64LinkBusy(void);
 /* The i-th ROM file found in the user folder, its pm64 folder or Downloads (NULL past the last). */
 const char* portPm64LinkFound(int i);
 
@@ -168,6 +174,22 @@ const void* portPm64RasterTextureMasked(const Pm64Sprite* s, int i, int pal, uns
  * none of notNear's (Bombette's feet: their outline, not the ball's) */
 const void* portPm64RasterTextureCut(const Pm64Sprite* s, int i, int pal, unsigned mask, unsigned edge,
                                      unsigned notNear, int* texW, int* texH);
+/* ... only rect's pixels (x y w h; w 0: all) at the model's resolution: the rect and a clear pixel round it,
+ * PM64_SMOOTH_UP texels a pixel (Scale2x twice: a feature's pixel steps become slopes, its one-pixel lines stay;
+ * a PM64 partner's eyes on its TTYD model; tools/port/pm64_sprite.py smooth_labels, the same steps). whole (NULL or
+ * w 0: none): a rect whose every opaque pixel is kept too (an eye's lids and outline above the head), edge's then
+ * also kept touching one of those; tone (NULL or index 0 ends, at most 8): [index, r, g, b], that index drawn in
+ * that colour (the model's own). The texture is (w + 2) * PM64_SMOOTH_UP across, rounded up to 4, and as tall;
+ * kept as the cut ones are; NULL as above. */
+#define PM64_SMOOTH_UP 4
+const void* portPm64RasterTextureSmooth(const Pm64Sprite* s, int i, int pal, unsigned mask, unsigned edge,
+                                        unsigned notNear, const short rect[4], const short whole[4],
+                                        const unsigned char tone[8][4], int* texW, int* texH);
+/* The same in the Thousand-Year Door's paper look (GitHub #58, "pm64_paper_look"): the raster PM64_PAPER_PAD pixels
+ * bigger on each side, its pixels in the middle and a white paper edge round them (a recipe on the ROM's own
+ * pixels: nothing drawn from outside). Kept as the plain one is. */
+#define PM64_PAPER_PAD 3
+const void* portPm64RasterPaperTexture(const Pm64Sprite* s, int i, int pal, int* texW, int* texH);
 
 /* An animation playing: the sprite's components (parts) and where each is. */
 #define PM64_MAX_PARTS 16
@@ -223,14 +245,27 @@ int portPm64AnimFace(const Pm64Anim* const* list, int n, Pm64Face* f, int detect
 
 /* The decomp's message ids: section << 16 | index. */
 #define PM64_MSG(section, index) ((uint32_t)(section) << 16 | (uint32_t)(index))
+/* Ids are the US release's everywhere in Paper Cut (the iQue release numbers its messages as the US one does);
+ * a Japanese ROM's own are found from them (pm64_text_tables.inc: the decomp's message names per release), and
+ * the move and item tables' ids of a Japanese ROM come back as the US ones. PM64_MSG_NATIVE marks an id as the
+ * linked ROM's own numbering (not looked up again). */
+#define PM64_MSG_NATIVE 0x80000000u
 /* The message's bytes in the ROM's own encoding up to its end byte (0xFD,
  * not counted); NULL if there's no such message. lang: 0 English, 1 German,
  * 2 French, 3 Spanish (PAL; other versions have one). */
 const uint8_t* portPm64MessageRaw(uint32_t id, int lang, size_t* len);
-/* The message as plain UTF-8 text (line breaks as '\n', commands left out):
- * its length, or -1 (no such message, or a JP/iQue ROM's text, which isn't
- * decoded here). lang as above, falling back to English. */
+/* The message as plain text the game can show (line breaks as '\n', commands left out): its length, or -1. lang
+ * as above, falling back to English. The US and European ROMs' text is UTF-8 (portModsSetMessage makes the
+ * game's Latin-1 of it). A Japanese ROM's is the Japanese release's Shift-JIS, on the Japanese release only and
+ * only when its font has every letter of the message (else -1: the caller's own text stands); -1 on the other
+ * releases. An iQue ROM's Chinese has no font in the game: -1 (portPm64MessageUtf8 reads it). */
 int portPm64MessageText(uint32_t id, int lang, char* out, size_t outSize);
+/* The message as UTF-8 from any of the four ROMs (Japanese and Chinese too): for the log and the tests (and a
+ * font to come). Its length, or -1. */
+int portPm64MessageUtf8(uint32_t id, int lang, char* out, size_t outSize);
+/* portPm64MessageText gives Shift-JIS now (a Japanese ROM on the Japanese release): keep its own line breaks, no
+ * re-wrapping by Latin words. */
+int portPm64TextSjis(void);
 
 /* --- moves (gMoveTable) */
 
@@ -303,6 +338,17 @@ void portPm64SlotLook(int slot, int pm64Partner);
 /* The players 2-4 cards' Character strip: partner pm64Partner's face from the ROM, centred, as a GX RGBA8
  * texture *size square; NULL none. */
 const void* portPm64MenuFace(int pm64Partner, int* size);
+/* Another game's ready-made icon (straight RGBA, w x h, top row first: a Super Paper Mario Pixl's) as a partner
+ * face placed as the PM64 faces are: out is a 64 x 64 GX RGBA8 texture (64 * 64 * 4 bytes), the HUD's HP heart
+ * under it when hud. 1 made. */
+int portPartnerFaceFromIcon(const unsigned char* rgba, int w, int h, int hud, unsigned char* out);
+/* The remake's partner ring's stickers for the partners the remake has no faces of (port/src/aurora/
+ * remake_partywheel_aurora.c): Paper Mario 64 partner p's head from the ROM (his idle row's first frame; glad: his glad
+ * row's, the one pointed at), and any picture (straight RGBA w x h: a Super Paper Mario Pixl's icon), cut out with
+ * TTYD's sticker edge as the HUD's faces are (a white band, a thin grey line, a soft shadow), thicker for the size,
+ * centred in a size x size square (16-256): straight RGBA8, top row first. 1 made. */
+int portPm64StickerFace(int p, int glad, int size, unsigned char* rgba);
+int portStickerFromPicture(const unsigned char* src, int w, int h, int size, unsigned char* rgba);
 /* Each pair (a TTYD partner and the PM64 partners on it): the look after host's current one (TTYD -> each
  * PM64 partner met on it -> TTYD): a PM64 partner, 0 the TTYD partner, -1 no other (the Party tab's Y). */
 int portPm64PairNext(int host);
@@ -311,6 +357,8 @@ int portPm64PairNext(int host);
  * commandMenu.partyKind, so online and in replays every game wears the same; BattleChangeParty takes it
  * (portPm64BattleChangeKind: the look worn, as the Partner wheel does; the unit kind back). */
 #define PM64_LOOK_TTYD 15
+/* (a Super Paper Mario Pixl's row: PM64_LOOK_PIXL + k, the partner's k-th Pixl, port/spm.h; up to 14) */
+#define PM64_LOOK_PIXL 8
 #define PM64_BTL_KIND(kind, look) ((kind) | ((look) << 8))
 #define PM64_BTL_KIND_OF(k) ((k) & 0xFF)
 #define PM64_BTL_LOOK_OF(k) (((k) >> 8) & 0xF)
@@ -386,28 +434,46 @@ int portPm64DrawPose(int poseId, float (*mtx)[4], int xluMode, float rotY, float
 /* The same for another player's ghost (statesync_ghost_pc.c): drawn as that
  * player's PM64 partner p, whatever this game's own choice is. */
 int portPm64DrawPoseAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float scale, int pm64Partner);
-/* The partners' own TTYD models (port/src/common/pm64_models_pc.c; the Lab "pm64_integration"): made from the
- * disc at startup (both backends, after portLuigiModelInit); partner p's model file name while the Lab is on
- * and it was made, else NULL (the ROM's sprite); each frame's loading of the stand-ins asked for (portLooksFrame);
+/* The partners standing about the world as NPCs (port/src/aurora/pm64_npcs_aurora.c, GitHub #82): partner p's NPC
+ * pose (-1 none), which portPm64DrawPose draws as him, and the move it plays (-1 its pose's own: standing,
+ * talking; else PM64_NPC_MOVE_*). portPm64PartnerMenuLine: line index of p's PM64 partner menu text in the game's
+ * text language, set as message tag; NULL none. */
+#define PM64_NPC_MOVE_IDLE 0
+#define PM64_NPC_MOVE_TALK 5
+#define PM64_NPC_MOVE_GLAD 7
+extern int gPortPm64NpcPose[PM64_PARTNER_COUNT];
+extern int gPortPm64NpcMove[PM64_PARTNER_COUNT];
+const char* portPm64PartnerMenuLine(int p, int index, const char* tag);
+/* The partners' own TTYD models (port/src/common/pm64_models_pc.c; the setting "TTYD look", pm64_paper_look): made
+ * from the disc at startup (both backends, after portLuigiModelInit); partner p's model file name while the setting
+ * is on and it was made, else NULL (the ROM's sprite); portPm64PartnerModelMade: the same whatever the setting (Star
+ * Haven's NPCs, which are the models themselves); each frame's loading of the stand-ins asked for (portLooksFrame);
  * host pose poseId drawn as partner p's model in animation anim (1; 0: not this frame, draw the sprite); a
  * host pose let go. period: the PM64 sprite's loop in frames, which one loop of anim then takes (0: its own);
  * alpha: see-through below 1. */
 void portPm64ModelsInit(void);
 const char* portPm64PartnerModel(int pm64Partner);
+const char* portPm64PartnerModelMade(int pm64Partner);
 void portPm64ModelsFrame(void);
 int portPm64ModelDraw(int poseId, int pm64Partner, const char* anim, float (*mtx)[4], int xluMode, float rotY,
                       float scale, float period, float alpha);
 void portPm64ModelRelease(int poseId);
-/* The per-part poses (pm64_<name>_poses.inc, tools/port/pm64_poses.py; baked onto the models at startup): on with
- * $TTYD_PM64_POSES=1 and the Lab pm64_integration (the default stays the sprites until the owner approves).
+/* The per-part poses (port/pm64_poses.h: made with the linked ROM, baked onto the models at startup): on with the
+ * models (portPm64PartnerModel's setting; $TTYD_PM64_POSES=1/0 overrides it for tests).
  * portPm64PoseAnim: partner p's posed animation for sprite row `row` (battle: the battle sprite's rows, else the
  * field's), its frames and loop, and whether the owner listed it to stay a sprite in play; NULL if it has none.
  * portPm64PoseEvents: the row's events between frames from (excluded) and to (included) logged ($TTYD_PM64_LOG).
  * portPm64ModelDrawAt: as portPm64ModelDraw, the model's clock set to `frame` (whole sprite frames: the sprite row's
  * own clock, so model and sprite show the same frame; below 0: period's timing, as portPm64ModelDraw); flags
  * PM64_MODEL_FIXED: no paper turn, the model facing as drawn unturned (-x: as the PM64 sprites do; the gallery).
+ * PM64_MODEL_HOST_COLOR: the host's own colour kept on a recoloured row too (the Party tab greys the partners behind
+ * the one picked; without it only rows with no recolour rules were greyed: Parakarry and Bow dark, the rest not).
  * portPm64PoseRowAt: partner p's i-th posed row (0 past the last). */
 #define PM64_MODEL_FIXED 1
+#define PM64_MODEL_HOST_COLOR 2
+/* 1 if partner p's posed row draws sprite component `component`'s pixels as the sprite shows them each frame (a
+ * face's blinks keep the sprite's own clock, whatever the row's loop) */
+int portPm64PoseFollows(int pm64Partner, int battle, int row, int component);
 int portPm64PosesOn(void);
 const char* portPm64PoseAnim(int pm64Partner, int battle, int row, int* frames, int* loop, int* sprite);
 void portPm64PoseEvents(int pm64Partner, int battle, int row, float from, float to);
@@ -446,6 +512,8 @@ int portPm64LakilesterUse(void* party);
  * where Mario faces, as PM64's Bombette comes back (party: a PartyEntry*) */
 void portPm64BombetteUsed(void* party);
 void portPm64FieldFrame(void);
+/* Each frame (portPm64FieldFrame): the electric crackle of a Watt no longer drawn fades (pm64_partner_pc.c) */
+void portPm64WattStaticFrame(void);
 /* Bow's Outta Sight in the field (Vivian's Veil underneath, its rules unchanged): pm64_aurora.c's hooks on
  * vivian_use say each frame whether Mario is hidden now (on); Mario stays standing, see-through, with Bow
  * over him, fading in and out (pm64_field_pc.c). portPm64BowVeil: how far (0 none .. 1 hidden). */
@@ -488,6 +556,11 @@ void portPm64Frame(void);
 /* The partner wheel's choice of a PM64 partner: its tap's argument
  * (PM64_WHEEL_BASE + pm64Partner), taken by portQuickSwapPoll. */
 #define PM64_WHEEL_BASE 8
+/* a PM64 partner who said "come along" in a talk (pm64_npcs_aurora.c, pm64_haven_aurora.c): his wheel id
+ * (PM64_WHEEL_BASE + p) put on his host at the field's next free frame (gameplus_pc.c, portQuickSwapPoll). (A
+ * second-screen tap is taken only on the very next frame: one sent from the talk's end was refused when the talk's
+ * close took longer, Bow in jin_00, must64t_5beec7682_p03 lgb_pm64_npcs__pm64_npcs_bow.) */
+void portQuickSwapPickWheel(int wheelId);
 /* portQuickSwapPoll: a wheel tap for a PM64 partner (arg) put on its host;
  * the host's id to switch to, or -1 (current: the partner out now). */
 int portPm64WheelChoice(int arg, int current);
@@ -519,7 +592,7 @@ const char* portPm64PartyHelp(int host);
 /* --- battle: the hosts' moves that stand for PM64 moves */
 
 /* How many (host move, PM64 move) pairs there are; pair which's PM64 name
- * and battle description from the ROM (0 without text: JP, iQue); the host
+ * and battle description from the ROM (0 without text in the game's language: portPm64TextLanguage); the host
  * weapon's name or description message tag (may be NULL); whether its PM64
  * partner is the one out on its host now. */
 int portPm64MoveCountMapped(void);
@@ -533,9 +606,16 @@ int portPm64MoveWorn(int which);
 void portPm64BattleCosts(void);
 /* battle_event_cmd.c btlevtcmd_CheckDamage / CommandCheckDamage, after the hit (tests, TTYD_PM64_LOG): a worn
  * PM64 move's hit on target logged with the damage it did ("[pm64] Kooper's move 3 hit ...: 5 damage, HP 3->0")
- * and the statuses it left; hpBefore and totalBefore its HP and totalHpDamageTaken before the hit. */
+ * and the statuses it left; hpBefore and totalBefore its HP and totalHpDamageTaken before the hit; element the
+ * weapon's (an enemy's hit on Watt is logged too, with it: her electric immunity). */
 struct BattleUnit;
-void portPm64HitLog(struct BattleUnit* attacker, struct BattleUnit* target, int hpBefore, int totalBefore, int result);
+void portPm64HitLog(struct BattleUnit* attacker, struct BattleUnit* target, int hpBefore, int totalBefore, int result,
+                    int element);
+/* battle_damage.c BattleCheckCounter: target is Watt (worn on her host) and attacker an enemy that her electrified
+ * body shocks on contact (PM64's ACTOR_EVENT_FLAG_ELECTRIFIED): TTYD's Electrified counter, 1 damage, the hit still
+ * landing; never Mario's side, nor a foe immune to electricity (its main part's electric defence attribute 2-4). */
+struct BattleWeapon;
+int portPm64ShockingBody(struct BattleUnit* attacker, struct BattleUnit* target, const struct BattleWeapon* weapon);
 /* battle_event_cmd.c btlevtcmd_CheckDamage / CommandCheckDamage, when the hit ended the attacker's event (a
  * counter): a PM64 move's leftovers (its forced row, held effects and damage, offset, turn, size, fade) undone,
  * since its own end never runs. */

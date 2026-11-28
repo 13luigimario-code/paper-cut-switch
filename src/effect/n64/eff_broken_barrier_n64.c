@@ -93,6 +93,7 @@ EffectEntry* effBrokenBarrierN64Entry(s32 type, s32 life, f32 x, f32 y, f32 z, f
     s32 i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     effect->type = "BrokenBarrierN64";
     effect->count = 61;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffBrokenBarrierN64Work) * 61);
@@ -369,3 +370,27 @@ static void main_dl(EffectEntry* effect, Mtx viewMtx) {
         tri2(0, 1, 2, 0, 0, 2, 3, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffBrokenBarrierN64Work[] = {
+    {offsetof(EffBrokenBarrierN64Work, position), PORT_EFF_WORDS(EffBrokenBarrierN64Work, position), 1, 0},
+    {offsetof(EffBrokenBarrierN64Work, width), PORT_EFF_WORDS(EffBrokenBarrierN64Work, width), 1, 0},
+    {offsetof(EffBrokenBarrierN64Work, height), PORT_EFF_WORDS(EffBrokenBarrierN64Work, height), 1, 0},
+    {offsetof(EffBrokenBarrierN64Work, velocity), PORT_EFF_WORDS(EffBrokenBarrierN64Work, velocity), 1, 0},
+    {offsetof(EffBrokenBarrierN64Work, targetVel), PORT_EFF_WORDS(EffBrokenBarrierN64Work, targetVel), 1, 0},
+    {offsetof(EffBrokenBarrierN64Work, rot), PORT_EFF_WORDS(EffBrokenBarrierN64Work, rot), 1, 0},
+    {offsetof(EffBrokenBarrierN64Work, scale), PORT_EFF_WORDS(EffBrokenBarrierN64Work, scale), 1, 0},
+    {offsetof(EffBrokenBarrierN64Work, rotVelA), PORT_EFF_WORDS(EffBrokenBarrierN64Work, rotVelA), 1, 0},
+    {offsetof(EffBrokenBarrierN64Work, rotVelB), PORT_EFF_WORDS(EffBrokenBarrierN64Work, rotVelB), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effBrokenBarrierMain, sizeof(EffBrokenBarrierN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffBrokenBarrierN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

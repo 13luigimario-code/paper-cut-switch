@@ -13,6 +13,7 @@
  * 1..7, the PM64 partner wearing it, 0 none), changed only through the partner
  * wheel's input tap (portPm64WheelChoice). */
 #include "port/file_pc.h"
+#include "port/labs.h"
 #include "port/platform.h"
 #include <math.h>
 #include <stddef.h>
@@ -24,9 +25,12 @@
 #include "pmario_sound.h"
 #include "system.h"
 #include "port/achievements.h"
+#include "port/badge_builder.h"
 #include "port/anim_pc.h"
 #include "port/pm64.h"
+#include "port/look_hp.h"
 #include "port/pm64_media.h"
+#include "port/spm.h" /* the battle's Pixl rows, the looks a place cycles through */
 #ifdef PORT_MODS
 #include "port/mod_host.h"
 #include "port/postgame_extra.h"
@@ -63,12 +67,15 @@
 #include "eff/n64/eff_confetti_n64.h"
 #include "eff/n64/eff_flame_n64.h"
 #include "eff/n64/eff_guruguru_n64.h"
+#include "eff/n64/eff_kumokumo_chip_n64.h"
+#include "eff/n64/eff_kumokumo_n64.h"
 #include "eff/n64/eff_lensflare_n64.h"
 #include "eff/n64/eff_opuku_wcurtain_n64.h"
 #include "eff/n64/eff_opuku_wgun_n64.h"
 #include "eff/n64/eff_opuku_wprotect_n64.h"
 #include "eff/n64/eff_pokopi_thunder_n64.h"
 #include "eff/n64/eff_shock_n64.h"
+#include "eff/n64/eff_stardust_n64.h"
 #include "eff/n64/eff_thunder_n64.h"
 #include "eff/n64/eff_water_damage_n64.h"
 #include "eff/n64/eff_whirlwind_n64.h"
@@ -89,6 +96,10 @@
 #include "icon_ids.h"
 #include "manager/evtmgr.h"
 #include "port/battlex.h"
+#include "port/gameplus.h" /* (gPortPartnerWheelOpen: the gallery waits for the wheel to close) */
+#ifdef TTYD_BACKEND_AURORA
+#include <SDL3/SDL_timer.h>
+#endif
 #include "port/save_words.h"
 #include "unit/party/unit_party_vivian.h"
 
@@ -147,11 +158,12 @@ int portPm64PartnerHost(int p) {
     return p > 0 && p < PM64_PARTNER_COUNT ? kWho[p].host : 0;
 }
 
-/* the Japanese release's names, Paper Cut's own text (a JP or iQue ROM's own
- * text isn't decoded: pm64_pc.c) */
+/* the Japanese release's names (マリオストーリー's, as Paper Cut's Japanese text names them: おプク, ポコピー,
+ * レサレサ), Paper Cut's own text (a JP or iQue ROM's own text isn't decoded: pm64_pc.c); kSjis the same in
+ * Shift-JIS */
 static const char* const kJapanese[PM64_PARTNER_COUNT] = {
     "", "クリオ", "カメキ", "ピンキー", "パレッタ",
-    "アカリン", "プクプク", "パタクモ", "レディバウ",
+    "アカリン", "おプク", "ポコピー", "レサレサ",
 };
 
 static int japaneseGame(void) {
@@ -170,18 +182,23 @@ int portPm64GameLanguage(void) {
     return 0;
 }
 
-/* tests: TTYD_PM64_NAME_DUMP=1 logs the ROM's section 0x1D from 0x00 to 0x20 in each of its languages, once linked */
+/* tests: TTYD_PM64_NAME_DUMP=1 logs the ROM's section 0x1D from 0x00 to 0x20 in each of its languages, once linked
+ * (as UTF-8: a Japanese or iQue ROM's too). Asked by every name lookup and every field frame (portPm64JoinFrame):
+ * a row with no partner's name on screen still gets it */
 static void nameDump(void) {
-    static int sDone;
+    static int sDone, sWant = -1;
     char buf[64];
     int lang, i;
-    if (sDone || getenv("TTYD_PM64_NAME_DUMP") == NULL || portPm64Linked() == PM64_NONE) {
+    if (sWant < 0) {
+        sWant = getenv("TTYD_PM64_NAME_DUMP") != NULL;
+    }
+    if (sDone || !sWant || portPm64Linked() == PM64_NONE) {
         return;
     }
     sDone = 1;
     for (lang = 0; lang < 4; lang++) {
         for (i = 0; i <= 0x20; i++) {
-            if (portPm64MessageText(PM64_MSG(0x1D, i), lang, buf, sizeof(buf)) > 0) {
+            if (portPm64MessageUtf8(PM64_MSG(0x1D, i), lang, buf, sizeof(buf)) > 0) {
                 printf("[pm64] msg 1D%04X lang %d: %s\n", i, lang, buf);
             }
         }
@@ -345,9 +362,9 @@ static const unsigned char kSjis[PM64_PARTNER_COUNT][12] = {
     {0x83, 0x73, 0x83, 0x93, 0x83, 0x4C, 0x81, 0x5B},
     {0x83, 0x70, 0x83, 0x8C, 0x83, 0x62, 0x83, 0x5E},
     {0x83, 0x41, 0x83, 0x4A, 0x83, 0x8A, 0x83, 0x93},
-    {0x83, 0x76, 0x83, 0x4E, 0x83, 0x76, 0x83, 0x4E},
-    {0x83, 0x70, 0x83, 0x5E, 0x83, 0x4E, 0x83, 0x82},
-    {0x83, 0x8C, 0x83, 0x66, 0x83, 0x42, 0x83, 0x6F, 0x83, 0x45},
+    {0x82, 0xA8, 0x83, 0x76, 0x83, 0x4E},
+    {0x83, 0x7C, 0x83, 0x52, 0x83, 0x73, 0x81, 0x5B},
+    {0x83, 0x8C, 0x83, 0x54, 0x83, 0x8C, 0x83, 0x54},
 };
 
 /* partner p's name in the game's encoding (Latin-1, or the JP release's Shift-JIS) */
@@ -510,6 +527,11 @@ static int decodeTexture(const uint8_t* src, int fmt, int w, int h, uint8_t* out
         return 1;
     }
     return 0;
+}
+
+/* (the badge builder's combined badges' icons are cut from two game icons too: port/include/port/badge_builder.h) */
+int portDecodeGameIcon(const void* src, int fmt, int w, int h, unsigned char* out) {
+    return decodeGameIcon((const uint8_t*)src, fmt, w, h, out);
 }
 
 int portPm64DecodeTexture(const void* src, int fmt, int w, int h, unsigned char* out) {
@@ -999,6 +1021,7 @@ static int sCalm;
 void portPm64JoinFrame(void) {
     PouchData* pouch;
     int p, i;
+    nameDump();
     {
         const int seq = seqGetSeq();
         if (seq == SEQ_TITLE || seq == SEQ_LOAD || seq == SEQ_GAME_OVER || seq == SEQ_LOGO) {
@@ -1060,12 +1083,17 @@ int portPm64JoinNotice(void) {
 
 int portPm64WheelChoice(int arg, int current) {
     const int p = arg - PM64_WHEEL_BASE;
+    const PouchData* pouch = pouchGetPtr();
     int host;
-    if (!portPm64PartnerAvailable(p)) {
+    if (!portPm64PartnerAvailable(p) || pouch == NULL) {
         return -1;
     }
     host = kWho[p].host;
+    if (!(pouch->partyData[host].flags & POUCH_PARTY_FLAG_JOINED)) {
+        return -1; /* (Watt's time come, his slot not yet his: never an unjoined partner out, nor its look changed) */
+    }
     portPm64PartnerWear(host, p);
+    portLookHpSync(0); /* (his own HP in the pouch: port/look_hp.h) */
     printf("[pm64] %s in %d's place\n", kWho[p].english, host);
     fflush(stdout);
     return host != current ? host : -1;
@@ -1098,8 +1126,14 @@ int portPm64BattleChangeKind(int partyKind) {
     }
     host = BattleTransPartyId((BattleUnitType)kind);
     if (look == PM64_LOOK_TTYD) {
-        portPm64PartnerWear(host, 0);
+        portPartnerLookWear(host, 0); /* (no PM64 partner or Pixl in the place) */
         printf("[pm64] battle: partner %d themselves again\n", host);
+    } else if (look > PM64_LOOK_PIXL && look < PM64_LOOK_TTYD &&
+               portSpmPixlAvailable(portSpmPixlNthOn(host, look - PM64_LOOK_PIXL))) {
+        /* a Super Paper Mario Pixl's row (port/spm.h): the partner's k-th Pixl in the place */
+        const int which = portSpmPixlNthOn(host, look - PM64_LOOK_PIXL);
+        portPartnerLookWear(host, PORT_LOOK_PIXL + which);
+        printf("[pixl] battle: %s in %d's place\n", portSpmPixlName(which), host);
     } else if (look < PM64_PARTNER_COUNT && kWho[look].host == host && portPm64PartnerAvailable(look)) {
         portPm64PartnerWear(host, look);
         printf("[pm64] battle: %s in %d's place\n", kWho[look].english, host);
@@ -1355,7 +1389,9 @@ static struct {
     unsigned gen;
     unsigned frame; /* gp->retraceCount it was stepped at */
     float clock;    /* the row's frames played since it began (the per-part poses' clock: whole frames) */
+    int loopFrames; /* (the TTYD look: the looping row's length, playOfLoop's; 0 none) */
     float evAt;     /* (the poses' events: the clock they were logged to) */
+    float rate;     /* sprite frames a retrace this frame (kTtydLoopRate: the TTYD look's loops; else 1) */
     Pm64Anim a;
     /* battle */
     char name[24];      /* the host pose it last drew */
@@ -1370,25 +1406,154 @@ static struct {
     Pm64Face face; /* Cool Mode's glasses on it (portPm64AnimFace) */
 } sPlay[PLAYS];
 
-/* p's face: his idle frame as it starts (its parts at their places, the later ones in front), the top square
- * of it (the whole of one wider than tall, centred), mirrored as the field draws the sprites, scaled to
- * FACE_MAX square with TTYD's sticker edge, into sFaceRGBA (straight RGBA, 0..255, top row first). hud: placed
- * as the HUD's faces sit (low and to the left, the HP heart over the top right), else centred. 0: none. */
-static float sFaceRGBA[FACE_MAX * FACE_MAX * 4];
-static int faceRGBA(int p, int hud) {
-    enum { CANVAS = 192, BOX = 40 /* the head's size in the icon: as TTYD's partners' (Koops' as Mario's) */, SUB = 4 };
-    static uint8_t canvas[CANVAS * CANVAS * 4], pixels[CANVAS * CANVAS * 4];
-    static float face[FACE_MAX * FACE_MAX * 4]; /* premultiplied */
-    float* out4 = sFaceRGBA;
-    static float edge[FACE_MAX * FACE_MAX], shadow[FACE_MAX * FACE_MAX];
-    static Pm64Anim a;
-    const Pm64Sprite* s = portPm64NpcSprite(kWho[p].sprite);
-    int i, x0 = 1 << 20, x1 = -(1 << 20), y0 = 1 << 20, y1 = -(1 << 20), cw, ch, uh, hx0, hx1, ox, oy;
-    float scale, left, top;
-    if (s == NULL) {
+/* The sticker made of a picture on a canvas (straight RGBA8, cw wide; its rows 0..uh the part shown, its columns
+ * hx0..hx1 the part framed): that part fitted box texels across its larger side in an n x n square (centred; hud:
+ * low and to the left, as the HUD's faces sit, the HP heart over the top right), smoothly resampled (filtered, as
+ * the game's own icons are, not the sprite's hard pixels), mirrored when mirror (as the field draws the PM64
+ * sprites), with TTYD's sticker edge round it: a white band and a thin grey line outside that, both soft, over a soft
+ * shadow down and to the right, their widths times k; the colours a touch lighter, as the game's printed-paper icons.
+ * Into out4 (straight RGBA: colour 0..255, alpha 0..1, top row first). 0: no memory for it. */
+static int stickerOf(const uint8_t* canvas, int cw, int uh, int hx0, int hx1, int mirror, int hud, int n, float box,
+                     float k, float* out4) {
+    enum { SUB = 4 };
+    const int reach = (int)ceilf((float)FACE_OUTLINE * k), off = (int)(2.0f * k + 0.5f), blur = (int)(2.0f * k + 0.5f);
+    const float scale = box / (float)(hx1 - hx0 > uh ? hx1 - hx0 : uh);
+    const float left = ((float)n - (float)(hx1 - hx0) * scale) * 0.5f - (hud ? 4.0f : 0.0f) -
+                       (mirror ? (float)(cw - hx1) : (float)hx0) * scale;
+    const float top = ((float)n - (float)uh * scale) * 0.5f + (hud ? 5.0f : 0.0f);
+    float* face = (float*)calloc((size_t)n * n * 4, sizeof(float)); /* premultiplied */
+    float* edge = (float*)malloc((size_t)n * n * sizeof(float));
+    float* shadow = (float*)malloc((size_t)n * n * sizeof(float));
+    int ox, oy;
+    if (face == NULL || edge == NULL || shadow == NULL) {
+        free(face);
+        free(edge);
+        free(shadow);
         return 0;
     }
-    portPm64AnimStart(&a, s, kAnims[p][0][A_IDLE]);
+    for (oy = 0; oy < n; oy++) {
+        for (ox = 0; ox < n; ox++) {
+            float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            int sx, sy, c;
+            for (sy = 0; sy < SUB; sy++) {
+                for (sx = 0; sx < SUB; sx++) {
+                    /* bilinear on the canvas at this sub-sample, premultiplied */
+                    const float u = ((float)ox + ((float)sx + 0.5f) / SUB - left) / scale;
+                    const float fx = mirror ? (float)cw - u - 0.5f : u - 0.5f;
+                    const float fy = ((float)oy + ((float)sy + 0.5f) / SUB - top) / scale - 0.5f;
+                    const int ix = (int)floorf(fx), iy = (int)floorf(fy);
+                    const float tx = fx - (float)ix, ty = fy - (float)iy;
+                    int dx, dy;
+                    for (dy = 0; dy < 2; dy++) {
+                        for (dx = 0; dx < 2; dx++) {
+                            const int cx = ix + dx, cy = iy + dy;
+                            const float wgt = (dx ? tx : 1.0f - tx) * (dy ? ty : 1.0f - ty);
+                            const uint8_t* px;
+                            float al;
+                            if (cx < 0 || cy < 0 || cx >= cw || cy >= uh) {
+                                continue;
+                            }
+                            px = canvas + ((size_t)cy * cw + cx) * 4;
+                            al = (float)px[3] / 255.0f * wgt;
+                            acc[0] += (float)px[0] * al;
+                            acc[1] += (float)px[1] * al;
+                            acc[2] += (float)px[2] * al;
+                            acc[3] += al;
+                        }
+                    }
+                }
+            }
+            for (c = 0; c < 4; c++) {
+                face[((size_t)oy * n + ox) * 4 + c] = acc[c] / (float)(SUB * SUB);
+            }
+        }
+    }
+    for (oy = 0; oy < n; oy++) {
+        for (ox = 0; ox < n; ox++) {
+            float d2 = 1e9f;
+            int dx, dy;
+            for (dy = -reach; dy <= reach; dy++) {
+                for (dx = -reach; dx <= reach; dx++) {
+                    const int x = ox + dx, y = oy + dy;
+                    if (x < 0 || y < 0 || x >= n || y >= n || face[((size_t)y * n + x) * 4 + 3] < 0.5f) {
+                        continue;
+                    }
+                    if ((float)(dx * dx + dy * dy) < d2) {
+                        d2 = (float)(dx * dx + dy * dy);
+                    }
+                }
+            }
+            edge[oy * n + ox] = sqrtf(d2);
+        }
+    }
+    for (oy = 0; oy < n; oy++) {
+        for (ox = 0; ox < n; ox++) {
+            /* the shadow: the edged shape's coverage, blurred, off texels down and right */
+            float sum = 0.0f;
+            int dx, dy;
+            for (dy = -blur; dy <= blur; dy++) {
+                for (dx = -blur; dx <= blur; dx++) {
+                    const int x = ox + dx - off, y = oy + dy - off;
+                    if (x >= 0 && y >= 0 && x < n && y < n) {
+                        const float d = edge[y * n + x];
+                        sum += d <= 3.4f * k ? 1.0f : d >= 4.4f * k ? 0.0f : (4.4f * k - d) / k;
+                    }
+                }
+            }
+            shadow[oy * n + ox] = 0.30f * sum / (float)((2 * blur + 1) * (2 * blur + 1));
+        }
+    }
+    for (oy = 0; oy < n; oy++) {
+        for (ox = 0; ox < n; ox++) {
+            const float* f = face + ((size_t)oy * n + ox) * 4;
+            float* o = out4 + ((size_t)oy * n + ox) * 4;
+            const float d = edge[oy * n + ox];
+            /* the band: white to 2.2 texels, grey to 3.4, soft to 4.4 (times k) */
+            const float white = d <= 2.2f * k ? 1.0f : d >= 2.8f * k ? 0.0f : (2.8f * k - d) / (0.6f * k);
+            const float bandA = d <= 3.4f * k ? 1.0f : d >= 4.4f * k ? 0.0f : (4.4f * k - d) / k;
+            const float band = 96.0f + 159.0f * white;
+            const float sh = shadow[oy * n + ox];
+            float r, g, b, al;
+            /* the shadow, the band over it, the face over that (premultiplied "over") */
+            r = 40.0f * sh;
+            g = 30.0f * sh;
+            b = 30.0f * sh;
+            al = sh;
+            r = band * bandA + r * (1.0f - bandA);
+            g = band * bandA + g * (1.0f - bandA);
+            b = band * bandA + b * (1.0f - bandA);
+            al = bandA + al * (1.0f - bandA);
+            r = (f[0] * 0.94f + 255.0f * 0.06f * f[3]) + r * (1.0f - f[3]);
+            g = (f[1] * 0.94f + 255.0f * 0.06f * f[3]) + g * (1.0f - f[3]);
+            b = (f[2] * 0.94f + 255.0f * 0.06f * f[3]) + b * (1.0f - f[3]);
+            al = f[3] + al * (1.0f - f[3]);
+            o[3] = al;
+            o[0] = al > 0.001f ? r / al : 0.0f;
+            o[1] = al > 0.001f ? g / al : 0.0f;
+            o[2] = al > 0.001f ? b / al : 0.0f;
+        }
+    }
+    free(face);
+    free(edge);
+    free(shadow);
+    return 1;
+}
+
+/* p's face: the first frame of his sprite row `row` (its parts at their places, the later ones in front), the top
+ * square of it (the whole of one wider than tall, centred), mirrored as the field draws the sprites, made a sticker
+ * (stickerOf: n square, the head box texels across, the edge's widths times k) into out4. 0: none. */
+/* (head: the idle row's first frame's height, when it is a tall one: another row of his (the glad one) framed as that one
+   is, his head the same height from its top, so his smile is a face as his face is, not his whole leap; 0 his own) */
+static int faceSticker(int p, int row, int hud, int n, float box, float k, float* out4, int head) {
+    enum { CANVAS = 192 };
+    static uint8_t canvas[CANVAS * CANVAS * 4], pixels[CANVAS * CANVAS * 4];
+    static Pm64Anim a;
+    const Pm64Sprite* s = portPm64NpcSprite(kWho[p].sprite);
+    int i, x0 = 1 << 20, x1 = -(1 << 20), y0 = 1 << 20, y1 = -(1 << 20), cw, ch, uh, hx0, hx1;
+    if (s == NULL || row < 0) {
+        return 0;
+    }
+    portPm64AnimStart(&a, s, row);
     for (i = 0; i < a.count; i++) {
         int w, h, l, bottom;
         if (a.part[i].raster < 0 || !portPm64SpriteRaster(s, a.part[i].raster, &w, &h, NULL) || w <= 0 || h <= 0) {
@@ -1425,16 +1590,14 @@ static int faceRGBA(int p, int hud) {
         }
     }
     /* The head, framed as TTYD's partner icons frame theirs: a round partner (Goombario, Bombette, Watt)
-       whole, a tall one from the top down to a little past a square; the size of Mario's head beside it,
-       centred, smoothly resampled (filtered, as the game's own icons are, not the sprite's hard pixels), and
-       mirrored as the field draws the sprites. */
+       whole, a tall one from the top down to a little past a square */
     uh = ch * 86 / 100; /* (a round one's feet below the icon's edge, as Goombella's chin) */
     hx0 = 0;
     hx1 = cw;
-    if (ch > cw * 5 / 4) {
+    if (ch > cw * 5 / 4 || head > 0) {
         /* a tall one (Kooper, Parakarry, Lakilester): his head, the top half, as wide as it is there */
         int x, y;
-        uh = ch / 2;
+        uh = head > 0 ? (head / 2 < ch ? head / 2 : ch) : ch / 2;
         hx0 = cw;
         hx1 = 0;
         for (y = 0; y < uh; y++) {
@@ -1450,119 +1613,94 @@ static int faceRGBA(int p, int hud) {
             hx1 = cw;
         }
     }
-    scale = (float)BOX / (float)(hx1 - hx0 > uh ? hx1 - hx0 : uh);
-    /* (low and to the left, as the game's faces sit, the HP heart over the top right) */
-    left = ((float)FACE_MAX - (float)(hx1 - hx0) * scale) * 0.5f - (hud ? 4.0f : 0.0f) - (float)(cw - hx1) * scale;
-    top = ((float)FACE_MAX - (float)uh * scale) * 0.5f + (hud ? 5.0f : 0.0f);
-    memset(face, 0, sizeof(face));
-    for (oy = 0; oy < FACE_MAX; oy++) {
-        for (ox = 0; ox < FACE_MAX; ox++) {
-            float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-            int sx, sy, k;
-            for (sy = 0; sy < SUB; sy++) {
-                for (sx = 0; sx < SUB; sx++) {
-                    /* bilinear on the canvas at this sub-sample, premultiplied */
-                    const float fx = (float)cw - ((float)ox + ((float)sx + 0.5f) / SUB - left) / scale - 0.5f;
-                    const float fy = ((float)oy + ((float)sy + 0.5f) / SUB - top) / scale - 0.5f;
-                    const int ix = (int)floorf(fx), iy = (int)floorf(fy);
-                    const float tx = fx - (float)ix, ty = fy - (float)iy;
-                    int dx, dy;
-                    for (dy = 0; dy < 2; dy++) {
-                        for (dx = 0; dx < 2; dx++) {
-                            const int cx = ix + dx, cy = iy + dy;
-                            const float wgt = (dx ? tx : 1.0f - tx) * (dy ? ty : 1.0f - ty);
-                            const uint8_t* px;
-                            float al;
-                            if (cx < 0 || cy < 0 || cx >= cw || cy >= uh) {
-                                continue;
-                            }
-                            px = canvas + ((size_t)cy * cw + cx) * 4;
-                            al = (float)px[3] / 255.0f * wgt;
-                            acc[0] += (float)px[0] * al;
-                            acc[1] += (float)px[1] * al;
-                            acc[2] += (float)px[2] * al;
-                            acc[3] += al;
-                        }
-                    }
-                }
-            }
-            for (k = 0; k < 4; k++) {
-                face[((size_t)oy * FACE_MAX + ox) * 4 + k] = acc[k] / (float)(SUB * SUB);
-            }
-        }
-    }
-    /* TTYD's sticker edge around it: a white band and a thin grey line outside that, both soft, over a soft
-       shadow down and to the right; the colours a touch lighter, as the game's printed-paper icons */
-    for (oy = 0; oy < FACE_MAX; oy++) {
-        for (ox = 0; ox < FACE_MAX; ox++) {
-            float d2 = 1e9f;
-            int dx, dy;
-            for (dy = -FACE_OUTLINE; dy <= FACE_OUTLINE; dy++) {
-                for (dx = -FACE_OUTLINE; dx <= FACE_OUTLINE; dx++) {
-                    const int x = ox + dx, y = oy + dy;
-                    if (x < 0 || y < 0 || x >= FACE_MAX || y >= FACE_MAX ||
-                        face[((size_t)y * FACE_MAX + x) * 4 + 3] < 0.5f) {
-                        continue;
-                    }
-                    if ((float)(dx * dx + dy * dy) < d2) {
-                        d2 = (float)(dx * dx + dy * dy);
-                    }
-                }
-            }
-            edge[oy * FACE_MAX + ox] = sqrtf(d2);
-        }
-    }
-    for (oy = 0; oy < FACE_MAX; oy++) {
-        for (ox = 0; ox < FACE_MAX; ox++) {
-            /* the shadow: the edged shape's coverage, blurred, 2 texels down and right */
-            float sum = 0.0f;
-            int dx, dy;
-            for (dy = -2; dy <= 2; dy++) {
-                for (dx = -2; dx <= 2; dx++) {
-                    const int x = ox + dx - 2, y = oy + dy - 2;
-                    if (x >= 0 && y >= 0 && x < FACE_MAX && y < FACE_MAX) {
-                        const float d = edge[y * FACE_MAX + x];
-                        sum += d <= 3.4f ? 1.0f : d >= 4.4f ? 0.0f : 4.4f - d;
-                    }
-                }
-            }
-            shadow[oy * FACE_MAX + ox] = 0.30f * sum / 25.0f;
-        }
-    }
-    for (oy = 0; oy < FACE_MAX; oy++) {
-        for (ox = 0; ox < FACE_MAX; ox++) {
-            const float* f = face + ((size_t)oy * FACE_MAX + ox) * 4;
-            float* o = out4 + ((size_t)oy * FACE_MAX + ox) * 4;
-            const float d = edge[oy * FACE_MAX + ox];
-            /* the band: white to 2.2 texels, grey to 3.4, soft to 4.4 */
-            const float white = d <= 2.2f ? 1.0f : d >= 2.8f ? 0.0f : (2.8f - d) / 0.6f;
-            const float bandA = d <= 3.4f ? 1.0f : d >= 4.4f ? 0.0f : 4.4f - d;
-            const float band = 96.0f + 159.0f * white;
-            const float sh = shadow[oy * FACE_MAX + ox];
-            float r, g, b, al;
-            /* the shadow, the band over it, the face over that (premultiplied "over") */
-            r = 40.0f * sh;
-            g = 30.0f * sh;
-            b = 30.0f * sh;
-            al = sh;
-            r = band * bandA + r * (1.0f - bandA);
-            g = band * bandA + g * (1.0f - bandA);
-            b = band * bandA + b * (1.0f - bandA);
-            al = bandA + al * (1.0f - bandA);
-            r = (f[0] * 0.94f + 255.0f * 0.06f * f[3]) + r * (1.0f - f[3]);
-            g = (f[1] * 0.94f + 255.0f * 0.06f * f[3]) + g * (1.0f - f[3]);
-            b = (f[2] * 0.94f + 255.0f * 0.06f * f[3]) + b * (1.0f - f[3]);
-            al = f[3] + al * (1.0f - f[3]);
-            o[3] = al;
-            o[0] = al > 0.001f ? r / al : 0.0f;
-            o[1] = al > 0.001f ? g / al : 0.0f;
-            o[2] = al > 0.001f ? b / al : 0.0f;
-        }
+    return stickerOf(canvas, cw, uh, hx0, hx1, 1, hud, n, box, k, out4);
+}
+
+/* p's face (his idle frame as it starts) FACE_MAX square with TTYD's sticker edge, the head the size of Mario's head
+ * beside it, into sFaceRGBA (straight RGBA, 0..255, top row first). hud: placed as the HUD's faces sit (low and to
+ * the left, the HP heart over the top right), else centred. 0: none. */
+static float sFaceRGBA[FACE_MAX * FACE_MAX * 4];
+static int faceRGBA(int p, int hud) {
+    enum { BOX = 40 /* the head's size in the icon: as TTYD's partners' (Koops' as Mario's) */ };
+    if (!faceSticker(p, kAnims[p][0][A_IDLE], hud, FACE_MAX, (float)BOX, 1.0f, sFaceRGBA, 0)) {
+        return 0;
     }
     if (hud) {
-        heartUnder(out4); /* the HUD's only (the launcher's cast shows the face alone) */
+        heartUnder(sFaceRGBA); /* the HUD's only (the launcher's cast shows the face alone) */
     }
     return 1;
+}
+
+/* p's idle row's first frame's height in sprite pixels when it is a tall one (faceSticker's head), else 0 */
+static int idleTall(int p) {
+    static Pm64Anim a;
+    const Pm64Sprite* s = portPm64NpcSprite(kWho[p].sprite);
+    int i, x0 = 1 << 20, x1 = -(1 << 20), y0 = 1 << 20, y1 = -(1 << 20);
+    if (s == NULL) {
+        return 0;
+    }
+    portPm64AnimStart(&a, s, kAnims[p][0][A_IDLE]);
+    for (i = 0; i < a.count; i++) {
+        int w, h, l, bottom;
+        if (a.part[i].raster < 0 || !portPm64SpriteRaster(s, a.part[i].raster, &w, &h, NULL) || w <= 0 || h <= 0) {
+            continue;
+        }
+        l = (int)floorf(a.part[i].x) - w / 2;
+        bottom = (int)floorf(a.part[i].y);
+        x0 = l < x0 ? l : x0;
+        x1 = l + w > x1 ? l + w : x1;
+        y0 = bottom < y0 ? bottom : y0;
+        y1 = bottom + h > y1 ? bottom + h : y1;
+    }
+    return x1 > x0 && y1 - y0 > (x1 - x0) * 5 / 4 ? y1 - y0 : 0;
+}
+
+/* a sticker (straight RGBA, alpha 0..1) as straight RGBA8 bytes */
+static void stickerBytes(const float* f, int n, unsigned char* rgba) {
+    size_t i;
+    for (i = 0; i < (size_t)n * n * 4; i++) {
+        const float v = (i & 3) == 3 ? f[i] * 255.0f : f[i];
+        rgba[i] = (unsigned char)(v < 0.0f ? 0.0f : v > 255.0f ? 255.0f : v + 0.5f);
+    }
+}
+
+/* the remake partner ring's stickers (port/include/port/pm64.h): a thicker edge (half again the HUD's, for the size)
+   and the head about two thirds of the square, as the remake's own faces fill theirs */
+#define STICKER_EDGE(size) ((float)(size) * 1.5f / 64.0f)
+#define STICKER_BOX(size) ((float)(size) * 0.64f)
+
+int portPm64StickerFace(int p, int glad, int size, unsigned char* rgba) {
+    float* f;
+    int ok;
+    if (p <= 0 || p >= PM64_PARTNER_COUNT || size < 16 || size > 256 || rgba == NULL || gp == NULL ||
+        portPm64Linked() == PM64_NONE) {
+        return 0;
+    }
+    if ((f = (float*)malloc((size_t)size * size * 4 * sizeof(float))) == NULL) {
+        return 0;
+    }
+    ok = faceSticker(p, kAnims[p][0][glad ? A_GLAD : A_IDLE], 0, size, STICKER_BOX(size), STICKER_EDGE(size), f,
+                     glad ? idleTall(p) : 0);
+    if (ok) {
+        stickerBytes(f, size, rgba);
+    }
+    free(f);
+    return ok;
+}
+
+int portStickerFromPicture(const unsigned char* src, int w, int h, int size, unsigned char* rgba) {
+    float* f;
+    int ok;
+    if (src == NULL || rgba == NULL || w <= 0 || h <= 0 || w > 512 || h > 512 || size < 16 || size > 256 ||
+        (f = (float*)malloc((size_t)size * size * 4 * sizeof(float))) == NULL) {
+        return 0;
+    }
+    ok = stickerOf(src, w, h, 0, w, 0, 0, size, STICKER_BOX(size), STICKER_EDGE(size), f);
+    if (ok) {
+        stickerBytes(f, size, rgba);
+    }
+    free(f);
+    return ok;
 }
 
 /* p's face for the HUD (faceRGBA's, placed as the HUD's) as GX RGBA8: FACE_MAX, or 0: none */
@@ -1618,6 +1756,58 @@ const void* portPm64MenuFace(int p, int* size) {
     }
     *size = FACE_MAX;
     return sMenuFace[p];
+}
+
+/* Another game's ready-made icon (a Super Paper Mario Pixl's, from the linked disc's wicon.tpl: spm_pixl_party_pc.c)
+ * as a partner face, placed as the PM64 faces are (FACE_MAX square, low and left with the HUD's heart over its top
+ * right when hud); its own sticker edge kept (that game's icons are drawn with theirs). out: FACE_MAX * FACE_MAX * 4
+ * bytes, GX RGBA8. 1 made. */
+int portPartnerFaceFromIcon(const unsigned char* rgba, int w, int h, int hud, unsigned char* out) {
+    enum { BOX = 40 };
+    const float scale = (float)BOX / (float)(w > h ? w : h);
+    const float left = ((float)FACE_MAX - (float)w * scale) * 0.5f - (hud ? 4.0f : 0.0f);
+    const float top = ((float)FACE_MAX - (float)h * scale) * 0.5f + (hud ? 5.0f : 0.0f);
+    int ox, oy;
+    if (rgba == NULL || out == NULL || w <= 0 || h <= 0 || w > 256 || h > 256) {
+        return 0;
+    }
+    for (oy = 0; oy < FACE_MAX; oy++) {
+        for (ox = 0; ox < FACE_MAX; ox++) {
+            /* bilinear, premultiplied, then straight again */
+            const float fx = ((float)ox + 0.5f - left) / scale - 0.5f, fy = ((float)oy + 0.5f - top) / scale - 0.5f;
+            const int ix = (int)floorf(fx), iy = (int)floorf(fy);
+            const float tx = fx - (float)ix, ty = fy - (float)iy;
+            float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            float* o = sFaceRGBA + ((size_t)oy * FACE_MAX + ox) * 4;
+            int dx, dy;
+            for (dy = 0; dy < 2; dy++) {
+                for (dx = 0; dx < 2; dx++) {
+                    const int cx = ix + dx, cy = iy + dy;
+                    const float wgt = (dx ? tx : 1.0f - tx) * (dy ? ty : 1.0f - ty);
+                    const unsigned char* px;
+                    float al;
+                    if (cx < 0 || cy < 0 || cx >= w || cy >= h) {
+                        continue;
+                    }
+                    px = rgba + ((size_t)cy * w + cx) * 4;
+                    al = (float)px[3] / 255.0f * wgt;
+                    acc[0] += (float)px[0] * al;
+                    acc[1] += (float)px[1] * al;
+                    acc[2] += (float)px[2] * al;
+                    acc[3] += al;
+                }
+            }
+            o[3] = acc[3];
+            o[0] = acc[3] > 0.001f ? acc[0] / acc[3] : 0.0f;
+            o[1] = acc[3] > 0.001f ? acc[1] / acc[3] : 0.0f;
+            o[2] = acc[3] > 0.001f ? acc[2] / acc[3] : 0.0f;
+        }
+    }
+    if (hud) {
+        heartUnder(sFaceRGBA);
+    }
+    tileFace(out);
+    return 1;
 }
 
 /* The launcher's cast: every partner with a row in kWho, in their move sets' order (PM64's own) */
@@ -1695,10 +1885,24 @@ static int slotOf(int poseId) {
     return i;
 }
 
+/* the poses gallery waiting on a shot still being written (galleryShot): every clock held, so no frame goes unshot */
+static int sGalHold;
+
+/* The TTYD look's loops (idle, walk, run, flaps: a row that loops) play slower than PM64's sprite clock: the posed
+ * model eases between the sprite's frames (in-betweens; pm64_poses.py natural motion), each loop about 1.7 times its
+ * PM64 length, so it moves as the TTYD partners beside it do (owner 2026-11-24: PM64's own speed on a paper model
+ * read as frantic). One-shot rows (moves, hurts) keep PM64's timing: the battle scripts time their hits; so do a
+ * battle move's loops (loopRate). */
+static const float kTtydLoopRate = 0.6f;
+static Pm64Anim* playOfRate(int poseId, int sprite, int anim, float rate);
 static Pm64Anim* playOf(int poseId, int sprite, int anim) {
+    return playOfRate(poseId, sprite, anim, 1.0f);
+}
+static Pm64Anim* playOfRate(int poseId, int sprite, int anim, float rate) {
     const int i = slotOf(poseId);
     if (sPlay[i].sprite != sprite || sPlay[i].anim != anim || sPlay[i].gen != portPm64Generation() ||
         sPlay[i].restart) {
+        sPlay[i].loopFrames = 0;
         sPlay[i].restart = 0;
         sPlay[i].sprite = sprite;
         sPlay[i].anim = anim;
@@ -1707,8 +1911,10 @@ static Pm64Anim* playOf(int poseId, int sprite, int anim) {
         sPlay[i].clock = 0.0f;
         sPlay[i].evAt = -1.0f;
         portPm64AnimStart(&sPlay[i].a, portPm64NpcSprite(sprite), anim);
+    } else if (sPlay[i].frame != gp->retraceCount && sGalHold) {
+        sPlay[i].frame = gp->retraceCount; /* (held: the gallery's shot of this frame not taken yet) */
     } else if (sPlay[i].frame != gp->retraceCount) {
-        const float step = (float)(gp->retraceCount - sPlay[i].frame > 4 ? 4 : gp->retraceCount - sPlay[i].frame);
+        const float step = rate * (float)(gp->retraceCount - sPlay[i].frame > 4 ? 4 : gp->retraceCount - sPlay[i].frame);
         portPm64AnimStep(&sPlay[i].a, step);
         sPlay[i].clock += step;
         sPlay[i].frame = gp->retraceCount;
@@ -1716,7 +1922,128 @@ static Pm64Anim* playOf(int poseId, int sprite, int anim) {
     return &sPlay[i].a;
 }
 
+/* the TTYD look's posed rows (frames long, looping or not): as playOfRate, but a loop that follows another loop of
+ * the same length goes on from the same point in it instead of from its start (Parakarry's Idle and Walk: one
+ * 22-frame flap; the partner swaps them as Mario's speed changes, and each swap began his flap again, so his wings
+ * beat up and out and never down, playtest2 owner 11-24) */
+static int ownLoop(int p, int battle, int anim) {
+    return p > 0 && p < PM64_PARTNER_COUNT &&
+           (anim == kAnims[p][battle][A_IDLE] || anim == kAnims[p][battle][A_WALK] || anim == kAnims[p][battle][A_RUN]);
+}
+/* a loop's rate in the TTYD look: kTtydLoopRate for the field, the Party tab and a battle unit's standing loops
+ * (idle, walk, run, talk, low, dizzy, asleep, knocked out, celebrating); a battle move's loop, its hurt and its guard
+ * keep PM64's own clock (kooper.c's spins, Lakilester's throws, Bombette's charge: a battle script times its hits and
+ * action commands to its rows' frames, and a slowed loop put the throw or the flash off them; the battle audit 11-24) */
+static float loopRate(int p, int battle, int anim) {
+    static const signed char kSlow[] = {B_IDLE, B_WALK, B_RUN, B_TALK, B_LOW, B_KO, B_STILL, B_SLEEP, B_DIZZY,
+                                        B_GLAD, B_APPEAL, B_VICTORY};
+    int c;
+    if (!battle || ownLoop(p, battle, anim)) {
+        return kTtydLoopRate;
+    }
+    if (p > 0 && p < PM64_PARTNER_COUNT) {
+        for (c = 0; c < (int)sizeof(kSlow); c++) {
+            if (kBattleRows[p][(int)kSlow[c]] == anim) {
+                return kTtydLoopRate;
+            }
+        }
+    }
+    return 1.0f;
+}
+static Pm64Anim* playOfLoop(int poseId, int p, int battle, int sprite, int anim, int loop, int frames) {
+    const int i = slotOf(poseId);
+    if (loop && sPlay[i].restart && sPlay[i].anim == anim && sPlay[i].sprite == sprite &&
+        sPlay[i].gen == portPm64Generation()) {
+        /* (a new host pose on the same looping row goes on with it: a loop never starts again mid-loop, as Kooper's
+           walk did each time the battle swapped his standing pose for another that plays the same row) */
+        sPlay[i].restart = 0;
+    }
+    /* (only between the partner's own idle, walk and run: a move's loop always starts from its start) */
+    const int carry = loop && frames > 0 && sPlay[i].loopFrames == frames && sPlay[i].sprite == sprite &&
+                      ownLoop(p, battle, anim) && ownLoop(p, battle, sPlay[i].anim) &&
+                      sPlay[i].anim != anim && sPlay[i].gen == portPm64Generation() && !sPlay[i].restart;
+    const float at = carry ? fmodf(sPlay[i].clock, (float)frames) : 0.0f;
+    Pm64Anim* a = playOfRate(poseId, sprite, anim, loop ? loopRate(p, battle, anim) : 1.0f);
+    if (carry && sPlay[i].clock == 0.0f && at > 0.0f) {
+        portPm64AnimStep(&sPlay[i].a, at); /* (the sprite's own parts, the eyes' frame, at the same point) */
+        sPlay[i].clock = at;
+    }
+    sPlay[i].loopFrames = loop ? frames : 0;
+    return a;
+}
+
 static float sSeeThrough = 1.0f; /* the draw's alpha besides the pose's (Bow over Mario in the field) */
+static int sPlainSprite;          /* the next draws flat whatever the paper look (Watt's sparks: not paper) */
+
+/* GitHub #58: the partners drawn in the Thousand-Year Door's paper look ("pm64_paper_look", Cosmetics) */
+static int paperLook(void) {
+    static int* sOn;
+    if (sOn == NULL) {
+        sOn = portSettingsDeclare("pm64_paper_look", 0, 0, 1); /* (pm64_media.cpp's toggle; declared here for
+                                                                   headless, which has no page) */
+    }
+    return sOn != NULL && *sOn && !sPlainSprite && portLabOn("pm64_paper_look");
+}
+
+/* the animation's parts as quads (GX set up by drawSpriteTint), dz further along the model's z (half units); paper:
+ * the paper look's textures (an edge round each part), smooth, and the quads' normals bent up at the top and down at
+ * the bottom, as a sheet of paper curls, so the room's light shades them */
+static void drawParts(const Pm64Anim* a, int paper, float dz) {
+    const int pad = paper ? PM64_PAPER_PAD : 0;
+    int i;
+    for (i = 0; i < a->count; i++) {
+        const Pm64Part* p = &a->part[i];
+        GXTexObj tex;
+        const void* data;
+        int w, h, tw, th;
+        float x0, x1, y0, y1, z, u, v;
+        if (p->raster < 0 || !portPm64SpriteRaster(a->sprite, p->raster, &w, &h, NULL) ||
+            (data = paper ? portPm64RasterPaperTexture(a->sprite, p->raster, p->palette, &tw, &th)
+                          : portPm64RasterTexture(a->sprite, p->raster, p->palette, &tw, &th)) == NULL) {
+            continue;
+        }
+        GXInitTexObj(&tex, (void*)data, (u16)tw, (u16)th, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+        GXInitTexObjLOD(&tex, paper ? GX_LINEAR : GX_NEAR, paper ? GX_LINEAR : GX_NEAR, 0.0f, 0.0f, 0.0f, GX_FALSE,
+                        GX_FALSE, GX_ANISO_1);
+        GXLoadTexObj(&tex, GX_TEXMAP0);
+        /* PM64's quad: -w/2..w/2 across, 0..h up, about the part's point, turned
+           by the part's own rotation (degrees: x, then y, then z, as PM64's
+           sprite draw); half units. In the paper look the texture is pad bigger on each side, and the quad too. */
+        x0 = -(float)(w / 2 + pad) * p->sx;
+        x1 = (float)(w - w / 2 + pad) * p->sx;
+        y0 = -(float)pad * p->sy;
+        y1 = (float)(h + pad) * p->sy;
+        z = p->z * 0.1f + (float)i * 0.04f + dz; /* (the later parts in front; halved below) */
+        u = (float)(w + 2 * pad) / (float)tw;
+        v = (float)(h + 2 * pad) / (float)th;
+        {
+            const float cx[4] = {x0, x1, x1, x0}, cy[4] = {y1, y1, y0, y0};
+            const float su[4] = {0.0f, u, u, 0.0f}, sv[4] = {0.0f, 0.0f, v, v};
+            /* (the paper's curl: top normals tilted up, bottom ones down, a quarter each way) */
+            const float ny[4] = {0.24f, 0.24f, -0.24f, -0.24f}, nz = paper ? 0.97f : 1.0f;
+            const float ax = 0.017453292f * p->rx, ay = 0.017453292f * p->ry, az = 0.017453292f * p->rz;
+            const float sa = sinf(ax), ca = cosf(ax), sb = sinf(ay), cb = cosf(ay), sc = sinf(az), cc = cosf(az);
+            int k;
+            GXBegin(GX_QUADS, GX_VTXFMT0, 4);
+            for (k = 0; k < 4; k++) {
+                float px = cx[k], py = cy[k], pz = 0.0f, t;
+                t = py * ca - pz * sa; /* about x */
+                pz = py * sa + pz * ca;
+                py = t;
+                t = px * cb + pz * sb; /* about y */
+                pz = -px * sb + pz * cb;
+                px = t;
+                t = px * cc - py * sc; /* about z */
+                py = px * sc + py * cc;
+                px = t;
+                GXPosition3f32((p->x + px) * 0.5f, (p->y + py) * 0.5f, (pz + z) * 0.5f);
+                GXNormal3f32(0.0f, paper ? ny[k] : 0.0f, nz);
+                GXTexCoord2f32(su[k], sv[k]);
+            }
+            GXEnd();
+        }
+    }
+}
 
 /* m: the model matrix (half-size model units: a sprite pixel is half a unit); unblacken: the pose's colour
  * leaves out its blackening (a fire hit drawn with PM64's own dark rows) */
@@ -1725,7 +2052,7 @@ static void drawSpriteTint(const Pm64Anim* a, Mtx m, const AnimationPose* pose, 
     Mtx mv, nrm;
     Vec at = {0.0f, 0.0f, 0.0f};
     GXColor tint = {0xFF, 0xFF, 0xFF, 0xFF};
-    int i;
+    const int paper = paperLook();
     if (cam == NULL || a->sprite == NULL) {
         return;
     }
@@ -1779,54 +2106,27 @@ static void drawSpriteTint(const Pm64Anim* a, Mtx m, const AnimationPose* pose, 
     GXSetZMode(GX_TRUE, GX_LEQUAL, tint.a == 0xFF ? GX_TRUE : GX_FALSE);
     GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
     GXSetCullMode(GX_CULL_NONE);
-    for (i = 0; i < a->count; i++) {
-        const Pm64Part* p = &a->part[i];
-        GXTexObj tex;
-        const void* data;
-        int w, h, tw, th;
-        float x0, x1, y0, y1, z, u, v;
-        if (p->raster < 0 || !portPm64SpriteRaster(a->sprite, p->raster, &w, &h, NULL) ||
-            (data = portPm64RasterTexture(a->sprite, p->raster, p->palette, &tw, &th)) == NULL) {
-            continue;
-        }
-        GXInitTexObj(&tex, (void*)data, (u16)tw, (u16)th, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
-        GXInitTexObjLOD(&tex, GX_NEAR, GX_NEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
-        GXLoadTexObj(&tex, GX_TEXMAP0);
-        /* PM64's quad: -w/2..w/2 across, 0..h up, about the part's point, turned
-           by the part's own rotation (degrees: x, then y, then z, as PM64's
-           sprite draw); half units */
-        x0 = -(float)(w / 2) * p->sx;
-        x1 = (float)(w - w / 2) * p->sx;
-        y0 = 0.0f;
-        y1 = (float)h * p->sy;
-        z = p->z * 0.1f + (float)i * 0.04f; /* (the later parts in front; halved below) */
-        u = (float)w / (float)tw;
-        v = (float)h / (float)th;
-        {
-            const float cx[4] = {x0, x1, x1, x0}, cy[4] = {y1, y1, y0, y0};
-            const float su[4] = {0.0f, u, u, 0.0f}, sv[4] = {0.0f, 0.0f, v, v};
-            const float ax = 0.017453292f * p->rx, ay = 0.017453292f * p->ry, az = 0.017453292f * p->rz;
-            const float sa = sinf(ax), ca = cosf(ax), sb = sinf(ay), cb = cosf(ay), sc = sinf(az), cc = cosf(az);
-            int k;
-            GXBegin(GX_QUADS, GX_VTXFMT0, 4);
-            for (k = 0; k < 4; k++) {
-                float px = cx[k], py = cy[k], pz = 0.0f, t;
-                t = py * ca - pz * sa; /* about x */
-                pz = py * sa + pz * ca;
-                py = t;
-                t = px * cb + pz * sb; /* about y */
-                pz = -px * sb + pz * cb;
-                px = t;
-                t = px * cc - py * sc; /* about z */
-                py = px * sc + py * cc;
-                px = t;
-                GXPosition3f32((p->x + px) * 0.5f, (p->y + py) * 0.5f, (pz + z) * 0.5f);
-                GXNormal3f32(0.0f, 0.0f, 1.0f);
-                GXTexCoord2f32(su[k], sv[k]);
-            }
-            GXEnd();
+    if (paper) {
+        static int sTold; /* (the tests' record, once a launch: and once on a paper shadow) */
+        const int bit = portPaperShadowPass() ? 2 : 1;
+        if (!(sTold & bit)) {
+            sTold |= bit;
+            printf("[pm64] paper look: a partner drawn as a paper cut-out%s\n",
+                   bit == 2 ? " (its paper shadow)" : "");
+            fflush(stdout);
         }
     }
+    if (paper && tint.a == 0xFF && !portPaperShadowPass()) {
+        /* the paper's thickness: the same cut-out again a little behind (away from the camera, whichever way the
+           sprite is turned), in the paper edge's grey; face on, the sprite hides it, and as it turns (the game's
+           paper turn) the edge shows, as on the Thousand-Year Door's own characters */
+        const GXColor edge = {(u8)(tint.r * 0xD2 / 0xFF), (u8)(tint.g * 0xCB / 0xFF), (u8)(tint.b * 0xBC / 0xFF),
+                              0xFF};
+        GXSetTevKColor(GX_KCOLOR0, edge);
+        drawParts(a, 1, mv[2][2] > 0.0f ? -1.6f : 1.6f);
+        GXSetTevKColor(GX_KCOLOR0, tint);
+    }
+    drawParts(a, paper, 0.0f);
 }
 
 /* Cool Mode (port/include/port/toggles.h): each partner's sunglasses on its sprite, as shares of the
@@ -1853,7 +2153,7 @@ static void coolSprite(const Pm64Anim* a, Mtx m, const AnimationPose* pose, int 
     Pm64Face* face = &sLoose;
     float box[4], at[3];
     int i;
-    if (p <= 0 || p >= PM64_PARTNER_COUNT || a->sprite == NULL || !portFunOn(PORT_FUN_COOL)) {
+    if (p <= 0 || p >= PM64_PARTNER_COUNT || a->sprite == NULL || !portFunOn(PORT_FUN_COOL) || portPaperShadowPass()) {
         return;
     }
     for (i = 0; i < PLAYS; i++) {
@@ -1881,8 +2181,14 @@ static void drawSprite(const Pm64Anim* a, Mtx m, const AnimationPose* pose) {
 
 static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float scale, int as);
 
-/* the partners drawn as their own TTYD models moved by the sprite's motion (driveModel):
-   kept but off (owner, 2026-11-13: the motions weren't close enough); real per-part poses come later. The
+/* The partners standing about the world as NPCs (pm64_npcs_aurora.c, GitHub #82): each one's NPC pose (-1 none)
+ * and the move it plays (PM64_NPC_MOVE_*, -1 the pose's own: standing, talking) */
+int gPortPm64NpcPose[PM64_PARTNER_COUNT] = {-1, -1, -1, -1, -1, -1, -1, -1, -1};
+int gPortPm64NpcMove[PM64_PARTNER_COUNT] = {-1, -1, -1, -1, -1, -1, -1, -1, -1};
+static int sAsMove = -1; /* (drawAs's: an NPC's move over its pose's own, -1 none) */
+
+/* the Lab pm64_integration's partners drawn as their own TTYD models moved by the sprite's motion (driveModel):
+   kept but off (the motions weren't close enough); real per-part poses come later. The
    partners stand on their models in Star Haven only (pm64_haven_aurora.c's NPCs). */
 static const int kModelMotion = 0;
 
@@ -1909,8 +2215,96 @@ static const BattleUnit* partyUnitOfPose(int poseId, const BattleUnitPart** part
     return NULL;
 }
 
+_Static_assert(PM64_NPC_MOVE_TALK == A_TALK && PM64_NPC_MOVE_GLAD == A_GLAD, "the NPCs' moves are kAnims' columns");
+
 int portPm64DrawPose(int poseId, float (*mtx)[4], int xluMode, float rotY, float scale) {
+    int p;
+    for (p = 1; poseId >= 0 && gp != NULL && !gp->inBattle && p < PM64_PARTNER_COUNT; p++) {
+        if (gPortPm64NpcPose[p] == poseId) {
+            /* a partner standing about the world: drawn as himself, or (the ROM gone) as nothing until his NPC is
+               gone at the next frame's start, never as the Toad underneath */
+            sAsMove = gPortPm64NpcMove[p];
+            drawAs(poseId, mtx, xluMode, rotY, scale, p);
+            sAsMove = -1;
+            return 1;
+        }
+    }
     return drawAs(poseId, mtx, xluMode, rotY, scale, 0);
+}
+
+/* PM64's partner menu text (message section 0x28, 13 a partner in the move sets' order): line `index` of partner
+ * p's in the game's text language, laid out as a game message and set as tag; NULL none (not in the ROM's
+ * languages, no mods). $TTYD_PM64_NPC_MSGDUMP logs all 13 of each partner once (choosing the lines). */
+const char* portPm64PartnerMenuLine(int p, int index, const char* tag) {
+#ifdef PORT_MODS
+    char raw[768], text[800];
+    const int lang = portPm64TextLanguage();
+    int i, n;
+    size_t o = 0;
+    static int sDumped;
+    if (!sDumped && getenv("TTYD_PM64_NPC_MSGDUMP") != NULL && portPm64Linked() != PM64_NONE) {
+        int q, k;
+        sDumped = 1;
+        for (q = 1; q < PM64_PARTNER_COUNT; q++) {
+            for (k = 0; k < 13; k++) {
+                if (portPm64MessageText(PM64_MSG(0x28, kWho[q].order * 13 + k), 0, raw, sizeof(raw)) > 0) {
+                    printf("[pm64] menu text %s %d: %s\n", kWho[q].english, k, raw);
+                }
+            }
+        }
+        fflush(stdout);
+    }
+    if (p <= 0 || p >= PM64_PARTNER_COUNT || lang < 0 || tag == NULL ||
+        (n = portPm64MessageText(PM64_MSG(0x28, kWho[p].order * 13 + index), lang, raw, sizeof(raw))) <= 0) {
+        return NULL;
+    }
+    /* (PM64's line breaks are its own box's: joined, and laid out in the game's lines; a Japanese ROM's Shift-JIS
+       keeps its own, a blank line (PM64's next page) a page with its key wait; msgdrv.c's page guard splits a page
+       past three lines) */
+    {
+        const int sjis = portPm64TextSjis();
+        for (i = 0; i < n && o + 10 < sizeof(text); i++) {
+            if (sjis && raw[i] == '\n' && i + 1 < n && raw[i + 1] == '\n') {
+                memcpy(text + o, "\n<k>\n<p>\n", 9);
+                o += 9;
+                while (i + 1 < n && raw[i + 1] == '\n') {
+                    i++;
+                }
+            } else if (raw[i] == '\n' && !sjis) {
+                if (o > 0 && text[o - 1] != ' ' && text[o - 1] != '-') {
+                    text[o++] = ' ';
+                }
+            } else {
+                text[o++] = raw[i];
+            }
+        }
+        while (o > 0 && text[o - 1] == ' ') {
+            o--;
+        }
+        /* its last page waits for A, as every Tattle's does (Goombario's and the bosses' end in a <k>): without it
+           the window closed the moment the last page was typed, before it could be read */
+        memcpy(text + o, "<k>", 4);
+        {
+            const char* laid = sjis ? text : portGameLayout(text, 30, 3);
+            const char* at = laid;
+            int pages = 1;
+            portModsSetMessage(tag, laid);
+            while ((at = strstr(at, "<p>")) != NULL) {
+                pages++;
+                at += 3;
+            }
+            printf("[pm64] partner menu line %d of %s as %s: %d pages, the last waiting for A\n", index,
+                   kWho[p].english, tag, pages);
+            fflush(stdout);
+        }
+    }
+    return tag;
+#else
+    (void)p;
+    (void)index;
+    (void)tag;
+    return NULL;
+#endif
 }
 
 int portPm64DrawPoseAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float scale, int p) {
@@ -2065,7 +2459,7 @@ static float spriteHeight(const Pm64Sprite* s, int anim) {
  * model a_mario stands 21.8 units over his feet (its bounding box: -1.66 .. 21.8, the bottom under the floor);
  * PM64's Mario: the player sprite Mario1's Idle, measured from the linked ROM (about 54 pixels; PM64 draws
  * players and NPCs alike, at 5/7 a unit a pixel, field and battle). One factor for all, so partner / Mario is
- * PM64's own ratio for each (the table, logged once a link: "[pm64] sizes"; local MATCH.md). Before the ROM's
+ * PM64's own ratio for each (the table, logged once a link: "[pm64] sizes"). Before the ROM's
  * Mario can be read: 0.81 (measured on screen beside him, 78 / 97 pixels). */
 #define TTYD_MARIO_HEIGHT 21.8f
 static float pm64Size(void) {
@@ -2109,10 +2503,12 @@ float portPm64MarioHeightPx(void) {
 
 /* as: the partner to draw it as (another player's ghost), 0 this game's own */
 /* tests (TTYD_PM64_LOG): the partner out in the field drawn facing away from where it walks across the screen, logged
- * ("[pm64] field facing: ..."; pm64_field_facing): m, its sprite's matrix (the sprite's front is its -x) */
+ * ("[pm64] field facing: ..."; pm64_field_facing): m, its sprite's (or posed model's) matrix (the front is its -x).
+ * Only once it has faced away for 20 frames of walking in a row: the host's paper turn takes about that long after
+ * a change of way (sprite and model alike, frame for frame), and a partner stuck facing one way still shows. */
 static void facingCheck(int p, Mtx m) {
     static float sLastX;
-    static int sRun, sLogged;
+    static int sRun, sLogged, sAway;
     CameraEntry* cam = camGetCurPtr();
     float x, front;
     if (cam == NULL) {
@@ -2125,14 +2521,29 @@ static void facingCheck(int p, Mtx m) {
     if (fabsf(x - sLastX) > 0.3f && fabsf(x - sLastX) < 20.0f) {
         const int way = x > sLastX ? 1 : -1;
         sRun = (sRun * way > 0) ? sRun + way : way;
-        if ((sRun >= 10 || sRun <= -10) && front * (float)way < 0.0f && sLogged < 4) {
+        sAway = (sRun >= 10 || sRun <= -10) && front * (float)way < 0.0f ? sAway + 1 : 0;
+        if (sAway >= 20 && sLogged < 4) {
+            /* (out of Mario's control: a scene or the partner change's hop out of him, moved by the game's own
+               scripts with the host's own turn, as a TTYD partner is; logged apart, as evidence, not as the fault.
+               b1117's pm64_npcs rows: 4 lines each in the 120 frames after "Come along", Mario standing) */
+            /* (in the air: the hop out of Mario as a partner changes, its host turned as a TTYD partner's is through
+               the jump, Mario in control: logged apart too. gw10_b2's pm64_npcs_goombario: 4 lines just after he
+               joined by the Partner wheel's tap) */
+            const int ctrl = marioChkCtrl();
+            const PartyEntry* party = partyGetPtr(marioGetPartyId());
+            const int air = party != NULL && ((party->flags & (PARTY_FLAG_IS_JUMPING | PARTY_FLAG_IS_FALLING)) != 0 ||
+                                              (party->flags & PARTY_FLAG_IS_GROUNDED) == 0);
             sLogged++;
-            printf("[pm64] field facing: %s faces away from where it walks (%s)\n", kWho[p].english,
-                   way > 0 ? "right" : "left");
+            printf("[pm64] field facing%s: %s faces away from where it walks (%s), at %.0f, frame %u, motion %d, flags "
+                   "0x%x\n",
+                   !ctrl ? ", out of Mario's control" : air ? ", in the air" : "", kWho[p].english,
+                   way > 0 ? "right" : "left", x, gp != NULL ? (unsigned)gp->retraceCount : 0u,
+                   party != NULL ? (int)party->motionId : -1, party != NULL ? (unsigned)party->flags : 0u);
             fflush(stdout);
         }
     } else {
         sRun = 0;
+        sAway = 0;
     }
     sLastX = x;
 }
@@ -2148,7 +2559,7 @@ static void fieldPartnerLookLog(int poseId, int p) {
     fflush(stdout);
 }
 
-/* --- the partners' own TTYD models ("Partners' look"; pm64_models_pc.c, pm64_partner_motions.py)
+/* --- the partners' own TTYD models (the Lab pm64_integration; pm64_models_pc.c, pm64_partner_motions.py)
  *
  * The models' animations are the same names for all eight: what the partner is doing, field (kAnims' A_*) or
  * battle (kBattleRows' B_*), as one of them. A battle row of a move's own (kBattlePose, a PM64 script's) is its
@@ -2181,6 +2592,39 @@ static const char* modelAnimOf(int p, int battle, int row, const char* hostAnim,
     return "A_1";
 }
 
+/* a posed model's host's paper turn (portAnimPoseStepTurn), stepped once a frame whichever of the model's passes
+ * comes first (the model draws in more than one; the sprite only in its stage), the same turn for the rest */
+static float hostTurn(int poseId, float rotY, float* flip) {
+    static struct {
+        int pose;
+        unsigned frame;
+        float turn, flip;
+    } sTurn[16];
+    int i, free = -1;
+    if (portPaperShadowPass()) {
+        return portAnimPoseStepTurn(poseId, rotY, flip); /* (not stepped there) */
+    }
+    for (i = 0; i < 16; i++) {
+        if (sTurn[i].pose == poseId + 1) {
+            break;
+        }
+        if (free < 0 && (sTurn[i].pose == 0 || sTurn[i].frame + 2u < gp->retraceCount)) {
+            free = i;
+        }
+    }
+    if (i == 16) {
+        i = free >= 0 ? free : 0;
+        sTurn[i].pose = poseId + 1;
+        sTurn[i].frame = gp->retraceCount - 1u;
+    }
+    if (sTurn[i].frame != gp->retraceCount) {
+        sTurn[i].frame = gp->retraceCount;
+        sTurn[i].turn = portAnimPoseStepTurn(poseId, rotY, &sTurn[i].flip);
+    }
+    *flip = sTurn[i].flip;
+    return sTurn[i].turn;
+}
+
 /* the model's place where the sprite's would be moved: under Mario on a ride, over him carrying him, Watt hovering,
  * Bow closing on Mario for Outta Sight (as drawAs does for the sprite; draw only) */
 static void modelPlace(int p, int own, int ride, Mtx m) {
@@ -2201,6 +2645,161 @@ static void modelPlace(int p, int own, int ride, Mtx m) {
             m[2][3] += (mario->position.z + 4.0f - m[2][3]) * v;
         }
     }
+}
+
+/* tests: once a launch for each partner and place, "TTYD look" drawing a partner as a TTYD model (field, battle, world:
+ * standing about as an NPC or a co-op player's, menu: the Party tab) */
+static void ttydLookLog(int p, const char* where) {
+    static unsigned sTold[4];
+    const int w = where[0] == 'b' ? 1 : where[0] == 'w' ? 2 : where[0] == 'm' ? 3 : 0;
+    if (p <= 0 || p >= PM64_PARTNER_COUNT || (sTold[w] & (1u << p))) {
+        return;
+    }
+    sTold[w] |= 1u << p;
+    printf("[pm64] TTYD look: %s drawn as a TTYD model (%s)\n", kWho[p].english, where);
+    fflush(stdout);
+}
+
+/* tests (TTYD_PM64_LOG): the TTYD look's timing against PM64's own. PM64 steps its game every other retrace (30 a
+ * second) and takes 2 off a sprite part's wait each step (sprite.c spr_set_anim_timescale: timeScale * 2), so a
+ * row's waits are 60ths of a second; the posed model's clock is the sprite's, stepped once a TTYD retrace (60 a
+ * second). spriteLoop: the sprite row's true loop in 60ths, played out step by step from the ROM's own commands
+ * (past any lead-in: the first state that comes back); -1 none within 4000. */
+#define RATE_LEAD 600
+#define RATE_SPAN 1200
+static int spriteLoop(int sprite, int row, unsigned skip) {
+    /* what's drawn each 60th (every part's raster, palette, place, turn and size; not the parts in skip: those the
+       model draws from the sprite as it is each frame), hashed; the loop: the shortest period those repeat with over
+       RATE_SPAN 60ths past the lead-in (1: a still drawing) */
+    static Pm64Anim a;
+    static unsigned h[RATE_LEAD + 2 * RATE_SPAN + 1];
+    int t, i, T;
+    portPm64AnimStart(&a, portPm64NpcSprite(sprite), row);
+    if (a.sprite == NULL || a.count <= 0) {
+        return -1;
+    }
+    for (t = 0; t <= RATE_LEAD + 2 * RATE_SPAN; t++) {
+        unsigned k = 2166136261u;
+        for (i = 0; i < a.count; i++) {
+            const Pm64Part* q = &a.part[i];
+            const float v[9] = {q->x, q->y, q->z, q->rx, q->ry, q->rz, q->sx, q->sy, q->sz};
+            int j;
+            if (skip & (1u << i)) {
+                continue;
+            }
+            k = (k ^ (unsigned)q->raster) * 16777619u;
+            k = (k ^ (unsigned)q->palette) * 16777619u;
+            for (j = 0; j < 9; j++) {
+                k = (k ^ (unsigned)(int)lroundf(v[j] * 64.0f)) * 16777619u;
+            }
+        }
+        h[t] = k;
+        portPm64AnimStep(&a, 1.0f);
+    }
+    for (T = 1; T <= RATE_SPAN; T++) {
+        for (t = RATE_LEAD; t < RATE_LEAD + RATE_SPAN && h[t] == h[t + T]; t++) {
+        }
+        if (t == RATE_LEAD + RATE_SPAN) {
+            return T;
+        }
+    }
+    return -1;
+}
+
+static unsigned followed(int p, int battle, int row) {
+    unsigned m = 0;
+    int c;
+    for (c = 0; c < PM64_MAX_PARTS; c++) {
+        if (portPm64PoseFollows(p, battle, row, c)) {
+            m |= 1u << c;
+        }
+    }
+    return m;
+}
+
+/* every looping posed row of every partner: its poses' loop against the sprite's (once, at the first rateLog) */
+static void rateTable(void) {
+    int p, i, battle, row, frames, loop, keep, n = 0, ok = 0;
+    for (p = 1; p < PM64_PARTNER_COUNT; p++) {
+        for (i = 0; portPm64PoseRowAt(p, i, &battle, &row); i++) {
+            int t;
+            if (portPm64PoseAnim(p, battle, row, &frames, &loop, &keep) == NULL || !loop || frames <= 0) {
+                continue;
+            }
+            t = spriteLoop(kWho[p].sprite + (battle ? 8 : 0), row, followed(p, battle, row));
+            n++;
+            /* (a loop of the poses may hold whole loops of the sprite's: the same timing) */
+            if (t > 0 && frames % t == 0) {
+                ok++;
+            } else {
+                printf("[pm64] rate: off: %s %c%d: PM64 loop %d/60 s, poses %d frames\n", kWho[p].english,
+                       battle ? 'B' : 'F', row, t, frames);
+            }
+        }
+    }
+    printf("[pm64] rate: %d of %d looping rows on PM64's own timing\n", ok, n);
+    fflush(stdout);
+}
+
+/* the row being played: its model's loop measured in retraces (from one wrap of the clock to the next) against the
+ * sprite's; once a launch for each partner and row */
+static void rateLog(int p, int battle, int row, int frames, int loop, int slot, float clock) {
+    static int sTable;
+    static struct {
+        int key, first, base, last;
+        unsigned at;
+    } sRate[PLAYS];
+    static unsigned sTold[PM64_PARTNER_COUNT][2][2]; /* (rows 0..63) */
+    const int key = (p << 9) | (battle << 8) | (row & 0xFF) | 0x10000;
+    int w;
+    if (!sTable) {
+        sTable = 1;
+        rateTable();
+    }
+    if (!loop || frames <= 0 || slot < 0 || slot >= PLAYS || row < 0 || row >= 64 ||
+        (sTold[p][battle][row >> 5] & (1u << (row & 31)))) {
+        return;
+    }
+    w = (int)(clock / (float)frames);
+    if (sRate[slot].key != key || w < sRate[slot].last) {
+        /* (a new row, or the clock restarted: the count starts at the next wrap) */
+        sRate[slot].key = key;
+        sRate[slot].first = sRate[slot].last = w;
+        sRate[slot].base = -1;
+        return;
+    }
+    sRate[slot].last = w;
+    if (w == sRate[slot].first) {
+        return;
+    }
+    if (sRate[slot].base < 0 || w > sRate[slot].base + 1) {
+        sRate[slot].base = w;
+        sRate[slot].at = gp->retraceCount;
+        return;
+    }
+    if (w == sRate[slot].base + 1) {
+        /* (a loop plays at kTtydLoopRate: its frames over that many retraces, give or take the one it wrapped in) */
+        const unsigned took = gp->retraceCount - sRate[slot].at;
+        const float rate = loopRate(p, battle, row);
+        const float want = (float)frames / rate;
+        sTold[p][battle][row >> 5] |= 1u << (row & 31);
+        printf("[pm64] rate: %s %c%d played: model loop %u retraces (poses %d frames at %.2fx, %s), PM64 loop %d/60 s\n",
+               kWho[p].english, battle ? 'B' : 'F', row, took, frames, rate,
+               fabsf((float)took - want) <= 1.5f ? "on time" : "OFF",
+               spriteLoop(kWho[p].sprite + (battle ? 8 : 0), row, followed(p, battle, row)));
+        fflush(stdout);
+    }
+}
+
+/* the Party tab (TTYD_PM64_LOG): a partner behind the one picked drawn still and greyed as the TTYD ones there */
+static void menuBehindLog(int p, const AnimationPose* host) {
+    static unsigned sTold;
+    if ((sTold & (1u << p)) || !(host->materialFlag & ANIM_MATERIAL_FLAG_EVT_COLOR) || host->materialColor.r != 0x80) {
+        return;
+    }
+    sTold |= 1u << p;
+    printf("[pm64] Party tab: behind, still and dimmed: %s\n", kWho[p].english);
+    fflush(stdout);
 }
 
 /* tests (TTYD_PM64_LOG): each animation Mario's partner's model plays, as it changes ("[pm64] model: ...") */
@@ -2494,7 +3093,7 @@ static float driveModel(int poseId, int sprite, int row, int idleRow, int still,
     return per > 0 ? (float)per : 0.0f;
 }
 
-/* tests and the owner's side-by-side sheets ($TTYD_PM64_GALLERY): Mario's partner shows every PM64 partner's rows in
+/* tests and side-by-side sheets ($TTYD_PM64_GALLERY): Mario's partner shows every PM64 partner's rows in
  * turn, the model on Mario's left and the sprite on his right, both facing left (-x: the PM64 sprites' way, the model
  * unturned) at the same frame of the same clock; then the scenario's end. -1: not on, else the row (and *pOut the
  * partner, *stageOut 1 for a battle row).
@@ -2515,8 +3114,22 @@ static struct {
 
 static void galleryAdd(int stage, int row) {
     int k;
+    const char* only = getenv("TTYD_PM64_GALLERY_ROWS"); /* "B10,B11,B12": those rows only (the hurt GIFs) */
     if (row < 0 || sGal.n >= GAL_ROWS) {
         return;
+    }
+    if (only != NULL && only[0] != '\0') {
+        char want[8];
+        const char* at = only;
+        const size_t len = (size_t)snprintf(want, sizeof(want), "%c%d", stage ? 'B' : 'F', row);
+        int hit = 0;
+        while ((at = strstr(at, want)) != NULL && !hit) {
+            hit = (at == only || at[-1] == ',') && (at[len] == '\0' || at[len] == ',');
+            at += len;
+        }
+        if (!hit) {
+            return;
+        }
     }
     for (k = 0; k < sGal.n; k++) {
         if (sGal.stage[k] == stage && sGal.row[k] == row) {
@@ -2563,6 +3176,9 @@ static int galleryDur(int p, int stage, int row) {
     }
     if (portPm64PoseAnim(p, stage, row, &frames, &loop, NULL) != NULL && frames > 0) {
         per = frames + (loop ? 0 : 1);
+        /* (a one- or two-frame row held a few frames more: a shot still on its way from the row before would
+           otherwise leave it unshot, as Goombario's B10/B12 and Parakarry's B13/B16 were) */
+        per = per < 8 ? 8 : per;
         return per > 600 ? 600 : per;
     }
     s = portPm64NpcSprite(kWho[p].sprite + (stage ? 8 : 0));
@@ -2601,7 +3217,9 @@ static int galleryRow(int* pOut, int* stageOut) {
             snprintf(name, sizeof(name), "gal_%d_%02d_%d", sGal.p, sGal.row[sGal.i], sGal.t / 20);
             portShotRequest(name);
         }
-        if (++sGal.t >= sGal.dur || sGal.n == 0) {
+        if (sGalHold && sGal.n > 0) {
+            /* (a shot of this frame waiting for the one before it: the row held at this frame) */
+        } else if (++sGal.t >= sGal.dur || sGal.n == 0) {
             sGal.t = 0;
             if (++sGal.i >= sGal.n) {
                 sGal.i = 0;
@@ -2632,6 +3250,18 @@ static int galleryRow(int* pOut, int* stageOut) {
     return sGal.row[sGal.i];
 }
 
+static unsigned sGalWheelGone; /* (the last frame the Partner wheel was up, or the gallery's first) */
+static unsigned long long sGalWheelMs; /* (and the clock then) */
+
+/* this machine's clock in ms (SDL's on Aurora; headless has no wheel) */
+static unsigned long long galleryMs(void) {
+#ifdef TTYD_BACKEND_AURORA
+    return SDL_GetTicks();
+#else
+    return 0u;
+#endif
+}
+
 /* the poses gallery's shot of this frame (clock: the row's frame both show), once a frame */
 static void galleryShot(int p, int stage, int row, float clock) {
     char name[48];
@@ -2639,9 +3269,20 @@ static void galleryShot(int p, int stage, int row, float clock) {
     if (!sGal.poses || gp == NULL || sGal.shot == gp->retraceCount + 1 || f >= sGal.dur || f % sGal.every != 0) {
         return;
     }
-    if (portShotPending()) {
-        return; /* (one still on its way: a queued shot is taken frames later, under this one's name, of another row) */
+    if (sGalWheelGone == 0u || gPortPartnerWheelOpen) {
+        sGalWheelGone = gp->retraceCount | 1u;
+        sGalWheelMs = galleryMs();
     }
+    if (portShotPending() || gp->retraceCount - sGalWheelGone < 30u || galleryMs() - sGalWheelMs < 1500u) {
+        /* (one still on its way: a shot queued now would be taken frames later, of another frame, under this one's
+           name; so the gallery holds here, its clocks and the row, until it can be taken. Likewise at its start and
+           while the Partner wheel is up, then 30 frames and 1.5 s more: the scenarios' $TTYD_WHEEL_TEST, which
+           brings the partner out, covered the first rows' shots, and its fade outlasts 30 frames under TTYD_FAST;
+           the wheel opens the frame the gallery starts, after that frame's shot was asked for) */
+        sGalHold = 1;
+        return;
+    }
+    sGalHold = 0;
     sGal.shot = gp->retraceCount + 1;
     snprintf(name, sizeof(name), "gal_%d_%c%d_f%d", p, stage ? 'B' : 'F', row, f);
     portShotRequest(name);
@@ -2650,9 +3291,14 @@ static void galleryShot(int p, int stage, int row, float clock) {
 /* the poses gallery's sheet: a flat magenta wall just behind the two (over the map, Mario and the floor round
  * their feet) and two cyan marks under each one's feet (3 and 7 units down; the model's at x - 36, the sprite's
  * at x + 32), so pm64_poses.py diff can key the silhouettes off it and anchor them; drawn once a frame, before
- * them (no depth test, its depth written: whatever is drawn after behind it stays hidden) */
+ * them (drawn over everything, its depth written: whatever is drawn after behind it stays hidden, and nothing drawn
+ * before it (the plaza's people walking by) keeps a depth that cuts holes in the two. GX writes no depth with its
+ * test off (GXSetZMode's update needs compare on), so the test is on and always passes: before, something drawn
+ * earlier, hidden behind the sheet, cut the sprite's body away in r57_kooper's F11/F14/F15/F17 rows) */
 #define GAL_MODEL_X (-36.0f)
 #define GAL_SPRITE_X 32.0f
+#define GAL_COL 17.0f  /* (the model's column of the wall: half its width, wings out) */
+#define GAL_DEEP 16.0f /* (how far behind the model that column stands) */
 #define GAL_Z 30.0f
 static void galleryQuad(float x0, float y0, float z0, float x1, float y1, float z1, int flat, GXColor c) {
     GXBegin(GX_QUADS, GX_VTXFMT0, 4);
@@ -2667,21 +3313,8 @@ static void galleryQuad(float x0, float y0, float z0, float x1, float y1, float 
     GXEnd();
 }
 
-static void galleryBackdrop(void) {
-    static unsigned sDrawn;
-    const GXColor key = {0xFF, 0x00, 0xFF, 0xFF}, mark = {0x00, 0xFF, 0xFF, 0xFF};
-    const MarioWork* mario = marioGetPtr();
-    CameraEntry* cam = camGetCurPtr();
-    float x, y, z;
-    int k;
-    if (!sGal.poses || mario == NULL || cam == NULL || gp == NULL || sDrawn == gp->retraceCount + 1 ||
-        portPaperShadowPass()) {
-        return;
-    }
-    sDrawn = gp->retraceCount + 1;
-    x = mario->position.x;
-    y = mario->position.y;
-    z = mario->position.z;
+/* the sheet's flat colour state (GX), in the camera's view */
+static void galleryFlatState(CameraEntry* cam) {
     GXSetCullMode(GX_CULL_NONE);
     GXSetZCompLoc(GX_TRUE);
     GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
@@ -2703,15 +3336,60 @@ static void galleryBackdrop(void) {
     GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_RASA);
     GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
     GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
-    GXSetZMode(GX_FALSE, GX_ALWAYS, GX_TRUE);
-    /* the wall 6 units behind them, the floor round their feet a hair under it */
-    galleryQuad(x - 90.0f, y - 30.0f, z + GAL_Z - 6.0f, x + 90.0f, y + 90.0f, z + GAL_Z - 6.0f, 0, key);
-    galleryQuad(x - 90.0f, y - 0.05f, z + GAL_Z - 6.0f, x + 90.0f, y - 0.05f, z + GAL_Z + 20.0f, 1, key);
+}
+
+/* the two cyan marks under each one's feet, colour only */
+static void galleryMarkQuads(float x, float y, float z) {
+    const GXColor mark = {0x00, 0xFF, 0xFF, 0xFF};
+    int k;
     for (k = 0; k < 2; k++) {
         const float mx = x + (k == 0 ? GAL_MODEL_X : GAL_SPRITE_X);
         galleryQuad(mx - 0.6f, y - 3.6f, z + GAL_Z, mx + 0.6f, y - 2.4f, z + GAL_Z, 0, mark);
         galleryQuad(mx - 0.6f, y - 7.6f, z + GAL_Z, mx + 0.6f, y - 6.4f, z + GAL_Z, 0, mark);
     }
+}
+
+/* the marks again over the two, after the sprite (each pass): a body drawn below its feet (Goombario's B7, B8)
+   covered them, and pm64_poses.py diff found no anchor marks */
+static void galleryMarks(void) {
+    const MarioWork* mario = marioGetPtr();
+    CameraEntry* cam = camGetCurPtr();
+    if (!sGal.poses || mario == NULL || cam == NULL || portPaperShadowPass()) {
+        return;
+    }
+    galleryFlatState(cam);
+    GXSetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+    galleryMarkQuads(mario->position.x, mario->position.y, mario->position.z);
+    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+}
+
+static void galleryBackdrop(void) {
+    static unsigned sDrawn;
+    const GXColor key = {0xFF, 0x00, 0xFF, 0xFF};
+    const MarioWork* mario = marioGetPtr();
+    CameraEntry* cam = camGetCurPtr();
+    float x, y, z;
+    if (!sGal.poses || mario == NULL || cam == NULL || gp == NULL || sDrawn == gp->retraceCount + 1 ||
+        portPaperShadowPass()) {
+        return;
+    }
+    sDrawn = gp->retraceCount + 1;
+    x = mario->position.x;
+    y = mario->position.y;
+    z = mario->position.z;
+    galleryFlatState(cam);
+    GXSetZMode(GX_TRUE, GX_ALWAYS, GX_TRUE);
+    /* the wall 6 units behind them, but GAL_DEEP behind the model's column: a part turned that far back (a wing
+     * at the back of its flap) still draws, while the floor shadows beside them stay behind the near wall; the
+     * floor round their feet a hair under it */
+    galleryQuad(x + GAL_MODEL_X - GAL_COL - 6.0f, y - 30.0f, z + GAL_Z - GAL_DEEP, x + GAL_MODEL_X + GAL_COL + 6.0f,
+                y + 90.0f, z + GAL_Z - GAL_DEEP, 0, key); /* (wider: the near parts drawn over it close the seams) */
+    galleryQuad(x - 90.0f, y - 30.0f, z + GAL_Z - 6.0f, x + GAL_MODEL_X - GAL_COL, y + 90.0f, z + GAL_Z - 6.0f, 0, key);
+    galleryQuad(x + GAL_MODEL_X + GAL_COL, y - 30.0f, z + GAL_Z - 6.0f, x + 90.0f, y + 90.0f, z + GAL_Z - 6.0f, 0, key);
+    GXSetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE); /* (the floor and marks: colour only, as before; a sprite's feet
+                                                  a unit under the floor stay drawn) */
+    galleryQuad(x - 90.0f, y - 0.05f, z + GAL_Z - GAL_DEEP, x + 90.0f, y - 0.05f, z + GAL_Z + 20.0f, 1, key);
+    galleryMarkQuads(x, y, z);
 }
 
 /* the gallery's matrix for one of the two: Mario's place moved by dx, unturned (facing -x) */
@@ -2722,6 +3400,89 @@ static void galleryMtx(Mtx m, float dx) {
         m[0][3] = mario->position.x + dx;
         m[1][3] = mario->position.y;
         m[2][3] = mario->position.z + GAL_Z;
+    }
+}
+
+/* Watt's static: PM64 keeps an electric crackle on her whenever she's out (world_watt and battle_watt start
+ * fx_static_status at her middle and move it with her: following Mario, held, standing about, in battle). Here it's
+ * the game's own crackle, TTYD's Electrified sparks (eff_spark), on her middle while she's drawn (any look: her
+ * sprite, her paper model, the remake's); a few frames after she isn't (another partner out, the room or the battle
+ * over), soft-deleted (it fades). One per drawn Watt: Mario's partner, one standing about, a co-op or online
+ * player's; field and battle ones apart (the driver runs only the current mode's effects). */
+#define WATT_STATICS 4
+#define WATT_STATIC_MID 12.0f  /* her middle over her drawn place (after the hover), at her size */
+#define WATT_STATIC_SIZE 0.7f  /* the ring's size at hers (eff_spark's own: 0.9, round a unit) */
+#define WATT_STATIC_FRONT 8.0f /* towards the camera, so the ring isn't lost behind her (BSE_Biribiri: 10) */
+static struct {
+    int pose1; /* the pose + 1, 0 free */
+    int battle;
+    unsigned seen; /* gp->retraceCount of her last draw */
+} sWattStatic[WATT_STATICS];
+
+static void wattStaticName(int i, int battle, char* out, size_t size) {
+    snprintf(out, size, "pm64watt%c%d", battle ? 'b' : 'f', i);
+}
+
+/* each opaque-stage draw of Watt, on her place's matrix (mtx: the host's, before the hover) */
+static void wattStatic(int poseId, int own, float (*mtx)[4], float scale) {
+    const unsigned now = gp->retraceCount;
+    const int battle = gp->inBattle != 0;
+    char name[16];
+    Mtx at;
+    EffectEntry* e;
+    int i, free = -1;
+    for (i = 0; i < WATT_STATICS; i++) {
+        if (sWattStatic[i].pose1 == poseId + 1 && sWattStatic[i].battle == battle) {
+            break;
+        }
+        if (sWattStatic[i].pose1 == 0 && free < 0) {
+            free = i;
+        }
+    }
+    if (i == WATT_STATICS) {
+        if (free < 0) {
+            return;
+        }
+        i = free;
+        sWattStatic[i].pose1 = poseId + 1;
+        sWattStatic[i].battle = battle;
+    } else if (sWattStatic[i].seen == now) {
+        return; /* (once a frame: a second pass on another matrix, a reflection, leaves it) */
+    }
+    sWattStatic[i].seen = now;
+    PSMTXCopy(mtx, at);
+    modelPlace(PM64_PARTNER_WATT, own, 0, at); /* (her hover, as her sprite and model are drawn) */
+    wattStaticName(i, battle, name, sizeof(name));
+    e = effNameToPtr(name);
+    if (e == NULL) {
+        e = effSparkEntry(0, at[0][3], at[1][3] + WATT_STATIC_MID * scale, at[2][3] + WATT_STATIC_FRONT);
+        if (e == NULL || e->callback == NULL) {
+            return;
+        }
+        effSetName(e, name);
+        printf("[pm64] Watt's static on (%s, pose %d) at %.0f %.0f %.0f\n", battle ? "battle" : "field", poseId,
+               at[0][3], at[1][3] + WATT_STATIC_MID * scale, at[2][3]);
+        fflush(stdout);
+    }
+    portSparkHold(e, at[0][3], at[1][3] + WATT_STATIC_MID * scale, at[2][3] + WATT_STATIC_FRONT, WATT_STATIC_SIZE * scale);
+}
+
+/* each frame (portPm64FieldFrame): the static of a Watt no longer drawn fades */
+void portPm64WattStaticFrame(void) {
+    const unsigned now = gp != NULL ? gp->retraceCount : 0;
+    char name[16];
+    int i;
+    for (i = 0; i < WATT_STATICS; i++) {
+        if (sWattStatic[i].pose1 != 0 && now - sWattStatic[i].seen > 2) {
+            EffectEntry* e;
+            wattStaticName(i, sWattStatic[i].battle, name, sizeof(name));
+            if ((e = effNameToPtr(name)) != NULL) {
+                effSoftDelete(e);
+            }
+            sWattStatic[i].pose1 = 0;
+            printf("[pm64] Watt's static off (%s)\n", sWattStatic[i].battle ? "battle" : "field");
+            fflush(stdout);
+        }
     }
 }
 
@@ -2748,8 +3509,36 @@ static void wattSparks(int slot, int sprite, int p, int anim, Mtx m, const Anima
         m[0][3] += sForcedOff[0];
         m[1][3] += sForcedOff[1];
         m[2][3] += sForcedOff[2];
+        sPlainSprite = 1; /* (his sparks: light, not paper) */
         drawSpriteTint(&sPlay[slot].over, m, pose, 0);
+        sPlainSprite = 0;
     }
+}
+
+/* In battle a partner faces where its unit does: its faceDirection (+1 towards +x, the enemies), turned around by
+ * the unit's own script rotation (a partner running home turned 180). The paper turn and the hosts' models' own
+ * facing (their base rotations, some poses paper and some not) are left out: they differ by host, and turned some
+ * partners away from the enemies (the sprite) or showed the models' backs (the posed models). A spinning unit
+ * (Koops' shell, Mowz's twirls, a stylish turn) keeps the facing it had before the spin: it doesn't flip every half
+ * turn (PM64's rows spin by themselves); a turn that stays counts once it has held for 4 frames. +1: the PM64 front
+ * (the sprites' and the models' unturned -x) towards +x. step: once a frame (the opaque-stage draw), else read. */
+static float battleFace(int slot, const BattleUnit* unit, const BattleUnitPart* part, int step) {
+    const float face = unit->faceDirection >= 0 ? 1.0f : -1.0f;
+    if (step) {
+        const float rot = unit->rotation.y + part->rotation.y;
+        if (fabsf(rot - sPlay[slot].lastRot) > 0.5f) {
+            sPlay[slot].rotStill = 0;
+        } else if (sPlay[slot].rotStill < 1000) {
+            sPlay[slot].rotStill++;
+        }
+        if (sPlay[slot].rotStill >= 4) {
+            sPlay[slot].faceSpin = cosf(0.017453292f * rot) < 0.0f ? -1.0f : 1.0f;
+        }
+        sPlay[slot].lastRot = rot;
+        sPlay[slot].lastX = unit->position.x;
+        sPlay[slot].lastY = unit->position.y;
+    }
+    return face * sPlay[slot].faceSpin;
 }
 
 static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float scale, int as) {
@@ -2802,7 +3591,7 @@ static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float sc
         slot = slotOf(poseId);
         anim = battleAnim(p, slot, unit, part, animName, &unblacken);
     } else {
-        anim = kAnims[p][battle][moveOf(animName)];
+        anim = kAnims[p][battle][sAsMove >= 0 && sAsMove < A_COUNT ? sAsMove : moveOf(animName)];
     }
     /* their own field abilities (pm64_field_pc.c): Sushie swimming with Mario
        on her back, Lakilester carrying Mario on his cloud, Parakarry ridden */
@@ -2830,7 +3619,10 @@ static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float sc
         ride = 0;
         galleryBackdrop(); /* (once a frame, at its first pass: the model's body draws in the opaque one) */
     }
-    /* the per-part poses ("Partners' look", $TTYD_PM64_POSES; pm64_models_pc.c, tools/port/pm64_poses.py):
+    if (p == PM64_PARTNER_WATT && !gal && xluMode == 1 && !portPaperShadowPass()) {
+        wattStatic(poseId, own, mtx, scale); /* (her crackle, whichever way she's drawn below) */
+    }
+    /* the per-part poses ($TTYD_PM64_POSES, the Lab pm64_integration; pm64_models_pc.c, tools/port/pm64_poses.py):
        a row with a pose is drawn as the partner's own TTYD model posed part by part, at the sprite row's own frame
        (its clock: playOf's), so model and sprite keep step; a row without one, or one the owner listed to stay a
        sprite, the sprite (the gallery draws every row posed, and the model still where a row has none) */
@@ -2839,9 +3631,10 @@ static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float sc
         const char* posed = portPm64PoseAnim(p, battle, anim, &frames, &loop, &keep);
         if (posed != NULL && frames > 0 && (gal || !keep)) {
             Mtx mm;
-            float clock, frame, alpha = 1.0f, f = 1.0f;
+            float clock, frame, alpha = 1.0f;
             int sl;
-            const Pm64Anim* now = playOf(poseId, sprite, anim); /* (the sprite's clock stepped, as its draw does) */
+            const Pm64Anim* now = playOfLoop(poseId, p, battle, sprite, anim, loop, frames); /* (the sprite's
+                                                                       clock stepped, as its draw does) */
             sl = slotOf(poseId);
             clock = sPlay[sl].clock;
             frame = loop ? fmodf(clock, (float)frames) : (clock < (float)frames ? clock : (float)frames);
@@ -2852,16 +3645,55 @@ static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float sc
                 modelPlace(p, own, ride, mm);
             }
             if (unit != NULL) {
-                f = -(unit->faceDirection >= 0 ? 1.0f : -1.0f) * (mm[0][0] < 0.0f ? -1.0f : 1.0f);
+                /* In battle as the sprite (battleFace): the model unturned (its front -x, as the sprites'), its
+                   front mirrored round to where the unit faces, and its front kept towards the camera (+z): the
+                   unit's matrix may carry a half turn or a mirror (either shows a model's back). The host's paper
+                   turn would face each model as its host's own model faces, and showed Goombario's, Bombette's,
+                   Watt's, Sushie's and Bow's backs. */
+                const float axis = mm[0][0] < 0.0f ? -1.0f : 1.0f;
+                const float front = mm[2][2] < 0.0f ? -1.0f : 1.0f;
+                Mtx t2;
+                const float f = -battleFace(sl, unit, part, xluMode == 1 && !portPaperShadowPass()) * axis;
+                PSMTXScale(t2, f, 1.0f, front);
+                PSMTXConcat(mm, t2, mm);
+                if (xluMode == 1) {
+                    float hostFlip;
+                    portAnimPoseStepTurn(poseId, rotY, &hostFlip); /* (the host's turn, which the game waits on) */
+                }
+            } else if (!gal) {
+                /* In the field as the sprite: the model unturned (its front -x, as the sprites' and the gallery's
+                   poses), turned by the host's own paper turn and mirror as the sprite is below. Drawn with the
+                   host's turn copied onto the model instead, the turn was never stepped (the host isn't drawn) and
+                   Watt (on Ms. Mowz) faced left whichever way she walked. */
+                Mtx t2;
+                float flip;
+                const float turn = hostTurn(poseId, rotY, &flip);
+                if (turn != 0.0f) {
+                    PSMTXRotRad(t2, 'y', 0.017453292f * turn);
+                    PSMTXConcat(mm, t2, mm);
+                }
+                if (flip < 0.0f) {
+                    PSMTXScale(t2, 1.0f, 1.0f, -1.0f);
+                    PSMTXConcat(mm, t2, mm);
+                }
+                if (own && ride == 0 && pm64Log() && xluMode == 1 && !portPaperShadowPass()) {
+                    facingCheck(p, mm);
+                }
             }
             if (p == PM64_PARTNER_BOW && own && !gal && portPm64BowVeil() > 0.0f) {
                 alpha = (float)portPm64BowVeilAlpha() / 255.0f; /* (Outta Sight: fading with Mario) */
             }
-            if (portPm64ModelDrawAt(poseId, p, posed, mm, xluMode, gal ? 0.0f : rotY, modelScale, 0.0f, frame, alpha,
-                                    gal ? PM64_MODEL_FIXED : 0, now)) {
+            if (portPm64ModelDrawAt(poseId, p, posed, mm, xluMode, 0.0f, modelScale, 0.0f, frame, alpha,
+                                    PM64_MODEL_FIXED, now)) {
                 if (xluMode == 1 && !portPaperShadowPass()) {
+                    if (!gal) {
+                        ttydLookLog(p, battle ? "battle" : as > 0 ? "world" : "field");
+                    }
                     if ((own || unit != NULL) && pm64Log()) {
                         modelLog(p, battle, posed);
+                        if (!gal) {
+                            rateLog(p, battle, anim, frames, loop, sl, clock);
+                        }
                     }
                     if (sPlay[sl].evAt != clock) {
                         /* (the row's events crossed since the last frame, as its clock wraps) */
@@ -2880,10 +3712,10 @@ static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float sc
                         galleryShot(p, battle, anim, clock);
                     }
                     if (unit != NULL) {
-                        /* Watt's sparks over the model as over the sprite */
+                        /* Watt's sparks over the model as over the sprite (mm: already facing as the unit) */
                         Mtx base, t2;
                         PSMTXCopy(mm, base);
-                        PSMTXScale(t2, f * scale, scale, scale);
+                        PSMTXScale(t2, scale, scale, scale);
                         PSMTXConcat(base, t2, base);
                         wattSparks(slot, sprite, p, anim, base, pose);
                     }
@@ -2904,7 +3736,7 @@ static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float sc
                                 NULL);
         }
     }
-    /* the partner's own TTYD model (pm64_models_pc.c), in both stages as the host's
+    /* the Lab pm64_integration: the partner's own TTYD model (pm64_models_pc.c), in both stages as the host's
        model would be, its paper shadow too, moved as his PM64 sprite moves (driveModel); Mario's partner, a co-op
        player's and an online player's ghost alike (each game draws the model it made itself). Off for now
        (kModelMotion): moving partners are their PM64 sprites with the paper look again; only the gallery uses it
@@ -2952,12 +3784,14 @@ static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float sc
 
     /* the host isn't drawn (a pose drawn with disableDraw still draws its shapes, in the last material set:
        another model's textures on it); its paper turn steps once a frame (the game waits on it:
-       animPoseGetPeraEnd), and the sprite is drawn in the opaque stage; no paper shadow of it */
-    if (xluMode != 1) {
+       animPoseGetPeraEnd), and the sprite is drawn in the opaque stage (a menu's stage 2, the Wardrobe's stage:
+       portPm64LookStage); no paper shadow of it, but in the paper look (#58): there its cut-out casts the game's
+       paper shadow too, drawn on the shadow pass's matrix */
+    if (!portPm64LookStage(poseId, xluMode)) {
         return 1;
     }
     turn = portAnimPoseStepTurn(poseId, rotY, &flip);
-    if (portPaperShadowPass()) {
+    if (portPaperShadowPass() && !paperLook()) {
         return 1;
     }
     if (gal) {
@@ -2972,6 +3806,7 @@ static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float sc
             PSMTXConcat(m, t, m);
         }
         drawSprite(a, m, pose);
+        galleryMarks();
         return 1;
     }
     a = playOf(poseId, sprite, anim);
@@ -2986,22 +3821,8 @@ static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float sc
         /* A spinning unit (Koops' shell, Mowz's twirls, a stylish turn) keeps the facing it had before the
            spin: the sprite doesn't flip every half turn (PM64's rows spin by themselves); a turn that stays
            (running home turned around) counts once it has held for 4 frames. */
-        const float face = unit->faceDirection >= 0 ? 1.0f : -1.0f;
-        const float rot = unit->rotation.y + part->rotation.y;
         const float axis = m[0][0] < 0.0f ? -1.0f : 1.0f;
-        float spin;
-        if (fabsf(rot - sPlay[slot].lastRot) > 0.5f) {
-            sPlay[slot].rotStill = 0;
-        } else if (sPlay[slot].rotStill < 1000) {
-            sPlay[slot].rotStill++;
-        }
-        if (sPlay[slot].rotStill >= 4) {
-            sPlay[slot].faceSpin = cosf(0.017453292f * rot) < 0.0f ? -1.0f : 1.0f;
-        }
-        spin = sPlay[slot].faceSpin;
-        sPlay[slot].lastRot = rot;
-        sPlay[slot].lastX = unit->position.x;
-        sPlay[slot].lastY = unit->position.y;
+        const float face = battleFace(slot, unit, part, 1);
         if (p == PM64_PARTNER_WATT) {
             m[1][3] += 10.0f + 3.0f * sinf(0.07f * (float)gp->retraceCount);
         }
@@ -3009,7 +3830,7 @@ static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float sc
             PSMTXScale(t, scale, scale, scale);
             PSMTXConcat(m, t, m);
         }
-        PSMTXScale(t, -face * spin * axis, 1.0f, 1.0f);
+        PSMTXScale(t, -face * axis, 1.0f, 1.0f);
         PSMTXConcat(m, t, m);
         drawSpriteTint(a, m, pose, unblacken);
         coolSprite(a, m, pose, p);
@@ -3066,11 +3887,13 @@ static int drawAs(int poseId, float (*mtx)[4], int xluMode, float rotY, float sc
     drawSprite(a, m, pose);
     coolSprite(a, m, pose, p);
     sSeeThrough = 1.0f;
-    if (own && ride == 0 && pm64Log()) {
+    if (own && ride == 0 && pm64Log() && !portPaperShadowPass()) {
         facingCheck(p, m);
     }
     return 1;
 }
+
+static const float kPartyModelScale = 5.0f; /* (the TTYD partners' own models' scale there, win_party.c) */
 
 /* The Start menu's Party tab (win_party.c): the host's menu model drawn as the PM64 partner in its place, standing
  * (walking while it's the one picked, as the TTYD models do), with the model's tint; 1 if it was. m is the
@@ -3085,7 +3908,7 @@ int portPm64PartyMenuDraw(int poseId, int party, float (*mtx)[4], int selected, 
         return 0;
     }
     if (kModelMotion && portPm64PartnerModel(p) != NULL) {
-        /* his own model, as the TTYD partners' stand there (win_party.c's draw), moved
+        /* the Lab pm64_integration: his own model, as the TTYD partners' stand there (win_party.c's draw), moved
            as his sprite moves */
         const int row = kAnims[p][0][selected ? A_WALK : A_IDLE];
         Mtx mm;
@@ -3095,6 +3918,40 @@ int portPm64PartyMenuDraw(int poseId, int party, float (*mtx)[4], int selected, 
                             0.5f * kModelHeight[p] * 5.0f, mm);
         if (portPm64ModelDraw(poseId, p, selected ? "W_1" : "S_1", mm, 2, 0.0f, 5.0f, period, 1.0f)) {
             return 1;
+        }
+    }
+    if (!selected) {
+        /* behind the one picked: still, at its row's first frame, as the TTYD partners there are (win_party.c holds
+           their walk at time 0 and greys them 0x80: the host's material, which the model and the sprite take) */
+        sPlay[slotOf(poseId)].restart = 1;
+    }
+    if (portPm64PosesOn() && portPm64PartnerModel(p) != NULL) {
+        /* "TTYD look": his own TTYD model posed as his sprite's row, at its frame (as drawAs does), unturned as the
+           sprite below is (its front -x, the menu's mirrored matrix facing it right as the TTYD partners stand):
+           given its host's paper turn instead, a host turned round showed the model from behind, facing left, its
+           far wing over its chest and its face from the back (Parakarry on Yoshi) */
+        const int row = kAnims[p][0][selected ? A_WALK : A_IDLE];
+        int frames = 0, loop = 1, keep = 0;
+        const char* posed = portPm64PoseAnim(p, 0, row, &frames, &loop, &keep);
+        if (posed != NULL && frames > 0 && !keep) {
+            const Pm64Anim* now = playOfLoop(poseId, p, 0, kWho[p].sprite, row, loop, frames);
+            const int sl = slotOf(poseId);
+            const float clock = sPlay[sl].clock;
+            const float frame = loop ? fmodf(clock, (float)frames) : (clock < (float)frames ? clock : (float)frames);
+            Mtx mm;
+            PSMTXCopy(mtx, mm);
+            if (portPm64ModelDrawAt(poseId, p, posed, mm, 2, 0.0f, kPartyModelScale, 0.0f, frame, 1.0f,
+                                    PM64_MODEL_FIXED | PM64_MODEL_HOST_COLOR, now)) {
+                ttydLookLog(p, "menu");
+                if (pm64Log()) {
+                    if (selected) {
+                        rateLog(p, 0, row, frames, loop, sl, clock);
+                    } else {
+                        menuBehindLog(p, pose);
+                    }
+                }
+                return 1;
+            }
         }
     }
     a = playOf(poseId, kWho[p].sprite, kAnims[p][0][selected ? A_WALK : A_IDLE]);
@@ -3302,8 +4159,15 @@ static void forcedClear(int i) {
  *   12 a curtain of water          13 water spray                 14 Watt's flash
  *   15, 16, 17 Bombette's blast (small, big, huge)                18 confetti (Fan Smack)
  *   19 a lens flare (PM64 EFFECT_LENS_FLARE: Air Raid)            20 energy gathering in (EFFECT_ENERGY_IN_OUT:
- *   Spook)                                                        21 a shockwave of light (Mega Shock's) */
+ *   Spook)                                                        21 a shockwave of light (Mega Shock's)
+ *   22 sparkles (EFFECT_SPARKLES 1, 40 across: Air Raid's; PM64's fx_sparkles is eff/n64 stardust) */
 enum { HELD_SPARK, HELD_GLOW, HELD_COUNT };
+
+/* The TTYD stand-in under PM64's water sounds ("SOUND_X|" PM64_WATER_SFX: heard when no ROM's sounds play). Not
+ * SFX_BTL_STAGE_FALL_WATER1: that one loops (eff_fall.c keeps it and stops it), and started on its own it never
+ * stopped: Water Block's water played on through the battle (0.6.0 playtest). tools/port/pm64_sfx_lint.py checks
+ * the moves for looping stand-ins left on. */
+#define PM64_WATER_SFX "SFX_MARIO_FALL_WATER1"
 static struct {
     EffectEntry* e;
     void* work;       /* (its userdata and type when made: a pool entry another effect has taken since is left be) */
@@ -3438,6 +4302,9 @@ static USER_FUNC(pm64Fx) {
         break;
     case 21: /* (watt.c EVS_Attack_MegaShock: EFFECT_FLASHING_BOX_SHOCKWAVE, the flash of light outward) */
         effAkariSflushN64Entry(0, PM64_FRAMES(20), x, y, z, 2.5f);
+        break;
+    case 22:
+        effStardustN64Entry(1, x, y, z, 40.0f);
         break;
     default:
         break;
@@ -3671,7 +4538,7 @@ static USER_FUNC(pm64Zoom) {
         z.angle -= 360.0f;
     }
     if (hit && z.tail < 0) {
-        psndSFXOn(kind == 1 ? "SFX_PARTY_BATTLE_JUMP1" : "SFX_BTL_STAGE_FALL_WATER1");
+        psndSFXOn(kind == 1 ? "SFX_PARTY_BATTLE_JUMP1" : PM64_WATER_SFX);
     }
     BtlUnit_SetPos(unit, x * dir, y, unit->position.z);
     if (kind == 2 && (z.time & 1) == 0) { /* (a splash each PM64 frame) */
@@ -5083,9 +5950,10 @@ static MoveMap sMoves[] = {
     {PM64_PARTNER_SUSHIE, &partyWeapon_VivianCharmKissAttack, 1, {3, 5, 3, 6, 3, 7}, FX_WATER, &partyWeapon_VivianNormalAttack, BUFF_NONE,
      sSquirtEvt, &partyWeapon_SandersNormalAttack, 0},
     /* Water Block: Veil's slot, the defense-up buff on Mario (its turns the script's three chances), the port's
-       script; its command Mario's jump's timed A */
+       script; its command Mario's jump's timed A, lit at each chance, so Hold Fast's help ("Press A when the light
+       lights up!"), not Headbonk's "just before hitting an enemy" (there is none: playtest) */
     {PM64_PARTNER_SUSHIE, &partyWeapon_VivianShadowGuard, 2, {0}, 0, NULL, BUFF_DEF_MARIO, sWaterBlockEvt,
-     &partyWeapon_ChristineNormalAttack, 0},
+     &partyWeapon_SandersCounterSet, 0},
     /* Tidal Wave: Fiery Jinx's weapon and command, the port's wave; damage the buttons pressed (the script's
        pm64GaugeDamage, PM64's N(EVS_Move_TidalWave) quality) */
     {PM64_PARTNER_SUSHIE, &partyWeapon_VivianMagicalPowder, 3, {1, 1, 1, 1, 1, 1}, FX_WATER, NULL, BUFF_NONE, sTidalWaveEvt},
@@ -5169,11 +6037,15 @@ const char* portPm64PartyHelp(int host) {
                between its two spaces) as TTYD's, X ({X}: the game's icon, as the button prompts draw it) */
             size_t rawLen = 0;
             const uint8_t* m = portPm64MessageRaw(PM64_MSG(0x28, kWho[p].order * 13 + 6), lang, &rawLen);
-            const int button = m != NULL && memchr(m, 0x9E, rawLen) != NULL;
+            const int sjis = portPm64TextSjis();
+            const int button = !sjis && m != NULL && memchr(m, 0x9E, rawLen) != NULL;
             /* (PM64's line breaks are its own box's: one text, laid out in the game's lines and pages; a word
-               broken at its hyphen joined again) */
+               broken at its hyphen joined again. A Japanese ROM's Shift-JIS keeps its own lines: the layout
+               reads UTF-8 letters) */
             for (i = 0; i < n && o + 6 < sizeof(text); i++) {
-                if (raw[i] == '\n') {
+                if (raw[i] == '\n' && sjis) {
+                    text[o++] = '\n';
+                } else if (raw[i] == '\n') {
                     if (o > 0 && text[o - 1] != ' ' && text[o - 1] != '-') {
                         text[o++] = ' ';
                     }
@@ -5189,7 +6061,7 @@ const char* portPm64PartyHelp(int host) {
                 o--;
             }
             text[o] = '\0';
-            portModsSetMessage(kTag[p], portGameLayout(text, 30, 0));
+            portModsSetMessage(kTag[p], sjis ? text : portGameLayout(text, 30, 0));
             sHave[p] = 1;
         }
         if (pm64Log()) {
@@ -5394,6 +6266,8 @@ static void wear(MoveMap* m) {
     if (m->fx & FX_SHOCK) {
         w->element = ELEMENT_ELECTRIC;
         w->special |= SPECIAL_PIERCES_DEFENSE;
+        /* PM64 (dmg_partner.c): a shock attack never takes an electrified target's contact shock */
+        w->counterResistFlags |= COUNTER_RESIST_ELECTRIC;
     }
     if (m->fx & FX_CONTACT) {
         w->element = ELEMENT_NORMAL;
@@ -5539,7 +6413,7 @@ static void shellFx(void) {
     }
 }
 
-/* The hosts' own battle rules that Paper Mario 64's partners don't have (local MATCH.md, "Host rules"), each frame
+/* The hosts' own battle rules that Paper Mario 64's partners don't have, each frame
  * in battle while the PM64 partner is worn, and put back when it isn't:
  * - Koops is shelled (PART_ATTR_SHELLED): a stomp flips him on his back for two turns, and he has 1 DEF. PM64's
  *   partners are never flipped and have no defense: Kooper takes a stomp as an ordinary hit, at 0 DEF.
@@ -5547,10 +6421,14 @@ static void shellFx(void) {
  *   rule for a partner: Sushie (on the ground), Bow and Lakilester are reached as the others are.
  * Everything else of the hosts' is the same for all of them (no HP bar, guard cover) or belongs to their moves
  * (Shell Shield, Veil), which the PM64 moves replace. Draw-free; the battle's own state, from the partner
- * setting every game of a session shares (online too). */
+ * setting every game of a session shares (online too).
+ * - The other way round, Watt has a trait Ms. Mowz lacks: PM64's DefenseTable gives her ELEMENT_SHOCK 99, so
+ *   electric attacks (lightning, Thunder Rage) do her no damage: TTYD's immune defence attribute (2) for the
+ *   electric element. (She is the only PM64 partner with any element entry; the rest are ELEMENT_NORMAL 0.) */
 static void hostRules(void) {
     static BattleUnitDefense sNoDefense; /* (all 0) */
     static BattleUnitDefense* sKoopsDefense;
+    static BattleUnitDefenseAttr sWattAttr = {{0, 0, 0, 0, 2}}; /* (ELEMENT_ELECTRIC immune) */
     BattleWork* wp = _battleWorkPointer;
     int i;
     if (wp == NULL || gp == NULL || !gp->inBattle) {
@@ -5586,6 +6464,18 @@ static void hostRules(void) {
                 unit->attributeFlags &= ~UNIT_ATTR_FLOATING;
             } else if (unit->kindParams != NULL && (unit->kindParams->attributeFlags & UNIT_ATTR_FLOATING)) {
                 unit->attributeFlags |= UNIT_ATTR_FLOATING;
+            }
+        } else if (unit->currentKind == UNIT_MS_MOWZ) {
+            const int watt = portPm64PartnerOn(kWho[PM64_PARTNER_WATT].host) == PM64_PARTNER_WATT;
+            for (part = unit->parts; part != NULL; part = part->nextPart) {
+                if (part->kindPartParams == NULL) {
+                    continue;
+                }
+                if (watt && part->defenseAttr == part->kindPartParams->defenseAttr) {
+                    part->defenseAttr = &sWattAttr;
+                } else if (!watt && part->defenseAttr == &sWattAttr) {
+                    part->defenseAttr = part->kindPartParams->defenseAttr;
+                }
             }
         }
     }
@@ -5701,12 +6591,58 @@ static int selectedMove(void) {
     return -1;
 }
 
-void portPm64HitLog(BattleUnit* attacker, BattleUnit* target, int hpBefore, int totalBefore, int result) {
+/* PM64 (1A5830.c): an enemy that touches Watt (ACTOR_EVENT_FLAG_ELECTRIFIED) is shocked for 1 and its hit still
+ * lands; not one with Static (TTYD's Electric status: BattleCheckCounter's own check) nor, here, one immune to
+ * electricity. Contact only: a weapon that resists the electric counter (lightning, projectiles) passes. */
+static BattleUnit* sShocked; /* (tests: the one shocked last and its HP then, for the hit log) */
+static int sShockedHp;
+int portPm64ShockingBody(BattleUnit* attacker, BattleUnit* target, const BattleWeapon* weapon) {
+    const BattleUnitPart* main;
+    int attr, shock;
+    if (attacker == NULL || target == NULL || weapon == NULL || target->currentKind != UNIT_MS_MOWZ ||
+        attacker->alliance != 1 || target->alliance != 0 || (weapon->counterResistFlags & COUNTER_RESIST_ELECTRIC) ||
+        BtlUnit_CheckStatus(attacker, STATUS_ELECTRIC) ||
+        portPm64PartnerOn(kWho[PM64_PARTNER_WATT].host) != PM64_PARTNER_WATT) {
+        return 0; /* (Mario, the partners and anything on their side, confused or not, never) */
+    }
+    main = attacker->parts;
+    attr = main != NULL && main->defenseAttr != NULL ? main->defenseAttr->defenseAttrs[ELEMENT_ELECTRIC] : 0;
+    shock = attr != 2 && attr != 3 && attr != 4;
+    sShocked = shock ? attacker : NULL;
+    sShockedHp = attacker->currentHp;
+    if (pm64Log()) {
+        printf("[pm64] Watt's body: %s touches her: %s\n",
+               attacker->kindParams != NULL && attacker->kindParams->name != NULL ? attacker->kindParams->name : "?",
+               shock ? "shocked" : "immune to electricity, not shocked");
+        fflush(stdout);
+    }
+    return shock;
+}
+
+void portPm64HitLog(BattleUnit* attacker, BattleUnit* target, int hpBefore, int totalBefore, int result,
+                    int element) {
     static const char* const kSt[] = {"sleep", "stop", "dizzy", "poison", "confuse", "electric", "dodgy", "burn",
                                       "freeze", "atk",   "def",  "charge"};
     char st[96] = "";
     size_t n = 0;
     int i, k;
+    if (pm64Log() && attacker != NULL && target != NULL && attacker->alliance == 1 && target->alliance == 0 &&
+        target->currentKind == UNIT_MS_MOWZ &&
+        portPm64PartnerOn(kWho[PM64_PARTNER_WATT].host) == PM64_PARTNER_WATT) {
+        /* (tests: an enemy's hit on Watt, e.g. a Ruff Puff's lightning: none through her electric immunity) */
+        printf("[pm64] Watt hit by %s (%s): %d damage, HP %d->%d (result %d)\n",
+               attacker->kindParams != NULL && attacker->kindParams->name != NULL ? attacker->kindParams->name : "?",
+               element == ELEMENT_ELECTRIC ? "electric" : "not electric", (int)target->totalHpDamageTaken - totalBefore,
+               hpBefore, target->currentHp, result);
+        if (sShocked == attacker) {
+            printf("[pm64] Watt's body shocked %s: %d damage, HP %d->%d\n",
+                   attacker->kindParams != NULL && attacker->kindParams->name != NULL ? attacker->kindParams->name : "?",
+                   sShockedHp - (int)attacker->currentHp, sShockedHp, (int)attacker->currentHp);
+        }
+        sShocked = NULL;
+        fflush(stdout);
+        return;
+    }
     if (!pm64Log() || attacker == NULL || target == NULL || _battleWorkPointer == NULL || !pm64MoveUser(attacker)) {
         return;
     }

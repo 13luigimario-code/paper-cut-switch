@@ -68,6 +68,7 @@ EffectEntry* effPokopiThunderN64Entry(s32 type, s32 duration, f32 x, f32 y, f32 
     f32 dz;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     cam = 4;
     if (type >= 10) {
         cam = 8;
@@ -334,3 +335,27 @@ static void effPokopiThunderDisp(CameraId cameraId, EffectEntry* effect) {
         GXSetViewport(vp[0], vp[1], vp[2], vp[3], vp[4], vp[5]);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffPokopiThunderN64Work[] = {
+    {offsetof(EffPokopiThunderN64Work, position), PORT_EFF_WORDS(EffPokopiThunderN64Work, position), 1, 0},
+    {offsetof(EffPokopiThunderN64Work, start), PORT_EFF_WORDS(EffPokopiThunderN64Work, start), 1, 0},
+    {offsetof(EffPokopiThunderN64Work, end), PORT_EFF_WORDS(EffPokopiThunderN64Work, end), 1, 0},
+    {offsetof(EffPokopiThunderN64Work, scale), PORT_EFF_WORDS(EffPokopiThunderN64Work, scale), 1, 0},
+    {offsetof(EffPokopiThunderN64Work, x), PORT_EFF_WORDS(EffPokopiThunderN64Work, x), 1, 0},
+    {offsetof(EffPokopiThunderN64Work, y), PORT_EFF_WORDS(EffPokopiThunderN64Work, y), 1, 0},
+    {offsetof(EffPokopiThunderN64Work, z), PORT_EFF_WORDS(EffPokopiThunderN64Work, z), 1, 0},
+    {offsetof(EffPokopiThunderN64Work, w), PORT_EFF_WORDS(EffPokopiThunderN64Work, w), 1, 0},
+    {offsetof(EffPokopiThunderN64Work, length), PORT_EFF_WORDS(EffPokopiThunderN64Work, length), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effPokopiThunderMain, sizeof(EffPokopiThunderN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffPokopiThunderN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

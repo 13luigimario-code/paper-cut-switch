@@ -54,6 +54,7 @@ EffectEntry* effKemuri7N64Entry(f32 x, f32 y, f32 z, f32 angle, f32 side) {
     f32 rad;
 
     effect = effEntry();
+    PORT_REMAKE_FX(-1, x, y, z, 1.0f, effect);
     effect->type = "Kemuri7N64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffKemuri7N64Work));
@@ -167,3 +168,32 @@ static void effKemuri7Disp(CameraId cameraId, EffectEntry* effect) {
         tri2(0, 1, 2, 0, 0, 2, 3, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffKemuri7N64Work[] = {
+    {offsetof(EffKemuri7N64Work, position), PORT_EFF_WORDS(EffKemuri7N64Work, position), 1, 0},
+    {offsetof(EffKemuri7N64Work, scale), PORT_EFF_WORDS(EffKemuri7N64Work, scale), 1, 0},
+    {offsetof(EffKemuri7N64Work, rotation), PORT_EFF_WORDS(EffKemuri7N64Work, rotation), 1, 0},
+    {offsetof(EffKemuri7N64Work, mtx), PORT_EFF_WORDS(EffKemuri7N64Work, mtx), 1, 0},
+    {offsetof(EffKemuri7N64Work, side), PORT_EFF_WORDS(EffKemuri7N64Work, side), 1, 0},
+    {offsetof(EffKemuri7N64Work, accel), PORT_EFF_WORDS(EffKemuri7N64Work, accel), 1, 0},
+    {offsetof(EffKemuri7N64Work, accelStep), PORT_EFF_WORDS(EffKemuri7N64Work, accelStep), 1, 0},
+    {offsetof(EffKemuri7N64Work, accelStep2), PORT_EFF_WORDS(EffKemuri7N64Work, accelStep2), 1, 0},
+    {offsetof(EffKemuri7N64Work, velY), PORT_EFF_WORDS(EffKemuri7N64Work, velY), 1, 0},
+    {offsetof(EffKemuri7N64Work, accelY), PORT_EFF_WORDS(EffKemuri7N64Work, accelY), 1, 0},
+    {offsetof(EffKemuri7N64Work, accelStepY), PORT_EFF_WORDS(EffKemuri7N64Work, accelStepY), 1, 0},
+    {offsetof(EffKemuri7N64Work, accelStep2Y), PORT_EFF_WORDS(EffKemuri7N64Work, accelStep2Y), 1, 0},
+    {offsetof(EffKemuri7N64Work, sinAngle), PORT_EFF_WORDS(EffKemuri7N64Work, sinAngle), 1, 0},
+    {offsetof(EffKemuri7N64Work, cosAngle), PORT_EFF_WORDS(EffKemuri7N64Work, cosAngle), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effKemuri7Main, sizeof(EffKemuri7N64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffKemuri7N64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -7,6 +7,9 @@
 #include "memory.h"
 #include <dolphin/gx.h>
 #include <dolphin/mtx.h>
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
 
 static void effBreathFireMain(EffectEntry* effect);
 static void effBreathFireDisp(CameraId cameraId, EffectEntry* effect);
@@ -36,6 +39,8 @@ EffectEntry* effBreathFireN64Entry(s32 type, s32 count, s32 seed, s32 lifetime, 
     EffBreathFireN64Work* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
+    PORT_REMAKE_FX_AIM(effect, endX - x, endY - y, endZ - z); /* (the remake flame toward the end point) */
     effect->type = "BreathFireN64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffBreathFireN64Work));
@@ -211,3 +216,28 @@ static void effBreathFireDisp(CameraId cameraId, EffectEntry* effect) {
     tri2(0, 1, 2, 0, 1, 3, 2, 0);
     tri2(4, 2, 3, 0, 4, 0, 2, 0);
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffBreathFireN64Work[] = {
+    {offsetof(EffBreathFireN64Work, pos), PORT_EFF_WORDS(EffBreathFireN64Work, pos), 1, 0},
+    {offsetof(EffBreathFireN64Work, start), PORT_EFF_WORDS(EffBreathFireN64Work, start), 1, 0},
+    {offsetof(EffBreathFireN64Work, end), PORT_EFF_WORDS(EffBreathFireN64Work, end), 1, 0},
+    {offsetof(EffBreathFireN64Work, initialScale), PORT_EFF_WORDS(EffBreathFireN64Work, initialScale), 1, 0},
+    {offsetof(EffBreathFireN64Work, targetScale), PORT_EFF_WORDS(EffBreathFireN64Work, targetScale), 1, 0},
+    {offsetof(EffBreathFireN64Work, scale), PORT_EFF_WORDS(EffBreathFireN64Work, scale), 1, 0},
+    {offsetof(EffBreathFireN64Work, scaleRate), PORT_EFF_WORDS(EffBreathFireN64Work, scaleRate), 1, 0},
+    {offsetof(EffBreathFireN64Work, vel), PORT_EFF_WORDS(EffBreathFireN64Work, vel), 1, 0},
+    {offsetof(EffBreathFireN64Work, texFrame), PORT_EFF_WORDS(EffBreathFireN64Work, texFrame), 1, 0},
+    {offsetof(EffBreathFireN64Work, velY), PORT_EFF_WORDS(EffBreathFireN64Work, velY), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effBreathFireMain, sizeof(EffBreathFireN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffBreathFireN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -123,6 +123,7 @@ EffectEntry* effFireDustN64Entry(s32 type, s32 count, s32 lifetime, f32 x, f32 y
     for (i = 1; i < count + 2; i++, p++) {
         p->index = (s32)(-(f32)i * step) - 1;
     }
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -311,3 +312,27 @@ static void main_dl(EffectEntry* effect, Mtx cam) {
         tri2(0, 1, 2, 0, 0, 2, 3, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffFireDustWork[] = {
+    {offsetof(EffFireDustWork, position), PORT_EFF_WORDS(EffFireDustWork, position), 1, 0},
+    {offsetof(EffFireDustWork, range), PORT_EFF_WORDS(EffFireDustWork, range), 1, 0},
+    {offsetof(EffFireDustWork, height), PORT_EFF_WORDS(EffFireDustWork, height), 1, 0},
+    {offsetof(EffFireDustWork, vel), PORT_EFF_WORDS(EffFireDustWork, vel), 1, 0},
+    {offsetof(EffFireDustWork, targetVel), PORT_EFF_WORDS(EffFireDustWork, targetVel), 1, 0},
+    {offsetof(EffFireDustWork, rot), PORT_EFF_WORDS(EffFireDustWork, rot), 1, 0},
+    {offsetof(EffFireDustWork, scale), PORT_EFF_WORDS(EffFireDustWork, scale), 1, 0},
+    {offsetof(EffFireDustWork, phase1), PORT_EFF_WORDS(EffFireDustWork, phase1), 1, 0},
+    {offsetof(EffFireDustWork, phase2), PORT_EFF_WORDS(EffFireDustWork, phase2), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effFireDustMain, sizeof(EffFireDustWork), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffFireDustWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

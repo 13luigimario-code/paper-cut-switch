@@ -31,10 +31,15 @@ PORT_HOOK_LIST
 
 /* --- texts --- */
 
-/* a description as the game's: lines of at most cols letters, broken between words */
+/* a description as the game's: lines of at most cols letters, broken between words (a Japanese ROM's Shift-JIS:
+ * its own lines, as they are) */
 static void wrap(const char* in, char* out, size_t size, int cols) {
     size_t n = 0;
     int line = 0;
+    if (portPm64TextSjis()) {
+        snprintf(out, size, "%s", in);
+        return;
+    }
     while (*in != '\0' && n + 2 < size) {
         const char* w;
         int len;
@@ -42,8 +47,9 @@ static void wrap(const char* in, char* out, size_t size, int cols) {
             in++;
         }
         w = in;
-        while (*in != '\0' && *in != ' ' && *in != '\n') {
-            in++;
+        while (*in != '\0' && *in != '\n' &&
+               (*in != ' ' || (in[1] != '\0' && strchr(":;!?", in[1]) != NULL))) {
+            in++; /* (French's space before : ; ! ? never breaks: the mark stays with its word) */
         }
         len = (int)(in - w);
         if (len == 0) {
@@ -69,7 +75,9 @@ static void wrap(const char* in, char* out, size_t size, int cols) {
 /* a message's text for portModsSetMessage, which takes UTF-8 (the US and EU releases' Latin-1 made from it) and
  * the JP release's Shift-JIS as it is: portTrGame's Latin-1 there was read as UTF-8 (German "Münzen" broke) */
 static const char* msgTr(const char* english) {
-    return PORT_GAME_ID[3] == 'J' ? portTrGame(english) : portTr(english);
+    /* (the pick's name is put in once, by msgSearch as the message is looked up; portTr's would be
+     * swapped back there) */
+    return PORT_GAME_ID[3] == 'J' ? portTrGameNoPlayAs(english) : portTrNoPlayAs(english);
 }
 
 /* The ROM unlinked (a save made with it, played on): the badges it holds keep their effects (pm64_badges_pc.c),
@@ -88,17 +96,6 @@ static void setStandInTexts(void) {
     portModsSetMessage("pc_pm64_dizzy_stomp_desc", wrapped);
 }
 
-/* a text on one line, for the log */
-static const char* oneLine(const char* s) {
-    static char out[256];
-    size_t n;
-    for (n = 0; s[n] != '\0' && n + 1 < sizeof(out); n++) {
-        out[n] = s[n] == '\n' ? ' ' : s[n];
-    }
-    out[n] = '\0';
-    return out;
-}
-
 static void setTexts(void) {
     char name[64], desc[256], wrapped[300];
     int i;
@@ -109,7 +106,6 @@ static void setTexts(void) {
             snprintf(name, sizeof(name), "%s", portPm64BadgeEnglish(id));
             desc[0] = '\0';
         }
-        printf("[pm64] badge %03x: %s | %s\n", id, name, oneLine(desc)); /* (tests/port/testpass/pm64_badge_names.json) */
         wrap(desc, wrapped, sizeof(wrapped), 30);
         portModsSetMessage(itemDataTable[id].name, name);
         portModsSetMessage(itemDataTable[id].description, wrapped);
@@ -257,6 +253,17 @@ static EVT_BEGIN(rowf_spawn)
     RETURN
 EVT_END()
 
+/* in Star Haven (the Lab pm64_integration, pm64_haven_aurora.c): LW(0..3) his place there and his turn */
+static EVT_BEGIN(rowf_spawn_haven)
+    CALL(evt_npc_entry, STRING(ROWF), STRING("c_kinopio"))
+    CALL(evt_npc_set_tribe, STRING(ROWF), STRING("\x83\x4C\x83\x6D\x83\x73\x83\x49"))
+    CALL(evt_npc_set_position, STRING(ROWF), LW(0), LW(1), LW(2))
+    CALL(evt_npc_set_ry, STRING(ROWF), LW(3))
+    CALL(evt_npc_setup, PTR(sRowfSetup))
+    CALL(evt_npc_set_anim, STRING(ROWF), STRING("S_1"))
+    RETURN
+EVT_END()
+
 static int sRowfAsked;
 
 /* Before the frame (marioStMain's pre hook): the badges turned off or the ROM unlinked in the room, Rowf gone (a
@@ -264,7 +271,7 @@ static int sRowfAsked;
  * pose drawn is a crash. Hidden while Mario isn't free to move, deleted once he is. */
 static int rowfGone(void) {
     NpcEntry* npc;
-    if (gp == NULL || seqGetSeq() != SEQ_GAME || gp->inBattle || strcmp(gp->currentMapName, "gor_01") != 0 ||
+    if (gp == NULL || seqGetSeq() != SEQ_GAME || gp->inBattle || strcmp(gp->currentMapName, portPm64HavenMap()) != 0 ||
         rowfOn() || (npc = npcNameToPtr_NoAssert(ROWF)) == NULL) {
         return 0;
     }
@@ -279,7 +286,7 @@ static int rowfGone(void) {
 static void rowfFrame(void) {
     NpcEntry* npc;
     gPortPm64RowfPose = -1;
-    if (gp->inBattle || strcmp(gp->currentMapName, "gor_01") != 0) {
+    if (gp->inBattle || strcmp(gp->currentMapName, portPm64HavenMap()) != 0) {
         sRowfAsked = 0;
         return;
     }
@@ -304,7 +311,19 @@ static void rowfFrame(void) {
     if (sRowfAsked || !rowfOn() || swByteGet(0) < STORY_STG1_00_PETAL_MEADOWS) {
         return;
     }
-    evtEntry(rowf_spawn, 10, 0);
+    if (strcmp(portPm64HavenMap(), "gor_01") != 0) {
+        float x, y, z, ry;
+        EventEntry* e;
+        portPm64HavenRowfAt(&x, &y, &z, &ry);
+        if ((e = evtEntry(rowf_spawn_haven, 10, 0)) != NULL) {
+            e->lwData[0] = (EvtWord)(int)x;
+            e->lwData[1] = (EvtWord)(int)y;
+            e->lwData[2] = (EvtWord)(int)z;
+            e->lwData[3] = (EvtWord)(int)ry;
+        }
+    } else {
+        evtEntry(rowf_spawn, 10, 0);
+    }
     sRowfAsked = 1;
 }
 

@@ -7,13 +7,14 @@
 // picker, the ROMs found in the user folder and Downloads (A links one: no system dialog needed,
 // so a controller alone does it), Unlink, and the Paper Mario 64 music.
 #include "port/pause_forms.h"
-#include "port/overlay_place.h"
 #include "port/pm64.h"
-#include "port/practice.h" // portAchievementToast
+#include "port/pm64_rom_id.h"
 #include "port/offscreen.h"
 #include "port/settings.h"
 #include "port/statesync.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
+#include "port/your_games.h"
 #include "../settings_ui.h" // gPortLauncherShown
 #include "../enhancement_presets.h"
 
@@ -89,6 +90,10 @@ std::string sShort;
 constexpr char kUnknownPrefix[] = "That isn't a Paper Mario ROM";
 constexpr char kUnknown[] = "That ROM isn't one Paper Cut knows. Only an unmodified Paper Mario ROM links (US, Japan, "
                             "Europe or iQue): not a hack, a patched or translated ROM, or another game.";
+// the same when its header says it is Paper Mario: a release's ROM, changed (%s: the release)
+constexpr char kChanged[] = "That's Paper Mario (%s), but not an unmodified copy: a hack, a patched or translated "
+                            "ROM or a bad dump doesn't link. Dump your cartridge again, or use the ROM as it came.";
+constexpr char kChangedShort[] = "That Paper Mario ROM was changed: only an unmodified one links.";
 
 // (the largest Paper Mario ROM is 40 MB: anything past this, a disc image say, is refused unread)
 constexpr Sint64 kRomMax = 64 * 1024 * 1024;
@@ -211,12 +216,22 @@ void finish(void* rom, size_t size) {
     return;
   }
   const int v = portPm64LinkRom(rom, size, err, sizeof(err));
+  // (a refused ROM is big-endian by now: what its header claims, port/include/port/pm64_rom_id.h)
+  const int claims = v == PM64_NONE ? portPm64RomHeaderVersion(static_cast<const uint8_t*>(rom), size) : PM64_NONE;
   SDL_free(rom);
   sOutcome = v == PM64_NONE ? outcome(err) : nullptr;
   if (v == PM64_NONE) {
     if (std::strncmp(err, kUnknownPrefix, sizeof(kUnknownPrefix) - 1) == 0) {
       const char* sha = std::strstr(err, "SHA-1 ");
-      sShort = portTr(kUnknown);
+      if (claims != PM64_NONE) {
+        // a release's ROM, changed (a hack, a patch, a fan translation, a bad dump)
+        char text[400];
+        std::snprintf(text, sizeof(text), portTr(kChanged), portTr(portPm64VersionName(claims)));
+        sShort = text;
+        sOutcome = kChangedShort;
+      } else {
+        sShort = portTr(kUnknown);
+      }
       sMessage = sShort + (sha != nullptr ? std::string(" (") + sha + ")" : std::string());
     } else {
       sMessage = sShort = portTr(err);
@@ -314,11 +329,11 @@ void section(int inGame) {
   } else {
     ImGui::TextWrapped("%s", portTr("Not linked."));
   }
-  if (ImGui::Button(portTrLabel(v != PM64_NONE ? "Link another ROM...##pm64_pick" : "Choose your Paper Mario ROM...##pm64_pick"))) {
+  if (portui::button(portTrLabel(v != PM64_NONE ? "Link another ROM...##pm64_pick" : "Choose your Paper Mario ROM...##pm64_pick"))) {
     pick();
   }
   if (v != PM64_NONE) {
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Unlink##pm64_unlink"));
     if (ImGui::Button(portTrLabel("Unlink##pm64_unlink"))) {
       unlinkRom();
     }
@@ -328,6 +343,7 @@ void section(int inGame) {
   } else if (!sMessage.empty()) {
     ImGui::TextWrapped("%s", sMessage.c_str());
   }
+  portYourGamesPointer("pm64");
 }
 
 // --- The Start menu's form ---
@@ -335,6 +351,21 @@ void section(int inGame) {
 // N64 ROM files in the user folder, its pm64 folder and Downloads (looked for again every few seconds)
 std::vector<std::string> sFound;
 Uint64 sFoundAt;
+
+// the release a ROM file's header claims (its first 4 KB, any byte order), PM64_NONE none: a ROM of the release
+// already linked isn't offered again
+int releaseOf(const std::string& path) {
+  SDL_IOStream* io = SDL_IOFromFile(path.c_str(), "rb");
+  if (io == nullptr) {
+    return PM64_NONE;
+  }
+  static uint8_t head[0x1000];
+  const size_t got = SDL_ReadIO(io, head, sizeof(head));
+  SDL_CloseIO(io);
+  return got == sizeof(head) && portPm64RomToBigEndian(head, sizeof(head)) == 1
+             ? portPm64RomHeaderVersion(head, sizeof(head))
+             : PM64_NONE;
+}
 
 void lookFor() {
   if (sFoundAt != 0 && SDL_GetTicks() - sFoundAt < 3000) {
@@ -346,14 +377,16 @@ void lookFor() {
   if (const char* d = SDL_GetUserFolder(SDL_FOLDER_DOWNLOADS)) {
     dirs.push_back(d);
   }
+  const int linked = portPm64Linked();
   for (const std::string& dir : dirs) {
     int n = 0;
     char** files = SDL_GlobDirectory(dir.c_str(), "*.*64", SDL_GLOB_CASEINSENSITIVE, &n);
     for (int i = 0; files != nullptr && i < n && sFound.size() < 8; i++) {
       const std::string name = files[i];
       const std::string ext = name.size() > 4 ? name.substr(name.size() - 4) : "";
-      if (SDL_strcasecmp(ext.c_str(), ".z64") == 0 || SDL_strcasecmp(ext.c_str(), ".n64") == 0 ||
-          SDL_strcasecmp(ext.c_str(), ".v64") == 0) {
+      if ((SDL_strcasecmp(ext.c_str(), ".z64") == 0 || SDL_strcasecmp(ext.c_str(), ".n64") == 0 ||
+           SDL_strcasecmp(ext.c_str(), ".v64") == 0) &&
+          !(linked != PM64_NONE && releaseOf(dir + "/" + name) == linked)) { // (the release linked: not offered)
         sFound.push_back(dir + "/" + name);
       }
     }
@@ -381,14 +414,14 @@ int formRows(PortPauseRow* out, int max) {
   if (max < 6) {
     return 0;
   }
-  out[n] = portPauseRow("Your Paper Mario ROM", kStateNote, v != PM64_NONE ? nullptr : "Not linked", kRowState);
+  // (what the last try did, a refusal's reason, is the state row's note in the help box: a sentence as a row's
+  // own label was squeezed unreadably small in the list, as pm64_save's was)
+  out[n] = portPauseRow("Your Paper Mario ROM", sOutcome != nullptr ? sOutcome : kStateNote,
+                        v != PM64_NONE ? nullptr : "Not linked", kRowState);
   if (v != PM64_NONE) {
     std::snprintf(out[n].value, sizeof(out[n].value), "Paper Mario (%s)", portTrGame(portPm64VersionName(v)));
   }
   n++;
-  if (sOutcome != nullptr) { // what the last try did (a refusal's reason)
-    out[n++] = portPauseRow(sOutcome, sOutcome, nullptr, kRowState, PORT_PAUSE_ROW_DIM);
-  }
   out[n++] = portPauseRow(v != PM64_NONE ? "Link another ROM..." : "Choose your Paper Mario ROM...", kPickNote, nullptr,
                           kRowPick);
   for (size_t i = 0; i < sFound.size() && n < max - 2; i++) {
@@ -446,6 +479,12 @@ const char* formAct(int id, int dir) {
       if (int* k = portSettingsFind("music_shuffle_custom")) {
         *k = 0;
       }
+      if (int* k = portSettingsFind("remake_music")) { // (one soundtrack at a time: music.cpp's kRemake)
+        *k = 0;
+      }
+      if (int* k = portSettingsFind("spm_music")) { // (and music.cpp's kSpm)
+        *k = 0;
+      }
     }
     portSettingsApply();
     portSettingsSave();
@@ -455,12 +494,12 @@ const char* formAct(int id, int dir) {
 }
 
 // "Kooper joined too!": each PM64 partner as it joins with its TTYD counterpart (portPm64JoinNotice), one at a
-// time, a few seconds each, at the top of the screen
-void joinNotice(int pageOpen) {
+// time, a few seconds each, a notice at the top of the screen (port/ui_kit.h: the game's window, posted in the
+// game's frame; under an achievement's toast when one is up, as the kit stacks top notices)
+void joinNotice() {
   static int sShowing = 0;
   static double sStart = 0.0;
-  const double now = ImGui::GetTime();
-  (void)pageOpen;
+  const double now = static_cast<double>(SDL_GetTicks()) / 1000.0;
   if (sShowing == 0 || now - sStart > 3.5) {
     sShowing = portPm64JoinNotice();
     sStart = now;
@@ -468,65 +507,33 @@ void joinNotice(int pageOpen) {
       return;
     }
   }
-  const double age = now - sStart;
   // the name put in by hand (a language pack's text is no format)
   std::string text = portTr("%s joined too!");
   const size_t at = text.find("%s");
   if (at != std::string::npos) {
     text.replace(at, 2, portPm64PartnerName(sShowing));
   }
-  const float in = std::min(1.f, static_cast<float>(age) * 4.f);
-  const float out = std::min(1.f, static_cast<float>(3.5 - age) * 2.f);
-  const int al = static_cast<int>(std::max(0.f, std::min(in, out)) * 255);
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
-  ImFont* font = ImGui::GetFont();
-  const float fs = ImGui::GetFontSize() * 1.6f;
-  const ImVec2 t = font->CalcTextSizeA(fs, FLT_MAX, 0.f, text.c_str());
-  const ImVec2 size(t.x + fs * 2.f, t.y + fs * 0.8f);
-  const ImVec2 display = ImGui::GetIO().DisplaySize; // (under the HUD's rows: port/overlay_place.h)
-  // under an achievement's toast when one is up (practice.cpp's drawToast, the same spot: a boss's win brings its
-  // achievement and its partner at once, and the toast hid "Lakilester joined too!"; tests/port/full_run/pm64/91p_*)
-  double toastAge = 0.0;
-  const float base = ImGui::GetFontSize() * 1.3f; // (the toast's: a title line, a name line 1.3 times it, padding)
-  const float below = portAchievementToast(&toastAge) >= 0 ? base * 3.3f + fs * 0.4f : 0.f;
-  const ImVec2 o(display.x * 0.5f - size.x * 0.5f,
-                 portOverlayTopClear(fs * 0.5f, display.x, display.y, fs * 0.4f) + fs * in + below);
-  dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), IM_COL32(20, 30, 60, al * 220 / 255), 8.f);
-  dl->AddRect(o, ImVec2(o.x + size.x, o.y + size.y), IM_COL32(255, 255, 255, al), 8.f, 0, 2.f);
-  dl->AddText(font, fs, ImVec2(o.x + fs, o.y + fs * 0.4f), IM_COL32(255, 255, 255, al), text.c_str());
+  char id[24];
+  std::snprintf(id, sizeof(id), "pm64join%d", sShowing); // (each partner its own window: it opens with the sound)
+  portUiPostNotice(id, PORT_UI_AT_TOP, PORT_UI_SOUND, portUiGameTextMade(text.c_str())); // (translated already)
 }
 
 // a file made with the ROM, played without it (portPm64UnlinkedNotice): one note per launch, a few seconds, at the
 // top of the screen as the joining notice is
-void unlinkedNote(int pageOpen) {
+void unlinkedNote() {
   static double sStart = -1.0;
-  const double now = ImGui::GetTime();
-  (void)pageOpen;
+  const double now = static_cast<double>(SDL_GetTicks()) / 1000.0;
   if (sStart < 0.0) {
     if (!portPm64UnlinkedNotice()) {
       return;
     }
     sStart = now;
   }
-  const double age = now - sStart;
-  if (age > 6.0) {
+  if (now - sStart > 6.0) {
     return;
   }
-  const char* text = portTr("Paper Mario 64 isn't linked: its partners and items show as TTYD's until you link it again.");
-  const float in = std::min(1.f, static_cast<float>(age) * 4.f);
-  const float out = std::min(1.f, static_cast<float>(6.0 - age) * 2.f);
-  const int al = static_cast<int>(std::max(0.f, std::min(in, out)) * 255);
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
-  ImFont* font = ImGui::GetFont();
-  const float fs = ImGui::GetFontSize() * 1.2f;
-  const float wrap = ImGui::GetIO().DisplaySize.x * 0.8f;
-  const ImVec2 t = font->CalcTextSizeA(fs, FLT_MAX, wrap, text);
-  const ImVec2 size(t.x + fs * 2.f, t.y + fs * 0.8f);
-  const ImVec2 display = ImGui::GetIO().DisplaySize; // (under the HUD's rows: port/overlay_place.h)
-  const ImVec2 o(display.x * 0.5f - size.x * 0.5f, portOverlayTopClear(fs * 0.5f, display.x, display.y, fs * 0.4f) + fs * in);
-  dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), IM_COL32(60, 40, 20, al * 220 / 255), 8.f);
-  dl->AddRect(o, ImVec2(o.x + size.x, o.y + size.y), IM_COL32(255, 255, 255, al), 8.f, 0, 2.f);
-  dl->AddText(font, fs, ImVec2(o.x + fs, o.y + fs * 0.4f), IM_COL32(255, 255, 255, al), text, nullptr, wrap);
+  portUiPostNotice("pm64unlinked", PORT_UI_AT_TOP, PORT_UI_ENGLISH,
+                   "Paper Mario 64 isn't linked: its partners and items show as TTYD's until you link it again.");
 }
 
 // online and in replays: this device's own files (a dimmed row there)
@@ -571,6 +578,35 @@ void frame(int pageOpen) {
   }
 }
 
+// Paper Mario 64 partners, how they join (settings merge 3): pm64_partners, pm64_met_all (from the start),
+// pm64_join (won from their bosses) and pm64_npcs (the ones not in the party waiting in the world: on with them)
+const char* const kJoin[] = {"Off", "Won from their bosses", "Join with their partner", "All from the start"};
+int joinGet() {
+  const int* on = portSettingsFind("pm64_partners");
+  const int* all = portSettingsFind("pm64_met_all");
+  const int* won = portSettingsFind("pm64_join");
+  if (on == nullptr || *on == 0) {
+    return 0;
+  }
+  return all != nullptr && *all != 0 ? 3 : won != nullptr && *won != 0 ? 1 : 2;
+}
+void joinSet(int v) {
+  const auto set = [](const char* k, int value) {
+    if (int* p = portSettingsFind(k)) {
+      *p = value;
+    }
+  };
+  set("pm64_partners", v > 0 ? 1 : 0);
+  if (v == 0) {
+    return;
+  }
+  set("pm64_met_all", v == 3 ? 1 : 0);
+  if (v != 3) {
+    set("pm64_join", v == 1 ? 1 : 0);
+  }
+  set("pm64_npcs", 1);
+}
+
 struct Pm64LinkSettings {
   Pm64LinkSettings() {
     portSettingsAddSection("Enhancements", "Link Paper Mario 64",
@@ -580,36 +616,27 @@ struct Pm64LinkSettings {
                            0, section, "paper mario 64 pm64 n64 rom link goombario kooper bombette parakarry watt sushie "
                            "lakilester partners");
     portSettingsDeclare("pm64_partners", 0, 0, 1);
-    portSettingsAddToggle("Enhancements", "Paper Mario 64 partners",
-                          "With your Paper Mario ROM linked: Goombario, Kooper, Bombette, Parakarry, Watt, Sushie, "
-                          "Lakilester and Bow. Each joins you when a TTYD partner does (Goombario with Goombella, "
-                          "Kooper with Koops, Bombette with Bobbery, Parakarry with Yoshi, Lakilester with Flurrie, "
-                          "Sushie and Bow with Vivian, and Watt, in Ms. Mowz's place, after chapter 4 even without "
-                          "her) and takes that partner's place and field ability, with "
-                          "their own moves in battle. Chosen on the Partner wheel. Online, only when everyone has the "
-                          "ROM linked.",
-                          PORT_SETTING_CHANGES_PLAY, "pm64_partners",
-                          "paper mario 64 pm64 n64 partners goombario kooper bombette parakarry watt sushie lakilester bow");
-    /* (no "Partners' look" row in this release: the sprites only, pm64_models_pc.c's PM64_PAPER_LOOK; its choice
-       between the TTYD paper models and the ROM's sprites comes back with them) */
     portSettingsDeclare("pm64_met_all", 0, 0, 1);
-    portSettingsAddToggle("Enhancements", "Paper Mario 64 partners from the start",
-                          "They're on the Partner wheel as soon as their TTYD partners have joined, without the "
-                          "notices.",
-                          PORT_SETTING_CHANGES_PLAY, "pm64_met_all", "paper mario 64 pm64 partners start");
+    // the partners not in the party standing about the world (port/src/aurora/pm64_npcs_aurora.c): on with them,
+    // Paper Mario 64 partners' row
+    portSettingsDeclare("pm64_npcs", 0, 0, 1);
     // how they join (port/include/port/pm64.h portPm64JoinByBoss): on, once their TTYD partner has joined and their
     // chapter's Paper Mario boss is beaten (the boss list on this page, pm64_media.cpp); off, with the TTYD partner
     portSettingsDeclare("pm64_join", 1, 0, 1);
-    portSettingsAddToggle("Enhancements", "Win Paper Mario partners from their bosses",
-                          "Each Paper Mario partner waits with its chapter's boss, which comes to Rogueport as the "
-                          "story reaches it (mostly once its TTYD partner has joined): beat the boss there or from the "
-                          "Paper Mario 64 boss list, and the partner joins you. A partner who already joined stays.",
-                          PORT_SETTING_CHANGES_PLAY, "pm64_join",
-                          "paper mario 64 pm64 partners join boss beat win jr troopa goombario koopa bros kooper");
+    portSettingsAddChoiceOf("Enhancements", "Paper Mario 64 partners",
+                            "With your Paper Mario ROM linked: Goombario, Kooper, Bombette, Parakarry, Watt, Sushie, "
+                            "Lakilester and Bow, each in a TTYD partner's place with that partner's field ability and "
+                            "their own moves in battle, chosen on the Partner wheel. Won from their bosses: each waits "
+                            "with its chapter's boss. Join with their partner: when Goombella, Koops, Bobbery, Yoshi, "
+                            "Flurrie or Vivian does (Watt after chapter 4). Those not in your party wait around the "
+                            "world: talk to one to bring them along. Online, only when everyone has the ROM linked.",
+                            PORT_SETTING_CHANGES_PLAY, "pm64_partners_join", joinGet, joinSet, kJoin, 4,
+                            "paper mario 64 pm64 n64 partners goombario kooper bombette parakarry watt sushie "
+                            "lakilester bow join boss start world npc");
     // their own field abilities (pm64_field_pc.c): 0 full (as in Paper Mario), 1 only what the TTYD partner reaches
     static const char* const kField[] = {"Full", "Like their partner"};
     portSettingsDeclare("pm64_field", 0, 0, 1);
-    portSettingsAddChoice("Enhancements", "Paper Mario field abilities",
+    portSettingsAddChoice("Enhancements", "Field abilities",
                           "Full: Parakarry's flutter flies three times as far, Lakilester floats over spikes and lava "
                           "unhurt, and Sushie carries Mario across deep water, so some parts of the game can be "
                           "skipped (never to a place with no way back). Like their partner: each reaches only what the "
@@ -617,22 +644,43 @@ struct Pm64LinkSettings {
                           PORT_SETTING_CHANGES_PLAY, "pm64_field", kField, 2,
                           "paper mario 64 pm64 partners field abilities parakarry flutter lakilester spikes lava "
                           "sushie swim water skip");
-    // Paper Mario's Spin Dash in the field (port/include/port/pm64_spin.h; GitHub #51)
+    // the Spin Dash in the field (port/include/port/pm64_spin.h; GitHub #51): no ROM needed since 0.6.0 (TTYD's own
+    // spin without one; Paper Mario's with one linked and its sounds on). Its row: Adventure, settings_layout.cpp
     portSettingsDeclare("pm64_spin", 0, 0, 1);
-    portSettingsAddToggle("Enhancements", "Paper Mario Spin Dash",
-                          "With your Paper Mario ROM linked: Mario dashes forward spinning, as in Paper Mario, with "
-                          "Z on the keyboard or a tap of L (Spin Dash in Bindings). With Paper Mario 64 badges on, "
-                          "Rowf sells badges that improve it. Online, only when everyone has the ROM linked.",
+    portSettingsAddToggle("Enhancements", "Spin Dash",
+                          "Mario dashes forward spinning, with Z on the keyboard or a tap of L (Spin Dash in "
+                          "Bindings). With your Paper Mario ROM linked and its sounds on, it's Paper Mario's spin; "
+                          "with Paper Mario 64 badges on, Rowf sells badges that improve it.",
                           PORT_SETTING_CHANGES_PLAY, "pm64_spin",
-                          "paper mario 64 pm64 spin dash z speedy spin attack dizzy attack badges first strike move");
-    portSettingsAddOverlay(joinNotice, nullptr);
-    portSettingsAddOverlay(unlinkedNote, nullptr);
+                          "paper mario 64 pm64 spin dash z l speedy spin attack dizzy attack badges first strike move "
+                          "twirl whirl");
+    portUiAddPoster(joinNotice);
+    portUiAddPoster(unlinkedNote);
     portPauseAddForm(&kForm);
     portSettingsAddOverlay(frame, dropEvent);
   }
 } sPm64Link;
 
 } // namespace
+
+// (settings merge 3: Paper Mario 64 partners is one choice and each of its values has the partners not in the
+// party waiting around the world, pm64_npcs; port/include/port/pm64.h)
+extern "C" void portPm64PartnersCarryOver(void) {
+  if (!portSettingsUpgradeOnce("pm64_partners_060", portSettingsFileFound())) {
+    return;
+  }
+  const int* npcs = portSettingsFind("pm64_npcs");
+  if (portSettingsRunOverride("pm64_npcs") != nullptr || npcs == nullptr || *npcs != 0) {
+    return;
+  }
+  const int value = joinGet();
+  if (value == 0) {
+    return; // (the partners off: nothing waits anywhere, and picking a value brings them)
+  }
+  portSettingsExtraSet("pm64_npcs", "1");
+  std::printf("[pm64] partners from the settings before them: %s, around the world\n", kJoin[value]);
+  std::fflush(stdout);
+}
 
 extern "C" int portPm64LinkIsRom(const char* path) {
   if (path == nullptr || path[0] == '\0') {
@@ -666,7 +714,21 @@ extern "C" const char* portPm64LinkPoll(void) {
   return sShort.c_str();
 }
 
+extern "C" int portPm64LinkBusy(void) {
+  return sPending || sReading ? 1 : 0;
+}
+
 extern "C" const char* portPm64LinkFound(int i) {
   lookFor();
   return i >= 0 && i < static_cast<int>(sFound.size()) ? sFound[size_t(i)].c_str() : nullptr;
+}
+
+// Your games (your_games.cpp): this page's own words on the last try, and its Unlink
+extern "C" const char* portPm64LinkMessage(void) {
+  work();
+  return sReading ? portTr("Reading the ROM...") : sMessage.c_str();
+}
+
+extern "C" void portPm64LinkUnlinkNow(void) {
+  unlinkRom();
 }

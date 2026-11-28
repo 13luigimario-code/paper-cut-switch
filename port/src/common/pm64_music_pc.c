@@ -22,6 +22,7 @@
 #include "port/settings.h"
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -207,6 +208,8 @@ struct Pm64Song {
     int apLen[2], apAt[2];
     /* the output limiter's gain (1 = none; see synthFrame) */
     float limGain;
+    /* the song's own level trim (songTrim) */
+    float trim;
 };
 
 /* ---- VADPCM: 9-byte frames of 16 samples (a scale/predictor byte, 8 bytes
@@ -1414,8 +1417,8 @@ static void synthFrame(Pm64Song* s) {
         static const float kGain = 1.8f, kLimKnee = 26000.0f, kRelease = 0.0004f;
         const float r = reverbSample(s, wet[k] * 0.5f);
         float o[2], peak;
-        o[0] = (mix[k * 2] + r * 0.7f) * kGain;
-        o[1] = (mix[k * 2 + 1] + r * 0.7f) * kGain;
+        o[0] = (mix[k * 2] + r * 0.7f) * kGain * s->trim;
+        o[1] = (mix[k * 2 + 1] + r * 0.7f) * kGain * s->trim;
         peak = fabsf(o[0]) > fabsf(o[1]) ? fabsf(o[0]) : fabsf(o[1]);
         s->limGain += (1.0f - s->limGain) * kRelease;
         if (peak * s->limGain > kLimKnee) {
@@ -1455,6 +1458,38 @@ static void audioFrame(Pm64Song* s) {
             s->ended = 1;
         }
     }
+}
+
+/* ---- each song's level ----
+ * The songs were mixed for the N64's own levels, some well under or over the rest. Measured with TTYD_PM64_LOUDNESS
+ * (portPm64LoudnessReport: the gated RMS of each song's first minute through this player, 11-25: the places' and
+ * battles' songs' middle -16.6 dB), each song more than 3 dB from that middle is brought to about 2 dB from it;
+ * the limiter after it keeps the peaks. (Pleasant Path, reported too quiet in Petal Meadows, measured -15.9 dB,
+ * in the middle, and 1.2 dB over the game's own Petal Meadows in hei_01's mix: left as it is.) */
+static const struct {
+    int song;
+    float trim;
+} kSongTrims[] = {
+    {0x00, 1.20f}, /* Toad Town -20.2 dB */
+    {0x19, 1.62f}, /* Ruins Basement -22.8 */
+    {0x26, 1.41f}, /* Yoshi's Village -21.6 */
+    {0x1D, 1.23f}, /* Gusty Gulch -20.4 */
+    {0x1B, 1.55f}, /* Boo's Mansion -22.4 */
+    {0x3C, 1.38f}, /* Starborn Valley -21.4 */
+    {0x61, 1.17f}, /* Shooting Star Summit -20.0 */
+    {0x37, 1.36f}, /* Crystal Palace -21.3 */
+    {0x5F, 0.78f}, /* Bowser's Castle Falls -12.4 */
+    {0x05, 0.87f}, /* Final Bowser Battle -13.4 */
+};
+
+static float songTrim(int songId) {
+    size_t i;
+    for (i = 0; i < sizeof(kSongTrims) / sizeof(kSongTrims[0]); i++) {
+        if (kSongTrims[i].song == songId) {
+            return kSongTrims[i].trim;
+        }
+    }
+    return 1.0f;
 }
 
 /* ---- the API ---- */
@@ -1507,6 +1542,7 @@ Pm64Song* portPm64SongOpen(int songId) {
         s->apLen[k] = kAp[k];
     }
     s->limGain = 1.0f;
+    s->trim = songTrim(songId);
     initPlayer(s);
     s->frameAt = FRAME;
     return s;
@@ -1645,6 +1681,80 @@ int portPm64SongForTrack(const char* track) {
     return -1;
 }
 
+/* a place's or a battle's own song (looping music the player sits in), not a scene's or a jingle */
+static int loudnessCounts(const char* track) {
+    return strncmp(track, "STG", 3) == 0 || strstr(track, "_BATTLE1") != NULL || strncmp(track, "BOSS_", 5) == 0;
+}
+
+void portPm64LoudnessReport(int seconds) {
+    enum { BLOCK = 12800, MAXS = sizeof(kTrackSongs) / sizeof(kTrackSongs[0]) }; /* 400 ms */
+    static short buf[BLOCK * 2];
+    static double level[MAXS], sorted[MAXS];
+    size_t i, j;
+    int n = 0;
+    double mid = 0.0;
+    if (seconds <= 0) {
+        seconds = 60;
+    }
+    for (i = 0; i < MAXS; i++) {
+        level[i] = -99.0;
+    }
+    for (i = 0; i < MAXS; i++) {
+        const int song = kTrackSongs[i].song;
+        Pm64Song* s;
+        double sum = 0.0, peak = 0.0;
+        long long counted = 0;
+        int b, blocks = seconds * 32000 / BLOCK;
+        for (j = 0; j < i && kTrackSongs[j].song != song; j++) {
+        }
+        if (j < i || (s = portPm64SongOpen(song)) == NULL) {
+            continue; /* (each song once) */
+        }
+        for (b = 0; b < blocks; b++) {
+            const int n = portPm64SongRender(s, buf, BLOCK);
+            double e = 0.0;
+            int k;
+            for (k = 0; k < n * 2; k++) {
+                const double x = buf[k] / 32768.0;
+                e += x * x;
+                peak = fabs(x) > peak ? fabs(x) : peak;
+            }
+            if (n > 0 && e / (n * 2) > 1e-5) { /* (gated: blocks under -50 dBFS left out) */
+                sum += e;
+                counted += n * 2;
+            }
+            if (n < BLOCK) {
+                break;
+            }
+        }
+        portPm64SongClose(s);
+        level[i] = counted > 0 ? 10.0 * log10(sum / (double)counted) : -99.0;
+        printf("[pm64] loudness 0x%02X %-24s %6.1f dB RMS, peak %5.1f dB, trim %.2f (BGM_%s)\n", song,
+               portPm64SongName(song), level[i], peak > 0.0 ? 20.0 * log10(peak) : -99.0, songTrim(song),
+               kTrackSongs[i].track);
+        if (loudnessCounts(kTrackSongs[i].track) && level[i] > -99.0) {
+            sorted[n++] = level[i];
+        }
+    }
+    /* the places' and battles' songs' middle, and those more than 3 dB from it */
+    for (i = 1; i < (size_t)n; i++) {
+        for (j = i; j > 0 && sorted[j - 1] > sorted[j]; j--) {
+            const double t = sorted[j];
+            sorted[j] = sorted[j - 1];
+            sorted[j - 1] = t;
+        }
+    }
+    mid = n > 0 ? sorted[n / 2] : 0.0;
+    printf("[pm64] loudness: the places' and battles' songs' middle %.1f dB RMS (%d songs)\n", mid, n);
+    for (i = 0; i < MAXS; i++) {
+        if (loudnessCounts(kTrackSongs[i].track) && level[i] > -99.0 && fabs(level[i] - mid) > 3.0) {
+            printf("[pm64] loudness outlier: 0x%02X %s %+.1f dB from the middle\n", kTrackSongs[i].song,
+                   portPm64SongName(kTrackSongs[i].song), level[i] - mid);
+        }
+    }
+    fflush(stdout);
+}
+
 /* Mixed by area: these areas (and the battles fought there) keep the game's
  * own music, the rest play PM64's: about half each, the same every time. */
 static int areaKeepsTtyd(const char* map) {
@@ -1677,6 +1787,12 @@ void portPm64MusicBattleStarted(void) {
     }
 }
 
+/* port/src/aurora/rogue_pm64_aurora.c: a roguelike run's Paper Mario 64 floors (none off Aurora) */
+__attribute__((weak)) int portPm64MusicForced(const char* track) {
+    (void)track;
+    return -1;
+}
+
 int portPm64MusicPick(const char* track, const char* mapName) {
     static int* sMode;
     static int* sBossMusic;
@@ -1692,6 +1808,12 @@ int portPm64MusicPick(const char* track, const char* mapName) {
             }
         } else if (sBossPlayed) {
             sBossSong = -1; /* (the fight is over: its win jingle, the field's music) */
+        }
+    }
+    if (portPm64Linked() != PM64_NONE) {
+        const int forced = portPm64MusicForced(track); /* (a roguelike run's PM64 floor) */
+        if (forced >= 0) {
+            return forced;
         }
     }
     if (*sMode == 0 || portPm64Linked() == PM64_NONE) {

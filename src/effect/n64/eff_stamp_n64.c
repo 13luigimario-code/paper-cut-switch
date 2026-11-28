@@ -28,6 +28,7 @@ EffectEntry* effStampN64Entry(s32 type, f32 x, f32 y, f32 z) {
     f32 one = 1.0f;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "StampN64";
     effect->count = 8;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffStampN64Work) * 8);
@@ -181,3 +182,24 @@ static void effStampDisp(CameraId cameraId, EffectEntry* effect) {
         tri2(0, 1, 2, 0, 0, 2, 3, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffStampN64Work[] = {
+    {offsetof(EffStampN64Work, position), PORT_EFF_WORDS(EffStampN64Work, position), 1, 0},
+    {offsetof(EffStampN64Work, velocity), PORT_EFF_WORDS(EffStampN64Work, velocity), 1, 0},
+    {offsetof(EffStampN64Work, scaleY), PORT_EFF_WORDS(EffStampN64Work, scaleY), 1, 0},
+    {offsetof(EffStampN64Work, scaleX), PORT_EFF_WORDS(EffStampN64Work, scaleX), 1, 0},
+    {offsetof(EffStampN64Work, angle), PORT_EFF_WORDS(EffStampN64Work, angle), 1, 0},
+    {offsetof(EffStampN64Work, radius), PORT_EFF_WORDS(EffStampN64Work, radius), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effStampMain, sizeof(EffStampN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffStampN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

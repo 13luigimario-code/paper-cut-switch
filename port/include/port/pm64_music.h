@@ -25,6 +25,9 @@ Pm64Song* portPm64SongOpen(int songId);
  * once the song has ended: jingles end, field and battle songs loop). */
 int portPm64SongRender(Pm64Song* s, short* out, int frames);
 void portPm64SongClose(Pm64Song* s);
+/* Tests ($TTYD_PM64_LOUDNESS=<seconds>, pm64_pc.c once linked): each song the tracks map to rendered for that long,
+ * its gated RMS, peak and level trim logged ("[pm64] loudness ..."). */
+void portPm64LoudnessReport(int seconds);
 /* "Toad Town" for a mapped song id, or "" */
 const char* portPm64SongName(int songId);
 
@@ -46,6 +49,9 @@ void portPm64MusicBossSong(int songId);
 /* A battle's music has been asked for (portMusicBattleCheck): a boss song armed for a fight that never started (one
  * refused, or left) is let go, so a later fight on the same track doesn't play it. */
 void portPm64MusicBattleStarted(void);
+/* A mode's own Paper Mario 64 music, whatever "pm64_music" says (a roguelike run's Paper Mario 64 floors:
+ * port/src/aurora/rogue_pm64_aurora.c): the song for track, or -1 none (weak here: -1 off Aurora). */
+int portPm64MusicForced(const char* track);
 
 #ifdef __cplusplus
 }

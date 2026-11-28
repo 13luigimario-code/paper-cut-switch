@@ -12,6 +12,9 @@
 #include "eff/eff_n64.h"
 #include "libc_decls.h"
 #include <dolphin/os.h>
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
 
 /** Returns the sine of an angle given in degrees. */
 static inline f32 dsin(f32 a) {
@@ -112,6 +115,9 @@ EffectEntry* effOpukuWgunN64Entry(s32 type, s32 lifetime, f32 x1, f32 y1, f32 z1
         work->z[i] = work->position.z;
         work->counter[i] = 0;
     }
+    PORT_REMAKE_FX(type, x1, y1, z1, scale, effect);
+    /* Grodus's remake ice beam (it flows +x as authored) aimed from his staff at the target */
+    PORT_REMAKE_FX_AIM(effect, x2 - x1, y2 - y1, z2 - z1);
     return effect;
 }
 
@@ -337,3 +343,28 @@ static void effOpukuWgunDisp(CameraId cameraId, EffectEntry* effect) {
         n += 2;
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffOpukuWgunN64Work[] = {
+    {offsetof(EffOpukuWgunN64Work, position), PORT_EFF_WORDS(EffOpukuWgunN64Work, position), 1, 0},
+    {offsetof(EffOpukuWgunN64Work, start), PORT_EFF_WORDS(EffOpukuWgunN64Work, start), 1, 0},
+    {offsetof(EffOpukuWgunN64Work, end), PORT_EFF_WORDS(EffOpukuWgunN64Work, end), 1, 0},
+    {offsetof(EffOpukuWgunN64Work, scale), PORT_EFF_WORDS(EffOpukuWgunN64Work, scale), 1, 0},
+    {offsetof(EffOpukuWgunN64Work, a), PORT_EFF_WORDS(EffOpukuWgunN64Work, a), 1, 0},
+    {offsetof(EffOpukuWgunN64Work, b), PORT_EFF_WORDS(EffOpukuWgunN64Work, b), 1, 0},
+    {offsetof(EffOpukuWgunN64Work, c), PORT_EFF_WORDS(EffOpukuWgunN64Work, c), 1, 0},
+    {offsetof(EffOpukuWgunN64Work, x), PORT_EFF_WORDS(EffOpukuWgunN64Work, x), 1, 0},
+    {offsetof(EffOpukuWgunN64Work, y), PORT_EFF_WORDS(EffOpukuWgunN64Work, y), 1, 0},
+    {offsetof(EffOpukuWgunN64Work, z), PORT_EFF_WORDS(EffOpukuWgunN64Work, z), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effOpukuWgunMain, sizeof(EffOpukuWgunN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffOpukuWgunN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -81,8 +81,8 @@ The cache couldn't be written in the user folder (is it full?).
 The cache couldn't be put in place in the user folder.
 キャッシュを　おけませんでした
 
-Paper Mario field abilities
-マリオストーリーの　なかまの　ちから
+Field abilities
+フィールドの　ちから
 
 Full
 フル

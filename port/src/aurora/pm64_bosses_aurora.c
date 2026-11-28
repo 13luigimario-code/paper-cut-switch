@@ -28,6 +28,8 @@
 #include "port/modes.h"
 #include "port/versus.h"
 #include "port/tr.h"
+#include "port/postgame_extra.h"
+#include "port/tattles_plus.h"
 #include "battle/battle.h"
 #include "battle/battle_camera.h"
 #include "battle/battle_damage.h"
@@ -88,7 +90,12 @@ PORT_HOOK_LIST
 void portBattlexVariantTexts(int kind, const char* name, const char* tattle);
 
 #include "pm64_bosses/pm64_boss.h"
+#include "port/dungeon_master.h"
 
+/* evt_pm64boss_pick's out: a mode's escort leaves (its boss has fallen: escortAlone, below) */
+#define MV_LEAVE (-2)
+struct BattleUnit;
+static int escortAlone(const BattleUnit* self);
 
 /* --- the units: every file's in pm64_bosses/ (registry.h), the fights first in the registry's order, then the
  * units they bring in; links made from within a file to the whole table's indices --- */
@@ -309,7 +316,7 @@ int portPm64BossesReady(void) {
     return portPm64Linked() != PM64_NONE && !portStateSyncLinked() && !portReplayActive();
 }
 
-/* "Paper Mario 64 bosses: Scale to your level" (a fight from the boss list or the board: PM64_BOSS_FLAG_SCALE):
+/* "Paper Mario 64 bosses: level" (a fight from the boss list or the board: PM64_BOSS_FLAG_SCALE):
  * the fight's PM64 HP and power x f, f = 50% + 50% x (Mario's level / the boss's PM64 chapter level), at most
  * 100%: a level-5 Mario against Huff N. Puff (22) gets 61% of PM64's own numbers, one at his level or past it
  * PM64's own; never below half of them (and at least 1). The post-game rule (x 2.5 HP, + 2 power) is off then.
@@ -331,7 +338,7 @@ static int bossPower(int power) {
 int portPm64BossesOn(void) {
     static int* sOn;
     if (sOn == NULL) {
-        sOn = portSettingsDeclare("pm64_bosses", 0, 0, 1);
+        sOn = portSettingsDeclare("pm64_bosses", 1, 0, 1);
     }
     return sOn != NULL && *sOn && portPm64BossesReady();
 }
@@ -911,9 +918,22 @@ USER_FUNC(evt_pm64boss_pick) {
         evtSetValue(event, args[2], -1);
         return EVT_RETURN_DONE;
     }
+    if (p->home != 0 && escortAlone(unit)) {
+        /* a mode's escort whose boss has fallen: it leaves (pm64boss_leave), and the fight is won */
+        printf("[pm64] modes: %s leaves with its boss fallen\n", p->english);
+        fflush(stdout);
+        evtSetValue(event, args[1], MV_LEAVE);
+        evtSetValue(event, args[2], -1);
+        return EVT_RETURN_DONE;
+    }
     /* (tests: a move asked for, while it may be played) */
     if ((i = forcedMove(unit, b)) >= 0) {
         pre = 1;
+    } else if (p->home != 0 && (i = portDmPickedMove(unit)) >= 0 && i < BOSS_MOVES && !moveEnd(&p->moves[i]) &&
+               usable(unit, b, i)) {
+        /* the dungeon master's pick (dmMoves: its moves offered; a warning's follow-up the only one) */
+        pre = 1;
+        unit->work[UW_FORCE] = 0;
     }
     /* moves looked at first, ahead of the pattern (Crystal King's Recover, a last stand) */
     for (i = pre ? i : 0; !pre && i < BOSS_MOVES && !moveEnd(&p->moves[i]); i++) {
@@ -2265,6 +2285,18 @@ EVT_END()
 
 /* a turn it waits (a tower brother under the top one, one on its back, one that has just joined the tower);
  * getting up: a hop (PM64 common_koopa_bros.inc.c BOSS_CMD_TRY_GET_UP: a hop of 8 frames) */
+/* a mode's escort leaves once its boss has fallen (escortAlone): off the stage by the enemies' side, gone */
+static EVT_BEGIN(pm64boss_leave)
+    CALL(evt_pm64boss_row, BTL_UNIT_SELF, -3)
+    CALL(btlevtcmd_GetPos, BTL_UNIT_SELF, LW(0), LW(1), LW(2))
+    ADD(LW(0), 300)
+    CALL(btlevtcmd_SetMoveSpeed, BTL_UNIT_SELF, FLOAT(6.0f))
+    CALL(btlevtcmd_MovePosition, BTL_UNIT_SELF, LW(0), LW(1), LW(2), 0, -2, 0)
+    CALL(evt_pm64boss_row, BTL_UNIT_SELF, -1)
+    CALL(btlevtcmd_KillUnit, BTL_UNIT_SELF, 0)
+    RETURN
+EVT_END()
+
 static EVT_BEGIN(pm64boss_rest)
     CALL_CHILD(pm64boss_build)
     CALL(evt_pm64boss_getup, BTL_UNIT_SELF, LW(0))
@@ -3739,6 +3771,12 @@ static EVT_BEGIN(pm64boss_attack)
         CALL_CHILD(pm64boss_rest)
         GOTO(99)
     END_IF
+    IF_INT_EQUAL(LW(10), MV_LEAVE)
+        CALL_CHILD(pm64boss_leave)
+        /* (not on to 99: the unit is gone, killed as it left, and btlevtcmd_ResetFaceDirection there read a NULL
+           unit: the escort row's crash, read from 0xc) */
+        RETURN
+    END_IF
     /* its line at the turn's start (its first turn, low HP), in its talk row */
     CALL(evt_pm64boss_turnmsg, BTL_UNIT_SELF, LW(0), LW(1))
     IF_INT_NOT_EQUAL(LW(0), 0)
@@ -3951,21 +3989,25 @@ static void buildKinds(void) {
 }
 
 /* a boss's line from the ROM (its own words, in the game's language) as a speech bubble's message: PM64's new
- * page (a blank line in the plain text) a new bubble */
+ * page (a blank line in the plain text) a new bubble; laid out in the bubble's lines and pages (its own were PM64's
+ * box's, and a page of four ran off the bubble). A Japanese ROM's Shift-JIS keeps its lines (the layout reads UTF-8;
+ * msgdrv.c's page guard splits a page past three), its pages with their key wait (a bare <p> made none) */
 static void speechText(unsigned id, const char* tag) {
     char raw[640], out[768];
     size_t o = 0;
     int i, n;
+    const int sjis = portPm64TextSjis();
     if (id == 0 || (n = portPm64MessageText(id, portPm64GameLanguage(), raw, sizeof(raw))) <= 0) {
         return;
     }
     while (n > 0 && raw[n - 1] == '\n') {
         n--;
     }
-    for (i = 0; i < n && o + 8 < sizeof(out); i++) {
+    for (i = 0; i < n && o + 16 < sizeof(out); i++) {
         if (raw[i] == '\n' && i + 1 < n && raw[i + 1] == '\n') {
-            memcpy(out + o, "<p>", 3);
-            o += 3;
+            const char* page = sjis ? "\n<k>\n<p>\n" : "<p>";
+            memcpy(out + o, page, strlen(page));
+            o += strlen(page);
             while (i + 1 < n && raw[i + 1] == '\n') {
                 i++;
             }
@@ -3974,7 +4016,7 @@ static void speechText(unsigned id, const char* tag) {
         }
     }
     memcpy(out + o, "<k>", 4);
-    portModsSetMessage(tag, out);
+    portModsSetMessage(tag, sjis ? out : portGameLayout(out, 30, 3));
 }
 
 /* --- each PM64 boss its own Tattle Log entry (port/include/port/pm64_foes.h: portPm64BossEntry*) ---------------
@@ -3986,21 +4028,45 @@ static void speechText(unsigned id, const char* tag) {
    PC (pm64_boss_tattles.txt); and as its fight starts, its unit type's Tattle flag is its own (set when this boss was
    tattled, else clear), so its HP shows only once it was. */
 static int sEntryUnit[BOSS_UNITS_MAX];
-static int sEntries = -1;
+static int sEntries = -1, sEntriesOwn = -1;
+
+/* a unit with no Tattle in the ROM: Paper Cut's own (the Lab tattles_plus, port/include/port/tattles_plus.h), or
+   NULL */
+static const char* ownTattle(int u) {
+    return u >= 0 && u < BOSSES && kBosses[u].tattleMsg < 0 ? portTattlesPlusPm64(kBosses[u].english) : NULL;
+}
+
+static int hasTattle(int u) {
+    return u >= 0 && u < BOSSES && (kBosses[u].tattleMsg >= 0 || ownTattle(u) != NULL);
+}
+
+/* its attack as the table has it (its first attack's power; 0 none) */
+static int tableAttack(int u) {
+    int i;
+    for (i = 0; i < BOSS_MOVES && !moveEnd(&kBosses[u].moves[i]); i++) {
+        if (kBosses[u].moves[i].weight > 0 && kBosses[u].moves[i].kind < MV_HEAL) {
+            return kBosses[u].moves[i].power;
+        }
+    }
+    return 0;
+}
 
 static void entriesMake(void) {
     int u, k;
-    if (sEntries >= 0) {
+    if (sEntries >= 0 && sEntriesOwn == portTattlesPlusOn()) {
         return;
     }
     bossTables();
     sEntries = 0;
+    sEntriesOwn = portTattlesPlusOn();
     for (u = 0; u < BOSSES; u++) {
         const Pm64Boss* p = &kBosses[u];
-        if (p->home != 0 || p->illusory || p->tattleMsg < 0) {
+        if (p->home != 0 || p->illusory || !hasTattle(u)) {
             continue; /* (a story foe is the enemies' page's; a clone and a unit with no Tattle have none) */
         }
-        for (k = 0; k < sEntries && kBosses[sEntryUnit[k]].tattleMsg != p->tattleMsg; k++) {
+        for (k = 0; k < sEntries && (kBosses[sEntryUnit[k]].tattleMsg != p->tattleMsg ||
+                                     (p->tattleMsg < 0 && strcmp(kBosses[sEntryUnit[k]].english, p->english) != 0));
+             k++) {
         }
         if (k == sEntries) { /* (one entry per Tattle: a boss in two fights' files once) */
             sEntryUnit[sEntries++] = u;
@@ -4014,7 +4080,7 @@ static void tattleKey(int u, char* out, size_t size) {
 
 static int unitTattled(int u) {
     char key[64];
-    if (u < 0 || u >= BOSSES || kBosses[u].tattleMsg < 0) {
+    if (!hasTattle(u)) {
         return 0;
     }
     tattleKey(u, key, sizeof(key));
@@ -4047,7 +4113,7 @@ static void monosiriPost(BattleUnitType kind) {
     for (i = 0; i < BATTLE_UNIT_MAX; i++) {
         const BattleUnit* unit = unitAt(i);
         const int u = bossOfUnit(unit);
-        if (u >= 0 && unit->currentKind == kind && kBosses[u].tattleMsg >= 0) {
+        if (u >= 0 && unit->currentKind == kind && hasTattle(u)) {
             char key[64];
             int k;
             tattleKey(u, key, sizeof(key));
@@ -4122,8 +4188,30 @@ const char* portPm64BossEntryTattle(int i, char* out, int size) {
     }
     out[0] = '\0';
     entriesMake();
-    if (i >= 0 && i < sEntries) {
+    if (i >= 0 && i < sEntries && ownTattle(sEntryUnit[i]) != NULL) {
+        portPm64BossEntryOwnTattle(i, 0, out, size);
+    } else if (i >= 0 && i < sEntries) {
         portPm64MessageText(PM64_MSG(0x1C, kBosses[sEntryUnit[i]].tattleMsg), 0, out, (size_t)size);
+    }
+    return out;
+}
+
+const char* portPm64BossEntryOwnTattle(int i, int game, char* out, int size) {
+    entriesMake();
+    if (size <= 0 || i < 0 || i >= sEntries || ownTattle(sEntryUnit[i]) == NULL) {
+        return NULL;
+    }
+    {
+        const int u = sEntryUnit[i];
+        char* p;
+        portTattlesPlusFill(ownTattle(u), game, kBosses[u].hp, tableAttack(u), kBosses[u].defense, out, size);
+        while ((p = strstr(out, "<p>")) != NULL) { /* (a page: its breaks as lines) */
+            p[0] = '\n';
+            memmove(p + 1, p + 3, strlen(p + 3) + 1);
+        }
+        if ((p = strstr(out, "<k>")) != NULL) {
+            *p = '\0';
+        }
     }
     return out;
 }
@@ -4149,6 +4237,13 @@ int portPm64BossEntryTattled(int i) {
     return i >= 0 && i < sEntries && unitTattled(sEntryUnit[i]);
 }
 
+/* a message's text for portModsSetMessage: UTF-8 (the US and EU releases' Latin-1 made from it), the JP release's
+ * Shift-JIS as it is (pm64_badges_aurora.c's msgTr); the pick's name is put in once, by msgSearch as it is looked
+ * up (portTr's would be swapped back there) */
+static const char* msgTr(const char* english) {
+    return PORT_GAME_ID[3] == 'J' ? portTrGameNoPlayAs(english) : portTrNoPlayAs(english);
+}
+
 /* a unit's Tattle Log entry, and its name and Tattle from the ROM */
 static void bossTexts(int b) {
     TattleEntry* tattle = battleGetUnitMonosiriPtr(kBosses[b].unitType);
@@ -4160,12 +4255,6 @@ static void bossTexts(int b) {
     if (portPm64MessageText(PM64_MSG(0x29, kBosses[b].nameMsg), portPm64GameLanguage(), name, sizeof(name)) <= 0) {
         snprintf(name, sizeof(name), "%s", kBosses[b].english);
     }
-    if (kBosses[b].tattleMsg < 0 ||
-        portPm64MessageText(PM64_MSG(0x1C, kBosses[b].tattleMsg), portPm64GameLanguage(), text, sizeof(text)) <= 0) {
-        /* (Paper Mario never fights Kammy, so its ROM has no Tattle of her) */
-        snprintf(text, sizeof(text), portTrGame("That's %s, from Paper Mario.<p>Max HP is %d.<k>"), kBosses[b].english,
-                 sKinds[b].maxHp);
-    }
     {
         /* the Tattle's numbers as they are here (post-game, or scaled to the chapter) */
         int i, attack = 0;
@@ -4175,7 +4264,20 @@ static void bossTexts(int b) {
                 break;
             }
         }
-        portPm64TattleNumbers(text, sizeof(text), sKinds[b].maxHp, attack);
+        if (ownTattle(b) != NULL) {
+            /* (none in the ROM: Paper Cut's own, the Lab tattles_plus, with these numbers) */
+            char own[1024];
+            portTattlesPlusFill(ownTattle(b), 2, sKinds[b].maxHp, attack, ownDefence(b), own, (int)sizeof(own));
+            snprintf(text, sizeof(text), "%s", portGameLayout(own, 30, 3));
+        } else {
+            if (kBosses[b].tattleMsg < 0 || portPm64MessageText(PM64_MSG(0x1C, kBosses[b].tattleMsg),
+                                                                portPm64GameLanguage(), text, sizeof(text)) <= 0) {
+                /* (Paper Mario never fights Kammy, so its ROM has no Tattle of her) */
+                snprintf(text, sizeof(text), msgTr("That's %s, from Paper Mario.<p>Max HP is %d.<k>"),
+                         kBosses[b].english, sKinds[b].maxHp);
+            }
+            portPm64TattleNumbers(text, sizeof(text), sKinds[b].maxHp, attack);
+        }
     }
     portBattlexVariantTexts(kBosses[b].unitType, name, text);
     snprintf(sLineTag[b][0], sizeof(sLineTag[b][0]), "pc_pm64b%d_line", b);
@@ -4199,7 +4301,7 @@ static void bossTexts(int b) {
         /* the barrier's hint: Paper Mario's says to use the Star Beam (or Peach Beam), which isn't here */
         char hint[256];
         snprintf(hint, sizeof(hint), "%s<k>",
-                 portTrGame("Ordinary attacks can't get through that barrier. A Star Power special will break it!"));
+                 msgTr("Ordinary attacks can't get through that barrier. A Star Power special will break it!"));
         portModsSetMessage(kHintTag, hint);
     }
     {
@@ -4291,6 +4393,82 @@ static void statsLog(int want) {
     fflush(stdout);
 }
 
+/* An area whose REL registers no battle table has no stage to fight on: Glitzville's plaza (tou_01, where General Guy
+ * and the Koopa Bros.' rematch wait): btlsetup_tou_tbl is the Glitz Pit's REL's (tou2, loaded in the arena only), so
+ * the plaza read "no battle table" and every bump was refused. Its fights take the Glitz Pit's own stage (stg_03_0, the
+ * same scenery objects as tou2's btlobject_data, no big-screen script), built here: entry 0 of a table of ours. */
+static BattleStageObjectData sPitObjects[] = {
+    {"gamen", 2, 0, {0.0f, 0.0f, -50.0f}, 0, 60, {0}},     {"etc", 2, 0, {0.0f, 0.0f, -54.0f}, 10, 50, {0}},
+    {"side__L", 2, 0, {-137.0f, 0.0f, -40.0f}, 20, 40, {0}}, {"side__R", 2, 0, {137.0f, 0.0f, -40.0f}, 30, 30, {0}},
+    {"B", 2, 2, {0}, 0, 60, {0}},                          {"C", 2, 3, {0}, 0, 60, {0}},
+};
+static BattleStageData sPitStage;
+static NpcBattleSelect sPitSelect[2];
+static NpcSetupBattleInfo sPitTbl[2];
+
+/* Petalburg's own battle stage (nok's table: stg_04_0) is the epilogue stage play's, dusk and dead trees: the Koopa Bros.
+ * fight in nok takes Petal Meadows' (hei's stg_01_0, the disc's stage; its first 13 scenery props as hei's table
+ * places them, no scripts), a table of ours; only PM64 boss fights in nok, nothing else there */
+static BattleStageObjectData sMeadowObjects[] = {
+    {"ki_1", 2, 0, {136.0f, 0.0f, -63.0f}, 0, 60, {0}},   {"ki_2", 2, 0, {86.0f, 0.0f, -30.0f}, 10, 50, {0}},
+    {"ki_3", 2, 0, {40.0f, 0.0f, -50.0f}, 20, 40, {0}},   {"kusa_1", 2, 1, {-150.0f, 0.0f, -30.0f}, 0, 60, {0}},
+    {"kusa_2", 2, 1, {184.0f, 0.0f, 65.0f}, 10, 50, {0}}, {"kusa_3", 2, 1, {-165.0f, 0.0f, 49.0f}, 20, 40, {0}},
+    {"hana_1", 2, 1, {100.0f, 0.0f, 76.0f}, 30, 30, {0}}, {"hana_2", 2, 1, {-44.0f, 0.0f, 74.0f}, 0, 60, {0}},
+    {"saku_1", 2, 1, {-24.0f, 0.0f, -39.0f}, 10, 50, {0}}, {"saku_2", 2, 1, {172.0f, 0.0f, -33.0f}, 20, 40, {0}},
+    {"saku_3", 2, 1, {-99.0f, 0.0f, -70.0f}, 30, 30, {0}}, {"B", 2, 2, {0}, 0, 60, {0}},
+    {"C", 2, 3, {0}, 0, 60, {0}},
+};
+static BattleStageData sMeadowStage;
+static NpcBattleSelect sMeadowSelect[2];
+static NpcSetupBattleInfo sMeadowTbl[2];
+
+static const NpcSetupBattleInfo* fallbackTable(const char* area) {
+    if (strcmp(area, "nok") == 0) {
+        if (sMeadowTbl[0].select == NULL) {
+            sMeadowStage.globalStageDataDir = "bti_01";
+            sMeadowStage.specificStageDataDir = "stg_01_0";
+            sMeadowStage.numObjects = 13;
+            sMeadowStage.objects = sMeadowObjects;
+            sMeadowSelect[0].weight = 1;
+            sMeadowSelect[0].stageData = &sMeadowStage;
+            sMeadowTbl[0].name = "pc_pm64_meadow";
+            sMeadowTbl[0].mapName = "nok_00";
+            sMeadowTbl[0].swFlag = -1;
+            sMeadowTbl[0].select = sMeadowSelect;
+            sMeadowTbl[0].bgmName = "BGM_ZAKO_BATTLE1";
+        }
+        return sMeadowTbl;
+    }
+    if (strcmp(area, "tou") != 0) {
+        return NULL;
+    }
+    if (sPitTbl[0].select == NULL) {
+        sPitStage.globalStageDataDir = "bti_01";
+        sPitStage.specificStageDataDir = "stg_03_0";
+        sPitStage.numObjects = 6;
+        sPitStage.objects = sPitObjects;
+        sPitStage.disableBgA1Destroy = sPitStage.disableBgA2Destroy = sPitStage.disableBgBDestroy = 1;
+        sPitSelect[0].weight = 1;
+        sPitSelect[0].stageData = &sPitStage;
+        sPitTbl[0].name = "pc_pit_plaza";
+        sPitTbl[0].mapName = "tou_01";
+        sPitTbl[0].swFlag = -1;
+        sPitTbl[0].select = sPitSelect;
+        sPitTbl[0].bgmName = "BGM_ZAKO_BATTLE1";
+    }
+    return sPitTbl;
+}
+
+/* in: a map; out: the stage (battle table entry) its fights take where its area has no table of its own, else -1 */
+int portPm64FallbackStage(const char* map) {
+    char area[4];
+    AreaData* ad;
+    memcpy(area, map, 3);
+    area[3] = '\0';
+    ad = areaDataPtr(area);
+    return (ad == NULL || ad->btlSetupTbl == NULL) && fallbackTable(area) != NULL ? 0 : -1;
+}
+
 USER_FUNC(evt_pm64boss_battle) {
     EvtWord* args = event->args;
     NpcEntry* npc = npcNameToPtr_NoAssert((const char*)evtGetValue(event, args[0]));
@@ -4306,6 +4484,8 @@ USER_FUNC(evt_pm64boss_battle) {
     area[3] = '\0';
     ad = areaDataPtr(area);
     tbl = ad != NULL ? (const NpcSetupBattleInfo*)ad->btlSetupTbl : NULL;
+    /* (nok: Petal Meadows' stage over Petalburg's own, the dusk one) */
+    tbl = tbl != NULL && strcmp(area, "nok") != 0 ? tbl : fallbackTable(area) != NULL ? fallbackTable(area) : tbl;
     /* (the tables first: FIGHTS is 0 until then. The rematch's name, "Koopa Bros. (rematch)", is modes_aurora.c's
        own, so nothing had built them when it was the first PM64 fight of a launch: no battle set on the NPC, and
        seq_battle.c's stage was NULL) */
@@ -4454,6 +4634,9 @@ USER_FUNC(evt_pm64boss_battle) {
     portPm64MusicBossSong(kBosses[b].song > 0 ? kBosses[b].song : -1);
     printf("[pm64] boss: %s (%d HP; first %s) on %s's stage %d\n", kBosses[b].english, sKinds[early ? lead : b].maxHp,
            kBosses[lead].english, area, stage);
+    if (tbl == sMeadowTbl) {
+        printf("[pm64] boss: nok's fight on Petal Meadows' stage (%s)\n", sMeadowStage.specificStageDataDir);
+    }
     fflush(stdout);
     return EVT_RETURN_DONE;
 }
@@ -4490,6 +4673,7 @@ static struct {
     const NpcEntry* npc;
     BattleGroupSetup group;
     BattleUnitSetup units[FOE_UNITS];
+    signed char escort; /* a mode's: the PM64 enemy beside a lone boss leaves when the boss falls */
 } sFoePool[FOE_POOL];
 static int sFoeNext;
 
@@ -4516,12 +4700,214 @@ static const float kFoeSlotX[FOE_UNITS][FOE_UNITS] = {
     {10.0f, 50.0f, 90.0f, 130.0f, 170.0f},
 };
 
+/* a newcomer in a copy of the place of the enemy beside it: its kind, no drops, and none of that enemy's own unit
+ * work (the engine reads work[0] as UW_SLOT: a companion's place beside its lead) */
+static void foeUnit(BattleUnitSetup* u, int foe) {
+    u->unitKindParams = &sKinds[foe];
+    u->itemDropTable = NULL;
+    u->hitOffsetX = 0;
+    memset(u->unitWork, 0, sizeof(u->unitWork));
+}
+
+static int foeSlot(const NpcEntry* npc) {
+    int i, slot = -1;
+    for (i = 0; i < FOE_POOL; i++) {
+        if (sFoePool[i].npc == npc) {
+            slot = i;
+        }
+    }
+    if (slot < 0) {
+        slot = sFoeNext;
+        sFoeNext = (sFoeNext + 1) % FOE_POOL;
+    }
+    return slot;
+}
+
+/* --- Paper Mario 64 enemies in the modes (port/include/port/pm64_enemy.h, "pm64_enemies"): the ones with no
+ * cousin here join a picked fight of a mode with their own moves, at the mode's depth (portPm64ModeNow): beside a
+ * fight's plain enemies (the Pit, the Paper Tower, Master Quest, the endless Glitz Pit), beside a lone boss as its
+ * escort (the boss rush, the raid: it leaves when the boss falls, so the boss's end is the fight's), or on Luigi's
+ * side in versus (the side the enemies' phase plays). Their cousins (pm64_media_aurora.c) come with the battle. */
+
+/* the story foes (story_foes.c's units) that fit a depth: PM64's from about that far in, any deeper one scaled down */
+static int modeFoePick(int depth, unsigned r) {
+    int b, n = 0, pick;
+    for (b = sFoeBase; b >= 0 && b < BOSSES; b++) {
+        n += sSetOf[b] == sSetOf[sFoeBase] && kBosses[b].home > 0 && kBosses[b].home <= depth + 2;
+    }
+    if (n == 0) {
+        return -1;
+    }
+    pick = (int)(r % (unsigned)n);
+    for (b = sFoeBase; b < BOSSES; b++) {
+        if (sSetOf[b] == sSetOf[sFoeBase] && kBosses[b].home > 0 && kBosses[b].home <= depth + 2 && pick-- == 0) {
+            return b;
+        }
+    }
+    return -1;
+}
+
+static int loneBoss(const BattleUnitKind* k) {
+    const int t = (int)k->unitType;
+    /* (fights that can't be won or end by the story's script: the Shadow Queen's first form, Doopliss unbeatable) */
+    return t != UNIT_SHADOW_QUEEN_PEACH && t != UNIT_SHADOW_QUEEN_INVINCIBLE && t != UNIT_SHADOW_QUEEN_DEMON &&
+           t != UNIT_DOOPLISS_CHAPTER4_INVINCIBLE && bossOfParams(k) < 0;
+}
+
+/* npcSetupBattleInfo, after, in a mode: 1 when it's a mode's fight (decided, and the joiner added if picked) */
+static int modeFoeSetup(NpcEntry* npc) {
+    static unsigned sR = 0x2545F491u;
+    NpcBattleInfo* info = &npc->battleInfo;
+    const BattleGroupSetup* g = info->groupSetup;
+    const BattleUnitKind* beside = NULL;
+    int mode, depth, picked, i, n, foe, slot, kinds = 0, cousins = 0, escort = 0, plain = 1;
+    if (!portPm64EnemiesActive() || portReplayActive() || (mode = portPm64ModeNow(&depth)) == PM64_MODE_NONE ||
+        depth < 0) {
+        return 0;
+    }
+    if (mode == PM64_MODE_MQ && portPm64FoesActive()) {
+        return 0; /* (Master Quest's story fights with "pm64_story_enemies" on: the story's rule) */
+    }
+    if ((mode == PM64_MODE_MQ || mode == PM64_MODE_PIT) &&
+        (npc->flags & (NPC_FLAG_ENEMY | NPC_FLAG_RECORD_DEFEAT)) == 0 && npc->deadEvent == NULL) {
+        return 1; /* (a townsfolk NPC's unused fight: see foeSetupPost) */
+    }
+    picked = portPm64ModeFoesDecide();
+    if (!picked || g == NULL || g->numEnemies < 0 || g->numEnemies > FOE_UNITS ||
+        (g->numEnemies > 0 && g->enemyData == NULL)) {
+        portPm64ModeFoesRecord(info, g, picked);
+        return 1;
+    }
+    for (i = 0; i < g->numEnemies; i++) {
+        const BattleUnitSetup* u = &g->enemyData[i];
+        if (u->unitKindParams == NULL || u->alliance != 1 || u->unitKindParams->unitType >= UNIT_BONETAIL ||
+            bossOfParams(u->unitKindParams) >= 0) {
+            plain = 0;
+        } else {
+            kinds++;
+            cousins += portPm64CousinOf((int)u->unitKindParams->unitType, 1, 0) >= 0;
+        }
+    }
+    sR = sR * 1103515245u + 12345u;
+    if (mode == PM64_MODE_VERSUS) {
+        plain = g->numEnemies == 0; /* (no enemies of the game's own: Luigi's side is entered after) */
+    } else if (mode == PM64_MODE_RUSH || mode == PM64_MODE_RAID) {
+        /* a lone boss: an escort */
+        escort = g->numEnemies == 1 && g->enemyData[0].unitKindParams != NULL && g->enemyData[0].alliance == 1 &&
+                 loneBoss(g->enemyData[0].unitKindParams);
+        plain = escort;
+    } else if (mode == PM64_MODE_DOJO || kinds == 0 || !plain) {
+        plain = 0; /* (the dojo's lone dummy; a boss's fight, a scripted one: their cousins only) */
+    } else if (cousins > 0 && ((sR >> 16) & 1) == 0) {
+        plain = 0; /* (with cousins in it: one fight in two has a newcomer too) */
+    }
+    bossTables();
+    if (!plain || sFoeBase < 0 || (foe = modeFoePick(depth, sR >> 8)) < 0) {
+        portPm64ModeFoesRecord(info, g, picked);
+        return 1;
+    }
+    slot = foeSlot(npc);
+    buildKinds();
+    foeScale(foe, depth);
+    bossTexts(foe);
+    sFoePool[slot].npc = npc;
+    sFoePool[slot].group = *g;
+    sFoePool[slot].escort = (signed char)escort;
+    n = g->numEnemies;
+    if (n > 0) {
+        memcpy(sFoePool[slot].units, g->enemyData, sizeof(BattleUnitSetup) * (size_t)n);
+        beside = g->enemyData[n - 1].unitKindParams;
+    }
+    if (mode == PM64_MODE_VERSUS || escort) {
+        /* its own place: behind Luigi's partner (x 140), or behind the boss and nearer the front */
+        BattleUnitSetup* u = &sFoePool[slot].units[n];
+        if (n > 0) {
+            *u = g->enemyData[0];
+        } else {
+            memset(u, 0, sizeof(*u));
+            u->alliance = 1;
+            u->attackPhase = BATTLE_PHASE_ENEMY;
+        }
+        u->position.x = escort ? g->enemyData[0].position.x + 70.0f : 185.0f;
+        u->position.y = 0.0f;
+        u->position.z = escort ? 40.0f : -20.0f;
+        foeUnit(u, foe);
+        n++;
+        /* nothing for it (the boss's rewards are the fight's; versus has none) */
+        sKinds[foe].level = 0;
+        sKinds[foe].bonusExp = 0;
+        sKinds[foe].baseCoin = 0;
+    } else {
+        if (n < 4) {
+            sFoePool[slot].units[n] = g->enemyData[n - 1];
+            n++;
+        }
+        foeUnit(&sFoePool[slot].units[n - 1], foe);
+        for (i = 0; i < n; i++) {
+            sFoePool[slot].units[i].position.x = kFoeSlotX[n - 1][i];
+        }
+        /* its rewards the enemy's beside it */
+        sKinds[foe].level = beside->level;
+        sKinds[foe].bonusExp = beside->bonusExp;
+        sKinds[foe].baseCoin = beside->baseCoin;
+    }
+    sFoePool[slot].group.numEnemies = n;
+    sFoePool[slot].group.enemyData = sFoePool[slot].units;
+    info->groupSetup = &sFoePool[slot].group;
+    portPm64ModeFoesRecord(info, info->groupSetup, picked);
+    {
+        const char* log = getenv("TTYD_PM64_LOG"); /* (tests) */
+        if (log != NULL && log[0] != '\0' && log[0] != '0') {
+            printf("[pm64] modes: %s %s joins%s (%d enemies), depth %d, HP %d, attack %d\n", portPm64ModeName(mode),
+                   kBosses[foe].english, escort ? " as an escort" : "", n, depth, sKinds[foe].maxHp,
+                   (int)sWeapons[foe][0].hpDamageWork[0]);
+            fflush(stdout);
+        }
+    }
+    return 1;
+}
+
+/* the battle running is a mode's escort fight (modeFoeSetup) */
+static int escortBattle(void) {
+    const BattleGroupSetup* g;
+    int i;
+    if (_battleWorkPointer == NULL || _battleWorkPointer->fbatInfo == NULL ||
+        _battleWorkPointer->fbatInfo->setup == NULL) {
+        return 0;
+    }
+    g = _battleWorkPointer->fbatInfo->setup->groupSetup;
+    for (i = 0; i < FOE_POOL; i++) {
+        if (g == &sFoePool[i].group) {
+            return sFoePool[i].escort;
+        }
+    }
+    return 0;
+}
+
+/* an escort with its boss fallen: it leaves (no enemy of the fight's own, one not the boss engine's, standing) */
+static int escortAlone(const BattleUnit* self) {
+    int i;
+    if (!escortBattle()) {
+        return 0;
+    }
+    for (i = 0; i < BATTLE_UNIT_MAX; i++) {
+        const BattleUnit* u = unitAt(i);
+        if (u != NULL && u != self && u->alliance == 1 && u->currentHp > 0 && bossOfUnit(u) < 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static void foeSetupPost(NpcEntry* npc, NpcSetupBattleInfo* setup) {
     NpcBattleInfo* info;
     const BattleGroupSetup* g;
     const BattleUnitKind* beside;
     unsigned h;
     int a, i, n, foe, chapter, slot = -1;
+    if (npc != NULL && setup != NULL && setup->name != NULL && gp != NULL && modeFoeSetup(npc)) {
+        return;
+    }
     if (npc == NULL || setup == NULL || setup->name == NULL || gp == NULL || !portPm64FoesActive() ||
         (portModeStatus()->mode != PORT_MODE_NONE && !portModeStatus()->finished) || portVersusOn() ||
         (chapter = portPm64FoesChapter(gp->currentMapName)) < 0 || (setup->battleFlags & FOE_SCRIPTED) != 0) {
@@ -4553,7 +4939,7 @@ static void foeSetupPost(NpcEntry* npc, NpcSetupBattleInfo* setup) {
     }
     /* which fights, and which of the area's enemies: the room and the NPC (the same every game) */
     h = foeHash(foeHash(0x811C9DC5u ^ 0x64u, gp->currentMapName, 16), npc->description, 32);
-    if (portPm64FoesMode() < 2 && h % 5u >= 2u) {
+    if (!portPm64FoesPicks(h)) {
         return;
     }
     for (n = 0; n < 3 && kFoeAreas[a].foes[n] >= 0; n++) {
@@ -4563,20 +4949,13 @@ static void foeSetupPost(NpcEntry* npc, NpcSetupBattleInfo* setup) {
         return;
     }
     foe = sFoeBase + kFoeAreas[a].foes[(h / 5u) % (unsigned)n];
-    for (i = 0; i < FOE_POOL; i++) {
-        if (sFoePool[i].npc == npc) {
-            slot = i;
-        }
-    }
-    if (slot < 0) {
-        slot = sFoeNext;
-        sFoeNext = (sFoeNext + 1) % FOE_POOL;
-    }
+    slot = foeSlot(npc);
     buildKinds();
     foeScale(foe, chapter);
     bossTexts(foe);
     sFoePool[slot].npc = npc;
     sFoePool[slot].group = *g;
+    sFoePool[slot].escort = 0;
     n = g->numEnemies;
     memcpy(sFoePool[slot].units, g->enemyData, sizeof(BattleUnitSetup) * (size_t)n);
     beside = g->enemyData[n - 1].unitKindParams;
@@ -4584,8 +4963,7 @@ static void foeSetupPost(NpcEntry* npc, NpcSetupBattleInfo* setup) {
         sFoePool[slot].units[n] = g->enemyData[n - 1];
         n++;
     }
-    sFoePool[slot].units[n - 1].unitKindParams = &sKinds[foe];
-    sFoePool[slot].units[n - 1].itemDropTable = NULL;
+    foeUnit(&sFoePool[slot].units[n - 1], foe);
     for (i = 0; i < n; i++) {
         sFoePool[slot].units[i].position.x = kFoeSlotX[n - 1][i];
     }
@@ -4806,7 +5184,43 @@ static void curveLog(void) {
     sScale = savedScale;
 }
 
+/* The dungeon master's menu for a PM64 enemy with no cousin (port/include/port/dungeon_master.h's move source):
+ * the moves it may play now, as evt_pm64boss_pick would weigh them; a warning's follow-up alone when it has
+ * gathered its strength. Bosses keep their own patterns (the dungeon master leaves a boss's phases to it). */
+static int dmMoves(const BattleUnit* unit, PortDmMove* out, int max) {
+    const int b = bossOfUnit(unit);
+    int i, n = 0, low;
+    if (b < 0 || kBosses[b].home == 0 || max <= 0) {
+        return 0;
+    }
+    low = unit->currentHp * 2 <= unit->maxHp;
+    for (i = 0; i < BOSS_MOVES && !moveEnd(&kBosses[b].moves[i]) && n < max; i++) {
+        const BossMove* m = &kBosses[b].moves[i];
+        const char* name;
+        if (unit->work[UW_FORCE] > 0 ? i != (int)unit->work[UW_FORCE] - 1 : !movable(unit, b, i, low)) {
+            continue;
+        }
+        switch (m->kind) {
+        case MV_JUMP: name = "Jump attack"; break;
+        case MV_RUSH: case MV_POUND: name = "Rush attack"; break;
+        case MV_SHOT: name = "Shot"; break;
+        case MV_ALL: case MV_QUAKE: name = "Attack on everyone"; break;
+        case MV_HEAL: name = "Heal"; break;
+        case MV_CHARGE: name = "Charge"; break;
+        case MV_WARN: name = "Gather strength"; break;
+        default: name = "Other move"; break;
+        }
+        out[n].name = name;
+        out[n].id = i;
+        out[n].power = m->kind < MV_HEAL ? (int)sWeapons[b][i].hpDamageWork[0] : 0;
+        out[n].all = m->kind == MV_ALL || m->kind == MV_QUAKE;
+        n++;
+    }
+    return n;
+}
+
 void portPm64FoeUnitsInit(void) {
+    portDmSetMoveSource(dmMoves);
     {
         const char* curve = getenv("TTYD_PM64_CURVE");
         if (curve != NULL && curve[0] == '1') {

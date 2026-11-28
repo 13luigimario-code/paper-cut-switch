@@ -125,6 +125,7 @@ EffectEntry* effDogabonAttackN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 
         work->timer[i] = 0;
         work->rotY[i] = 0.0f;
     }
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     return effect;
 }
 
@@ -369,3 +370,36 @@ static void effDogabonAttackDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffDogabonAttackN64Work[] = {
+    {offsetof(EffDogabonAttackN64Work, position), PORT_EFF_WORDS(EffDogabonAttackN64Work, position), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, scale), PORT_EFF_WORDS(EffDogabonAttackN64Work, scale), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, x), PORT_EFF_WORDS(EffDogabonAttackN64Work, x), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, y), PORT_EFF_WORDS(EffDogabonAttackN64Work, y), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, z), PORT_EFF_WORDS(EffDogabonAttackN64Work, z), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, tx), PORT_EFF_WORDS(EffDogabonAttackN64Work, tx), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, ty), PORT_EFF_WORDS(EffDogabonAttackN64Work, ty), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, tz), PORT_EFF_WORDS(EffDogabonAttackN64Work, tz), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, sx0), PORT_EFF_WORDS(EffDogabonAttackN64Work, sx0), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, sy0), PORT_EFF_WORDS(EffDogabonAttackN64Work, sy0), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, sz0), PORT_EFF_WORDS(EffDogabonAttackN64Work, sz0), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, scaleX), PORT_EFF_WORDS(EffDogabonAttackN64Work, scaleX), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, scaleY), PORT_EFF_WORDS(EffDogabonAttackN64Work, scaleY), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, rotZ), PORT_EFF_WORDS(EffDogabonAttackN64Work, rotZ), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, rotY), PORT_EFF_WORDS(EffDogabonAttackN64Work, rotY), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, vx), PORT_EFF_WORDS(EffDogabonAttackN64Work, vx), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, vy), PORT_EFF_WORDS(EffDogabonAttackN64Work, vy), 1, 0},
+    {offsetof(EffDogabonAttackN64Work, vz), PORT_EFF_WORDS(EffDogabonAttackN64Work, vz), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effDogabonAttackMain, sizeof(EffDogabonAttackN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffDogabonAttackN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

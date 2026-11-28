@@ -33,6 +33,7 @@ EffectEntry* effSunlightN64Entry(s32 type, s32 lifetime, f32 x, f32 y, f32 z, f3
     EffSunlightN64Work* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "SunlightN64";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffSunlightN64Work));
@@ -267,3 +268,21 @@ effN64Vtx testsrc__s_v[] = {
     {811, -1148, 2, -47, 68, 255, 255, 255, 126},
     {2078, 1236, 2, -47, 2116, 255, 255, 255, 126},
     {1750, 1411, 2, -559, 2116, 255, 255, 255, 126},};
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffSunlightN64Work[] = {
+    {offsetof(EffSunlightN64Work, position), PORT_EFF_WORDS(EffSunlightN64Work, position), 1, 0},
+    {offsetof(EffSunlightN64Work, offset), PORT_EFF_WORDS(EffSunlightN64Work, offset), 1, 0},
+    {offsetof(EffSunlightN64Work, entryArg), PORT_EFF_WORDS(EffSunlightN64Work, entryArg), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effSunlightMain, sizeof(EffSunlightN64Work), PORT_EFF_ELEMS_ONE, sEffRuns_EffSunlightN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

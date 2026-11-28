@@ -77,6 +77,7 @@ EffectEntry* effHitN64Entry(s32 type, s32 size, f32 x, f32 y, f32 z, f32 scale) 
     f32 r;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     count = (size * 5 + 20) / 3 + 1;
     effect->type = "HitN64";
     effect->count = count;
@@ -352,3 +353,27 @@ static void main_dl(EffectEntry* effect, Mtx mtx) {
         tri2(0, 1, 2, 0, 0, 2, 3, 0);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffHitN64Work[] = {
+    {offsetof(EffHitN64Work, position), PORT_EFF_WORDS(EffHitN64Work, position), 1, 0},
+    {offsetof(EffHitN64Work, vel10), PORT_EFF_WORDS(EffHitN64Work, vel10), 1, 0},
+    {offsetof(EffHitN64Work, vel14), PORT_EFF_WORDS(EffHitN64Work, vel14), 1, 0},
+    {offsetof(EffHitN64Work, pad18), PORT_EFF_WORDS(EffHitN64Work, pad18), 1, 0},
+    {offsetof(EffHitN64Work, rotZ), PORT_EFF_WORDS(EffHitN64Work, rotZ), 1, 0},
+    {offsetof(EffHitN64Work, reserved_20), PORT_EFF_WORDS(EffHitN64Work, reserved_20), 1, 0},
+    {offsetof(EffHitN64Work, rotY), PORT_EFF_WORDS(EffHitN64Work, rotY), 1, 0},
+    {offsetof(EffHitN64Work, scale), PORT_EFF_WORDS(EffHitN64Work, scale), 1, 0},
+    {offsetof(EffHitN64Work, progress), PORT_EFF_WORDS(EffHitN64Work, progress), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effHitMain, sizeof(EffHitN64Work), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffHitN64Work},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */
