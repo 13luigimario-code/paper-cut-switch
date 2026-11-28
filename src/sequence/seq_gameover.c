@@ -3,6 +3,7 @@
 #include "driver/camdrv.h"
 #ifdef TARGET_PC
 #include "port/gameplus.h"
+#include "port/wrapped.h"
 #endif
 #include "driver/fadedrv.h"
 #include "driver/mapdrv.h"
@@ -301,6 +302,9 @@ EVT_END()
  * Later versions also show the 3D camera and unequip Slow Go.
  */
 void PORT_HOOKABLE(seq_gameOverInit)(SequenceWork* work) {
+#ifdef TARGET_PC
+    portWrappedGameOver(); /* Your TTYD Wrapped's count (port/include/port/wrapped.h) */
+#endif
     winReInit();
 #if VERSION <= VERSION_DEMO_JP
     psndStopAllFadeOut();

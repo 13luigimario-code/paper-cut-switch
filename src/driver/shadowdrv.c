@@ -10,6 +10,14 @@
 #ifdef TARGET_PC
 #include "port/paper.h"
 #endif
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+#include "port/remaster.h"
+/* Graphics > Remaster > High-resolution shadows: each shadow pass at the largest square the frame holds, and the
+ * projected ones softened (port/src/aurora/remaster_aurora.c); off, the game's size */
+#define SHADOW_SIDE(size) portRemasterShadowSize(size)
+#else
+#define SHADOW_SIDE(size) (size)
+#endif
 #include "driver/camdrv.h"
 #include "driver/dispdrv.h"
 #include "driver/hitdrv.h"
@@ -882,7 +890,7 @@ static inline void shadowBegin(ProjShadowWork* wp, BOOL depth) {
     Vec pos;
 
     GXInvalidateTexAll();
-    size = ShadowSizeTbl[((ShadowConfig*)((u8*)shadowConfig + wp->configIdx * sizeof(ShadowConfig)))->sizeIdx];
+    size = SHADOW_SIDE(ShadowSizeTbl[((ShadowConfig*)((u8*)shadowConfig + wp->configIdx * sizeof(ShadowConfig)))->sizeIdx]);
     if (depth) {
         GXSetColorUpdate(GX_FALSE);
     }
@@ -1752,6 +1760,10 @@ static void projShadowEnd(CameraId cameraId, void* param) {
                                                                        : GXGetTexBufferSize(size, size, GX_TF_IA4, GX_FALSE, 0),
                                    3);
     }
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+    /* (the allocation above is the game's size: on Aurora the copy's memory is only its identifier) */
+    size = SHADOW_SIDE(size);
+#endif
     GXSetTexCopySrc(0, 0, size, size);
     if (wp->flags & SHADOW_WORK_HALF_SIZE) {
         GXSetTexCopyDst(size / 2, size / 2, GX_TF_IA4, GX_TRUE);
@@ -1767,6 +1779,10 @@ static void projShadowEnd(CameraId cameraId, void* param) {
         GXInitTexObj(&wp->texObj, wp->texBuffer->address, size, size, GX_TF_IA4, GX_CLAMP, GX_CLAMP, GX_FALSE);
     }
     GXInitTexObjLOD(&wp->texObj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+    /* Remaster: the mask's edges softened in place (nothing when off) */
+    portRemasterShadowSoften(wp->texBuffer->address, size, (wp->flags & SHADOW_WORK_HALF_SIZE) ? size / 2 : size);
+#endif
     shadowCalcTexMtx(wp, wp->texMtx, NULL);
     wp->flags |= SHADOW_WORK_DRAWN;
 }
@@ -1803,6 +1819,9 @@ static void depthShadowEnd(CameraId cameraId, void* param) {
         size = ShadowSizeTbl[cfg->sizeIdx];
         wp->texBuffer = smartAlloc(GXGetTexBufferSize(size, size, texFmt, GX_FALSE, 0), 3);
     }
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+    size = SHADOW_SIDE(ShadowSizeTbl[cfg->sizeIdx]); /* (as projShadowEnd: the copy at the pass's size) */
+#endif
     GXSetTexCopySrc(0, 0, size, size);
     GXSetTexCopyDst(size, size, copyFmt, GX_FALSE);
     GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);

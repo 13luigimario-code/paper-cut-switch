@@ -63,7 +63,11 @@ static SDL_AudioStream* sStream;
  * sequencer keeps to the game's frames on both computers (the game waits on
  * sounds), instead of the device pulling it in wall time */
 static int sPush;
+static int sPaused; /* salPcSetPaused's: kept, so a device opened again stays paused */
+static void salPcOutputFrame(void); /* Speakers / Output rate changed while playing */
 int portLockstep(void);
+/* port/include/port/video_export.h: a replay's export listening to the mix (NULL: nobody) */
+void (*portVideoAudioTap)(const short* stereo, unsigned frames);
 #endif
 
 #define QUANTUM_FRAMES 160
@@ -96,6 +100,18 @@ static float sLfe;
 int salPcSpeakers(void) { return sSpeakers; }
 
 static inline s16 clampS16(s32 v) { return v > 32767 ? 32767 : v < -32768 ? -32768 : (s16)v; }
+
+/* Music past the 32 kHz mixer (port/include/port/music.h portMusicMix48): when the output is 48 kHz, the music
+ * files that play in place of the game's streams (the remake's soundtrack, the player's own) are mixed at 48 kHz
+ * straight into the device's frames, after the MusyX mix is resampled, instead of into the 32 kHz mix (which keeps
+ * nothing above 16 kHz). The hook is music_pc.c's (NULL: no music files in this program, the tests' mixer).
+ * sAt48: the quantum being made takes them at 48 kHz, so portMusicMix (32 kHz) leaves them out. */
+void (*salPcMix48Hook)(s16* out, u32 frames, int channels);
+static int sAt48;
+int salPcAt48(void) { return sAt48; }
+/* MusyX's output mode is mono (the game's Sound option: synthFlags bit 0, snd_synthapi.c sndOutputMode) */
+extern u32 synthFlags;
+int salPcMono(void) { return (synthFlags & 1) != 0; }
 
 static void buildMulti(void) {
   const s32* s = salPcRear(0);
@@ -142,6 +158,7 @@ static void ensureMutex(void) {
 /* One 5 ms "AI interrupt": MusyX renders sDest and advances its logic. */
 static void runQuantum(void) {
   portAudioMixUpdate();
+  salPcQuantumTick();
   if (sStarted && userCallback != NULL) {
     userCallback();
     memcpy(sQuantum, sDest, sizeof(sQuantum));
@@ -149,6 +166,13 @@ static void runQuantum(void) {
     memset(sQuantum, 0, sizeof(sQuantum));
   }
   portAudioMixExtra(sQuantum, QUANTUM_FRAMES);
+#ifdef TTYD_BACKEND_AURORA
+  /* a replay saved as a video (port/include/port/video_export.h): the stereo mix, before the headphones' 3D
+   * and the speakers' channels */
+  if (portVideoAudioTap != NULL) {
+    portVideoAudioTap(sQuantum, QUANTUM_FRAMES);
+  }
+#endif
   if (sHeadphones) {
     portHrtfProcess(sQuantum, salPcRear(0), salPcRear(1), salPcRear(2), QUANTUM_FRAMES);
   }
@@ -181,60 +205,17 @@ void salPcRender(s16* out, u32 frames) {
   }
 }
 
-#ifdef TTYD_BACKEND_AURORA
-/* $TTYD_SURROUND_WAV (tests, with $TTYD_FAST: no device): the device's
- * frames, 5.1 or 7.1, written to a WAV file as they're made */
-static FILE* sSurroundWav;
-static u32 sSurroundFrames;
-
-static void surroundWav(const s16* frames, u32 count) {
-  u8 h[44];
-  const u32 bytes = sSurroundFrames * (u32)sSpeakers * 2, rate = OUTPUT_RATE;
-  const u32 avg = rate * (u32)sSpeakers * 2;
-  if (sSurroundWav == NULL) {
-    return;
-  }
-  fseek(sSurroundWav, 0, SEEK_END);
-  fwrite(frames, sizeof(s16), count * (u32)sSpeakers, sSurroundWav); /* (little-endian hosts) */
-  sSurroundFrames += count;
-  memcpy(h, "RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0", 22);
-  h[22] = (u8)sSpeakers;
-  h[23] = 0;
-  memcpy(h + 24, &rate, 4);
-  memcpy(h + 28, &avg, 4);
-  h[32] = (u8)(sSpeakers * 2);
-  h[33] = 0;
-  h[34] = 16;
-  h[35] = 0;
-  memcpy(h + 36, "data", 4);
-  {
-    const u32 data = bytes + count * (u32)sSpeakers * 2, riff = data + 36;
-    memcpy(h + 40, &data, 4);
-    memcpy(h + 4, &riff, 4);
-  }
-  fseek(sSurroundWav, 0, SEEK_SET);
-  fwrite(h, 1, sizeof(h), sSurroundWav);
-}
-
-/* One quantum for the device: the stereo frames, or the 5.1 / 7.1 ones (buf
- * holds QUANTUM_FRAMES * sSpeakers); its size in bytes. */
-static int renderDevice(s16* buf) {
-  salPcRender(buf, QUANTUM_FRAMES); /* (a whole quantum: sMulti is the one just made) */
-  if (sSpeakers > 2) {
-    memcpy(buf, sMulti, QUANTUM_FRAMES * sSpeakers * sizeof(s16));
-  }
-  surroundWav(buf, QUANTUM_FRAMES);
-  return (int)(QUANTUM_FRAMES * sSpeakers * sizeof(s16));
-}
-
 /* 48 kHz output (Audio > Output rate, port/settings/features/speakers.cpp):
  * the mix stays MusyX's 32 kHz (and the same sound everywhere it is compared)
  * and each quantum is resampled here, by exactly 3/2, instead of by the
- * system's mixer or SDL: a polyphase windowed-sinc filter (16 taps a phase,
- * Kaiser window, beta 7; cut-off 15 kHz), 8 input frames of delay. 160 frames
- * in are always 240 out, so each quantum starts on the same phase. */
-#define RS_TAPS 16
-#define RS_HIST 16
+ * system's mixer or SDL: a polyphase windowed-sinc filter (64 taps a phase,
+ * Kaiser window, beta 9; cut-off 15.2 kHz), 32 input frames of delay: flat to
+ * 14 kHz, -0.6 dB at 14.5, images above 16 kHz 93 dB down. (16 taps were
+ * -2.8 dB at 14 kHz and left the highs' mirror images only 19 dB down at
+ * 17 kHz: a dull top with a hash above it.) 160 frames in are always 240
+ * out, so each quantum starts on the same phase. */
+#define RS_TAPS 64
+#define RS_HIST RS_TAPS
 #define DEVICE_FRAMES_MAX (QUANTUM_FRAMES * 3 / 2)
 static int sDeviceRate = OUTPUT_RATE;
 static float sRsCoef[3][RS_TAPS]; /* each output's fraction (0, 1/3, 2/3) */
@@ -251,7 +232,7 @@ static double besselI0(double x) {
 }
 
 static void resampleInit(void) {
-  const double fc = 15000.0 / OUTPUT_RATE, beta = 7.0, half = RS_TAPS / 2;
+  const double fc = 15200.0 / OUTPUT_RATE, beta = 9.0, half = RS_TAPS / 2;
   int p, j;
   for (p = 0; p < 3; p++) {
     const double frac = p / 3.0;
@@ -295,14 +276,76 @@ static int resample48(const s16* in, s16* out) {
   return (int)(DEVICE_FRAMES_MAX * ch * sizeof(s16));
 }
 
+#ifdef TTYD_BACKEND_AURORA
+/* $TTYD_SURROUND_WAV (tests, with $TTYD_FAST: no device): the device's
+ * frames, 5.1 or 7.1, written to a WAV file as they're made */
+static FILE* sSurroundWav;
+static u32 sSurroundFrames;
+
+static void surroundWav(const s16* frames, u32 count) {
+  u8 h[44];
+  const u32 bytes = sSurroundFrames * (u32)sSpeakers * 2, rate = OUTPUT_RATE;
+  const u32 avg = rate * (u32)sSpeakers * 2;
+  if (sSurroundWav == NULL) {
+    return;
+  }
+  if (sSurroundFrames == 0) {
+    /* the game frame its first sample belongs to: a review clip's sound is cut from here (testpass.py) */
+    extern u32 VIGetRetraceCount(void);
+    printf("[audio] wav from frame %u, %u Hz, %d channels\n", (unsigned)VIGetRetraceCount(), (unsigned)rate,
+           sSpeakers);
+    fflush(stdout);
+  }
+  fseek(sSurroundWav, 0, SEEK_END);
+  fwrite(frames, sizeof(s16), count * (u32)sSpeakers, sSurroundWav); /* (little-endian hosts) */
+  sSurroundFrames += count;
+  memcpy(h, "RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0", 22);
+  h[22] = (u8)sSpeakers;
+  h[23] = 0;
+  memcpy(h + 24, &rate, 4);
+  memcpy(h + 28, &avg, 4);
+  h[32] = (u8)(sSpeakers * 2);
+  h[33] = 0;
+  h[34] = 16;
+  h[35] = 0;
+  memcpy(h + 36, "data", 4);
+  {
+    const u32 data = bytes + count * (u32)sSpeakers * 2, riff = data + 36;
+    memcpy(h + 40, &data, 4);
+    memcpy(h + 4, &riff, 4);
+  }
+  fseek(sSurroundWav, 0, SEEK_SET);
+  fwrite(h, 1, sizeof(h), sSurroundWav);
+}
+
+/* One quantum for the device: the stereo frames, or the 5.1 / 7.1 ones (buf
+ * holds QUANTUM_FRAMES * sSpeakers); its size in bytes. */
+static int renderDevice(s16* buf) {
+  salPcRender(buf, QUANTUM_FRAMES); /* (a whole quantum: sMulti is the one just made) */
+  if (sSpeakers > 2) {
+    memcpy(buf, sMulti, QUANTUM_FRAMES * sSpeakers * sizeof(s16));
+  }
+  surroundWav(buf, QUANTUM_FRAMES);
+  return (int)(QUANTUM_FRAMES * sSpeakers * sizeof(s16));
+}
+
 /* One quantum as the device takes it (at its rate); its size in bytes. */
 static int renderOut(s16* out) {
   s16 buf[QUANTUM_FRAMES * 8];
+  int bytes;
   if (sDeviceRate == OUTPUT_RATE) {
+    sAt48 = 0;
     return renderDevice(out);
   }
+  /* the music at 48 kHz, unless something takes the 32 kHz mix as the sound itself: the headphones' 3D (made on the
+     32 kHz stereo), a replay's video export (its tap) or the surround WAV (a review clip's sound) */
+  sAt48 = salPcMix48Hook != NULL && !sHeadphones && portVideoAudioTap == NULL && sSurroundWav == NULL;
   renderDevice(buf);
-  return resample48(buf, out);
+  bytes = resample48(buf, out);
+  if (sAt48) {
+    salPcMix48Hook(out, DEVICE_FRAMES_MAX, sSpeakers);
+  }
+  return bytes;
 }
 #endif
 
@@ -354,7 +397,9 @@ static double sPumpDue; /* the 32 kHz frames due, not yet rendered (salPcPumpDue
 void salPcAuroraPump(double seconds) {
   static int sPrimed;
   s16 buf[DEVICE_FRAMES_MAX * 8];
-  const int quantumBytes = (int)((size_t)QUANTUM_FRAMES * (size_t)sDeviceRate / OUTPUT_RATE * (size_t)sSpeakers * sizeof(s16));
+  int quantumBytes;
+  salPcOutputFrame(); /* (first: the stream and its channels as the settings have them now) */
+  quantumBytes = (int)((size_t)QUANTUM_FRAMES * (size_t)sDeviceRate / OUTPUT_RATE * (size_t)sSpeakers * sizeof(s16));
   if ((sStream != NULL && !sPush) || !sStarted) {
     return;
   }
@@ -372,11 +417,7 @@ void salPcAuroraPump(double seconds) {
     sPumpDue = OUTPUT_RATE / 4; /* don't try to catch up after a stall */
   }
   while (sPumpDue >= QUANTUM_FRAMES) {
-    if (sPush) {
-      renderOut(buf);
-    } else {
-      renderDevice(buf);
-    }
+    renderOut(buf); /* (with no device too: the music's 48 kHz path runs, as a player's would) */
     sPumpDue -= QUANTUM_FRAMES;
     /* to the device unless it already has plenty (the game ran ahead of
      * the wall clock): the rendering is the game's either way */
@@ -391,6 +432,8 @@ void salPcAuroraPump(double seconds) {
 static FILE* sWav;
 static u32 sWavFrames;
 static double sPumpDue;
+/* $TTYD_AUDIO_RATE=48000: audio.wav at 48 kHz, made as Aurora's 48 kHz output is (the mix resampled, the music past
+   the mixer at 48 kHz); else the 32 kHz mix as it is */
 
 /** PC build: frees the output buffers. */
 static void wavHeader(FILE* f, u32 frames) {
@@ -399,7 +442,10 @@ static void wavHeader(FILE* f, u32 frames) {
   static const u8 tmpl[44] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't',
                               ' ', 16, 0, 0, 0, 1, 0, 2, 0, 0x00, 0x7D, 0, 0, 0x00, 0xF4, 1, 0,
                               4, 0, 16, 0, 'd', 'a', 't', 'a', 0, 0, 0, 0};
+  const u32 rate = (u32)sDeviceRate, avg = rate * 4;
   memcpy(h, tmpl, sizeof(h));
+  memcpy(h + 24, &rate, 4); /* (little-endian hosts) */
+  memcpy(h + 28, &avg, 4);
   h[4] = (u8)(data + 36);
   h[5] = (u8)((data + 36) >> 8);
   h[6] = (u8)((data + 36) >> 16);
@@ -430,6 +476,7 @@ void salPcHeadlessWrite(const s16* frames, u32 count) {
  * for `seconds` of elapsed time. */
 void salPcHeadlessPump(double seconds) {
   s16 buf[QUANTUM_FRAMES * 2];
+  s16 out[DEVICE_FRAMES_MAX * 2];
   if (!sStarted) {
     return;
   }
@@ -438,8 +485,17 @@ void salPcHeadlessPump(double seconds) {
     sPumpDue = OUTPUT_RATE / 4; /* don't try to catch up after a stall */
   }
   while (sPumpDue >= QUANTUM_FRAMES) {
+    sAt48 = sDeviceRate != OUTPUT_RATE && salPcMix48Hook != NULL;
     salPcRender(buf, QUANTUM_FRAMES);
-    salPcHeadlessWrite(buf, QUANTUM_FRAMES);
+    if (sDeviceRate != OUTPUT_RATE) {
+      resample48(buf, out);
+      if (sAt48) {
+        salPcMix48Hook(out, DEVICE_FRAMES_MAX, 2);
+      }
+      salPcHeadlessWrite(out, DEVICE_FRAMES_MAX);
+    } else {
+      salPcHeadlessWrite(buf, QUANTUM_FRAMES);
+    }
     sPumpDue -= QUANTUM_FRAMES;
   }
 }
@@ -560,6 +616,7 @@ void salPcMixReserve(int on) {
 
 void salPcSetPaused(int paused) {
 #ifdef TTYD_BACKEND_AURORA
+  sPaused = paused;
   if (sStream != NULL && sStarted) {
     if (paused) {
       SDL_PauseAudioStreamDevice(sStream);
@@ -572,6 +629,91 @@ void salPcSetPaused(int paused) {
 #endif
 }
 
+#ifdef TTYD_BACKEND_AURORA
+static int sSpeakersChoice = -1, sRate48 = -1; /* the settings the output was made for */
+
+/* the Speakers setting (0 stereo, 1 5.1, 2 7.1, 3 headphones) into the mix's channels */
+static void setSpeakers(int choice) {
+  sSpeakersChoice = choice;
+  sSpeakers = choice == 2 ? 8 : choice == 1 ? 6 : 2;
+  sHeadphones = choice == 3;
+  sLfe = 0.0f;
+  memset(sMulti, 0, sizeof(sMulti));
+  salPcSetDiscreteRear(sSpeakers > 2 || sHeadphones);
+  printf("[audio] speakers: %d channels%s\n", sSpeakers, sHeadphones ? " (headphones 3D)" : "");
+  fflush(stdout);
+}
+
+static void setDeviceRate(int rate48) {
+  sRate48 = rate48;
+  sDeviceRate = rate48 ? 48000 : OUTPUT_RATE;
+  if (sDeviceRate != OUTPUT_RATE) {
+    resampleInit(); /* (its history cleared too: no old channels' frames in the new stream) */
+  }
+}
+
+/* the device's stream for the speakers and rate set now */
+static void openOutput(void) {
+  SDL_AudioSpec spec;
+  spec.format = SDL_AUDIO_S16;
+  spec.channels = sSpeakers;
+  spec.freq = sDeviceRate;
+  if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+    fprintf(stderr, "MusyX: SDL audio init failed: %s\n", SDL_GetError());
+    return;
+  }
+  sPush = portLockstep(); /* online: fed per frame, no callback */
+  if (sRunLock == NULL) {
+    sRunLock = SDL_CreateMutex(); /* (before the callback can run) */
+  }
+  sStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, sPush ? NULL : audioCallback, NULL);
+  if (sStream == NULL) {
+    fprintf(stderr, "MusyX: no audio device: %s\n", SDL_GetError());
+  } else {
+    SDL_SetAudioStreamGain(sStream, sMuted ? 0.0f : sGain);
+  }
+}
+
+/* Each video frame (the game's thread, salPcAuroraPump): Speakers or Output rate changed in the settings: the
+ * device's stream made again for them at once, the game's sound going on where it was. The old stream is
+ * destroyed first (SDL waits for a callback still running), so the device thread never reads the channels or the
+ * rate while they change. */
+static void salPcOutputFrame(void) {
+  static int* sSpeakersSetting;
+  static int* sRateSetting;
+  int speakers, rate48, reopen;
+  if (sSpeakersSetting == NULL) {
+    sSpeakersSetting = portSettingsDeclare("speakers", 0, 0, 3);
+    sRateSetting = portSettingsDeclare("audio_48k", 1, 0, 1);
+  }
+  speakers = *sSpeakersSetting;
+  rate48 = *sRateSetting;
+  if (sSpeakersChoice < 0 || (speakers == sSpeakersChoice && rate48 == sRate48)) {
+    return; /* (before salInitAi, or nothing changed) */
+  }
+  reopen = sStream != NULL;
+  if (reopen) {
+    SDL_DestroyAudioStream(sStream);
+    sStream = NULL;
+  }
+  if (speakers != sSpeakersChoice) {
+    setSpeakers(speakers);
+  }
+  if (rate48 != sRate48) {
+    setDeviceRate(rate48);
+  }
+  printf("[audio] output now %d channels at %d Hz (%s)\n", sSpeakers, sDeviceRate,
+         reopen ? "the device opened again" : "no device");
+  fflush(stdout);
+  if (reopen) {
+    openOutput();
+    if (sStream != NULL && sStarted && !sPaused) {
+      SDL_ResumeAudioStreamDevice(sStream);
+    }
+  }
+}
+#endif
+
 bool salInitAi(SND_SOME_CALLBACK callback, u32 unk, u32* outFreq) {
   (void)unk;
   memset(sDest, 0, sizeof(sDest));
@@ -582,12 +724,8 @@ bool salInitAi(SND_SOME_CALLBACK callback, u32 unk, u32* outFreq) {
   portAudioMixUpdate(); /* its settings declared here, before the audio thread reads them */
 #ifdef TTYD_BACKEND_AURORA
   {
-    /* the speakers: stereo, 5.1 or 7.1 (from the next start: the device's stream opens once) */
-    const int speakers = *portSettingsDeclare("speakers", 0, 0, 3);
-    sSpeakers = speakers == 2 ? 8 : speakers == 1 ? 6 : 2;
-    sHeadphones = speakers == 3;
-    salPcSetDiscreteRear(sSpeakers > 2 || sHeadphones);
-    printf("[audio] speakers: %d channels%s\n", sSpeakers, sHeadphones ? " (headphones 3D)" : "");
+    /* the speakers: stereo, 5.1 or 7.1 (changed while playing: salPcOutputFrame opens the device again) */
+    setSpeakers(*portSettingsDeclare("speakers", 0, 0, 3));
     if (sSurroundWav == NULL && getenv("TTYD_SURROUND_WAV") != NULL) {
       static const u8 kRoom[44] = {0}; /* the header's room, filled in as frames come */
       sSurroundWav = fopen(getenv("TTYD_SURROUND_WAV"), "wb");
@@ -600,34 +738,17 @@ bool salInitAi(SND_SOME_CALLBACK callback, u32 unk, u32* outFreq) {
   /* $TTYD_FAST (test runs, frames back to back): no device; salPcAuroraPump
    * renders per frame, so the sequencer keeps to the game's frames, not the
    * wall clock, and runs repeat exactly. */
+  /* 48 kHz (the default): resampled here (resample48); 32 kHz as the GameCube */
+  setDeviceRate(*portSettingsDeclare("audio_48k", 1, 0, 1));
   if (sStream == NULL && getenv("TTYD_FAST") == NULL) {
-    SDL_AudioSpec spec;
-    spec.format = SDL_AUDIO_S16;
-    spec.channels = sSpeakers;
-    /* 48 kHz (the default): resampled here (resample48); 32 kHz as the GameCube */
-    sDeviceRate = *portSettingsDeclare("audio_48k", 1, 0, 1) ? 48000 : OUTPUT_RATE;
-    if (sDeviceRate != OUTPUT_RATE) {
-      resampleInit();
-    }
-    spec.freq = sDeviceRate;
-    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-      fprintf(stderr, "MusyX: SDL audio init failed: %s\n", SDL_GetError());
-    } else {
-      sPush = portLockstep(); /* online: fed per frame, no callback */
-      if (sRunLock == NULL) {
-        sRunLock = SDL_CreateMutex(); /* (before the callback can run) */
-      }
-      sStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
-                                          sPush ? NULL : audioCallback, NULL);
-      if (sStream == NULL) {
-        fprintf(stderr, "MusyX: no audio device: %s\n", SDL_GetError());
-      } else {
-        SDL_SetAudioStreamGain(sStream, sMuted ? 0.0f : sGain);
-      }
-    }
+    openOutput();
   }
 #else
   if (sWav == NULL && getenv("TTYD_AUDIO_WAV") != NULL) {
+    if (getenv("TTYD_AUDIO_RATE") != NULL && atoi(getenv("TTYD_AUDIO_RATE")) == 48000) {
+      sDeviceRate = 48000;
+      resampleInit();
+    }
     sWav = fopen(getenv("TTYD_AUDIO_WAV"), "wb");
     if (sWav != NULL) {
       sWavFrames = 0;

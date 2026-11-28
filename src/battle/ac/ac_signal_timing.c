@@ -13,6 +13,10 @@
 #include <string.h>
 #include "icon_ids.h"
 #include "version.h"
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_actrack.h"
+#include "port/remake_acplate.h"
+#endif
 
 // US battle texture ids are 0x16 higher for these entries.
 #define BTL_TEX(id) ((id) + VERSION_PICK(0, 0x16))
@@ -379,6 +383,83 @@ s32 battleAcResult_SignalTiming(BattleWork* work) {
     return work->actionCommands.result;
 }
 
+#ifdef TTYD_BACKEND_AURORA
+/* Remake menus and windows: the remake's own plate for this command (port/remake_acplate.h), when it made one for this
+ * many lead-in lights and signals, over where the game's bar stands (its left end, its middle): each lead-in light lit
+ * so far in its hole, each signal's picture (its button, its stick direction, or the star) in its own, the hit count
+ * past the plate's right end, the OK/miss marks under the holes; what the game draws, in the plate's places (the
+ * plate's dark holes are the unlit lights). 0: no plate for it (the game's bar is drawn) */
+static int portPlateDisp(BattleWork* work, SignalTimingWork* w, f32 x, f32 y) {
+    const s32 lead = ST_LEAD(work), count = ST_COUNT(work);
+    const s32 kind = (lead == 3 && count == 1)   ? PORT_AC_PLATE_SIGNAL_KEY1
+                     : (lead == 2 && count == 3) ? (ST_BUTTONS(work) == 1 ? PORT_AC_PLATE_SIGNAL_STICK3
+                                                                           : PORT_AC_PLATE_SIGNAL_KEY3)
+                                                 : -1;
+    const f32 left = -288.0f + x - 8.0f, mid = 25.0f + y + 12.0f;
+    float hx, hy;
+    s32 i;
+    if (kind < 0 || !portRemakeAcPlateDisp(kind, lead, left, mid)) {
+        return 0;
+    }
+    if (!(ST_FLAGS(work) & SIGNAL_TIMING_HIDE_COUNT)) {
+        Mtx mOut, mTrans, mScale;
+        const f32 big = (ST_FLAGS(work) & SIGNAL_TIMING_BIG_COUNT) ? 1.5f : 1.0f;
+        PSMTXTrans(mTrans, left + portRemakeAcPlateWidth(kind, lead) + 6.0f, mid - 12.0f * big, 0.0f);
+        PSMTXScale(mScale, big, big, big);
+        PSMTXConcat(mTrans, mScale, mOut);
+        iconNumberDispGx(mOut, w->hits + ST_EXTRA(work), 0, (GXColor){255, 255, 255, 255});
+    }
+    /* the lead-in lights (a picture 24 high: its foot 12 under the hole's middle) */
+    for (i = 0; i < lead && i < w->next; i++) {
+        if (portRemakeAcPlateHole(kind, lead, i, left, mid, &hx, &hy)) {
+            Vec p = {0.0f, 0.0f, 0.0f};
+            p.x = hx;
+            p.y = hy - 12.0f;
+            iconDispGx(&p, ICON_DISP_2D, i < 3 ? (u16)(ICON_092 + i) : ICON_094, 1.0f);
+        }
+    }
+    /* the signals (the game's pictures 48 high, centred on the hole) */
+    for (i = 0; i < count; i++) {
+        const s32 at = i + lead;
+        if (!portRemakeAcPlateHole(kind, lead, at, left, mid, &hx, &hy)) {
+            continue;
+        }
+        if (!(ST_FLAGS(work) & SIGNAL_TIMING_SHOW_BUTTONS)) {
+            Vec p = {0.0f, 0.0f, 0.0f};
+            p.x = hx;
+            p.y = hy - 24.0f * 0.8f;
+            iconDispGx(&p, ICON_DISP_2D, at < w->next ? ICON_095 : ICON_091, 0.8f);
+        } else if (!(ST_FLAGS(work) & SIGNAL_TIMING_HIDE_BUTTONS)) {
+            const s32 now = w->next == at && w->frame >= ST_STEP(work) * at - 5 && w->frame < ST_STEP(work) * at;
+            const f32 scale = now ? 0.8f : (w->next <= at ? 0.6f : 0.8f);
+            Vec p = {0.0f, 0.0f, 0.0f};
+            p.x = hx;
+            p.y = hy - 24.0f * scale;
+            iconDispGx(&p, ICON_DISP_2D, BattleACGetButtonIcon(w->buttons[i], now ? 0 : 1), scale);
+        } else if (w->next == at && w->frame >= ST_STEP(work) * at - 20 && w->frame <= ST_STEP(work) * at) {
+            Vec p = {0.0f, 0.0f, 0.0f};
+            p.x = hx;
+            p.y = hy - 24.0f * 0.8f;
+            iconDispGx(&p, ICON_DISP_2D, BattleACGetButtonIcon(w->buttons[i], 0), 0.8f);
+        } else if (w->next <= at) {
+            if (i >= count - 1) {
+                btlDispTexPlane(BTL_TEX(0x40), (GXColor){255, 255, 255, 255}, 0, hx, hy, 0.0f, 0.8f, 0.8f);
+            }
+        } else {
+            Vec p = {0.0f, 0.0f, 0.0f};
+            p.x = hx;
+            p.y = hy - 24.0f * 0.8f;
+            iconDispGx(&p, ICON_DISP_2D, BattleACGetButtonIcon(w->buttons[i], 1), 0.8f);
+        }
+        if (w->results[i] == 1 || w->results[i] == -1) {
+            btlDispTexPlane(BTL_TEX(w->results[i] == 1 ? 0x3E : 0x3F), (GXColor){255, 255, 255, 255}, 0, hx, mid - 37.0f,
+                            0.0f, 1.0f, 1.0f);
+        }
+    }
+    return 1;
+}
+#endif
+
 /**
  * Display callback: slides the signal row in from the left over 20 frames, holds it while running,
  * and once the command is stopped keeps it up for 40 frames before sliding it back out.
@@ -464,6 +545,12 @@ static void actionCommandDisp(f32 x, f32 y) {
         }
     }
 
+#ifdef TTYD_BACKEND_AURORA
+    if (portPlateDisp(work, w, x, y)) {
+        return;
+    }
+#endif
+
     switch (count) {
         case 1:
             n = ST_LEAD(work) * 2 + 5;
@@ -482,6 +569,11 @@ static void actionCommandDisp(f32 x, f32 y) {
             break;
     }
 
+#ifdef TTYD_BACKEND_AURORA
+    /* the remake's gauge frame for the bar (port/remake_actrack.h); the game's pieces otherwise */
+    yb = 25.0f + y;
+    if (!portRemakeAcTrackDisp(-288.0f + x, x + (f32)((n > 1 ? n : 1) * 16 - 288), yb)) {
+#endif
     {
         Vec pos = {0.0f, 0.0f, 0.0f};
         pos.x = -288.0f + x;
@@ -500,6 +592,9 @@ static void actionCommandDisp(f32 x, f32 y) {
         pos.y = yb;
         iconDispGx(&pos, ICON_DISP_2D, ICON_090, 1.0f);
     }
+#ifdef TTYD_BACKEND_AURORA
+    }
+#endif
 
     if (!(ST_FLAGS(work) & SIGNAL_TIMING_HIDE_COUNT)) {
         fx = -200.0f + x;

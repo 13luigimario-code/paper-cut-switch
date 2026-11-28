@@ -18,11 +18,62 @@
  */
 #ifdef TARGET_PC
 #include "port/gameplus.h"
+#include "port/rules.h"
 /* Enhancements (port/include/port/gameplus.h): args[0] = 1 when a Save Block saves without asking */
 static USER_FUNC(port_save_no_prompt) {
+    portRuleTrace("save_no_prompt", portGameplus("save_no_prompt"), "a Save Block hit: %s",
+                  portGameplus("save_no_prompt") ? "saved at once" : "asked first");
     evtSetValue(event, event->args[0], portGameplus("save_no_prompt"));
     return EVT_RETURN_DONE;
 }
+#include "port/special_places.h"
+/* Special places (port/include/port/special_places.h): args[0] = 1 on a visit, where a scene's own save (Bowser's,
+   the ending's: any kind but a Save Block's 0) is passed over without its question; nothing would be written */
+static USER_FUNC(port_visit_scene_save) {
+    evtSetValue(event, event->args[0], portSpecialLending() != 0);
+    return EVT_RETURN_DONE;
+}
+#define PORT_VISIT_SCENE_SAVE_SKIP                                                                                     \
+    IF_INT_NOT_EQUAL(LW(10), 0)                                                                                        \
+        CALL(port_visit_scene_save, LW(12))                                                                            \
+        IF_INT_EQUAL(LW(12), 1)                                                                                        \
+            RETURN                                                                                                     \
+        END_IF                                                                                                         \
+    END_IF
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_fileselect.h"
+#endif
+/* the remake's title brought its curtain down into the file select (port/include/port/remake_fileselect.h): args[0] =
+   1, and the boot-time check loads the files without its messages when they load (the remake has no memory card) */
+static USER_FUNC(port_card_quiet) {
+#ifdef TTYD_BACKEND_AURORA
+    evtSetValue(event, event->args[0], portRemakeTitleCurtainDown());
+#else
+    evtSetValue(event, event->args[0], 0);
+#endif
+    return EVT_RETURN_DONE;
+}
+/* (no save file yet: made, as the remake's first start does without asking; a load or make that fails goes on to the
+   game's check, its messages and questions, as before) */
+#define PORT_CARD_QUIET_LOAD                                                                                           \
+    IF_INT_EQUAL(LW(10), 0)                                                                                            \
+        CALL(port_card_quiet, LW(11))                                                                                  \
+        IF_INT_EQUAL(LW(11), 1)                                                                                        \
+            CALL(memcard_load)                                                                                         \
+            CALL(memcard_code, LW(0))                                                                                  \
+            IF_INT_EQUAL(LW(0), -4)                                                                                    \
+                CALL(memcard_create)                                                                                   \
+                CALL(memcard_code, LW(0))                                                                              \
+            END_IF                                                                                                     \
+            IF_INT_EQUAL(LW(0), 0)                                                                                     \
+                SET_VALUE(GF(0), 1)                                                                                    \
+                RETURN                                                                                                 \
+            END_IF                                                                                                     \
+        END_IF                                                                                                         \
+    END_IF
+#else
+#define PORT_VISIT_SCENE_SAVE_SKIP
+#define PORT_CARD_QUIET_LOAD
 #endif
 
 static USER_FUNC(memcard_code) {
@@ -323,11 +374,25 @@ EVT_END()
 EVT_BEGIN(evt_memcard_check)
     SET_VALUE(GF(0), 0)
     SET_VALUE(LF(10), 0)
+    PORT_CARD_QUIET_LOAD
     // Load the save data from the Memory Card in Slot A (a retry only re-reads the result) and act on it.
     LOOP(0)
         IF_INT_EQUAL(LW(10), 0)
+#ifdef TARGET_PC
+            // The PC's save file reads at once: a good read goes on to the file select with no window (the two
+            // card messages held the black stage between the title's curtains for ~2 s, playtest 1 11-23); any
+            // other result opens the window as the GameCube does and is handled below
+            CALL(memcard_load)
+            CALL(memcard_code, LW(0))
+            IF_INT_EQUAL(LW(0), 0)
+                SET_VALUE(GF(0), 1)
+                BREAK_LOOP
+            END_IF
+            CALL(evt_msg_print, 0, STRING("msg_mcard_fileload_warnning"), 0, 0)
+#else
             CALL(evt_msg_print, 0, STRING("msg_mcard_fileload_warnning"), 0, 0)
             CALL(memcard_load)
+#endif
         END_IF
         CALL(memcard_code, LW(0))
         IF_INT_EQUAL(LW(10), 1)
@@ -632,6 +697,7 @@ EVT_END()
 EVT_BEGIN(evt_memcard_save)
     // Ask "Save all game progress up to this point?" (the new-file save skips the question).
     SET_VALUE(LW(10), LW(0))
+    PORT_VISIT_SCENE_SAVE_SKIP
     IF_INT_EQUAL(LW(10), 23)
         GOTO(1)
     END_IF
@@ -806,6 +872,7 @@ EVT_BEGIN(evt_memcard_save)
     // Ask "Save all game progress up to this point?" (the new-file save skips the question;
     // the ending save uses its own yes/no prompt).
     SET_VALUE(LW(10), LW(0))
+    PORT_VISIT_SCENE_SAVE_SKIP
     IF_INT_EQUAL(LW(10), 23)
         GOTO(1)
     END_IF

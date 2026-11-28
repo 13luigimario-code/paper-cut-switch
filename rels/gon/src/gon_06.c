@@ -29,6 +29,7 @@
 #include "version.h"
 #include "evt/evt_story.h"
 #ifdef TARGET_PC
+#include "port/coop_mobj_hit.h"
 #include "port/open_world.h"
 #endif
 
@@ -569,6 +570,12 @@ EVT_BEGIN(gon_06_init_evt)
     IF_INT_GREATER_OR_EQUAL(GSW(GSW_STORY_PROGRESS), STORY_STG1_13_01_01_PAPER_MAGE_2)
         SET_VALUE(GSWF(GSWF_GON06_BLACK_CHEST_OPENED), 1)
     END_IF
+#ifdef TARGET_PC
+    // Paper Cut: a file left shut with the Black Key gone (a co-op hit before 0.6.0 ran the chest's talk alone)
+    // gets the key back, and a file whose way here opened before Koops joined gets Koops (port/coop_mobj_hit.h)
+    CALL(portEvtBlackKeyBack)
+    CALL(portEvtKoopsBack)
+#endif
     CALL(evt_mobj_itembox, STRING("box"), 380, 0, 0, 3, PTR(evt_majin), PTR(evt_majin2), GSWF(GSWF_GON06_BLACK_CHEST_OPENED))
     CALL(evt_mobj_flag_onoff, 0, STRING("box"), MOBJ_FLAG_FALL)
     RETURN

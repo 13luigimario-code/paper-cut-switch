@@ -12,6 +12,9 @@
 
 #include "version.h"
 #include "libc_decls.h"
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
 // US effect texture ids are 0x1C lower for these entries.
 #define EFF_TEX(id) ((id) - VERSION_PICK(0, 0x1C))
 
@@ -31,6 +34,9 @@ EffectEntry* effMahorn2Entry(BOOL unused, f32 posX, f32 posY, f32 posZ, f32 dstX
     int i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(unused, posX, posY, posZ, scale, effect);
+    /* the remake beam (its line authored along +x) aimed from the caster at the target */
+    PORT_REMAKE_FX_AIM(effect, dstX - posX, dstY - posY, dstZ - posZ);
     effect->type = "Mahorn2";
     effect->count = 14;
     data = __memAlloc(HEAP_EFFECT, sizeof(effMahorn2Data) * 14);
@@ -324,3 +330,22 @@ static void effMahorn2Disp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_effMahorn2Data[] = {
+    {offsetof(effMahorn2Data, position), PORT_EFF_WORDS(effMahorn2Data, position), 1, 0},
+    {offsetof(effMahorn2Data, target), PORT_EFF_WORDS(effMahorn2Data, target), 1, 0},
+    {offsetof(effMahorn2Data, scale), PORT_EFF_WORDS(effMahorn2Data, scale), 1, 0},
+    {offsetof(effMahorn2Data, hitDistance), PORT_EFF_WORDS(effMahorn2Data, hitDistance), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effMahorn2Main, sizeof(effMahorn2Data), PORT_EFF_ELEMS_BLOCK, sEffRuns_effMahorn2Data},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

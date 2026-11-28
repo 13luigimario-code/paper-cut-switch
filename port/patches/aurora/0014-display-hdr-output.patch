@@ -17,7 +17,6 @@ include/aurora/hdr.h (not display.h, so 0013 keeps reverse-applying);
 SDL_EVENT_WINDOW_HDR_STATE_CHANGED reconfigures the surface.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01LCrnrpyxCzFfKcsiso9KdP
 ---
  include/aurora/hdr.h        |  36 +++++
  lib/aurora.cpp              |  35 +++++

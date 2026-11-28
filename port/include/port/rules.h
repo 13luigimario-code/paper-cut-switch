@@ -41,6 +41,8 @@ int portRulesWakeChance(int percent);
 /* battle_seq_end.c: a battle was won (boss coins, "rules_boss_coins"; not in a mode's battle: a refight pays
  * none). */
 void portRulesBattleWon(struct BattleWork* wp);
+/* the boss coins the last portRulesBattleWon paid (0: none); battle_seq_end.c shows them on the results screen */
+int portRulesBossCoinsPaid(void);
 /* evt_sub.c evt_sub_get_coin (a Trouble's reward): the coins paid ("rules_trouble_coins": 20 becomes 30). */
 int portRulesTroubleCoins(int coins);
 
@@ -68,6 +70,10 @@ float portRulesFirstStrikeReach(struct NpcEntry* npc, float r);
  * the remake's Swoop (the bite's power, no piercing, no drain). */
 struct EventEntry;
 int portEvtRuleSwoop(struct EventEntry* event, int isFirstCall);
+/* Unit scripts (gor unit_boss_kanbu1.c, the prologue's Lord Crump): arg an out value, 1 when Goombella's
+ * first-battle lines in his fight are done with: the file is past that fight (the story never shows them again),
+ * or a mode fights him (a refight, a boss rush step; port/include/port/mode_lending.h). Not a setting. */
+int portEvtCrumpTutorialDone(struct EventEntry* event, int isFirstCall);
 /* Unit scripts (jon/las/tst unit_wanwan.c, "rules_chomp_still"): args the
  * unit and an out value, 1 while Mario's side aims a jump at it (it holds
  * still instead of hopping). */
@@ -147,9 +153,26 @@ void portRulesFieldTouch(struct NpcEntry* npc);
 struct FieldBattleInfo;
 int portRulesAutoWin(struct NpcEntry* npc, struct FieldBattleInfo* info);
 
+/* --- Story mode ("story_mode", Accessibility) ---
+ * For players here for the story. 1: every battle plays itself (Mario's and
+ * the partner's commands chosen by the versus computer, port/src/aurora/
+ * story_mode_aurora.c; action commands and guards automatic: portGameplus
+ * answers "ac_attack_assist" and "ac_guard_assist" 2 meanwhile). 2: that, and
+ * an ordinary field fight (no boss, no scripted fight) is won at once as
+ * Auto-win weak fights does, with the Star Points the fight would give,
+ * unless they would level Mario up (that fight plays itself, so the level-up
+ * comes as ever). Off online, in the Pit, Master Quest and the challenges
+ * that test battles; under Console-accurate's lock-out. The mode now, 0 off. */
+int portStoryMode(void);
+/* a battle playing itself now (story mode on, in a battle, not versus) */
+int portStoryModeBattle(void);
+/* port/mods/mods.cpp, at start (Aurora): the battle command menu's hooks that play it */
+void portStoryModeRegister(void);
+
 /* the flash effects' draws (eff_akari_sflush_n64.c, eff_wangflush_n64.c,
  * eff_toge_flush.c, eff_hagetaka_flush_n64.c, eff_thunder_n64.c;
- * "less_flashing"): a flash's alpha, toned down. */
+ * "less_flashing"): a flash's alpha, toned down. And fadedrv.c's: a short
+ * fade in from a bright colour (a scripted flash: lightning, a laser, a Special's burst). */
 int portRulesFlashAlpha(int alpha);
 
 /* --- Battle screen information (output only) --- */
@@ -160,6 +183,14 @@ int portRulesSpecialsShort(void);
  * the unit, the kind (1 attack, 2 guard), frames to the judgement, the
  * window's width. */
 void portRulesAcWindow(void* unit, int kind, int toJudge, int window);
+
+/* --- Tests: each rule's decision as it is made ($TTYD_RULE_TRACE=1) ---
+ * "[rule] KEY on: WHAT" where the rule changed what the game does, "[rule] KEY off: WHAT" where the game went
+ * its own way at the same place, the first 4 of each key and state (tools/port/gen_gameplay_matrix.py turns a
+ * rule on or off from its Start-menu row and asserts the line). Nothing without the variable. */
+void portRuleTrace(const char* key, int isOn, const char* fmt, ...);
+/* $TTYD_RULE_TRACE=1: an off rule's check that costs something is made only for its trace line then */
+int portRuleTracing(void);
 
 #ifdef __cplusplus
 }

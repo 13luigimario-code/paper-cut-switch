@@ -15,6 +15,7 @@
 #include "port/settings.h"
 #include "driver/animdrv.h"
 #include "mario/mariost.h"
+#include "port/platform.h"
 
 #define SKINS 32
 static struct {
@@ -309,7 +310,11 @@ int portSkinStandIn(int poseId, float* scale) {
     dd = animPoseGetAnimBaseDataPtr(pose);
     /* following the partner's animation, once a frame */
     t = gp != NULL ? gp->retraceCount + 1 : 1;
-    if (sStand[s].stepped != t) {
+    /* (an in-between frame at a high refresh rate: posed at that moment and put back after, never latched; the
+       next real frame, same retrace, steps it: latched there, a 120 Hz screen froze it, owner 11-24 Tippi) */
+    if (portInterpInBetween()) {
+        animPoseMain(pose);
+    } else if (sStand[s].stepped != t) {
         sStand[s].stepped = t;
         anim = skinAnim(dd, animPoseGetCurrentAnim(poseId)->name);
         if (anim != NULL && strcmp(sStand[s].anim, anim) != 0) {

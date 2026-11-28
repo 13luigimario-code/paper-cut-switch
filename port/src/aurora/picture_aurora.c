@@ -3,6 +3,7 @@
 #include <string.h>
 #include <aurora/picture.h>
 #include "port/picture.h"
+#include "port/remaster.h"
 
 static int sPaper;     /* the setting's: 0 none, 1 cut paper, 2 folding light */
 static struct {
@@ -27,6 +28,15 @@ void portPictureSetPhoto(int on, int filter, int frame, int dof, float focusX, f
     sPhoto.dof = dof;
     sPhoto.focusX = focusX;
     sPhoto.focusY = focusY;
+}
+
+int portPicturePhotoDof(float* focusX, float* focusY) {
+    if (!sPhoto.on || sPhoto.dof <= 0) {
+        return 0;
+    }
+    *focusX = sPhoto.focusX;
+    *focusY = sPhoto.focusY;
+    return sPhoto.dof;
 }
 
 /* r, g, b rows of three weights and an offset */
@@ -97,7 +107,7 @@ static void photoLook(AuroraPictureEffects* e) {
         break;
     }
     e->frame = sPhoto.frame > 0 && sPhoto.frame < PORT_PHOTO_FRAME_COUNT ? sPhoto.frame : 0;
-    if (sPhoto.dof > 0) {
+    if (sPhoto.dof > 0 && !portRemasterPhotoDof()) { /* (Remaster's depth of field draws it from the depth) */
         e->focusX = sPhoto.focusX;
         e->focusY = sPhoto.focusY;
         e->focusRadius = sPhoto.dof == 1 ? 0.22f : 0.15f;

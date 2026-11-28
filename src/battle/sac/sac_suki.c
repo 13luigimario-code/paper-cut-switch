@@ -1,6 +1,10 @@
 // Star-power special move Showstopper (sac_suki): the button-sequence game that can defeat enemies outright.
 #pragma optimize_for_size on
 #include <dolphin/pad.h>
+#ifdef TARGET_PC
+#include "battle/battle_ac.h" /* portBattleAcHold */
+#include "port/remake_icons.h" /* portRemakeSpKeyRowDisp */
+#endif
 #include "eff/n64/eff_crystal_n64.h"
 #include "eff/eff_starstone.h"
 #include "battle/battle.h"
@@ -503,10 +507,18 @@ static USER_FUNC(end_suki) {
  * clipped to the panel's strip of screen. The JP and later releases draw the buttons through N__disp_2D.
  */
 static void disp_2D(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     Mtx m;
     SukiWork* w = get_ptr();
     s32 i;
+#ifdef TARGET_PC
+    /* remake set on: the remake's row of button holes stands in for the game's long panel (below) */
+    const s32 remakeRows = portRemakeSpKeyRowDisp(0, 0.0f, 0.0f, 0.0f, 0);
 
+    if (!remakeRows) {
+#endif
     PSMTXScale(m, 26.0f, 1.0f, 1.0f);
     PSMTXTransApply(m, m, w->pos.x, 60.0f + w->pos.y, w->pos.z);
     iconDispGx2(m, ICON_DISP_2D, ICON_08E);
@@ -524,7 +536,33 @@ static void disp_2D(CameraId cam, void* param) {
         b.z = w->pos.z;
         iconDispGx(&b, ICON_DISP_2D, ICON_08F, 1.0f);
     }
+#ifdef TARGET_PC
+    }
+#endif
     GXSetScissor(0, 0x91, gp->fbWidth, 0x50);
+#ifdef TARGET_PC
+    /* the rows' holes behind their buttons: the buttons stand on their y (anchored at their foot, 40 high) 60
+     * apart round x 0, the last round's row 80 higher; a row slides in with the game's panel (pos.x) */
+    if (remakeRows) {
+        s32 prevCount = 0;
+        s32 curShown = 0;
+        for (i = 0; i < 7; i++) {
+            if (w->btn2[i].state != 0) {
+                prevCount++;
+            }
+            if (w->btn[i].state != 0) {
+                curShown = 1;
+            }
+        }
+        if (prevCount >= 3) {
+            portRemakeSpKeyRowDisp(prevCount, w->pos.x, 60.0f + w->offsetY + w->btn2[0].pos.y + 80.0f + 20.0f,
+                                   60.0f, 0xFF);
+        }
+        if (curShown) {
+            portRemakeSpKeyRowDisp(w->need, w->pos.x, 60.0f + w->offsetY - 40.0f + 20.0f, 60.0f, 0xFF);
+        }
+    }
+#endif
 #if VERSION <= VERSION_DEMO_JP
     for (i = 0; i < 7; i++) {
         u16 icon;
@@ -757,6 +795,9 @@ void N__disp_2D(s32 side, s32 idx) {
 
 /** 3D draw callback; draws nothing (the demo only fetches the work). */
 static void disp_3D(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
 #if VERSION <= VERSION_DEMO_JP
     get_ptr();
 #endif
@@ -764,6 +805,9 @@ static void disp_3D(CameraId cam, void* param) {
 
 /** Translucent 3D draw callback; draws nothing. */
 static void disp_3D_alpha(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
 }
 
 #ifdef TARGET_PC

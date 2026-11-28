@@ -2,6 +2,7 @@
 
 #ifdef TARGET_PC
 #include "port/platform.h"
+#include "port/remake_icons.h"
 #endif
 #include "battle/battle_unit.h"
 #include "evt/evt_cmd.h"
@@ -268,6 +269,12 @@ static void evt_yuucounter_disp_func(CameraId camera, void* param) {
     PSMTXTrans(base, wp->x, wp->y, 0.0f);
     PSMTXScale(scaleMtx, scale, 1.0f, 1.0f);
     PSMTXConcat(base, scaleMtx, mtx);
+#ifdef TARGET_PC
+    /* the game's backdrop is a dark blur drawn at 60%; the remake's timer screen (remake_ui_table.inc) is solid */
+    if (portRemakeUiHasIcon(ICON_1F6)) {
+        iconDispGxCol(mtx, ICON_FLAG_2D, ICON_1F6, white);
+    } else
+#endif
     iconDispGxCol(mtx, ICON_FLAG_2D, ICON_1F6, bgColor);
 
     switch (wp->type) {

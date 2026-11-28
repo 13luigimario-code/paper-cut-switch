@@ -19,8 +19,9 @@ star and two-handled scissors). This script asks brand_export for the sizes, the
                stage (launcher_stage.cpp, at rest), saved as 256-colour PNGs
 No game assets, no downloads. The files are committed, so builds need neither this script nor Pillow.
 
-usage: python make_icons.py [icons|readme|all] [--exe path/to/brand_export.exe]
-  (needs Pillow, and brand_export built by tools/brand_export/build.sh; default all)
+  Android TV:  tv_banner.png, the home screen's 320x180 banner, cut from social-preview.png
+usage: python make_icons.py [icons|readme|all|tv] [--exe path/to/brand_export.exe]
+  (needs Pillow, and brand_export built by tools/brand_export/build.sh, except for "tv"; default all)
 """
 import argparse
 import io
@@ -233,14 +234,28 @@ def readme(r):
         kw = {"transparency": q.info["transparency"]} if "transparency" in q.info else {}
         q.save(os.path.join(DOCS, name), optimize=True, **kw)
     save(tile(r, 128), DOCS, "icon-128.png")
+    tv_banner()
     print("make_icons: wrote", DOCS)
+
+
+def tv_banner():
+    """Android TV / Google TV's home-screen banner (the manifest's android:banner): 320x180 at xhdpi,
+    the social preview's stage (2:1) cut to 16:9 round its middle, where the wordmark is."""
+    src = Image.open(os.path.join(DOCS, "social-preview.png")).convert("RGB")
+    w, h = src.size
+    cw = round(h * 16 / 9)
+    img = src.crop(((w - cw) // 2, 0, (w - cw) // 2 + cw, h)).resize((320, 180), Image.Resampling.LANCZOS)
+    save(img, OUT, "android", "drawable-xhdpi", "tv_banner.png")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("what", nargs="?", default="all", choices=("icons", "readme", "all"))
+    ap.add_argument("what", nargs="?", default="all", choices=("icons", "readme", "all", "tv"))
     ap.add_argument("--exe", default=os.path.join(ROOT, "build-brand", "brand_export.exe"))
     args = ap.parse_args()
+    if args.what == "tv":  # (from the committed social preview: no brand_export needed)
+        tv_banner()
+        return 0
     if not os.path.exists(args.exe):
         print(f"make_icons: no {args.exe}; build it with tools/brand_export/build.sh", file=sys.stderr)
         return 1

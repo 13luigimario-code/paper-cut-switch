@@ -3,6 +3,7 @@
 #include "battle/battle_unit.h"
 #ifdef TARGET_PC
 #include "port/platform.h"
+#include "port/remake_movie.h"
 #endif
 #include "evt/evt_cmd.h"
 
@@ -80,6 +81,11 @@ typedef struct DemoWork {
 static DemoWork work;
 char buf[0x200]; // the text window's message tags (make_msg)
 static DemoWork* wp;
+#ifdef TARGET_PC
+/* the remake's opening movie plays in place of the desk, the book and its pictures (port/remake_movie.h): only
+ * the narration's window is drawn, over the movie */
+static s32 sMovie;
+#endif
 
 static void demo_cap(void);
 static void demo_desk(CameraId cameraId, void* param);
@@ -110,6 +116,9 @@ static USER_FUNC(demo_init) {
         wp->scale = 1.0f;
         wp->x = 0.0f;
         wp->y = 0.0f;
+#ifdef TARGET_PC
+        sMovie = 0;
+#endif
         statusWinDispOff();
         psndSetFlag(PSND_FLAG_SFX_OFF);
     }
@@ -562,6 +571,13 @@ static void demo_window(CameraId cameraId, void* param) {
  * Never finishes.
  */
 static USER_FUNC(demo_draw) {
+#ifdef TARGET_PC
+    if (sMovie) {
+        /* the narration's window over the movie (drawn at 450), under the text (400 - priority) */
+        dispEntry(CAMERA_2D, 420.0f, 0, demo_window, NULL);
+        return EVT_RETURN_BLOCK;
+    }
+#endif
     dispEntry(CAMERA_3D, 9.0f, 7, demo_desk, NULL);
     dispEntry(CAMERA_3D, 8.0f, 7, demo_book, NULL);
     if (wp->fade != 0.0f) {
@@ -570,6 +586,16 @@ static USER_FUNC(demo_draw) {
     dispEntry(CAMERA_2D, 0.0f, 3, demo_window, NULL);
     return EVT_RETURN_BLOCK;
 }
+
+#ifdef TARGET_PC
+/** Script helper (Paper Cut): args[0] 1 when the remake's opening movie plays in place of the storybook. */
+static USER_FUNC(demo_movie_mode) {
+    EvtWord* args = event->args;
+
+    sMovie = evtGetValue(event, args[0]) != 0;
+    return EVT_RETURN_DONE;
+}
+#endif
 
 /** Script helper: args[0] switches the narration window on (1) or off (0) so that it fades in or out. */
 static USER_FUNC(demo_winonoff) {
@@ -703,6 +729,135 @@ EVT_BEGIN(demo_evt)
     CALL(evt_seq_wait, 2)
     SET_VALUE(GF(10), 0)
     SPAWN_EVENT_GET_ID(PTR(buttonCheck), GW(10))
+#ifdef TARGET_PC
+    // Paper Cut: with the remake's look on and its opening movie in the player's dump, the movie (its own music
+    // and book sounds) plays in place of the desk, the book and the pictures, and the narration's windows come
+    // at its pages; then the Rogueport scene as ever (port/remake_movie.h). A or Start still skips to the title.
+    CALL(evt_port_movie_start, STRING("opening"), PORT_MOVIE_FADE_OUT, LW(10))
+    CALL(demo_movie_mode, LW(10))
+    IF_INT_EQUAL(LW(10), 1)
+        CALL(evt_snd_bgm_scope, 0, 1)
+        // the book's cover: the story of the Thousand-Year Door
+        CALL(evt_port_movie_wait_ms, 1500)
+        CALL(demo_winonoff, 1)
+        CALL(make_msg, STRING("op_book_01"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_01"))
+        CALL(make_msg, STRING("op_book_02"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_02"))
+        CALL(make_msg, STRING("op_book_03"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_03"))
+        CALL(make_msg, STRING("op_book_04"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_04"))
+        CALL(demo_winonoff, 0)
+        // the book opens on the town by the sea
+        CALL(evt_port_movie_wait_ms, 14000)
+        CALL(demo_winonoff, 1)
+        CALL(make_msg, STRING("op_book_05"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_05"))
+        CALL(make_msg, STRING("op_book_06"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_06"))
+        CALL(make_msg, STRING("op_book_07"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_07"))
+        CALL(make_msg, STRING("op_book_08"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_08"))
+        CALL(demo_winonoff, 0)
+        // the storm: the cataclysm and the town sinking
+        CALL(evt_port_movie_wait_ms, 31000)
+        CALL(demo_winonoff, 1)
+        CALL(make_msg, STRING("op_book_09"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_09"))
+        CALL(make_msg, STRING("op_book_10"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_10"))
+        CALL(make_msg, STRING("op_book_11"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_11"))
+        CALL(make_msg, STRING("op_book_12"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_12"))
+        CALL(demo_winonoff, 0)
+        // the ships: many moons on, a new town on the site
+        CALL(evt_port_movie_wait_ms, 55000)
+        CALL(demo_winonoff, 1)
+        CALL(make_msg, STRING("op_book_13"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_13"))
+        CALL(make_msg, STRING("op_book_14"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_14"))
+        CALL(make_msg, STRING("op_book_15"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_15"))
+        CALL(make_msg, STRING("op_book_16"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_16"))
+        CALL(demo_winonoff, 0)
+        // the treasure chest: the rumours of the ancient city and its treasure
+        CALL(evt_port_movie_wait_ms, 77000)
+        CALL(demo_winonoff, 1)
+        CALL(make_msg, STRING("op_book_17"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_17"))
+        CALL(make_msg, STRING("op_book_18"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_18"))
+        CALL(make_msg, STRING("op_book_19"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_19"))
+        CALL(make_msg, STRING("op_book_20"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_20"))
+        CALL(make_msg, STRING("op_book_21"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_21"))
+        CALL(demo_winonoff, 0)
+        // the last page, Rogueport: the Thousand-Year Door starts here
+        CALL(evt_port_movie_wait_ms, 90000)
+        CALL(demo_winonoff, 1)
+        CALL(make_msg, STRING("op_book_22"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_22"))
+        CALL(make_msg, STRING("op_book_23"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_23"))
+        CALL(make_msg, STRING("op_book_24"))
+        CALL(evt_msg_print, 1, PTR(buf), 0, 0)
+        CALL(evt_msg_print_add, 0, STRING("op_book_24"))
+        CALL(demo_winonoff, 0)
+        // the town behind the movie as the storybook's end shows it, the movie fading into it
+        CALL(evt_bg_disp_onoff, 1)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("S"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("S_ie_01_naka"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("S_ie_02_f1_naka"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("S_ie_02_f2_naka"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("S_ie_03_naka"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("S_ie_04_naka"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("S_gai_kabe_k"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("S_gai_kabe_k_01"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_npc_flag_onoff, 0, STRING("peach"), NPC_FLAG_HIDDEN)
+        CALL(evt_npc_flag_onoff, 0, STRING("nazo"), NPC_FLAG_HIDDEN)
+        CALL(evt_npc_flag_onoff, 0, STRING("hako"), NPC_FLAG_HIDDEN)
+        CALL(evt_npc_flag_onoff, 0, STRING("ロテン１"), NPC_FLAG_HIDDEN)
+        CALL(evt_npc_flag_onoff, 0, STRING("クリボー１"), NPC_FLAG_HIDDEN)
+        CALL(evt_npc_flag_onoff, 0, STRING("チューさん１"), NPC_FLAG_HIDDEN)
+#if VERSION >= VERSION_JP
+        CALL(evt_mobj_flag_onoff, 0, STRING("hako"), MOBJ_FLAG_INVISIBLE)
+#endif
+        CALL(evt_port_movie_wait)
+        DELETE_EVENT(GW(0))
+        CALL(evt_paper_delete, STRING("OFF_d_meku_right"))
+        GOTO(100)
+    END_IF
+#endif
 #if VERSION <= VERSION_DEMO_JP
     CALL(evt_snd_bgmon, PSND_FADE_OUT, STRING("BGM_DEMO1"))
 #else

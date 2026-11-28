@@ -51,6 +51,13 @@ USER_FUNC(evt_light_party_lighting_onoff) {
 
     on = evtGetValue(event, *event->args);
     party = partyGetPtr(marioGetPartyId());
+#ifdef TARGET_PC
+    /* PC port: no partner out (Hooktail's lair after the fight, gon_11, reached without one in the open world):
+       party->paperAnimGroup read through NULL, which the GameCube read from address 0 */
+    if (party == NULL) {
+        return EVT_RETURN_DONE;
+    }
+#endif
     if (on) {
         animPoseSetMaterialLightFlagOn(party->paperAnimGroup, ANIM_MATERIAL_LIGHT_CHARA);
     } else {

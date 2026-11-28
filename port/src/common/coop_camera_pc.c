@@ -15,7 +15,10 @@
  *
  * Everything here reads the game's state and the setting (each player's own: only the picture and
  * the yaw their own stick turns by), never the window's shape, except the picture's edge for the
- * soft edge (as the old leash did); replays and the headless build use the reach from Mario alone. */
+ * soft edge (as the old leash did); replays and the headless build use the reach from Mario alone.
+ *
+ * Split screen (port/include/port/split_screen.h): when to split, from the game's state alone (the
+ * frame's shape only picks the halves, which change nothing but the picture), and what each view shows. */
 #include "driver/camdrv.h"
 #include "driver/hitdrv.h"
 #include "mario/mario.h"
@@ -25,10 +28,13 @@
 #include "system.h"
 #include "wide_x.h"
 #include "port/brothers.h"
+#include "port/labs.h"
 #include "port/coop_camera.h"
 #include "port/replay.h"
 #include "port/settings.h"
+#include "port/split_screen.h"
 #include "port/statesync.h"
+#include "port/view.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -177,16 +183,278 @@ static float guestFloorY(float y) {
     return y < sGuestFall.floorY - GUEST_DROP ? sGuestFall.floorY - GUEST_DROP : y;
 }
 
+/* --- split screen (port/include/port/split_screen.h) --- */
+
+#define SPLIT_ON 1.1f        /* the group needs this much of the picture's share (as FIT_SHARE measures it): split */
+#define SPLIT_OFF 0.8f       /* and back under this: the views merge */
+#define SPLIT_K 0.02f        /* the split's spring (per field frame): about half a second */
+#define SPLIT_FOLLOW_K 0.06f /* the second view's spring after its players */
+#define SPLIT_REACH 2400.0f  /* split screen on: players 2 to 4 walked back only this far from Mario */
+
+static int* sSplitSetting;
+
+static struct {
+    Spring s;       /* how far split: 0 .. 1 */
+    Spring off[3];  /* the second view's target from Mario's (world) */
+    int want;       /* split (hysteresis) */
+    int vertical;   /* side by side (else top and bottom), chosen as the split begins */
+    int sideB;      /* the second view's half: -1 left or bottom, +1 right or top */
+    unsigned stamp; /* gp->retraceCount of the last step (the camera follows Mario then) */
+} sSplit;
+
+int portSplitScreenSetting(void) {
+    if (sSplitSetting == NULL) {
+        sSplitSetting = portSettingsDeclare("split_screen", 0, 0, 1);
+    }
+    return *sSplitSetting != 0 && portLabOn("split_screen") && !portStateSyncOn();
+}
+
+static void splitOff(void) {
+    if (sSplit.s.x > 0.0f || sSplit.want) {
+        printf("[split] the views merge%s\n", gp != NULL && gp->inBattle ? " (a battle: one view)" : "");
+        fflush(stdout);
+    }
+    memset(&sSplit.s, 0, sizeof(sSplit.s));
+    memset(sSplit.off, 0, sizeof(sSplit.off));
+    sSplit.want = 0;
+}
+
+float portSplitScreenAmount(void) {
+    if (sSplit.s.x <= 0.0f || gp == NULL || gp->inBattle || gp->retraceCount - sSplit.stamp > 2u ||
+        !portSplitScreenSetting()) {
+        return 0.0f; /* (the camera stopped following Mario: a script holds it) */
+    }
+    return sSplit.s.x > 1.0f ? 1.0f : sSplit.s.x;
+}
+
+int portSplitScreenActive(void) {
+    return portSplitScreenAmount() > 0.0f && portSplitScreenDrawAllowed();
+}
+
+int portSplitScreenVertical(void) {
+    return sSplit.vertical;
+}
+
+int portSplitScreenSide(int view) {
+    return view == 0 ? -sSplit.sideB : sSplit.sideB;
+}
+
+/* Once a field frame, from marioUpdateCam (portCoopCamera): whether the group (Mario and pts, the characters
+ * players 2 to 4 walk) still fits one picture, measured as couchWant does (feet and heads, the picture's
+ * share FIT_SHARE) but around the group's own middle, at the road's distance before the pull-back: so it
+ * doesn't change with where the camera has panned. Splits past SPLIT_ON, merges under SPLIT_OFF. */
+static void splitStep(float (*pts)[3], int n) {
+    const MarioWork* mario = marioGetPtr();
+    const CameraEntry* cam = camGetPtr(CAMERA_3D);
+    float want[3] = {0.0f, 0.0f, 0.0f};
+    const int follows = n > 0 && cam->mode == 1 && cam->stateA != 3 && !(cam->flags & CAM_FLAG_CTRL_OFF);
+    int i, k;
+    sSplit.stamp = gp->retraceCount;
+    if (follows) {
+        float gx = cam->cameraAt.x - cam->cameraPos.x, gy = cam->cameraAt.y - cam->cameraPos.y,
+              gz = cam->cameraAt.z - cam->cameraPos.z;
+        const float g = sqrtf(gx * gx + gy * gy + gz * gz);
+        float c[3] = {mario->position.x, mario->position.y, mario->position.z}, m = 0.0f;
+        for (i = 0; i < n; i++) {
+            for (k = 0; k < 3; k++) {
+                c[k] += pts[i][k];
+                want[k] += pts[i][k] / (float)n;
+            }
+        }
+        want[0] -= mario->position.x, want[1] -= mario->position.y, want[2] -= mario->position.z;
+        for (k = 0; k < 3; k++) {
+            c[k] /= (float)(n + 1);
+        }
+        if (g > 1.0f) {
+            const float d0 = g / (1.0f + sCam.zoom.x);
+            float ux, uz, hu, vx, vy, vz;
+            gx /= g, gy /= g, gz /= g;
+            ux = -gz, uz = gx; /* the picture's sideways (on the ground) */
+            hu = sqrtf(ux * ux + uz * uz);
+            if (hu < 0.001f) {
+                ux = 1.0f, uz = 0.0f, hu = 1.0f; /* (straight down) */
+            }
+            ux /= hu, uz /= hu;
+            vx = -uz * gy, vy = uz * gx - ux * gz, vz = ux * gy; /* up the picture */
+            for (i = -1; i < n; i++) {
+                const float* p = i < 0 ? &mario->position.x : pts[i];
+                for (k = 0; k < 2; k++) {
+                    const float dx = p[0] - c[0], dy = p[1] + (k ? 44.0f : 0.0f) - c[1], dz = p[2] - c[2];
+                    const float depth = d0 + dx * gx + dy * gy + dz * gz;
+                    if (depth < 1.0f) {
+                        m = 100.0f;
+                        continue;
+                    }
+                    m = fmaxf(m, fmaxf(fabsf(dx * ux + dz * uz) / depth /
+                                           (TAN_HALF_FOV * (608.0f / 480.0f) * FIT_SHARE),
+                                       fabsf(dx * vx + dy * vy + dz * vz) / depth / (TAN_HALF_FOV * FIT_SHARE)));
+                }
+            }
+            if (!sSplit.want && m > SPLIT_ON) {
+                if (sSplit.s.x <= 0.0f) {
+                    /* the halves, kept until the views merge: side by side on a picture wider than 4:3. Player
+                       1's view always the left or the top one, in the players' bars' order (player_menu_pc.c
+                       barSplit; once chosen by where the others went, 2P's view sat left of 1P's while the
+                       bars read 1P, 2P from the left) */
+                    sSplit.vertical = portWidescreenEdgeScale() > 1.01f;
+                    sSplit.sideB = sSplit.vertical ? 1 : -1;
+                    memset(sSplit.off, 0, sizeof(sSplit.off)); /* (the second view starts as the picture) */
+                    printf("[split] the screen splits: %s, players 2 to 4 %s\n",
+                           sSplit.vertical ? "side by side" : "top and bottom",
+                           sSplit.vertical ? (sSplit.sideB > 0 ? "on the right" : "on the left")
+                                           : (sSplit.sideB > 0 ? "on top" : "below"));
+                    fflush(stdout);
+                }
+                sSplit.want = 1;
+            } else if (sSplit.want && m < SPLIT_OFF) {
+                sSplit.want = 0;
+                printf("[split] together again: the views come back to one\n");
+                fflush(stdout);
+            }
+        }
+    } else {
+        sSplit.want = 0; /* (a scene, a talk: one picture again) */
+    }
+    if (sSplit.s.x <= 0.0f && !sSplit.want) {
+        return;
+    }
+    {
+        const float c = 2.0f * sqrtf(SPLIT_FOLLOW_K);
+        for (k = 0; k < 3; k++) {
+            Spring* s = &sSplit.off[k];
+            s->v += SPLIT_FOLLOW_K * (want[k] - s->x) - c * s->v;
+            s->x += s->v;
+        }
+    }
+    {
+        const float c = 2.0f * sqrtf(SPLIT_K);
+        sSplit.s.v += SPLIT_K * ((sSplit.want ? 1.0f : 0.0f) - sSplit.s.x) - c * sSplit.s.v;
+        sSplit.s.x += sSplit.s.v;
+    }
+    if (sSplit.s.x > 1.0f) {
+        sSplit.s.x = 1.0f, sSplit.s.v = 0.0f;
+    }
+    if (!sSplit.want && sSplit.s.x < 0.002f) {
+        splitOff();
+    }
+}
+
+int portSplitScreenShift(int view, float viewShift[3], float* imageShift) {
+    const float s = portSplitScreenActive() ? portSplitScreenAmount() : 0.0f;
+    viewShift[0] = viewShift[1] = viewShift[2] = 0.0f;
+    *imageShift = 0.0f;
+    if (s <= 0.0f) {
+        return 0;
+    }
+    *imageShift = 0.5f * s * (float)portSplitScreenSide(view);
+    if (view == 1) {
+        /* the camera moved by the second view's offset, in its own axes */
+        const CameraEntry* cam = camGetPtr(CAMERA_3D);
+        int r;
+        for (r = 0; r < 3; r++) {
+            viewShift[r] = s * (cam->view[r][0] * sSplit.off[0].x + cam->view[r][1] * sSplit.off[1].x +
+                                cam->view[r][2] * sSplit.off[2].x);
+        }
+    }
+    return 1;
+}
+
+int portSplitScreenViewOffset(int view, float off[3]) {
+    const float s = portSplitScreenActive() ? portSplitScreenAmount() : 0.0f;
+    off[0] = off[1] = off[2] = 0.0f;
+    if (view != 1 || s <= 0.0f) {
+        return 0;
+    }
+    off[0] = s * sSplit.off[0].x;
+    off[1] = s * sSplit.off[1].x;
+    off[2] = s * sSplit.off[2].x;
+    return 1;
+}
+
+static int seesView(const Vec* v, float limit, int nearOnly) {
+    CameraEntry* cam = camGetPtr(CAMERA_3D);
+    Vec p = *v;
+    PSMTX44MultVec(cam->projection, &p, &p);
+    if (nearOnly ? !(p.z > -1.0f && p.z < 0.0f) : fabsf(p.z) > 1.0f) {
+        return 0;
+    }
+    return fabsf(p.x) <= WIDE_X(limit) && fabsf(p.y) <= limit;
+}
+
+int portSplitScreenSees(const Vec* world, float limit, int nearOnly) {
+    float c[3], img;
+    Vec v;
+    if (!portSplitScreenShift(1, c, &img)) {
+        return 0;
+    }
+    PSMTXMultVec(camGetPtr(CAMERA_3D)->view, (Vec*)world, &v);
+    v.x -= c[0], v.y -= c[1], v.z -= c[2];
+    return seesView(&v, limit, nearOnly);
+}
+
+int portSplitScreenSeesBox(float (*viewModel)[4], const Vec* boxMin, const Vec* boxMax) {
+    float c[3], img;
+    int i;
+    if (!portSplitScreenShift(1, c, &img)) {
+        return 0;
+    }
+    for (i = 0; i < 8; i++) {
+        Vec v;
+        v.x = (i & 1) ? boxMax->x : boxMin->x;
+        v.y = (i & 2) ? boxMax->y : boxMin->y;
+        v.z = (i & 4) ? boxMax->z : boxMin->z;
+        PSMTXMultVec(viewModel, &v, &v);
+        v.x -= c[0], v.y -= c[1], v.z -= c[2];
+        if (seesView(&v, 1.0f, 1)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int portSplitScreenPoint(int view, const Vec* world, Vec* screen) {
+    CameraEntry* cam = camGetPtr(CAMERA_3D);
+    float c[3], img, t[3];
+    int r;
+    if (!portSplitScreenShift(view, c, &img)) {
+        return 0;
+    }
+    for (r = 0; r < 3; r++) {
+        t[r] = cam->view[r][3];
+        cam->view[r][3] -= c[r];
+    }
+    getScreenPoint((Vec*)world, screen);
+    for (r = 0; r < 3; r++) {
+        cam->view[r][3] = t[r];
+    }
+    if (portViewMirrored()) {
+        screen->x = -screen->x; /* mirror mode: the picture, not the 2D layer, is flipped */
+    }
+    if (sSplit.vertical) {
+        const float half = 304.0f * portWidescreenEdgeScale();
+        screen->x += img * half;
+        return (float)portSplitScreenSide(view) * screen->x > -8.0f && fabsf(screen->x) < half;
+    }
+    screen->y += img * 240.0f;
+    return (float)portSplitScreenSide(view) * screen->y > -8.0f && fabsf(screen->y) < 240.0f;
+}
+
 void portCoopCamera(float* x, float* y, float* z, int followY) {
     float want[3] = {0.0f, 0.0f, 0.0f}, zoomWant = 0.0f;
     int mode = MODE_NONE, k;
     if (gp == NULL || gp->inBattle) {
+        if (sSplit.s.x > 0.0f || sSplit.want) {
+            splitOff(); /* (a battle: one shared view) */
+        }
         return;
     }
     if (strncmp(sCam.map, gp->currentMapName, sizeof(sCam.map)) != 0) {
         snprintf(sCam.map, sizeof(sCam.map), "%s", gp->currentMapName);
         springsReset(); /* a new room: the camera starts on Mario, as the road does */
         sGuestFall.seen = 0;
+        if (sSplit.s.x > 0.0f || sSplit.want) {
+            splitOff(); /* (and one picture) */
+        }
     }
     if (portCoopCameraFit() && portStateSyncCoopGuest()) {
         float ox, oy, oz;
@@ -210,6 +478,19 @@ void portCoopCamera(float* x, float* y, float* z, int followY) {
         if (n > 0) {
             couchWant(pts, n, &want[0], &want[2], &zoomWant);
         }
+    }
+    if (mode != MODE_GUEST && portSplitScreenSetting()) {
+        float pts[4][3];
+        const int n = portCoopFramePoints(pts, 4);
+        splitStep(pts, n);
+        if (sSplit.s.x > 0.0f) {
+            /* split screen: player 1's view goes back to Mario as the views part (the other view has the rest) */
+            const float keep = 1.0f - sSplit.s.x;
+            want[0] *= keep, want[1] *= keep, want[2] *= keep;
+            zoomWant *= keep;
+        }
+    } else if (sSplit.s.x > 0.0f || sSplit.want) {
+        splitOff(); /* (the setting turned off, or online) */
     }
     for (k = 0; k < 3; k++) {
         spring(&sCam.off[k], want[k]);
@@ -276,6 +557,12 @@ int portCoopRoams(int player) {
 float portCoopEdgeExcess(float x, float y, float z) {
     const MarioWork* mario = marioGetPtr();
     float excess = hypotf(x - mario->position.x, z - mario->position.z) - REACH;
+    if (portSplitScreenSetting()) {
+        /* split screen: their own view goes with them (port/include/port/split_screen.h); only a long way off,
+           from the game's state alone, as on every build and in a replay */
+        (void)y;
+        return excess + REACH - SPLIT_REACH;
+    }
 #ifdef TTYD_BACKEND_AURORA
     if (!portReplayActive()) {
         /* (a replay's picture may be another shape than the recording's: the reach alone, as headless) */

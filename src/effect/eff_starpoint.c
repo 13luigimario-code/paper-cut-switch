@@ -123,6 +123,7 @@ EffectEntry* effStarPointEntry(s32 type, s32 count, f32 x, f32 y, f32 z) {
     f32 angle;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "StarPoint";
     effect->count = count + 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffStarPointWork) * effect->count);
@@ -210,3 +211,23 @@ static void effStarPointDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffStarPointWork[] = {
+    {offsetof(EffStarPointWork, position), PORT_EFF_WORDS(EffStarPointWork, position), 1, 0},
+    {offsetof(EffStarPointWork, velX), PORT_EFF_WORDS(EffStarPointWork, velX), 1, 0},
+    {offsetof(EffStarPointWork, velZ), PORT_EFF_WORDS(EffStarPointWork, velZ), 1, 0},
+    {offsetof(EffStarPointWork, velY), PORT_EFF_WORDS(EffStarPointWork, velY), 1, 0},
+    {offsetof(EffStarPointWork, gravity), PORT_EFF_WORDS(EffStarPointWork, gravity), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effStarPointMain, sizeof(EffStarPointWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffStarPointWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

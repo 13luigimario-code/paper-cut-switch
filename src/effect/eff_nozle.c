@@ -10,6 +10,9 @@
 #include <dolphin/mtx.h>
 #include "eff/eff_kemu_test.h"
 #include "version.h"
+#ifdef TARGET_PC
+#include "port/remake_fx_nozle.h" /* the remake effects' nozzle hooks (port/src/common/remake_fx_nozle_pc.c) */
+#endif
 
 typedef struct EffNozleWork {
     s32 type;     // 0x0
@@ -450,9 +453,19 @@ EffectEntry* effNozleEntry(s32 type, f32 x, f32 y, f32 z, f32 rx, f32 ry, s32 li
     s32 i;
 
     if (type == 1) {
+#ifdef TARGET_PC
+        return portRemakeFxNozleBlast(effKemuTestEntry(3, x, y, z, 1.0f), x, y, z, rx, ry);
+#else
         return effKemuTestEntry(3, x, y, z, 1.0f);
+#endif
     }
     effect = effEntry();
+#ifdef TARGET_PC
+    /* the remake effects' hooks are the port's (remake_fx_nozle_pc.c): change them there, not here */
+    portRemakeFxNozleEntry(effect, type, x, y, z, rx, ry);
+#else
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
+#endif
     count = 1;
     switch (type) {
         case 0:
@@ -487,6 +500,13 @@ EffectEntry* effNozleEntry(s32 type, f32 x, f32 y, f32 z, f32 rx, f32 ry, s32 li
     work->alpha = 255;
     work->rotX = rx;
     work->rotY = ry;
+#ifdef TARGET_PC
+    portRemakeFxNozleAim(effect, type, rx, ry);
+#else
+    if (type != 3) {
+        PORT_REMAKE_FX_ORIENT(effect, ry, rx, 0.0f, 0, 0, 0, 2);
+    }
+#endif
     for (i = 1, p = work + 1; i < effect->count; i++, p++) {
         p->position.x = (i & 1 ? -1 : 1) * 400;
         p->position.y = 0.0f;
@@ -716,3 +736,28 @@ static void effNozleDisp(CameraId cameraId, EffectEntry* effect) {
             break;
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffNozleWork[] = {
+    {offsetof(EffNozleWork, position), PORT_EFF_WORDS(EffNozleWork, position), 1, 0},
+    {offsetof(EffNozleWork, sx), PORT_EFF_WORDS(EffNozleWork, sx), 1, 0},
+    {offsetof(EffNozleWork, sy), PORT_EFF_WORDS(EffNozleWork, sy), 1, 0},
+    {offsetof(EffNozleWork, u0), PORT_EFF_WORDS(EffNozleWork, u0), 1, 0},
+    {offsetof(EffNozleWork, v0), PORT_EFF_WORDS(EffNozleWork, v0), 1, 0},
+    {offsetof(EffNozleWork, u1), PORT_EFF_WORDS(EffNozleWork, u1), 1, 0},
+    {offsetof(EffNozleWork, v1), PORT_EFF_WORDS(EffNozleWork, v1), 1, 0},
+    {offsetof(EffNozleWork, scale), PORT_EFF_WORDS(EffNozleWork, scale), 1, 0},
+    {offsetof(EffNozleWork, rotX), PORT_EFF_WORDS(EffNozleWork, rotX), 1, 0},
+    {offsetof(EffNozleWork, rotY), PORT_EFF_WORDS(EffNozleWork, rotY), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effNozleMain, sizeof(EffNozleWork), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffNozleWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

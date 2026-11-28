@@ -41,6 +41,7 @@ EffectEntry* effMistEntry(s32 type, s32 life, f32 x, f32 y, f32 z, f32 yaw) {
     f32 t;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     count = type == 4 ? 2 : 11;
     effect->type = "Mist";
     effect->count = count;
@@ -261,3 +262,24 @@ static void effMistDisp(CameraId cameraId, EffectEntry* effect) {
         GXTexCoord2f32(0.0f, 1.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffMistWork[] = {
+    {offsetof(EffMistWork, position), PORT_EFF_WORDS(EffMistWork, position), 1, 0},
+    {offsetof(EffMistWork, scale), PORT_EFF_WORDS(EffMistWork, scale), 1, 0},
+    {offsetof(EffMistWork, velocity), PORT_EFF_WORDS(EffMistWork, velocity), 1, 0},
+    {offsetof(EffMistWork, accel), PORT_EFF_WORDS(EffMistWork, accel), 1, 0},
+    {offsetof(EffMistWork, alpha), PORT_EFF_WORDS(EffMistWork, alpha), 1, 0},
+    {offsetof(EffMistWork, yaw), PORT_EFF_WORDS(EffMistWork, yaw), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effMistMain, sizeof(EffMistWork), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffMistWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

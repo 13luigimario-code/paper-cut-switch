@@ -37,7 +37,10 @@
 #ifdef TARGET_PC
 #include "port/luigi.h"
 #include "port/restorations.h"
+#include "port/remake_end.h" /* the credits on the remake's stage */
 #include "wide_x.h"
+// The curtain call and Your TTYD Wrapped after the credits (port/include/port/wrapped.h; headless: none)
+USER_FUNC(evt_curtain_after_credits);
 #endif
 #include "end.h"
 #include "driver/extdrv.h"
@@ -840,7 +843,14 @@ USER_FUNC(evt_end_credit_npc_main) {
     }
 #endif
     animPoseMain(actor->poseId);
+#ifdef TARGET_PC
+    /* the remake's credits stage: the silhouettes walk unseen, on the GameCube's timing (port/remake_end.h) */
+    if (!portRemakeEndStage()) {
+        dispEntry(CAMERA_3D, 0.0f, 1, end_credit_npc_disp, actor);
+    }
+#else
     dispEntry(CAMERA_3D, 0.0f, 1, end_credit_npc_disp, actor);
+#endif
     return 0;
 }
 
@@ -1167,7 +1177,12 @@ void end_image_disp(CameraId cameraId, void* param) {
     GXSetVtxDesc(GX_VA_TEX0, GX_DIRECT);
     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+#ifdef TARGET_PC
+    /* the remake's credits stage: no pictures beside the roll (port/remake_end.h); the closing caption below stays */
+    for (i = portRemakeEndStage() ? 2 : 0; i < 2; i++) {
+#else
     for (i = 0; i < 2; i++) {
+#endif
         if (i == 0) {
             GXSetChanMatColor(GX_COLOR0A0, (GXColor){0xFF, 0xFF, 0xFF, end_wp->alpha});
             GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
@@ -1188,7 +1203,12 @@ void end_image_disp(CameraId cameraId, void* param) {
         GXTexCoord2f32(0.0f, 1.0f);
         GXEnd();
     }
+#ifdef TARGET_PC
+    /* the remake's credits pictures: the remake's THE END in place of the GameCube's caption (port/remake_end.h) */
+    if (end_wp->alpha2 > 0 && !portRemakeCreditsEndDraw(end_wp->alpha2)) {
+#else
     if (end_wp->alpha2 > 0) {
+#endif
         f32 w2;
         f32 h2;
 
@@ -1205,7 +1225,12 @@ void end_image_disp(CameraId cameraId, void* param) {
 #endif
         GXLoadTexObj(&obj, GX_TEXMAP0);
         GXSetChanMatColor(GX_COLOR0A0, (GXColor){0xFF, 0xFF, 0xFF, end_wp->alpha2});
+#ifdef TARGET_PC
+        /* over the remake's stage, which stands nearer the camera than the caption's plane: not depth tested */
+        GXSetZMode(portRemakeEndStage() ? GX_FALSE : GX_TRUE, GX_LEQUAL, GX_FALSE);
+#else
         GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
+#endif
         C_MTXLookAt(lookAt, &camPos, &up, &target);
         PSMTXTrans(mtx, 0.0f, -138.0f, 0.0f);
         PSMTXScale(scale, 1.0f, 1.0f, 1.0f);
@@ -1270,6 +1295,13 @@ EVT_BEGIN(end_image_main_evt)
         END_LOOP
 #if VERSION >= VERSION_JP
         IF_INT_EQUAL(GW(11), 49)
+#ifdef TARGET_PC
+            // Paper Cut: with the remake's credits pictures the epilogue picture holds on the stage's screen, the
+            // curtain closes and the two logos show (waits; nothing without them). Then, on the remake's credits stage,
+            // the curtain closes under the closing caption (already shut after the logos)
+            CALL(evt_port_end_logos)
+            CALL(evt_port_end_curtain, PORT_END_CURTAIN_CLOSE)
+#endif
             // The very last picture: a second overlay picture fades in over it.
             WAIT_MS(500)
             CALL(evt_sub_intpl_msec_init, 11, 0, 255, 500)
@@ -1363,6 +1395,15 @@ EVT_BEGIN(end_return_title_evt)
     CALL(evt_snd_bgmoff_f, PSND_FADE_OUT, 2000)
     CALL(evt_snd_bgmoff_f, PSND_FADE_OUT | PSND_CH(1), 2000)
 #endif
+#ifdef TARGET_PC
+    // Paper Cut: the remake's credits pictures' memory back (port/remake_end.h)
+    CALL(evt_port_end_free)
+    // Paper Cut: the curtain call on a battle stage, then Your TTYD Wrapped, then the title (1: it took over)
+    CALL(evt_curtain_after_credits, LW(5))
+    IF_INT_EQUAL(LW(5), 1)
+        RETURN
+    END_IF
+#endif
     CALL(evt_fade_set_mapchange_type, 1, FADE_OUT_WHITE, 2000, -1, -1)
     CALL(evt_seq_set_seq, SEQ_MAP_CHANGE, STRING("title"), 0)
     RETURN
@@ -1376,6 +1417,11 @@ EVT_END()
  */
 EVT_BEGIN(end_00_init_evt)
     CALL(evt_mario_cont_onoff, 0)
+#ifdef TARGET_PC
+    // Paper Cut: Mario's keys off too. With only his control off he counts as "in control" (marioChkKey), so Skip
+    // any scene never took the credits; the map change after (marioReInit) gives the keys back
+    CALL(evt_mario_key_onoff, 0)
+#endif
     CALL(evt_party_cont_onoff, 0, 0)
     CALL(evt_mario_set_pos, 0, -1000, 0)
     CALL(evt_party_set_pos, 0, 0, -1000, 0)
@@ -1385,6 +1431,19 @@ EVT_BEGIN(end_00_init_evt)
     CALL(evt_bg_set_color, 0, 0, 0, 255)
     SET_VALUE(GF(10), 0)
     CALL(evt_end_staff_roll_init)
+#ifdef TARGET_PC
+    // Paper Cut: on the remake's credits stage the front curtain sways shut as the room fades in and opens as the
+    // roll gets under way (nothing on the GameCube's black; port/remake_end.h)
+    CALL(evt_port_end_curtain, PORT_END_CURTAIN_WAIT)
+    BEGIN_INLINE_EVENT
+        WAIT_MS(1000)
+        CALL(evt_port_end_curtain, PORT_END_CURTAIN_OPEN)
+    END_INLINE_EVENT
+    // Paper Cut: the remake's credits pictures on the stage's back screen, each frame from here (port/remake_end.h)
+    BEGIN_INLINE_EVENT
+        CALL(evt_port_end_monitor)
+    END_INLINE_EVENT
+#endif
 #if VERSION <= VERSION_DEMO_JP
     BEGIN_INLINE_EVENT
         CALL(evt_end_credit_npc_preload)
@@ -1917,6 +1976,9 @@ USER_FUNC(evt_end_staff_roll_msg_main) {
 #else
                     sprintf(buf1, "<clear><dkey><wpos %d %d 400 200><col f0f0f0ff><speed 0><scale 0.8>%s</scale></speed></col><wait 500></dkey><once_stop>", wx - 62, wy, msg);
 #endif
+#ifdef TARGET_PC
+                    portRemakeEndNameText(buf1); /* see-through under the remake's own names (port/remake_end.h) */
+#endif
                     end_wp->win1[i] = msgWindow_Entry(buf1, 0, 0);
                 }
             }
@@ -1943,6 +2005,9 @@ USER_FUNC(evt_end_staff_roll_msg_main) {
                         wx2 = x - FontGetMessageWidth(msg2);
                     }
                     sprintf(buf2, "<clear><dkey><wpos %d %d 400 200><col f0f0f0ff><speed 0>%s</speed></col><wait 5200></dkey><once_stop>", wx2 - 62, wy2, msg2);
+#endif
+#ifdef TARGET_PC
+                    portRemakeEndNameText(buf2);
 #endif
                     end_wp->win2[i] = msgWindow_Entry(buf2, 0, 0);
                 } else {
@@ -2177,6 +2242,13 @@ USER_FUNC(evt_end_npc_silhouette_on) {
     mapSetTevCallback(1, end_silhouette_tev);
     animPoseSetMaterialFlagOn(npc->poseId, ANIM_MATERIAL_TEV_CALLBACK(1));
     animPoseSetGXFunc(npc->poseId, end_silhouette_rendermode, 0);
+#ifdef TARGET_PC
+    if (portRemakeEndStage()) {
+        /* the remake's credits stage: the bosses' silhouettes act on unseen, on the GameCube's timing
+           (port/remake_end.h) */
+        npc->flags |= NPC_FLAG_NO_DISPLAY;
+    }
+#endif
     return 2;
 }
 
@@ -2288,6 +2360,11 @@ void end_ext_disp(CameraId cameraId, void* param) {
 
 /** Queues end_ext_disp into the 3D camera every frame. */
 void end_ext_moamoa_dispent(void) {
+#ifdef TARGET_PC
+    if (portRemakeEndStage()) {
+        return; /* the remake's credits stage: the Smorg's swarm unseen (port/remake_end.h) */
+    }
+#endif
     dispEntry(CAMERA_3D, 0.0f, 1, end_ext_disp, NULL);
 }
 

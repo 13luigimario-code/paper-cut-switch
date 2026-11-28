@@ -11,6 +11,9 @@
 #include "driver/dispdrv.h"
 #include "evt/evt_yuuminigame.h"
 #include "eff/eff_minigame.h"
+#ifdef TARGET_PC
+#include "port/platform.h" /* portInterpHold */
+#endif
 #include "gor.h"
 
 static void evt_goryuugijo_disp_func(CameraId camera, void* param);
@@ -124,6 +127,15 @@ disp:
 
 /** Draw callback of a hall minigame: forwards to the game's own disp function. */
 static void evt_goryuugijo_disp_func(CameraId camera, void* param) {
+#ifdef TARGET_PC
+    /* frame rates above 60: the reels and the counter drawn between the game's frames as the game frame shown has
+     * them, not the one computed next (portInterpHold): a stop is timed by them as at 60 Hz */
+    MiniGameWork* wp = (MiniGameWork*)param;
+    portInterpHold(wp, sizeof(*wp));
+    if (wp->data != NULL) {
+        portInterpHold(wp->data, wp->type == 1 ? (unsigned int)sizeof(SlotWork) : 4u);
+    }
+#endif
     ((MiniGameWork*)param)->disp(camera, param);
 }
 

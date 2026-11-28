@@ -9,6 +9,11 @@
 #include "port/low_address.h"
 #include "port/soft_crash.h"
 #include "port/gpu_start.h"
+#include "port/build_id.h"
+#include "port/boot_fail.h"
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 /* The crash report file (portCrashSetReportPath): what is printed for a
  * crash or stall also goes there, after a header with the build and where
@@ -37,7 +42,49 @@ void portCrashSetMessage(const char* text) {
 /* (each half: the path made ready for the handlers, which only open it: Windows its UTF-16) */
 static void reportPathSet(void);
 
+/* Which Paper Cut crashed: the report's first line, and the log's at a crash or stall (players
+ * can't always say which version they had). portBuildVersion is the version the About page and
+ * online play show ("0.6.0", or "dev+<commit>"); made ready here, outside the handlers, since
+ * its first call builds a string. */
+#if defined(_WIN32)
+#define CRASH_PLATFORM "Windows"
+#elif defined(__ANDROID__)
+#define CRASH_PLATFORM "Android"
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+#define CRASH_PLATFORM "iOS"
+#elif defined(__APPLE__)
+#define CRASH_PLATFORM "macOS"
+#elif defined(__EMSCRIPTEN__)
+#define CRASH_PLATFORM "Web"
+#elif defined(__linux__)
+#define CRASH_PLATFORM "Linux"
+#else
+#define CRASH_PLATFORM "?"
+#endif
+#if defined(_M_ARM64) || defined(__aarch64__)
+#define CRASH_ARCH " arm64"
+#elif defined(_M_X64) || defined(__x86_64__)
+#define CRASH_ARCH " x86_64"
+#else
+#define CRASH_ARCH ""
+#endif
+#ifdef TTYD_BACKEND_AURORA
+#define CRASH_BACKEND "Aurora"
+#else
+#define CRASH_BACKEND "headless"
+#endif
+static char sVersion[200];
+static volatile int sVersionLogged;
+
+static void versionReady(void) {
+    if (sVersion[0] == '\0') {
+        snprintf(sVersion, sizeof(sVersion), "Paper Cut: %s (" CRASH_PLATFORM CRASH_ARCH ", " CRASH_BACKEND ")\n",
+                 portBuildVersion());
+    }
+}
+
 void portCrashSetReportPath(const char* path) {
+    versionReady();
     snprintf(sReportPath, sizeof(sReportPath), "%s", path != NULL ? path : "");
     reportPathSet();
 }
@@ -78,6 +125,48 @@ static char sGpuStarting[48];
 
 void portCrashSetGpuStarting(const char* api) {
     snprintf(sGpuStarting, sizeof(sGpuStarting), "%s", api != NULL ? api : "");
+}
+
+/* The start before its first frame (port/include/port/boot_fail.h): a crash then, or a graphics API that stays
+ * starting, starts this program again as the helper that shows the message box. Set only by the Aurora backend
+ * (main_aurora.c); never on a phone or tablet (one app: their next start says it). */
+static volatile int sBooting;
+static volatile int sBootHelper;   /* the helper can be started: its path made ready (bootPrepare) */
+static int sBootUnderStart;        /* Paper Cut.exe's tries ($TTYD_START_TRIES): it starts the game again itself */
+static int sBootStallSecs;         /* a graphics API starting this long with no first frame: the helper */
+static int sBootWaitTest;          /* tests ($TTYD_RESTART_WAIT): this process waits for the helper, as a restart does */
+static volatile int sBootWaiting;  /* waiting for the helper: no stall for $TTYD_WATCHDOG */
+static const char kBootWhen[] = "when: starting, before the first frame (the window never drew)\n";
+static int bootPrepare(void);      /* (each half) */
+static void bootSpawn(const char* kind);
+static void bootStallWatch(void);
+
+void portCrashBootBegin(void) {
+    const char* secs = getenv("TTYD_BOOT_STALL_SECS");
+    const char* helper = getenv("TTYD_BOOT_FAIL_HELPER");
+    sBooting = 1;
+    sBootUnderStart = getenv("TTYD_START_TRIES") != NULL;
+    sBootWaitTest = getenv("TTYD_RESTART_WAIT") != NULL;
+    /* (tests' runs wait without limits on a loaded machine: no stall watch unless asked) */
+    sBootStallSecs = secs != NULL && secs[0] != '\0' ? atoi(secs) : getenv("TTYD_FAST") != NULL ? 0 : 60;
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE) || defined(__EMSCRIPTEN__)
+    (void)helper;
+    (void)bootPrepare;
+    sBootHelper = 0;
+#else
+    sBootHelper = (helper == NULL || helper[0] != '0') && bootPrepare();
+#endif
+    if (sBootHelper && sBootStallSecs > 0) {
+        bootStallWatch();
+    }
+}
+
+void portCrashBootDone(void) {
+    sBooting = 0;
+}
+
+int portCrashBooting(void) {
+    return sBooting;
 }
 
 /* this run's last log lines, oldest first, a line each (port/include/port/soft_crash.h: Report a problem) */
@@ -172,6 +261,20 @@ static void checkAddressSpace(void) {
 #include <stdarg.h>
 #include <string.h>
 
+/* A thread context's program counter, frame and stack pointers and StackWalk64's machine: x64, or
+ * ARM64 (Windows on ARM, cmake/toolchains/windows-arm64-clang.cmake). */
+#if defined(_M_ARM64) || defined(__aarch64__)
+#define CTX_PC(c) ((c).Pc)
+#define CTX_FP(c) ((c).Fp)
+#define CTX_SP(c) ((c).Sp)
+#define CTX_MACHINE IMAGE_FILE_MACHINE_ARM64
+#else
+#define CTX_PC(c) ((c).Rip)
+#define CTX_FP(c) ((c).Rbp)
+#define CTX_SP(c) ((c).Rsp)
+#define CTX_MACHINE IMAGE_FILE_MACHINE_AMD64
+#endif
+
 /* The report is written with CreateFileW/WriteFile only, to a path made ready beforehand: a crash
  * from heap corruption or inside the C runtime can hold the heap's or stdio's lock, and fopen or
  * vfprintf would then wait for ever (a hang instead of a report). Each write goes straight to the
@@ -219,6 +322,12 @@ static void out(const char* fmt, ...) {
 static void reportBegin(const char* what) {
     char buf[1400];
     int n;
+    if (!sVersionLogged && sVersion[0] != '\0') {
+        /* the log's header too (headless runs and early crashes have no report file) */
+        sVersionLogged = 1;
+        writeRaw(GetStdHandle(STD_ERROR_HANDLE), "\n", 1);
+        writeRaw(GetStdHandle(STD_ERROR_HANDLE), sVersion, strlen(sVersion));
+    }
     if (sReportPathW[0] == 0 || sReport != INVALID_HANDLE_VALUE || sReported) {
         return;
     }
@@ -229,14 +338,17 @@ static void reportBegin(const char* what) {
     }
     sReported = 1;
     n = snprintf(buf, sizeof(buf),
-                 "Paper Cut %s report\nversion: %s, built %s %s\ngame: %s\n%s%s%s%s%s%s%s%s%simage: %p\n", what,
-                 PORT_REGION_SHORT " (" PORT_GAME_ID ")", __DATE__, __TIME__, sContext[0] != '\0' ? sContext : "?",
+                 "%sPaper Cut %s report\nversion: %s, built %s %s\ngame: %s\n%s%s%s%s%s%s%s%s%simage: %p\n", sVersion,
+                 what, PORT_REGION_SHORT " (" PORT_GAME_ID ")", __DATE__, __TIME__, sContext[0] != '\0' ? sContext : "?",
                  sGpu[0] != '\0' ? "gpu: " : "", sGpu, sGpu[0] != '\0' ? "\n" : "",
                  sGpuStarting[0] != '\0' ? "while starting the graphics API: " : "", sGpuStarting,
                  sGpuStarting[0] != '\0' ? " (the next start passes it over)\n" : "",
                  sMessage[0] != '\0' ? "message: " : "", sMessage, sMessage[0] != '\0' ? "\n" : "",
                  (void*)GetModuleHandleA(NULL));
     writeRaw(sReport, buf, n > 0 && n < (int)sizeof(buf) ? (size_t)n : 0);
+    if (sBooting) {
+        writeRaw(sReport, kBootWhen, sizeof(kBootWhen) - 1); /* (the next start offers Safe graphics: boot_fail.h) */
+    }
 }
 
 static void putReport(const char* line) {
@@ -313,14 +425,14 @@ static void reportException(const EXCEPTION_RECORD* rec, const CONTEXT* from, HA
     }
     out("\n");
     symbolsReady(proc);
-    frame.AddrPC.Offset = ctx.Rip;
+    frame.AddrPC.Offset = CTX_PC(ctx);
     frame.AddrPC.Mode = AddrModeFlat;
-    frame.AddrFrame.Offset = ctx.Rbp;
+    frame.AddrFrame.Offset = CTX_FP(ctx);
     frame.AddrFrame.Mode = AddrModeFlat;
-    frame.AddrStack.Offset = ctx.Rsp;
+    frame.AddrStack.Offset = CTX_SP(ctx);
     frame.AddrStack.Mode = AddrModeFlat;
     for (i = 0; i < 48; i++) {
-        if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, thread, &frame, &ctx, NULL, SymFunctionTableAccess64,
+        if (!StackWalk64(CTX_MACHINE, proc, thread, &frame, &ctx, NULL, SymFunctionTableAccess64,
                          SymGetModuleBase64, NULL) ||
             frame.AddrPC.Offset == 0) {
             break;
@@ -353,10 +465,12 @@ static LONG WINAPI onException(EXCEPTION_POINTERS* info) {
         helper = CreateThread(NULL, 512 * 1024, overflowReport, NULL, 0, NULL);
         if (helper != NULL) {
             WaitForSingleObject(helper, 30000);
+            bootSpawn("crash");
             return EXCEPTION_EXECUTE_HANDLER;
         }
     }
     reportException(info->ExceptionRecord, info->ContextRecord, GetCurrentThread());
+    bootSpawn("crash"); /* (before the first frame: the message box, boot_fail.h) */
     if (sGpuStarting[0] != '\0') {
         TerminateProcess(proc, PORT_EXIT_GPU_START); /* (Paper Cut.exe starts the game again without that API) */
     }
@@ -376,6 +490,7 @@ static void onAbort(int sig) {
     }
     if (sReported) {
         /* the abort() after a report already written (an invalid parameter's): that one stays */
+        bootSpawn("crash");
         return;
     }
     fflush(stdout); /* (abort: std::terminate and the like, no fault inside stdio; the log's last lines) */
@@ -387,6 +502,7 @@ static void onAbort(int sig) {
         printFrame(proc, (DWORD64)(uintptr_t)frames[i]);
     }
     reportEnd();
+    bootSpawn("crash"); /* (Aurora's fatal errors at start too) */
     if (sGpuStarting[0] != '\0') {
         TerminateProcess(proc, PORT_EXIT_GPU_START); /* (Paper Cut.exe starts the game again without that API) */
     }
@@ -428,7 +544,7 @@ static DWORD WINAPI watchdog(void* arg) {
     LONG last = -1;
     for (;;) {
         Sleep(1000);
-        if (sFrames != last || portIsPaused()) {
+        if (sFrames != last || portIsPaused() || sBootWaiting) {
             last = sFrames;
             idle = 0;
         } else if (++idle >= secs) {
@@ -443,15 +559,15 @@ static DWORD WINAPI watchdog(void* arg) {
             reportBegin("stall");
             out("\n*** stall: no frame for %d s; main thread:\n", secs);
             symbolsReady(proc);
-            printFrame(proc, ctx.Rip); /* even if the walk below cannot start (a thread in a system wait) */
-            frame.AddrPC.Offset = ctx.Rip;
+            printFrame(proc, CTX_PC(ctx)); /* even if the walk below cannot start (a thread in a system wait) */
+            frame.AddrPC.Offset = CTX_PC(ctx);
             frame.AddrPC.Mode = AddrModeFlat;
-            frame.AddrFrame.Offset = ctx.Rbp;
+            frame.AddrFrame.Offset = CTX_FP(ctx);
             frame.AddrFrame.Mode = AddrModeFlat;
-            frame.AddrStack.Offset = ctx.Rsp;
+            frame.AddrStack.Offset = CTX_SP(ctx);
             frame.AddrStack.Mode = AddrModeFlat;
             for (i = 0; i < 48; i++) {
-                if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, sMainThread, &frame, &ctx, NULL,
+                if (!StackWalk64(CTX_MACHINE, proc, sMainThread, &frame, &ctx, NULL,
                                  SymFunctionTableAccess64, SymGetModuleBase64, NULL) ||
                     frame.AddrPC.Offset == 0) {
                     break;
@@ -474,6 +590,12 @@ static DWORD WINAPI watchdog(void* arg) {
 __attribute__((no_sanitize("address")))
 #endif
 static LONG WINAPI onIntDivide(EXCEPTION_POINTERS* info) {
+#if defined(_M_ARM64) || defined(__aarch64__)
+    /* ARM64's divide gives 0 rather than trapping (clang adds no check), as on Android and Apple
+     * silicon: nothing to emulate */
+    (void)info;
+    return EXCEPTION_CONTINUE_SEARCH;
+#else
     DWORD code = info->ExceptionRecord->ExceptionCode;
     CONTEXT* ctx = info->ContextRecord;
     if ((code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_INT_OVERFLOW) &&
@@ -482,10 +604,89 @@ static LONG WINAPI onIntDivide(EXCEPTION_POINTERS* info) {
         return EXCEPTION_CONTINUE_EXECUTION;
     }
     return EXCEPTION_CONTINUE_SEARCH;
+#endif
+}
+
+/* The helper (port/include/port/boot_fail.h): this program again, "--boot-fail <kind> <pid>", started from the
+ * exception filter with CreateProcessW only (kernel32: no heap or stdio of this process needed); the game's
+ * console or redirected output given to it, so its lines are in the same log. */
+static wchar_t sBootExe[1024];
+static wchar_t sBootLine[1200];
+static volatile LONG sBootSpawned;
+
+static int bootPrepare(void) {
+    const DWORD n = GetModuleFileNameW(NULL, sBootExe, (DWORD)(sizeof(sBootExe) / sizeof(sBootExe[0])));
+    return n > 0 && n < sizeof(sBootExe) / sizeof(sBootExe[0]) - 1;
+}
+
+static void bootSpawn(const char* kind) {
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    wchar_t wkind[16];
+    size_t i;
+    if (!sBooting || !sBootHelper) {
+        return;
+    }
+    if (sGpuStarting[0] != '\0' && sBootUnderStart && strcmp(kind, "crash") == 0) {
+        return; /* (Paper Cut.exe starts the game again without that API first: gpu_start.h) */
+    }
+    if (InterlockedExchange(&sBootSpawned, 1) != 0) {
+        return;
+    }
+    for (i = 0; kind[i] != '\0' && i + 1 < sizeof(wkind) / sizeof(wkind[0]); i++) {
+        wkind[i] = (wchar_t)(unsigned char)kind[i];
+    }
+    wkind[i] = 0;
+    swprintf(sBootLine, sizeof(sBootLine) / sizeof(sBootLine[0]), L"\"%ls\" --boot-fail %ls %lu", sBootExe, wkind,
+             (unsigned long)GetCurrentProcessId());
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    if (CreateProcessW(sBootExe, sBootLine, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        out("\n[boot-fail] the start failed before the first frame (%s): the message box, process %lu\n", kind,
+            (unsigned long)pi.dwProcessId);
+        if (sBootWaitTest && strcmp(kind, "crash") == 0) {
+            sBootWaiting = 1;
+            WaitForSingleObject(pi.hProcess, INFINITE);
+        }
+        CloseHandle(pi.hProcess);
+    } else {
+        out("\n[boot-fail] the start failed before the first frame (%s); the message box couldn't start (%lu)\n",
+            kind, (unsigned long)GetLastError());
+    }
+}
+
+/* a graphics API starting (gpu_start.h's stretches) for sBootStallSecs with no first frame: the helper, the
+ * game left as it is (the driver may yet come back; the box's Safe graphics ends it) */
+static DWORD WINAPI bootStall(void* arg) {
+    int held = 0;
+    (void)arg;
+    while (sBooting) {
+        Sleep(1000);
+        held = sBooting && sGpuStarting[0] != '\0' ? held + 1 : 0;
+        if (held >= sBootStallSecs) {
+            out("\n[boot-fail] %s has been starting for %d s with no first frame\n", sGpuStarting, held);
+            bootSpawn("stall");
+            break;
+        }
+    }
+    return 0;
+}
+
+static void bootStallWatch(void) {
+    HANDLE h = CreateThread(NULL, 64 * 1024, bootStall, NULL, 0, NULL);
+    if (h != NULL) {
+        CloseHandle(h);
+    }
 }
 
 void portCrashInit(void) {
     const char* wd = getenv("TTYD_WATCHDOG");
+    versionReady();
     checkAddressSpace();
     AddVectoredExceptionHandler(1, onIntDivide); /* game behaviour, not a report: always */
     if (getenv("TTYD_NO_CRASH_HANDLER") == NULL) {
@@ -563,6 +764,7 @@ const char* portSymbolName(const void* addr, char* buf, size_t size) {
 #include <unwind.h>
 #endif
 #include <fcntl.h>
+#include <sys/wait.h>
 #if defined(__linux__)
 #include <ucontext.h>
 #include <elf.h>
@@ -617,6 +819,13 @@ static void out(const char* fmt, ...) {
 
 /* Starts the report file (signal-safe: open/write only). */
 static void reportBegin(const char* what) {
+    if (!sVersionLogged && sVersion[0] != '\0') {
+        /* the log's header too (headless runs and early crashes have no report file) */
+        ssize_t w = write(2, "\n", 1);
+        sVersionLogged = 1;
+        w = write(2, sVersion, strlen(sVersion));
+        (void)w;
+    }
     if (sReportPath[0] == '\0' || sReportFd >= 0) {
         return;
     }
@@ -628,14 +837,17 @@ static void reportBegin(const char* what) {
         /* write() to the file only: stderr gets the usual lines */
         const int fd = sReportFd;
         char buf[1400];
-        int n = snprintf(buf, sizeof(buf), "Paper Cut %s report\nversion: %s, built %s %s\ngame: %s\n%s%s%s%s%s%s%s%s%s",
-                         what, PORT_REGION_SHORT " (" PORT_GAME_ID ")",
+        int n = snprintf(buf, sizeof(buf), "%sPaper Cut %s report\nversion: %s, built %s %s\ngame: %s\n%s%s%s%s%s%s%s%s%s",
+                         sVersion, what, PORT_REGION_SHORT " (" PORT_GAME_ID ")",
                          __DATE__, __TIME__, sContext[0] != '\0' ? sContext : "?", sGpu[0] != '\0' ? "gpu: " : "",
                          sGpu, sGpu[0] != '\0' ? "\n" : "",
                          sGpuStarting[0] != '\0' ? "while starting the graphics API: " : "", sGpuStarting,
                          sGpuStarting[0] != '\0' ? " (the next start passes it over)\n" : "",
                          sMessage[0] != '\0' ? "message: " : "", sMessage, sMessage[0] != '\0' ? "\n" : "");
         ssize_t w = write(fd, buf, (size_t)(n > 0 && n < (int)sizeof(buf) ? n : 0));
+        if (sBooting) {
+            w = write(fd, kBootWhen, sizeof(kBootWhen) - 1); /* (the next start offers Safe graphics: boot_fail.h) */
+        }
 #if defined(__APPLE__)
         {
             /* the image's UUID and load address: offsets symbolize against that build */
@@ -1176,6 +1388,7 @@ static void writeCrash(int sig, siginfo_t* si, uintptr_t pc) {
     }
     printStack(pc, sig == SIGABRT);
     reportEnd();
+    bootSpawn("crash"); /* (before the first frame: the message box, boot_fail.h) */
 }
 
 static void onSignal(int sig, siginfo_t* si, void* uc) {
@@ -1269,7 +1482,7 @@ static void* watchdog(void* arg) {
         int frames;
         sleepSeconds(1);
         frames = __atomic_load_n(&sFrames, __ATOMIC_RELAXED);
-        if (frames != last || portIsPaused()) {
+        if (frames != last || portIsPaused() || sBootWaiting) {
             last = frames;
             idle = 0;
         } else if (++idle >= secs) {
@@ -1323,9 +1536,104 @@ static void* readOwnFileIn(void* arg) {
 }
 #endif
 
+/* The helper (port/include/port/boot_fail.h): this program again, "--boot-fail <kind> <pid>", started from the
+ * signal handler with fork and execv only (both async-signal-safe), the child's signal mask cleared first (the
+ * handler's signal is blocked in it). An AppImage's helper is started from the AppImage itself (a mount of its
+ * own, kept when this one's goes with this process); in a Flatpak this process waits for it (the sandbox ends
+ * with this process). */
+static char sBootExe[1024];
+static char sBootPid[24];
+static int sBootWait;
+static volatile int sBootSpawned;
+
+static int bootPrepare(void) {
+#if defined(__linux__) && !defined(__ANDROID__)
+    const char* appimage = getenv("APPIMAGE");
+    if (appimage != NULL && appimage[0] != '\0') {
+        snprintf(sBootExe, sizeof(sBootExe), "%s", appimage);
+    } else {
+        const ssize_t n = readlink("/proc/self/exe", sBootExe, sizeof(sBootExe) - 1);
+        if (n <= 0) {
+            return 0;
+        }
+        sBootExe[n] = '\0';
+    }
+    sBootWait = access("/.flatpak-info", F_OK) == 0;
+#elif defined(__APPLE__)
+    uint32_t size = sizeof(sBootExe);
+    if (_NSGetExecutablePath(sBootExe, &size) != 0) {
+        return 0;
+    }
+#else
+    return 0;
+#endif
+    snprintf(sBootPid, sizeof(sBootPid), "%ld", (long)getpid());
+    return 1;
+}
+
+static void bootSpawn(const char* kind) {
+    pid_t pid;
+    if (!sBooting || !sBootHelper || __atomic_exchange_n(&sBootSpawned, 1, __ATOMIC_SEQ_CST) != 0) {
+        return;
+    }
+    pid = fork();
+    if (pid == 0) {
+        char* args[5];
+        sigset_t none;
+        args[0] = sBootExe;
+        args[1] = (char*)"--boot-fail";
+        args[2] = (char*)kind;
+        args[3] = sBootPid;
+        args[4] = NULL;
+        sigemptyset(&none);
+        sigprocmask(SIG_SETMASK, &none, NULL);
+        execv(sBootExe, args);
+        _exit(127);
+    }
+    if (pid < 0) {
+        out("\n[boot-fail] the start failed before the first frame (%s); the message box couldn't start\n", kind);
+        return;
+    }
+    out("\n[boot-fail] the start failed before the first frame (%s): the message box, process %ld\n", kind,
+        (long)pid);
+    if ((sBootWait || sBootWaitTest) && strcmp(kind, "crash") == 0) {
+        int status;
+        sBootWaiting = 1;
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        }
+    }
+}
+
+/* a graphics API starting (gpu_start.h's stretches) for sBootStallSecs with no first frame: the helper, the
+ * game left as it is (the driver may yet come back; the box's Safe graphics ends it) */
+static void* bootStall(void* arg) {
+    int held = 0;
+    (void)arg;
+    while (sBooting) {
+        sleepSeconds(1);
+        held = sBooting && sGpuStarting[0] != '\0' ? held + 1 : 0;
+        if (held >= sBootStallSecs) {
+            out("\n[boot-fail] %s has been starting for %d s with no first frame\n", sGpuStarting, held);
+            bootSpawn("stall");
+            break;
+        }
+    }
+    return NULL;
+}
+
+static void bootStallWatch(void) {
+    pthread_t thread;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_create(&thread, &attr, bootStall, NULL);
+    pthread_attr_destroy(&attr);
+}
+
 void portCrashInit(void) {
     const char* wd = getenv("TTYD_WATCHDOG");
     struct sigaction sa;
+    versionReady();
     checkAddressSpace();
     /* a write to a closed socket or pipe (online, the relay, LAN pages, Discord, a
      * child's stdin) reports EPIPE to its caller instead of ending the game */

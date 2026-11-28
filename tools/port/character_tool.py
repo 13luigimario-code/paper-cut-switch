@@ -33,12 +33,17 @@ In Blender (`blender --python tools/port/character_tool.py -- CMD ...`, or
 `--background` to run without the window):
 
   character_tool.py blend DIR [--save FILE.blend]
-      the folder as a Blender scene: the model as objects, each animation an
-      Action (ttyd_blender.build_model); a model Blender can't edit as objects
-      (Mario's jointed rig) comes in baked, for reference
+      the folder as a Blender scene: the model as objects (joints and pivots
+      with helper objects, vertex morphs as shape keys: anim_rig.py), each
+      animation an Action (ttyd_blender.build_model); a model Blender can't
+      edit as objects (none on the discs) comes in baked, for reference
   character_tool.py import DIR
       the scene back into the folder: every Action "<model>:<anim>" (new ones
       too) to anims/*.json, moved vertices and UVs to geometry.json
+  character_tool.py roundtrip DIR [--anims A,B] [--step F] [-v]
+      the round trip check: every animation's pose in Blender against the
+      game's, read back against the file's bytes and as a new one, and the
+      whole file written again (exit 1 on a difference)
 
 Nothing in the folders comes with the repository: they are made from the
 user's own disc.
@@ -426,28 +431,11 @@ def apply_geometry_json(pose, gj):
 # ---------------------------------------------------------------- export ----
 
 def blender_problems(pose):
-    """ttyd_blender.editable_problems without Blender"""
-    probs = []
-    node = pose.node_values()
-    for g in pose.groups():
-        n = node[g.node:g.node + T.NODE_SIZE]
-        if g.ssc:
-            probs.append("%s is a joint" % g.name)
-        if any(n[9:12]):
-            probs.append("%s has a joint orient" % g.name)
-        if n[12:15] != n[15:18]:
-            probs.append("%s: rotation and scale pivots differ" % g.name)
-        if any(n[18:24]):
-            probs.append("%s: pivot translations" % g.name)
-    for a in pose.anims:
-        for k in a.keys:
-            if any(i % T.NODE_SIZE >= 9 for i in k.node):
-                probs.append("%s animates pivots or joint values" % a.name)
-                break
-            if k.pos or k.nrm:
-                probs.append("%s moves vertices" % a.name)
-                break
-    return sorted(set(probs))
+    """ttyd_blender.editable_problems without Blender: what keeps the model from
+    being edited as objects (joints, orients, pivots and vertex morphs all can
+    be: anim_rig.py)"""
+    import anim_rig
+    return anim_rig.problems(pose)
 
 
 def export_model(model_data, tex_name_data, out, game_id=None, source=None, quiet=False):
@@ -790,7 +778,7 @@ def cmd_check(a):
 def cmd_blend(a):
     import bpy
     import ttyd_blender as B
-    d = a.dir
+    d = os.path.abspath(a.dir)
     man = _read_json(os.path.join(d, "manifest.json"))
     files, _r, _m = build_folder(d, quiet=True)
     gen = os.path.join(d, "build", "a")
@@ -813,19 +801,74 @@ def cmd_blend(a):
     return 0
 
 
+def cmd_roundtrip(a):
+    """In Blender: the folder's model as objects, every animation an Action;
+    each Action's pose against the game's (every group's matrix, the morphs'
+    vertices, visibility) at every half frame, read back and written against
+    the file's bytes, then as a new animation (fresh_check); and the whole file
+    written again. Exit 1 on any difference."""
+    import ttyd_blender as B
+    d = os.path.abspath(a.dir)
+    man = _read_json(os.path.join(d, "manifest.json"))
+    files, _r, _m = build_folder(d, quiet=True)
+    for path, data in files.items():
+        _write(os.path.join(d, "build", path), data)
+    gen = os.path.join(d, "build", "a")
+    model_path = os.path.join(gen, man["model"])
+    pose = T.PoseFile.parse(open(model_path, "rb").read())
+    probs = B.editable_problems(pose)
+    if probs:
+        print("%s: not editable as objects: %s" % (man["model"], "; ".join(probs[:3])))
+        return 1
+    root = B.build_model(model_path, os.path.join(gen, man["texture"] + "-"), os.path.join(d, "textures"))
+    names = a.anims.split(",") if a.anims else None
+    bad = 0
+    res = B.roundtrip_check(root, names, step=a.step)
+    fresh = B.fresh_check(root, names, step=a.step)
+    halves = 0
+    for name, r in res.items():
+        fr = fresh.get(name)
+        exact = (r["max_matrix_error"] < 1e-3 and r["max_vertex_error"] < 1e-3 and not r["hidden_mismatch"] and
+                 fr is not None and fr[0] < 0.05 and fr[1] == 0 and fr[4] < 0.05)
+        # (deltas the game blends only in part: Blender shows them whole; they write back as they were)
+        half = r.get("half_blended", 0)
+        ok = r["bytes_equal"] and (exact or half)
+        halves += bool(half and not exact)
+        bad += not ok
+        if not ok or a.verbose or (half and not exact):
+            print("%-14s %s: bytes %s, matrices %.2g, vertices %.2g, hidden %d; as new: matrices %.2g, vertices %.2g,"
+                  " vis %d, keys %d -> %d%s" % (
+                      name, "ok" if ok else "DIFFERS", "same" if r["bytes_equal"] else "DIFFER",
+                      r["max_matrix_error"], r["max_vertex_error"], r["hidden_mismatch"], fr[0], fr[4], fr[1], fr[2],
+                      fr[3], "; %d deltas the game blends in part, shown whole" % half if half else ""))
+    whole = None
+    if not names:
+        out = os.path.join(d, "build", "roundtrip_" + man["model"])
+        data = B.file_roundtrip(root, out)
+        whole = data == open(model_path, "rb").read()[:len(data)] and \
+            not open(model_path, "rb").read()[len(data):].strip(b"\0")
+        bad += not whole
+        os.remove(out)
+    print("%s: %d animations through Blender, %d differ%s%s" % (
+        man["model"], len(res), bad - (whole is False),
+        "" if not halves else " (%d shown in Blender with deltas the game blends in part)" % halves,
+        "" if whole is None else "; the whole file %s" % ("byte for byte" if whole else "DIFFERS")))
+    return 1 if bad else 0
+
+
 def _mesh_edits(root, pose, geo_json):
     """moved vertices and UVs of the scene's planes into geometry.json's lists"""
     import ttyd_blender as B
     geo = T.Geometry(pose)
-    node = pose.node_values()
     groups = pose.groups()
     objs = B.model_objects(root)
     moved = 0
     for gi, ob in objs.items():
         g = groups[gi]
+        ob = B.part_objects(ob)["end"]  # (the object holding the mesh: a helper past the pivots' gap)
         if g.shape < 0 or ob.type != "MESH":
             continue
-        pivot = node[g.node + 12:g.node + 15]
+        pivot = list(ob.get("ttyd_end_offset", (0.0, 0.0, 0.0)))
         first, count = geo.shapes[g.shape]["pos"]
         me = ob.data
         if len(me.vertices) != count:
@@ -864,7 +907,7 @@ def _mesh_edits(root, pose, geo_json):
 def cmd_import(a):
     import bpy
     import ttyd_blender as B
-    d = a.dir
+    d = os.path.abspath(a.dir)
     man = _read_json(os.path.join(d, "manifest.json"))
     name = man["model"]
     orig_pose = T.PoseFile.parse(open(os.path.join(d, "disc", name), "rb").read())
@@ -1087,6 +1130,19 @@ def selftest():
         src = open_source(os.path.join(g, "disc"))
         assert src.models() == ["t_test"]
     print("character_tool: ok (%d animations through JSON byte for byte; edits of each kind; mods)" % len(anims))
+    # joints, orients, pivots and vertex morphs as Blender objects (exact, without Blender), the model
+    # check the port runs, and new animations made by a recipe
+    import anim_recipe
+    import anim_rig
+    anim_rig.selftest()
+    jm = anim_rig.make_joint_model()
+    assert not blender_problems(jm), blender_problems(jm)
+    ok, why = T.check_model(jm.build(), lambda n: True)
+    assert ok, why
+    with tempfile.TemporaryDirectory() as tmp:
+        m, t, bad = roundtrip(jm.build(), None, tmp)
+        assert m and t and bad is None, ("joint model through JSON", m, t, bad)
+    anim_recipe.selftest()
     return 0
 
 
@@ -1128,10 +1184,16 @@ def main(argv):
     p.add_argument("--save")
     p = sub.add_parser("import")
     p.add_argument("dir")
+    p = sub.add_parser("roundtrip")
+    p.add_argument("dir")
+    p.add_argument("--anims", help="only these (comma-separated)")
+    p.add_argument("--step", type=float, default=0.5)
+    p.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
     try:
         return {"list": cmd_list, "export": cmd_export, "build": cmd_build, "pack": cmd_pack, "check": cmd_check,
-                "selftest": lambda _a: selftest(), "blend": cmd_blend, "import": cmd_import}[a.cmd](a)
+                "selftest": lambda _a: selftest(), "blend": cmd_blend, "import": cmd_import,
+                "roundtrip": cmd_roundtrip}[a.cmd](a)
     except ValueError as e:
         print("error: %s" % e, file=sys.stderr)
         return 1

@@ -47,6 +47,9 @@
 #include "data_tables.h"
 #include "libc_decls.h"
 #include "evt/evt_story.h"
+#ifdef TARGET_PC
+#include "port/remake_subparams.h"
+#endif
 
 typedef struct MarcoShip {
     f32 angle;
@@ -1125,6 +1128,10 @@ EVT_END()
  * and the Embers appear around the ship and attack, sinking the pirate ship.
  */
 EVT_BEGIN(onryo_event)
+#ifdef TARGET_PC
+    /* remake look: the ghost scene's light, at once */
+    CALL(portEvtRemakeSubParams, STRING("C2"), 0, 0)
+#endif
     BEGIN_INLINE_EVENT
         CALL(evt_map_anim_rate)
     END_INLINE_EVENT
@@ -1139,6 +1146,10 @@ EVT_BEGIN(onryo_event)
         CALL(evt_party_cont_onoff, 0, 0)
         CALL(evt_mario_set_pos, 5, 90, -100)
         CALL(evt_party_set_pos, 0, 0, -1000, 0)
+#ifdef TARGET_PC
+        /* remake look: the logbook seen: night at once */
+        CALL(portEvtRemakeSubParams, STRING("C3"), 0, 0)
+#endif
         GOTO(100)
     END_IF
     CALL(evt_mario_key_onoff, 0)
@@ -1155,18 +1166,38 @@ EVT_BEGIN(onryo_event)
     CALL(evt_msg_toge, 1, 0, 0, 0)
     // The ship's log tells of the days at sea as day turns to night.
     CALL(evt_msg_print, 0, STRING("stg5_sea_00"), 0, 0)
+#ifdef TARGET_PC
+    /* remake look: day to night, over its time in the player's script */
+    CALL(portEvtRemakeSubSwitch, STRING("ship_night"))
+#endif
     CALL_CHILD(hiru_yoru_event)
     WAIT_MS(3000)
+#ifdef TARGET_PC
+    /* remake look: night to day, over its time in the player's script */
+    CALL(portEvtRemakeSubSwitch, STRING("ship_day"))
+#endif
     CALL_CHILD(yoru_hiru_event)
     WAIT_MS(1000)
     CALL(evt_msg_toge, 1, 0, 0, 0)
     CALL(evt_msg_print, 0, STRING("stg5_sea_28"), 0, 0)
+#ifdef TARGET_PC
+    /* remake look: day to night, over its time in the player's script */
+    CALL(portEvtRemakeSubSwitch, STRING("ship_night"))
+#endif
     CALL_CHILD(hiru_yoru_event)
     WAIT_MS(3000)
+#ifdef TARGET_PC
+    /* remake look: night to day, over its time in the player's script */
+    CALL(portEvtRemakeSubSwitch, STRING("ship_day"))
+#endif
     CALL_CHILD(yoru_hiru_event)
     WAIT_MS(1000)
     CALL(evt_msg_toge, 1, 0, 0, 0)
     CALL(evt_msg_print, 0, STRING("stg5_sea_29"), 0, 0)
+#ifdef TARGET_PC
+    /* remake look: day to night, over its time in the player's script */
+    CALL(portEvtRemakeSubSwitch, STRING("ship_night"))
+#endif
     CALL_CHILD(hiru_yoru_event)
     WAIT_MS(1000)
     SET_VALUE(GSW(GSW_STORY_PROGRESS), STORY_STG5_00_LOGBOOK)
@@ -1340,6 +1371,10 @@ EVT_BEGIN(onryo_event)
     CALL(evt_npc_glide_position, STRING("エルモスA"), LW(10), LW(11), LW(12), 0, FLOAT(120.0f), 0, 0, 0)
     WAIT_MS(500)
     CALL(evt_msg_print, 0, STRING("stg5_sea_08"), 0, STRING("ガラの悪い水夫"))
+#ifdef TARGET_PC
+    /* remake look: the ghosts come, after stg5_sea_08 */
+    CALL(portEvtRemakeSubSwitch, STRING("ship_ghosts"))
+#endif
     CALL(evt_npc_set_position, STRING("エルモスA"), 0, -1000, 0)
     BEGIN_INLINE_EVENT
         CALL(evt_sub_intpl_msec_init, 0, 180, 0, 200)
@@ -1427,6 +1462,10 @@ EVT_BEGIN(onryo_event)
     CALL(evt_msg_print, 0, STRING("stg5_sea_13"), 0, STRING("マルコ"))
     WAIT_MS(500)
     // Mist rolls in around the ship.
+#ifdef TARGET_PC
+    /* remake look: the mist rolls in after stg5_sea_13 */
+    CALL(portEvtRemakeSubSwitch, STRING("ship_mist"))
+#endif
     SPAWN_EVENT(mist_setup)
     CALL(evt_npc_set_position, STRING("エルモスA"), 168, 160, -84)
     CALL(evt_npc_set_position, STRING("エルモスB"), 105, 100, -200)
@@ -1580,6 +1619,10 @@ EVT_BEGIN(onryo_event)
     CALL(evt_cam3d_evt_set, 115, 300, 323, 115, 165, -105, 500, 11)
     WAIT_MS(1000)
     CALL(evt_msg_print, 0, STRING("stg5_sea_18"), 0, STRING("マルコ"))
+#ifdef TARGET_PC
+    /* remake look: the thousand Embers, after stg5_sea_18 */
+    CALL(portEvtRemakeSubSwitch, STRING("ship_embers"))
+#endif
     CALL(elmos1000tai_start)
     BEGIN_INLINE_EVENT
         WAIT_MS(1000)
@@ -1776,6 +1819,10 @@ EVT_END()
  * the ship sails (kaizoku_hata, day-night cycle, ship bob) and the map changes to muj_00.
  */
 EVT_BEGIN(gor_muj_ship)
+#ifdef TARGET_PC
+    /* remake look: the voyage's light, at once */
+    CALL(portEvtRemakeSubParams, STRING("C8"), 0, 0)
+#endif
     CALL(evt_mario_key_onoff, 0)
     CALL(evt_mario_cont_onoff, 0)
     CALL(evt_party_cont_onoff, 0, 0)
@@ -1801,8 +1848,16 @@ EVT_BEGIN(gor_muj_ship)
     SPAWN_EVENT(kaizoku_hata)
     BEGIN_INLINE_EVENT
         WAIT_MS(3500)
+#ifdef TARGET_PC
+        /* remake look: day to night on the voyage */
+        CALL(portEvtRemakeSubSwitch, STRING("voyage_night"))
+#endif
         CALL_CHILD(hiru_yoru_event)
         WAIT_MS(3500)
+#ifdef TARGET_PC
+        /* remake look: night to day on the voyage */
+        CALL(portEvtRemakeSubSwitch, STRING("voyage_day"))
+#endif
         CALL_CHILD(yoru_hiru_event)
     END_INLINE_EVENT
     BEGIN_INLINE_EVENT
@@ -1841,6 +1896,10 @@ EVT_END()
  * the map changes to gor_00 at the end or when A is pressed.
  */
 static EVT_BEGIN(muj_gor_ship)
+#ifdef TARGET_PC
+    /* remake look: the voyage's light, at once */
+    CALL(portEvtRemakeSubParams, STRING("C8"), 0, 0)
+#endif
     CALL(evt_mario_key_onoff, 0)
     CALL(evt_mario_cont_onoff, 0)
     CALL(evt_party_cont_onoff, 0, 0)
@@ -1866,8 +1925,16 @@ static EVT_BEGIN(muj_gor_ship)
     SPAWN_EVENT(kaizoku_hata)
     BEGIN_INLINE_EVENT
         WAIT_MS(3500)
+#ifdef TARGET_PC
+        /* remake look: day to night on the voyage */
+        CALL(portEvtRemakeSubSwitch, STRING("voyage_night"))
+#endif
         CALL_CHILD(hiru_yoru_event)
         WAIT_MS(3500)
+#ifdef TARGET_PC
+        /* remake look: night to day on the voyage */
+        CALL(portEvtRemakeSubSwitch, STRING("voyage_day"))
+#endif
         CALL_CHILD(yoru_hiru_event)
     END_INLINE_EVENT
     BEGIN_INLINE_EVENT
@@ -2235,6 +2302,10 @@ static void draw(CameraId camera, void* param) {
  * After the press it plays SFX_PRESS_START1, sails the ship on out and fades to white into sys_01 ("prologue").
  */
 static EVT_BEGIN(evt_prologue)
+#ifdef TARGET_PC
+    /* remake look: the prologue's light, at once */
+    CALL(portEvtRemakeSubParams, STRING("C1"), 0, 0)
+#endif
 #if VERSION <= VERSION_DEMO_JP
     WAIT_MS(4000)
 #else
@@ -2378,6 +2449,10 @@ EVT_END()
  * After 10 seconds the scene fades to black and the map changes to muj_01.
  */
 static EVT_BEGIN(epilogue_evt)
+#ifdef TARGET_PC
+    /* remake look: the epilogue's light, at once */
+    CALL(portEvtRemakeSubParams, STRING("C5"), 0, 0)
+#endif
     CALL(evt_snd_bgmon, PSND_FADE_OUT, STRING("BGM_STG5_MUJ1"))
     CALL(evt_snd_bgm_scope, 0, 1)
     CALL(evt_snd_envon, PSND_FADE_RESTART | PSND_FADE_IN, STRING("ENV_END_MUJ3"))

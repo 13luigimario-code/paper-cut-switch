@@ -4,5 +4,5 @@
 
 /** Spawns a PM64-style hit flash at (x, y, z); type picks the look, scale sizes it. Used for battle hits. */
 EffectEntry* effHitEntry(s32 type, s32 size, f32 x, f32 y, f32 z, f32 scale) {
-    return effHitN64Entry(type, size, x, y, z, scale);
+    return PORT_REMAKE_FX_RET(type, x, y, z, scale, effHitN64Entry(type, size, x, y, z, scale));
 }

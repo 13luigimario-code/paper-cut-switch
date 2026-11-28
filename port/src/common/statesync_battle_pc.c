@@ -140,6 +140,8 @@ enum {
     B_AT = 41,    /* a follower catching up: the step it has got to (Hdr step), so A knows it's coming; sub 1: its
                      beat (where it is, the outcomes it has passed: a late one is a miss) */
     B_CROWD = 40, /* the idle players in the audience: a request to A, A's event to all (crowd_seats_pc.c) */
+    B_ENCOUNTER = 42, /* a co-op guest to the host: its copy of the room met an enemy (Encounter): the host's to
+                         start as A, inviting it, if that enemy is there to meet in the host's world (I_ENCOUNTER) */
     S_PULL = 20,  /* A: a scene: come (map, place) */
     S_DONE,       /* A: the scene's over */
     S_TEXT,       /* A: a text box opened in the scene (SceneText) */
@@ -643,6 +645,17 @@ typedef struct Small {
     uint64_t hash;
 } Small;
 
+/* I_ENCOUNTER: a co-op guest's copy of the room met an enemy (its battle sequence asked for, fbat mode 5) */
+typedef struct Encounter {
+    uint8_t kind;
+    uint8_t pad[3];
+    uint32_t id; /* the guest's count (the logs) */
+    char map[16];
+    char npc[32];
+    int32_t hitKind, firstAttackParam;
+    uint32_t firstAttackFlags;
+} Encounter;
+
 typedef struct Pull {
     uint8_t kind;
     uint8_t pad[3];
@@ -904,6 +917,7 @@ int portStateSyncWatching(void) {
 }
 
 void portCoopNotice(const char* english); /* second_player_pc.c: a notice over the picture */
+void portCoopNoticeMade(const char* shown); /* second_player_pc.c: one already the game's (keeps the pointer) */
 
 static const char kWatchingNotice[] =
     "Watching the other player's scene: you can move again once it's over.";
@@ -919,7 +933,7 @@ static void waitNotice(int player) {
         return;
     }
     snprintf(sText, sizeof(sText), portTrGame("Waiting for %s..."), name);
-    portCoopNotice(sText);
+    portCoopNoticeMade(sText);
 }
 
 
@@ -1622,6 +1636,14 @@ int portStateSyncScriptBattleFought(const void* npc) {
        own copy of the scene ending in this fight: the host comes to it and invites). The host's world fights its
        story; a co-op guest never starts one of its fights on its own while the host is busy */
     const char* hostBusy = coopHostBusy();
+    /* Protocol 5: a co-op guest holding the host's world (its mirror) never starts a story fight of its own, wherever
+       the host is: the host's game is the only one that changes the world, and its story's fights are its to start
+       as battle A (it invites this game). Before, a guest whose host had just left the room fought the fight here
+       as A, and its outcome was a guest's progress crossing back (docs/STATE_SYNC.md "Battles") */
+    if (npc != NULL && gp != NULL && portStateSyncCoopGuest() && ssNetConnected() && hostBusy == NULL &&
+        ssWorldMirrorHeld() && B.state == ST_NONE && B.pendFrom == 0) {
+        hostBusy = "the host's world fights its story (this game holds its mirror)";
+    }
     if (npc != NULL && gp != NULL && portStateSyncCoopGuest() && ssNetConnected() &&
         (((B.pulled || B.pullWant) && B.pullFrom == 1) || hostBusy != NULL) && B.state == ST_NONE &&
         B.pendFrom == 0) {
@@ -1804,6 +1826,15 @@ void ssBattleFieldFrame(void) {
     if (!portStateSyncOn() && gp != NULL) {
         fleeFrame(); /* (off line now: a flight from the host's battle begun as this game left still ends it) */
     }
+    /* a battle of this game's own (its file's fight, begun before it joined: c60-077's guest back on its own file,
+       the goons' fight on loading, rejoining mid-fight) once it holds the host's world: run from at once, nothing
+       counted (the host's world is the world), and the host's room followed from the field */
+    if (gp != NULL && gp->inBattle && _battleWorkPointer != NULL && portStateSyncOn() && portStateSyncCoopGuest() &&
+        ssWorldMirrorHeld() && B.state == ST_NONE && !B.pulled && !B.pullWant && !B.versus && !B.flee &&
+        B.pendFrom == 0 && !(_battleWorkPointer->flags & BATTLE_FLAG_ESCAPED)) {
+        _battleWorkPointer->flags |= BATTLE_FLAG_ESCAPED;
+        ssLog("battle: this game's own battle, begun before it held the host's world: run from (the host's world counts)");
+    }
 }
 
 /* a co-op guest's flight (endBattle): the battle ends here as run away as soon as it's built; over once this
@@ -1862,8 +1893,15 @@ static void gone(int s) {
         ssLog("battle %u: player 1 left the battle: this game finishes it alone, as run away", B.id);
         runAway();
         endBattle("player 1 left");
-    } else if (othersMask() == 0) {
+    } else if (othersMask() == 0 && !(B.iAmA && !B.versus && ssNetIsHost() && ssBattleRoomHeld())) {
         endBattle(B.parts <= 2 ? "the other went on alone" : "the others went on alone");
+    } else if (othersMask() == 0) {
+        /* (the host's battle stays the room's, as one begun with nobody else free: a player back in the room joins it
+           under way (takeLate: a place that left comes in again). Ended here, the host's battle went on unshared and
+           a guest that rejoined as it loaded had nothing to join, c60-080) */
+        ssLog("battle %u: player %d left the battle, the last other: this player plays their units, the battle still "
+              "shared for whoever comes in",
+              B.id, B.slotPlayer[s]);
     } else {
         ssLog("battle %u: player %d left the battle: %s", B.id, s + 1,
               B.iAmA ? "this player plays their units" : "player 1's player plays their units");
@@ -2144,7 +2182,7 @@ static int inviteFrame(void) {
         c.id = B.id;
         sendTo(B.invited & ~came, &c, sizeof(c));
     }
-    if (came == 0 && !B.versus && ssNetConnected()) {
+    if (came == 0 && !B.versus && ssBattleRoomHeld()) {
         /* (nobody came: player 1's alone, but shared, for whoever comes in later) */
         if (B.invited != 0) {
             ssLog("battle %u: nobody can come: player 1 alone, shared for whoever comes in", B.id);
@@ -2593,7 +2631,12 @@ int portStateSyncCatchUp(void) {
     /* a watcher joined under way, or a follower whose link dropped (A played its units meanwhile): A's
        steps here and this game's well behind them. (Not only watchers: a player back after a drop never
        caught up before the battle ended, so A went on playing their units to the end.) */
-    return (B.watching || !B.iAmA) && B.state == ST_SHARED && B.topStep > B.step + 4 ? 8 : 1;
+    /* (0.6.0: and a follower whose A is already out of the battle, or two steps ahead: after a stall the steps come
+       in a burst and a follower played the last few at play speed, still in the battle long after the host's
+       game was back in the field, c60-064, c60-104) */
+    const SsPeer* a = !B.iAmA && B.state == ST_SHARED ? ssPeerOf(B.slotPlayer[0]) : NULL;
+    const int aOut = a != NULL && a->valid && (!a->inBattle || (a->battleId != 0 && a->battleId != B.id));
+    return (B.watching || !B.iAmA) && B.state == ST_SHARED && (B.topStep > B.step + 1 || aOut) ? 8 : 1;
 }
 
 static void lateFrame(void) {
@@ -3397,6 +3440,61 @@ static void pullWatch(void) {
     }
 }
 
+/* ---- I_ENCOUNTER: a co-op guest's meeting, the host's fight ---- */
+
+/* a co-op guest: the enemy its copy of the room met, to the host */
+static void sendEncounter(const FieldBattleData* fb) {
+    static uint32_t sCount;
+    Encounter e;
+    memset(&e, 0, sizeof(e));
+    e.kind = B_ENCOUNTER;
+    e.id = ++sCount;
+    snprintf(e.map, sizeof(e.map), "%s", gp->currentMapName);
+    snprintf(e.npc, sizeof(e.npc), "%s", fb->target->description);
+    e.hitKind = (int32_t)fb->hitKind;
+    e.firstAttackParam = fb->firstAttackParam;
+    e.firstAttackFlags = fb->firstAttackFlags;
+    sendTo(bitOf(1), &e, sizeof(e));
+    ssLog("encounter %u: %s met here (hit %x): to the host's game (its world's fight)", e.id, e.npc, e.hitKind);
+}
+
+/* the host: a co-op guest's meeting, started here as the game's own meeting would (fbat_setHit) when that enemy
+   is there to meet: this game is then A and invites everyone (the battle's start, ssBattleFrame) */
+static void takeEncounter(int from, const Encounter* e) {
+    FieldBattleData* fb = fbatGetPointer();
+    NpcEntry* npc = NULL;
+    const char* why = NULL;
+    if (!ssNetIsHost() || !portStateSyncCoopHost() || from < 2 || portStateSyncSeatOf(from) == 0) {
+        why = "not a co-op player's in this host's room";
+    } else if (B.state != ST_NONE || B.pulled || B.flee) {
+        why = "this game's battle under way or starting (the guest is invited to it)";
+    } else if (gp == NULL || gp->inBattle || seqGetSeq() != SEQ_GAME || seqCheckSeq() || winCheck() || fb == NULL ||
+               fb->mode != 1) {
+        why = "the host's field isn't free (a battle, an event, a menu)";
+    } else if (strncmp(e->map, gp->currentMapName, 16) != 0) {
+        why = "in another room";
+    } else if ((npc = npcNameToPtr_NoAssert(e->npc)) == NULL ||
+               (npc->flags & (NPC_FLAG_ACTIVE | NPC_FLAG_ENEMY)) != (NPC_FLAG_ACTIVE | NPC_FLAG_ENEMY) ||
+               (npc->flags & (NPC_FLAG_NO_FIELD_ATTACK | NPC_FLAG_INTANGIBLE)) ||
+               (npc->jumpFlags & NPC_STATUS_DEAD) || npc->fbatHitCooldown) {
+        why = "that enemy isn't there to meet in the host's world";
+    }
+    if (why != NULL) {
+        ssLog("encounter %u: player %d met %s: not started here (%s)", e->id, from, e->npc, why);
+        return;
+    }
+    fb->mode = 5;
+    fb->subState = 0;
+    fb->npc = npc;
+    fb->target = npc;
+    fb->hitKind = (u32)e->hitKind;
+    fb->firstAttackParam = e->firstAttackParam;
+    fb->firstAttackFlags = e->firstAttackFlags;
+    npc->fbatHitKind = (u32)e->hitKind;
+    ssLog("encounter %u: player %d met %s: started here (the host's world's fight, its players invited)", e->id, from,
+          e->npc);
+}
+
 /* ---- the frame (makeKey) ---- */
 
 void ssBattleFrame(unsigned frame, int peerHere) {
@@ -3428,19 +3526,33 @@ void ssBattleFrame(unsigned frame, int peerHere) {
     if (seqGetSeq() == SEQ_GAME && seqCheckSeq() && seqGetNextSeq() == SEQ_BATTLE) {
         FieldBattleData* fb = fbatGetPointer();
         unsigned here;
+        if (B.state == ST_SHARED && B.frame > 0) {
+            /* (the last one over without a free frame in the field between: a mode's next fight straight after,
+               the Shadow Queen's second form after her first. Ended here as there, so the next is invited again:
+               held as one, the guests left at her first form's end and the host fought the second alone) */
+            endBattle("back in the field, another battle straight after");
+        }
         if (B.state == ST_TRIGGERED) {
             readyNow();
         } else if (B.state == ST_NONE && !B.pulled && !B.flee && fb != NULL && fb->target != NULL &&
                    (fb->mode == 5 || fieldMode(fb->mode, 1)) && !portStateSyncWatcher() &&
-                   ((here = freeHere() | coopComing() | watchersHere()) != 0 || ssNetConnected())) {
-            if (here == 0 && portStateSyncCoopGuest() && !raidShared() && reach(1)) {
+                   ((here = freeHere() | coopComing() | watchersHere()) != 0 || ssBattleRoomHeld())) {
+            /* I_ENCOUNTER: a co-op guest holding the host's world never starts a fight of it as A (the host is
+               always A, its world's the only one a fight changes): an enemy met here is the host's to start, if
+               it's there to meet in the host's world, and this game is invited to it; it runs from its own */
+            const int enc = fb->mode == 5 && ssWorldMirrorHeld() && portStateSyncCoopGuest() && !raidShared() &&
+                            reach(1);
+            if (enc) {
+                sendEncounter(fb);
+            }
+            if (enc || (here == 0 && portStateSyncCoopGuest() && !raidShared() && reach(1))) {
                 /* a co-op guest's start with nobody free to share it: the host's world's fight, never this game's
                    alone (the computer playing everyone's units). The others are on it already (another guest's
                    battle with the host in it, a scene of the host's): this game runs from it, back to the field,
                    and comes into theirs under way (lateFrame) or is invited (mp_online_goons_leave3) */
-                ssLog("battle: %s %s here with no one free to share it: playing together, not fought alone (run "
-                      "from, the others' joined)",
-                      fb->target->description, fb->mode == 5 ? "met" : "fought (a script's battle)");
+                ssLog("battle: %s %s here %s: playing together, not fought here (run from, the host's joined)",
+                      fb->target->description, fb->mode == 5 ? "met" : "fought (a script's battle)",
+                      enc ? "(the host's world's: asked of the host)" : "with no one free to share it");
                 B.flee = 1;
                 B.fleeId = 0;
                 B.fleeSaw = 0;
@@ -3727,6 +3839,14 @@ void ssBattleRel(int from, int type, const uint8_t* p, size_t n) {
                 Small m;
                 memcpy(&m, p, sizeof(m));
                 takeLate(from, m.id);
+            }
+            break;
+        case B_ENCOUNTER:
+            if (n >= sizeof(Encounter)) {
+                Encounter e;
+                memcpy(&e, p, sizeof(e));
+                e.map[15] = e.npc[31] = '\0';
+                takeEncounter(from, &e);
             }
             break;
         case B_LATE_INVITE:
@@ -4422,9 +4542,14 @@ static int unitPlace(const BattleUnit* u) {
     }
 }
 
-/* this game decides for that place now */
+static int deciderOf(int place);
+
+/* this game decides for that place now: not once A's B_TAKE took the place over in this step, though the step's
+   own word (from before the takeover) still has it present. A guest back from a drop caught up to the step A
+   waited on it at, A took its units over there meanwhile, and its own menu opened for a choice A had made
+   already: the guest waited on its player while A waited on its catching up (versus, mp drop_versus) */
 static int mine(int place) {
-    return B.mySlot >= 0 && controller(place) == B.mySlot;
+    return B.mySlot >= 0 && deciderOf(place) == B.mySlot;
 }
 
 int portStateSyncBattleRemote(int place) {
@@ -5176,6 +5301,34 @@ static void actStop(void) {
     sAct.on = 0; /* (between scripts: evtmgrMain puts the rest's back as each ends) */
 }
 
+/* A unit's phase event (btlseqMove 0x5000006) draws from numbers of its own, as an action does: they start
+   from the step's numbers just set (gate 2 or 3: player 1's in every game), and only its scripts use them. Its
+   draws once came from the numbers every game also spends each frame (the units' wait scripts, the crowd), a
+   different count in each game by then. The Shadow Queen's after-the-player's-turn coin toss (queen_phase_event,
+   evt_sub_random) swapped her hands in one game and not the other; at the next step player 1's hands (kind
+   151, units 5 and 6) were missing here, and the follower left the battle "out of step"
+   (cov_online_party_bossrush_end_pad, onl_party3). Made from the last step's numbers, the step and the unit,
+   never from the numbers now (frames may have passed since that step, a different count in each game: a phase's
+   first event comes after its unison events end). The next gate's actStop ends it. */
+static uint32_t sStepRand; /* the last step's numbers (A's, sent; a follower's, taken) */
+
+void portStateSyncBattlePhaseEvt(void* unit) {
+    const BattleUnit* u = (const BattleUnit*)unit;
+    uint32_t x;
+    if (B.state != ST_SHARED || u == NULL) {
+        return;
+    }
+    x = sStepRand ^ (B.step * 0x9E3779B9u) ^ ((uint32_t)u->unitId * 0x85EBCA6Bu) ^ 0x50A5Eu;
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    sAct.on = 1;
+    sAct.unitId = (int)u->unitId;
+    sAct.rand = x;
+}
+
 /* ---- the stage's events' own random numbers ----
  * The stage decides its events (a falling object, the iron frame, the nozzles, a background set falling) in an
  * action's script or at a step of the battle's sequence: the same moment in every game. But each event waits
@@ -5454,6 +5607,7 @@ static int battleStep(void* work, int gate, int ours) {
         hdr(&m.h, B_STEP, gate, B.step, B.present);
         m.verdict = ours;
         m.rand = portRandState();
+        sStepRand = m.rand;
         n = snapTake(&m);
         sendAll(&m, n);
         B.snapBytes += (unsigned)n;
@@ -5477,6 +5631,7 @@ static int battleStep(void* work, int gate, int ours) {
         }
         B.present = m.h.k;
         portRandSetState(m.rand);
+        sStepRand = m.rand;
         snapApply(&m);
         stageCorrupt(B.step); /* (tests: $TTYD_SYNC_CORRUPT stage@<step>) */
         verdict = m.verdict;
@@ -6534,14 +6689,14 @@ void portStateSyncBattleDuoPut(int half, int result, int at, int count) {
     if (B.state != ST_SHARED) {
         return;
     }
-    hdr(&r.h, B_RES, R_DUO, B.step, (uint32_t)(half & 1)); /* (one duo move a step: k is the half) */
+    hdr(&r.h, B_RES, R_DUO, B.step, (uint32_t)(half & 63)); /* (one duo move a step: k is the half, or its beat) */
     memset(r.v, 0, sizeof(r.v));
     r.v[0] = result;
     r.v[1] = at;
     r.v[2] = count;
     sendAll(&r, sizeof(r));
     if (verbose()) {
-        ssLog("battle %u: step %u: duo half %d judged here: %d (frame %d, %d presses)", B.id, B.step, half & 1,
+        ssLog("battle %u: step %u: duo half %d judged here: %d (frame %d, %d presses)", B.id, B.step, half & 63,
               result, at, count);
     }
 }
@@ -6552,7 +6707,7 @@ int portStateSyncBattleDuoTake(void* unitp, int half, int* result, int* at, int*
     if (B.state != ST_SHARED || unitp == NULL) {
         return -1;
     }
-    r = takeRes(R_DUO, (uint32_t)(half & 1), unitPlace((const BattleUnit*)unitp), v, 0);
+    r = takeRes(R_DUO, (uint32_t)(half & 63), unitPlace((const BattleUnit*)unitp), v, 0);
     if (r > 0) {
         *result = v[0];
         *at = v[1];
@@ -6822,3 +6977,4 @@ WIRE_SIZE(WirePtr, 8);
 WIRE_SIZE(WireTargets, 2460);
 WIRE_SIZE(PouchData, 0x5D4);
 WIRE_SIZE(BattleActRecord, 32);
+WIRE_SIZE(Encounter, 68);

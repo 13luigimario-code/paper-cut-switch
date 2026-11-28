@@ -14,6 +14,9 @@
 #include "port/mod_host.h"
 #endif
 #include "port/open_world.h"
+#if defined(PORT_AP_HEADLESS) && !defined(PORT_MODS)
+void portApAreaLinked(const char* area); /* port/archipelago/ttyd_ap.h: the headless build's Archipelago */
+#endif
 
 #ifdef PORT_RELS_STATIC
 
@@ -64,6 +67,8 @@ BOOL portRelLink(const char* areaName) {
             r->prolog();
 #ifdef PORT_MODS
             portModsAreaEvent(r->name, 1); /* mods' onArea */
+#elif defined(PORT_AP_HEADLESS)
+            portApAreaLinked(r->name); /* an Archipelago seed's items, then the open world's (as portModsAreaEvent) */
 #else
             portOpenAreaLinked(r->name); /* an open-world file's items (as portModsAreaEvent's portApAreaLinked) */
 #endif

@@ -30,6 +30,7 @@ EffectEntry* effLaserEntry(s32 type, f32 x, f32 y, f32 z) {
     EffLaserWork* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "Laser";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffLaserWork) * effect->count);
@@ -132,3 +133,21 @@ static void effLaserDisp(CameraId cameraId, EffectEntry* effect) {
         animPoseDrawMtx(work->poseId, mtx, 3, 0.0f, 10.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffLaserWork[] = {
+    {offsetof(EffLaserWork, position), PORT_EFF_WORDS(EffLaserWork, position), 1, 0},
+    {offsetof(EffLaserWork, target), PORT_EFF_WORDS(EffLaserWork, target), 1, 0},
+    {offsetof(EffLaserWork, scale), PORT_EFF_WORDS(EffLaserWork, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effLaserMain, sizeof(EffLaserWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffLaserWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

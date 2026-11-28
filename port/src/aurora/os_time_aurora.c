@@ -5,6 +5,7 @@
  * per retrace (portFastClockFrame, from vi_aurora.c), plus 1 us per read so
  * a busy-wait on the clock still ends. */
 #include <dolphin/os.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include "port/platform.h"
 
@@ -22,13 +23,34 @@ static OSTime sBase, sVirtual;
  * back, negative), for every read of it here: a run's dates (the daily seed,
  * the shop specials, the raid's week) as on another day, e.g. a replay played
  * back "tomorrow", which must still take its dates from the recording. */
+/* $TTYD_CLOCK_DATE=YYYY-MM-DD (tests): the real clock starts at noon UTC that day and runs on from there, so the
+ * daily content (seeds, puzzles, the week's boss, the bill) and the dates shown are the same whatever day a test
+ * runs (its stills' goldens stay put). Seconds since 2000-01-01 at that noon; 0 when unset or unreadable. */
+static long long clockDateSecs(void) {
+    const char* date = getenv("TTYD_CLOCK_DATE");
+    int y, m, d, yy, era, yoe, doy, doe;
+    if (date == NULL || sscanf(date, "%d-%d-%d", &y, &m, &d) != 3 || y < 2000 || m < 1 || m > 12 || d < 1 || d > 31) {
+        return 0;
+    }
+    yy = y - (m <= 2); /* (days from the civil date: H. Hinnant's days_from_civil) */
+    era = yy / 400;
+    yoe = yy - era * 400;
+    doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return ((long long)era * 146097 + doe - 719468 - 10957) * 86400 + 43200;
+}
+
 static OSTime realNow(void) {
     static int sRead;
     static OSTime sShift;
     if (!sRead) {
         const char* days = getenv("TTYD_CLOCK_DAYS");
+        const long long date = clockDateSecs();
         sRead = 1;
         sShift = days != NULL ? (OSTime)atoi(days) * 86400 * (OSTime)OS_TIMER_CLOCK : 0;
+        if (date > 0) {
+            sShift += (OSTime)date * (OSTime)OS_TIMER_CLOCK - OSGetTime();
+        }
     }
     return OSGetTime() + sShift;
 }

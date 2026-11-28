@@ -25,13 +25,35 @@
 #include "driver/hitdrv.h"
 #ifdef TARGET_PC
 #include "port/bedecode.h"
+#include "port/split_screen.h"
 #include "port/gx_arrays.h"
 #include "port/platform.h"
 #include "port/map_pc.h"
+#include "port/gxlog.h"
 #include "port/widescreen.h"
 #include "port/tpl_pc.h"
 #include "driver/mapfile.h"
 #include "port/remake_maps.h"
+#include "port/remake_3d.h"
+#include "port/remake_collision.h"
+#include "port/remake_3d_stage_pc.h"
+#include "port/flip3d.h"
+#endif
+#ifdef TARGET_PC
+/* Flip to 3D: a room's dark fog takes the flipped view's sky colour (port/flip3d.h) */
+GXColor portFlip3dFogColor(GXColor roomFog); /* (pixl_flip3d_pc.c) */
+#define MAP_FLIP_FOG_COLOR(c) portFlip3dFogColor(c)
+/* Flip to 3D: a character's lights turned round Mario with the camera, so a paper face turned to the flipped camera
+   is lit as it was in 2D (port/flip3d.h) */
+#define MAP_FLIP_LIGHT_POINT(v) portFlip3dTurnPoint(&(v))
+#define MAP_FLIP_LIGHT_DIR(v) portFlip3dTurnDir(&(v))
+#else
+#define MAP_FLIP_FOG_COLOR(c) (c)
+#define MAP_FLIP_LIGHT_POINT(v) ((void)0)
+#define MAP_FLIP_LIGHT_DIR(v) ((void)0)
+#endif
+#ifdef TARGET_PC
+static void remakeMinAlphaReset(void); /* (Remake maps' see-through regions, below) */
 #endif
 #ifdef TARGET_PC
 /* A float colour channel to a u8 the console's way: fctiwz to s32, then the low byte. A plain (u8) of a float
@@ -1109,6 +1131,9 @@ static void _mapLoad(MapWork* wp, BOOL group, const char* map) {
         PSMTXScale(scale, 10.0f, 10.0f, 10.0f);
         wp->entries[group].rootMapObj = mapEntry(mapJoint, scale, group);
         wp->entries[group].rootHitObj = hitEntry(hitJoint, scale, group);
+#ifdef TARGET_PC
+        portRemakeColMapLoaded(wp, map, group); /* remake rooms: the hybrid collision (port/remake_collision.h) */
+#endif
         {
             for (i = 0; i < wp->entries[group].lightTable->count; i++) {
                 MapFileLight* light = wp->entries[group].lightTable->lights[i];
@@ -1244,6 +1269,9 @@ void mapUnLoad(void) {
 #if VERSION >= VERSION_JP
     sysWaitDrawSync();
 #endif
+#ifdef TARGET_PC
+    portRemakeMapUnLoad(); /* Remake maps: no room drawn until the next mapLoad (the title loads none) */
+#endif
     entry = mapWork->entries;
     wp = mapWork;
     activeGroup = i = 0;
@@ -1324,6 +1352,10 @@ BOOL mapPreLoad(const char* map) {
  * The demo first unpacks the map's compressed archive.
  */
 void mapLoad(const char* map) {
+#ifdef TARGET_PC
+    remakeMinAlphaReset();
+    portRemakeMapLoad(map); /* Remake maps: the remake's room for this one, if it has one */
+#endif
     char path[256];
     MapWork* wp;
     FileEntry* file;
@@ -1362,6 +1394,10 @@ BOOL mapPreLoad(const char* map) {
  * called by seq_mapchange.
  */
 void mapLoad(const char* map) {
+#ifdef TARGET_PC
+    remakeMinAlphaReset();
+    portRemakeMapLoad(map); /* Remake maps: the remake's room for this one, if it has one */
+#endif
     MapWork* wp;
 
     MapWork* wp2;
@@ -1415,6 +1451,9 @@ void bmapUnLoad(void) {
 
 #if VERSION >= VERSION_JP
     sysWaitDrawSync();
+#endif
+#ifdef TARGET_PC
+    portRemakeStageEnd(); /* Remake maps: the battle's stage goes, the field's room comes back */
 #endif
     i = 0;
     wp = &mapWork[1];
@@ -1589,6 +1628,9 @@ void bmapLoad(const char* map, const char* map2) {
     u32 header2;
 #else
     sysWaitDrawSync();
+#endif
+#ifdef TARGET_PC
+    portRemakeStageEnter(); /* Remake maps: the field's room steps aside for the battle */
 #endif
     activeGroup = 0;
     wp = mapGetWork();
@@ -2198,6 +2240,24 @@ static inline BOOL mapObjIsTranslucent(u32 flags, GXColor objColor, GXColor matC
     return FALSE;
 }
 
+#ifdef TARGET_PC
+/* Flip to 3D (port/flip3d.h): the object's last-stage blend with the flip's fade over its own colour alpha (a part
+   between the flipped eye and Mario); its MapObject is left as it is */
+#define FLIP_FADED_BLEND(obj, matColor)                                                                                 \
+    do {                                                                                                               \
+        const int fa_ = portFlip3dMapAlpha(obj);                                                                       \
+        if (fa_ < 0xFE) {                                                                                              \
+            GXColor c_ = ((obj)->flags & MAPOBJ_FLAG_COLOR_ALPHA) ? (obj)->color : (GXColor){0xFF, 0xFF, 0xFF, 0xFF}; \
+            c_.a = (u8)(c_.a * fa_ / 255);                                                                             \
+            mapSetMaterialLastStageBlend((obj)->flags | MAPOBJ_FLAG_COLOR_ALPHA, c_, matColor);                       \
+        } else {                                                                                                       \
+            mapSetMaterialLastStageBlend((obj)->flags, (obj)->color, matColor);                                        \
+        }                                                                                                              \
+    } while (0)
+#else
+#define FLIP_FADED_BLEND(obj, matColor) mapSetMaterialLastStageBlend((obj)->flags, (obj)->color, matColor)
+#endif
+
 /** Draws every packed display list of the mesh straight from the map file. */
 static inline void callPackedLists(MapFileMesh* mesh) {
     int j;
@@ -2212,6 +2272,81 @@ static inline void callPackedLists(MapFileMesh* mesh) {
  * siblings; then loads its matrices, cull mode and fog and draws each part from the prebuilt display lists
  * or by setting up the material and mesh. Skips hidden or fully transparent group members.
  */
+#ifdef TARGET_PC
+/* Remake maps: set while test_kururing_mapdisp draws a flip panel's floor into its texture: that floor is the
+   GameCube's even where the remake's mesh stands in for it on screen */
+static int sRemakeKururingPass;
+
+/* Remake maps' see-through regions: each joint's lowest vertex alpha over its parts' display lists (255: none
+   below), cached by joint for the loaded map (cleared on mapLoad) */
+static struct {
+    const MapFileJoint* joint;
+    u8 alpha;
+} sRemakeMinAlpha[512];
+static int sRemakeMinAlphaN;
+
+static void remakeMinAlphaReset(void) {
+    sRemakeMinAlphaN = 0;
+}
+
+static u8 remakeMinAlpha(const MapFileJoint* jt) {
+    int i, p, j, k;
+    u8 mn = 0xFF;
+    for (i = 0; i < sRemakeMinAlphaN; i++) {
+        if (sRemakeMinAlpha[i].joint == jt) {
+            return sRemakeMinAlpha[i].alpha;
+        }
+    }
+    for (p = 0; p < jt->partCount; p++) {
+        const MapFileMesh* me = jt->parts[p].mesh;
+        const MapVtxArray* ca;
+        u32 mask;
+        if (me == NULL || me->vcdTable == NULL || !((mask = me->elementMask) & 4) ||
+            (ca = me->vcdTable->colors[0]) == NULL) {
+            continue;
+        }
+        if (me->isPackedDisplay) {
+            /* GX FIFO data, big-endian: the primitive, a count, then an index per attribute (position, normal,
+               colour 0, ...) for each vertex */
+            int stride = 0, at = 2 * ((mask & 1) != 0) + 2 * ((mask & 2) != 0);
+            for (k = 0; k < 12; k++) {
+                stride += (mask >> k & 1) ? 2 : 0;
+            }
+            for (j = 0; j < me->displayListCount; j++) {
+                const u8* l = (const u8*)me->displayLists.packedLists[j].offset;
+                const int n = l != NULL ? (l[1] << 8 | l[2]) : 0;
+                for (k = 0; k < n; k++) {
+                    const u8* v = l + 3 + k * stride + at;
+                    const u32 c = (u32)(v[0] << 8 | v[1]);
+                    if (c < ca->count && ca->data[c * 4 + 3] < mn) {
+                        mn = ca->data[c * 4 + 3];
+                    }
+                }
+            }
+        } else {
+            for (j = 0; j < me->displayListCount; j++) {
+                const MapRawDL* dl = me->displayLists.normalLists[j];
+                for (k = 0; dl != NULL && k < dl->count; k++) {
+                    const u32 c = (u32)(u16)dl->vtx[k].clr;
+                    if (c < ca->count && ca->data[c * 4 + 3] < mn) {
+                        mn = ca->data[c * 4 + 3];
+                    }
+                }
+            }
+        }
+    }
+    if (sRemakeMinAlphaN < 512) {
+        sRemakeMinAlpha[sRemakeMinAlphaN].joint = jt;
+        sRemakeMinAlpha[sRemakeMinAlphaN++].alpha = mn;
+    }
+    return mn;
+}
+
+/* (remake_3d_pc.c: how see-through a kept part is, for the remake's door that follows it) */
+u8 portRemakeMapMinAlpha(const MapFileJoint* jt) {
+    return jt != NULL ? remakeMinAlpha(jt) : 0xFF;
+}
+#endif
 static void _mapDispMapObj(CameraId cam, MapObject* obj) {
     CameraEntry* camera;
     CameraEntry* cur;
@@ -2229,6 +2364,105 @@ static void _mapDispMapObj(CameraId cam, MapObject* obj) {
     MapWork* wp;
     int j;
     void* material;
+#ifdef TARGET_PC
+    int remakeUnmark;
+#endif
+#ifdef TARGET_PC
+    /* tests: the draws that follow named by the part's joint (the lighting log, port/gxlog.h) */
+    PORT_GXLOG_NAME(obj->joints != NULL ? obj->joints->name : NULL);
+#endif
+#ifdef TARGET_PC
+    /* Remake maps: the remake room's mesh stands for this object, unless a script moves or hides it or a part it
+       hangs from (port/remake_3d.h) */
+    {
+        const MapFileJoint* j;
+        /* (only in the world's own camera: a part drawn for an offscreen picture, a paper or photo capture, stays
+           the GameCube's, as the picture is made from it) */
+        int skip = portRemakeMapsOn() && !sRemakeKururingPass && cam == CAMERA_3D;
+        if (skip && obj->joints != NULL && obj->joints->name != NULL &&
+            portRemakeMapSwap(obj->joints->name, obj->modelWorldMtx, &obj->joints->bboxMin.x,
+                              &obj->joints->bboxMax.x)) {
+            return; /* drawn as the remake's object at this place */
+        }
+        if (skip) {
+            /* the groups above it, for a room that follows one's motion (a train car's sway): no bounds, no swap */
+            const MapObject* up;
+            for (up = obj->parent; up != NULL; up = up->parent) {
+                if (up->joints != NULL && up->joints->name != NULL) {
+                    portRemakeMapSwap(up->joints->name, (float (*)[4])up->modelWorldMtx, NULL, NULL);
+                }
+            }
+        }
+        /* every group above is asked, even past a kept one: asking marks it drawn, and a remake bone linked to a
+           group whose drawn parts are all kept follows it (it stopped at the first kept joint, and the bone hid) */
+        {
+            const int walk = skip;
+            const char* keptBy = NULL;
+            for (j = obj->joints; walk && j != NULL; j = j->parent) {
+                if (j->name != NULL && !portRemakeMapSkip(j->name)) {
+                    skip = 0;
+                    if (keptBy == NULL) {
+                        keptBy = j->name;
+                    }
+                }
+            }
+            /* the GameCube part drawn with the remake look on: logged once a room with why (the inventory) */
+            if (walk && !skip && obj->joints != NULL && obj->joints->name != NULL && obj->joints->partCount > 0 &&
+                !(obj->flags & MAPOBJ_FLAG_DISABLE)) {
+                portRemakeMapGcDrawn(obj->joints->name, keptBy);
+            }
+        }
+        if (portRemakeMapsOn() && getenv("TTYD_REMAKE_MAP_LOG") != NULL && obj->joints->partCount > 0) {
+            /* tests: each drawn GameCube part's world bounds once, to line the remake room up */
+            static char seen[256][32];
+            static int nSeen;
+            int k;
+            for (k = 0; k < nSeen && strcmp(seen[k], obj->joints->name) != 0; k++) {
+            }
+            if (k == nSeen && nSeen < 256) {
+                Vec a = obj->joints->bboxMin, b = obj->joints->bboxMax;
+                strncpy(seen[nSeen++], obj->joints->name, 31);
+                PSMTXMultVec(obj->modelWorldMtx, &a, &a);
+                PSMTXMultVec(obj->modelWorldMtx, &b, &b);
+                printf("[remake3d] gc part %s: %.0f %.0f %.0f .. %.0f %.0f %.0f\n", obj->joints->name, a.x, a.y, a.z,
+                       b.x, b.y, b.z);
+            }
+        }
+        if (skip && obj->joints->partCount > 0 && !(obj->flags & MAPOBJ_FLAG_DISABLE) &&
+            (obj->blendMode == 2 ||
+             mapObjIsTranslucent(obj->flags, obj->color, obj->joints->parts[0].material->blendColor))) {
+            /* a see-through part the remake room stands for: its region of the room fades (remake_3d.cpp's
+               see-through regions), at its lowest vertex alpha x its colour's, as mapSetMaterialLastStageBlend */
+            int a = remakeMinAlpha(obj->joints);
+            int own, scripted, n = 0, at = 0;
+            const GXColor bc = obj->joints->parts[0].material->blendColor;
+            const MapFileJoint* up[12];
+            char path[256];
+            if (bc.r != 0xFF) {
+                a = a * bc.r / 255;
+            }
+            own = a; /* (without the script's colour) */
+            if (obj->flags & MAPOBJ_FLAG_COLOR_ALPHA) {
+                a = a * obj->color.a / 255;
+            }
+            scripted = (obj->flags & MAPOBJ_FLAG_COLOR_ALPHA) && obj->color.a != 0xFF && own >= 230;
+            /* its groups from the top ("S_heya/S_okukabe/polySurface1255_q00029"): the judged walls go by group */
+            for (j = obj->joints; j != NULL && n < 12; j = j->parent) {
+                up[n++] = j;
+            }
+            path[0] = '\0';
+            while (n > 0 && at < (int)sizeof(path) - 1) {
+                const char* nm = up[--n]->name != NULL ? up[n]->name : "?";
+                at += snprintf(path + at, sizeof(path) - (size_t)at, "%s%s", at > 0 ? "/" : "", nm);
+            }
+            portRemakeMapFade(obj->joints->name, path, obj->modelWorldMtx, &obj->joints->bboxMin.x,
+                              &obj->joints->bboxMax.x, a, scripted);
+        }
+        if (skip) {
+            return;
+        }
+    }
+#endif
     camera = camGetPtr(cam);
     current_mp = obj;
     if (obj->flags & MAPOBJ_FLAG_IN_GROUP) {
@@ -2254,6 +2488,11 @@ static void _mapDispMapObj(CameraId cam, MapObject* obj) {
                 mode = 2;
             }
         }
+#ifdef TARGET_PC
+        if (portFlip3dMapAlpha(obj) < 0xFE) {
+            mode = 2; /* (Flip to 3D: it stands between the eye and Mario, faded) */
+        }
+#endif
         switch (mode) {
             case 0:
                 GXSetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, 7);
@@ -2312,15 +2551,44 @@ static void _mapDispMapObj(CameraId cam, MapObject* obj) {
         GXSetCullMode(culling[obj->joints->drawMode->cullMode]);
     }
     mapSetObjFog(obj);
+#ifdef TARGET_PC
+    /* Remake maps: a kept part drawn see-through over the remake room takes the room's light marks away when it is
+       mostly itself, or the deferred light lit its colour, already lit here, a second time (tik_19's front block,
+       dou_02's ship bow drew near black) */
+    remakeUnmark = 0;
+    if (cam == CAMERA_3D && !sRemakeKururingPass && portRemakeMapsOn() && obj->joints->partCount > 0 &&
+        !(obj->flags & MAPOBJ_FLAG_DISABLE) &&
+        (obj->blendMode == 2 ||
+         mapObjIsTranslucent(obj->flags, obj->color, obj->joints->parts[0].material->blendColor))) {
+        const GXColor bc = obj->joints->parts[0].material->blendColor;
+        int a = remakeMinAlpha(obj->joints);
+        if (bc.r != 0xFF) {
+            a = a * bc.r / 255;
+        }
+        if (obj->flags & MAPOBJ_FLAG_COLOR_ALPHA) {
+            a = a * obj->color.a / 255;
+        }
+        remakeUnmark = portRemakeMapSeeUnmark(obj->joints->name, a);
+    }
+#endif
     // a translucent-pass object is not drawn when it is hidden, unlit-only or fully transparent
     if (!(obj->flags & MAPOBJ_FLAG_IN_GROUP) ||
         (!(obj->flags & MAPOBJ_FLAG_DISABLE) && !((obj->flags & MAPOBJ_FLAG_HIDE) && !(obj->flags & MAPOBJ_FLAG_OFFSCREEN)) && !((obj->flags & MAPOBJ_FLAG_COLOR_ALPHA) && obj->color.a == 0))) {
+#ifdef TARGET_PC
+        /* Flip to 3D: a part faded in front of Mario takes no shadow of him (a back wall's cast shadow, now between
+           the eye and him, drew his black silhouette over him: hei_10); its flags as they were after the draw */
+        const u32 flipFlags = obj->flags;
+        if (portFlip3dMapAlpha(obj) < 0xFE) {
+            obj->flags &= ~(MAPOBJ_FLAG_CHAR_SHADOW | MAPOBJ_FLAG_DEPTH_SHADOW | MAPOBJ_FLAG_PROJ_SHADOW |
+                            MAPOBJ_FLAG_DEPTH_SHADOW_ADD);
+        }
+#endif
         if (obj->flags & MAPOBJ_FLAG_DISPLAY_LIST) {
             for (i = 0; i < obj->joints->partCount; i++) {
                 mesh = obj->joints->parts[i].mesh;
                 material = obj->joints->parts[i].material;
                 mapSetTextureMatrix(material);
-                mapSetMaterialLastStageBlend(obj->flags, obj->color, ((MapMaterial*)material)->blendColor);
+                FLIP_FADED_BLEND(obj, ((MapMaterial*)material)->blendColor);
                 mapSetPolygonVtxDesc(obj, mesh);
                 GXCallDisplayList(obj->displayList[i], obj->displayListSize[i]);
                 callPackedLists(mesh);
@@ -2331,12 +2599,20 @@ static void _mapDispMapObj(CameraId cam, MapObject* obj) {
                 material = obj->joints->parts[i].material;
                 mesh = obj->joints->parts[i].mesh;
                 mapSetTextureMatrix(material);
-                mapSetMaterialLastStageBlend(obj->flags, obj->color, ((MapMaterial*)material)->blendColor);
+                FLIP_FADED_BLEND(obj, ((MapMaterial*)material)->blendColor);
                 mapSetMaterial(obj, material);
                 mapSetPolygon(obj, mesh);
             }
         }
+#ifdef TARGET_PC
+        obj->flags = flipFlags;
+#endif
     }
+#ifdef TARGET_PC
+    if (remakeUnmark) {
+        portRemakeMapSeeUnmarkEnd(cam);
+    }
+#endif
     if (obj->flags & MAPOBJ_FLAG_DEPTH_BIAS) {
         GXSetProjection(camera->projection, camera->projType);
     }
@@ -2419,7 +2695,13 @@ void test_kururing_mapdisp(CameraId cam) {
             flags = obj->flags;
             if (flags & MAPOBJ_FLAG_KURURING_PASS) {
                 obj->flags = flags & ~MAPOBJ_FLAG_BBOX_CULL;
+#ifdef TARGET_PC
+                sRemakeKururingPass = 1;
+#endif
                 _mapDispMapObj(cam, obj);
+#ifdef TARGET_PC
+                sRemakeKururingPass = 0;
+#endif
                 obj->flags = flags;
             }
         }
@@ -2623,6 +2905,11 @@ void mapDisp(void) {
                 PSMTX44MultVec(camera->projection, &v, &v);
                 if (MAP_CLIP_IN(v))
                     goto vis;
+#ifdef TARGET_PC
+                /* split screen: what the other players' view sees is drawn too (port/split_screen.h) */
+                if (portSplitScreenSeesBox(mtx, &joint->bboxMin, &joint->bboxMax))
+                    goto vis;
+#endif
                 clipped = TRUE;
             vis:
                 if (clipped)
@@ -2644,17 +2931,29 @@ void mapDisp(void) {
                     mode = 2;
                 }
             }
+#ifdef TARGET_PC
+            if (portFlip3dMapAlpha(obj) < 0xFF) {
+                mode = 2; /* (Flip to 3D: it, or a part of its group, stands between the eye and Mario, faded) */
+            }
+#endif
             if (obj->flags & MAPOBJ_FLAG_BBOX) {
                 dispEntry((CameraId)1, 5000.0f, 3, (DispCallback)(!(obj->flags & MAPOBJ_FLAG_GROUP) ? mapDispMapObj_bbox : mapDispMapGrp_bbox), obj);
             }
             if (obj->flags & MAPOBJ_FLAG_OFFSCREEN) {
                 dispEntry((CameraId)1, z, mode, (DispCallback)(!(obj->flags & MAPOBJ_FLAG_GROUP) ? mapDispMapObj_off : mapDispMapGrp_off), obj);
             }
-            if (!(obj->flags & MAPOBJ_FLAG_HIDE)) {
+            if (!(obj->flags & MAPOBJ_FLAG_HIDE)
+#ifdef TARGET_PC
+                && !portAnimMaskOn() /* the animation audit's mask: the characters alone (port/remake_3d.h) */
+#endif
+            ) {
                 dispEntry(obj->cameraId, z, mode, (DispCallback)(!(obj->flags & MAPOBJ_FLAG_GROUP) ? mapDispMapObj : mapDispMapGrp), obj);
             }
         }
     }
+#ifdef TARGET_PC
+    portRemakeMapDisp(); /* Remake maps: the remake room, when it stands in for this one */
+#endif
 #if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
     portWideMapDrawn(); /* widescreen: the bars per camera angle (port/src/aurora/widescreen_aurora.c) */
 #endif
@@ -3433,6 +3732,17 @@ void mapSetMaterialTev(s32 texCount, s32 drawMode, s32 flags, Mtx mtx) {
 
         pulse = cos((1.5707964f * gp->retraceCount) / 30.0f);
         level = (127.0f * (1.0f - pulse)) / 2.0f + 128.0f;
+#ifdef TARGET_PC
+        {
+            /* texture_0's u32 words are byte-reversed on a little-endian host; GX reads GameCube-order bytes
+               (GitHub #101's class: win_04's rose petals). Swapped once, before the first draw */
+            static BOOL swapped;
+            if (!swapped) {
+                swapped = TRUE;
+                portSwap32Run(texture_0, sizeof(texture_0) / sizeof(texture_0[0]));
+            }
+        }
+#endif
         GXInitTexObj(&waveTex, texture_0, 4, 64, GX_TF_CMPR, GX_CLAMP, GX_REPEAT, GX_FALSE);
         GXLoadTexObj(&waveTex, (GXTexMapID)map);
         C_MTXLightOrtho(texMtx, -2.0f, 2.0f, -2.0f, 2.0f, 0.5f, 0.5f, 0.5f, gp->retraceCount / 50.0f);
@@ -3533,8 +3843,13 @@ void mapSetMaterialFog(void) {
 
     if (wp->entries[0].flags & MAPENT_FLAG_FOG) {
         GXSetFog((GXFogType)fog_type[wp->entries[0].fogType], wp->entries[0].fogStart, wp->entries[0].fogEnd,
-                 camera->near, camera->far, wp->entries[0].fogColor);
-    } else {
+                 camera->near, camera->far, MAP_FLIP_FOG_COLOR(wp->entries[0].fogColor));
+    } else
+#ifdef TARGET_PC
+        /* Flip to 3D: the set's far edges fade into the room's sky (port/flip3d.h) */
+        if (camera != camGetPtr(CAMERA_3D) || !portFlip3dFog())
+#endif
+    {
         GXSetFog(GX_FOG_NONE, 0.0f, 0.0f, 0.0f, 0.0f, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
     }
 }
@@ -3546,8 +3861,14 @@ static inline void mapSetObjFog(MapObject* obj) {
 
     if ((wp->entries[0].flags & MAPENT_FLAG_FOG) && !(obj->flags & MAPOBJ_FLAG_NO_FOG)) {
         GXSetFog((GXFogType)fog_type[wp->entries[0].fogType], wp->entries[0].fogStart, wp->entries[0].fogEnd,
-                 camera->near, camera->far, wp->entries[0].fogColor);
-    } else {
+                 camera->near, camera->far, MAP_FLIP_FOG_COLOR(wp->entries[0].fogColor));
+    } else
+#ifdef TARGET_PC
+        /* Flip to 3D: the set's far edges fade into the room's sky (port/flip3d.h) */
+        if ((wp->entries[0].flags & MAPENT_FLAG_FOG) || (obj->flags & MAPOBJ_FLAG_NO_FOG) ||
+            camera != camGetPtr(CAMERA_3D) || !portFlip3dFog())
+#endif
+    {
         GXSetFog(GX_FOG_NONE, 0.0f, 0.0f, 0.0f, 0.0f, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
     }
 }
@@ -3813,7 +4134,9 @@ void mapSetMaterialLight(s32 flags, Vec position) {
 
         light = lights[i];
         if (light->flags & LIGHT_POINT) {
-            MTXMultVec(camGetCurPtr()->view, &light->position, &pos);
+            pos = light->position;
+            MAP_FLIP_LIGHT_POINT(pos);
+            MTXMultVec(camGetCurPtr()->view, &pos, &pos);
             GXInitLightPos(&lightObj, pos.x, pos.y, pos.z);
             GXInitLightColor(&lightObj, lights[i]->color);
             if (lights[i]->flags & LIGHT_NO_DIST_ATTEN) {
@@ -3832,18 +4155,22 @@ void mapSetMaterialLight(s32 flags, Vec position) {
             MTXMultVec(rotX, &dir, &dir);
             VECScale(&dir, &dir, -1048576.0f);
             VECAdd(&lights[i]->position, &dir, &pos);
+            MAP_FLIP_LIGHT_POINT(pos);
             MTXMultVec(camGetCurPtr()->view, &pos, &pos);
             GXInitLightPos(&lightObj, pos.x, pos.y, pos.z);
             GXInitLightColor(&lightObj, lights[i]->color);
             GXLoadLightObjImm(&lightObj, lightid_tbl[i]);
         } else if (light->flags & LIGHT_DIRECTIONAL) {
-            MTXMultVec(camGetCurPtr()->view, &light->position, &pos);
+            pos = light->position;
+            MAP_FLIP_LIGHT_POINT(pos);
+            MTXMultVec(camGetCurPtr()->view, &pos, &pos);
             MTXRotRad(rotX, 'x', MTXDegToRad(lights[i]->rotation.x));
             MTXRotRad(rotY, 'y', MTXDegToRad(lights[i]->rotation.y));
             MTXRotRad(rotZ, 'z', MTXDegToRad(lights[i]->rotation.z));
             MTXConcat(rotZ, rotY, rotY);
             MTXConcat(rotY, rotX, rotX);
             MTXMultVec(rotX, &dir, &dir);
+            MAP_FLIP_LIGHT_DIR(dir);
             MTXMultVecSR(camGetCurPtr()->view, &dir, &dir);
             GXInitLightPos(&lightObj, pos.x, pos.y, pos.z);
             GXInitLightDir(&lightObj, dir.x, dir.y, dir.z);

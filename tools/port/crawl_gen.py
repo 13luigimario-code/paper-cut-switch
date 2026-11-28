@@ -23,6 +23,10 @@ Kept fast: one game per way and family (about a dozen runs), the screens chained
 """
 import json
 import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from scenario_write import write_json, write_text  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(os.path.dirname(os.path.dirname(HERE)), "tests", "port", "testpass")
@@ -31,9 +35,12 @@ FIELD = {"TTYD_MAP": "gor_01", "TTYD_STORY": "21", "TTYD_PARTY": "1", "TTYD_AUTO
 SETTINGS = {"background_input": 1}
 PRESSES = 6  # the most presses a screen may take to leave (a page four levels deep, a list in it)
 
+FULL_PAGE = "Settings > Full settings page"
+
 # the Start menu's screens: (name, steps after the menu opens, from its first tab; "right", "down" and "a" as
 # the way's own device presses them)
-SETTINGS_TAB = 7
+# (a port tab by name, "tab:ID": right until the tabs' cursor is on it, then proved; a count of rights met another
+# tab as the story's tabs came and went)
 PAUSE = [
     ("the Start menu", []),
     # (the game's own tabs: Mario, Party, Items (its lists), Badges)
@@ -43,15 +50,39 @@ PAUSE = [
     ("the Items tab's list", ["right"] * 2 + ["a", "a"]),
     ("the Badges tab", ["right"] * 3 + ["a"]),
     ("the Journal tab", ["right"] * 4 + ["a"]),
-    ("the Wardrobe tab", ["right"] * 5 + ["a"]),
-    ("the Multiplayer tab", ["right"] * 6 + ["a"]),
+    # (tab 6 is Modes from 0.6.0; the Wardrobe is a page over the Mario tab: "tab:wardrobe" is the Mario tab with
+    # the Wardrobe asked for as its page opens, flows_pc.c's tab=wardrobe; B there is back on the Mario tab's page)
+    ("the Modes tab", ["tab:modes", "a"]),
+    ("the Wardrobe (over the Mario tab)", ["tab:wardrobe", "a"]),
+    ("the Multiplayer tab", ["tab:online", "a"]),
     # (its rows: Brothers mode, Online..., Party..., Who's who..., Multiplayer settings...)
-    ("Multiplayer > Multiplayer settings", ["right"] * 6 + ["a"] + ["down"] * 4 + ["a"]),
-    ("the Settings tab's categories", ["right"] * SETTINGS_TAB + ["a"]),
-    ("Settings > Gameplay", ["right"] * SETTINGS_TAB + ["a", "a"]),
-    ("Settings > Enhancements > Field", ["right"] * SETTINGS_TAB + ["a", "down", "down", "a", "a"]),
-    ("Settings > Controls", ["right"] * SETTINGS_TAB + ["a"] + ["down"] * 6 + ["a"]),
+    ("Multiplayer > Multiplayer settings", ["tab:online", "a"] + ["down"] * 4 + ["a"]),
+    ("the Settings tab's categories", ["tab:settings"] + ["a"]),
+    # (0.6.0's Settings home: two columns of tabs, The game and This device, then a foot row. Its first tab,
+    # Adventure; Extras, two down; Controls, the right column's fourth: three down, then right)
+    ("Settings > Adventure", ["tab:settings"] + ["a", "a"]),
+    ("Settings > Extras", ["tab:settings"] + ["a", "down", "down", "a", "a"]),
+    ("Settings > Controls", ["tab:settings"] + ["a"] + ["down"] * 3 + ["right", "a"]),
+    # (the foot row's "Full settings page...", under the left column's sixth tab: the full page over the menu)
+    (FULL_PAGE, ["tab:settings"] + ["a"] + ["down"] * 6 + ["a"]),
 ]
+
+# By touch, Paper Cut's pages (the Wardrobe, the Multiplayer page, the Settings tab) keep the touch controls, as in
+# 0.5.1, and have Back buttons of their own besides: inside one a finger works the page's own Back buttons too.
+# (name: (the way in, rows tapped by name for the stick and A inside the page; the page's own Back buttons
+# tapped, one a level, out to the tabs, where the controls' B takes over)). A row by name is tapped twice: the
+# first puts the cursor on it, the second is its A (a first on the cursor's row is A already; the second is let
+# be). orow:Back on the Multiplayer page's front list is its Close: the whole menu.
+TOUCH = {
+    "the Wardrobe (over the Mario tab)": (["tab:wardrobe", "a"], ["wrow:Back"]),
+    "the Multiplayer tab": (["tab:online", "a"], ["orow:Back"]),
+    "Multiplayer > Multiplayer settings": (["tab:online", "a", "orow:Multiplayer_settings..."],
+                                           ["row:Back", "orow:Back"]),
+    "the Settings tab's categories": (["tab:settings", "a"], ["row:Back"]),
+    "Settings > Adventure": (["tab:settings", "a", "row:Adventure"], ["row:Back"] * 2),
+    "Settings > Extras": (["tab:settings", "a", "row:Extras"], ["row:Back"] * 2),
+    "Settings > Controls": (["tab:settings", "a", "row:Controls"], ["row:Back"] * 2),
+}
 
 
 def press(way, key):
@@ -61,6 +92,17 @@ def press(way, key):
     if way == "touch":
         return f"dev touch {key} 4" if key in ("a", "b", "start") else f"dev touch stick-{key} 4"
     return f"dev key {key} 4"
+
+
+def nav_step(way, k):
+    """a step of the way in: a press, or a port tab by name (tab:ID)"""
+    if k.startswith("tab:"):
+        tab = k[4:]
+        return ([f"dev ifnot tab={tab} then {press(way, 'right')[4:]}", "dev wait 16"] * 10 +
+                [f"dev expect tab={tab}", "dev wait 20"])
+    if k.startswith(("row:", "orow:", "wrow:")):
+        return [f"dev finger {k}", "dev wait 20"] * 2  # (a row by name, by touch: TOUCH)
+    return [press(way, k), "dev wait 20"]
 
 
 def out(way):
@@ -99,32 +141,58 @@ def pause_scenario(way):
     if way in PADS:
         steps.insert(0, f"dev pad 1 attach {PADS[way]}")
     for name, nav in PAUSE:
+        backs = []
+        if way == "touch" and name == FULL_PAGE:
+            continue  # (not by touch: the stick's six steps down are no finger's way to the foot row)
+        if way == "touch" and name in TOUCH:
+            nav, backs = TOUCH[name]
         steps += [f"dev state {name}", press(way, "start"), "dev until menu 120", "dev wait 30"]
         for k in nav:
-            steps += [press(way if way != "mouse" else "esc", k), "dev wait 20"]
-        steps += ["dev wait 30"] + leave(way, "menu closed") + ["dev wait 40"]
-    return base(f"Dead ends: the Start menu, its game and port tabs, categories and pages, each left with {NAMES[way]} "
-                f"alone (pressed until the menu is closed; tools/port/crawl_gen.py)", way, steps,
-                [r"^\[flows\] ok: menu closed"] * 1, build="touch" if way == "touch" else None)
+            steps += nav_step(way if way != "mouse" else "esc", k)
+        steps += ["dev wait 30"]
+        if backs:
+            # (the page's own Back, a level a tap, then the controls' B at the tabs until the menu is closed)
+            for k in backs:
+                steps += [f"dev finger {k}", "dev wait 30"]
+            for _ in range(PRESSES):
+                steps += [f"dev ifnot menu closed then {out(way)[4:]}", "dev wait 30"]
+            steps += ["dev expect menu closed"]
+        else:
+            steps += leave(way, "menu closed")
+        steps += ["dev wait 40"]
+    alone = ("alone, and inside Paper Cut's pages (the controls still shown) their own Back buttons"
+             if way == "touch" else "alone")
+    return base(f"Dead ends: the Start menu, its game and port tabs, the Settings home and its tabs' pages, each left with {NAMES[way]} "
+                f"{alone} (pressed until the menu is closed; tools/port/crawl_gen.py)", way, steps,
+                [r"^\[flows\] ok: menu closed"] + ([
+                    r"^\[wardrobe\] the page's Back button", r"^\[settings\] the tab's Back button",
+                    r"^\[online\] the Multiplayer page closed by its Close button"] if way == "touch" else []),
+                build="touch" if way == "touch" else None)
 
 
-def start_scenario(way):
+def start_scenario(way, full_page=False):
     """the Start menu's screens, each closed by one Start (a controller's, or the keyboard's Start key), as the
-    game's own tabs always were: Paper Cut's tabs and pages too"""
-    pad = way == "pad"
+    game's own tabs always were: Paper Cut's tabs and pages too. full_page: the full settings page opened from
+    the Settings home's foot row alone, a row of its own (dead_start_fullpage_*: Start there left the menu up
+    when the regroup landed, so the other screens' row does not hang on it)"""
+    pad = way.endswith("pad")
     steps = ["dev watch 240", "dev wait 120"]
     if pad:
         steps.insert(0, "dev pad 1 attach xbox")
     for name, nav in PAUSE:
+        if (name == FULL_PAGE) != full_page:
+            continue
         start = "dev pad 1 start 4" if pad else "dev key start 4"
         steps += [f"dev state {name}", start, "dev until menu 120", "dev wait 30"]
         for k in nav:
-            steps += [press("b" if pad else "esc", k), "dev wait 20"]
+            steps += nav_step("b" if pad else "esc", k)
         steps += ["dev wait 30", start, "dev wait 40", "dev expect menu closed", "dev ifnot menu closed then key esc 4",
                   "dev wait 30", "dev ifnot menu closed then key esc 4", "dev wait 30",
                   "dev ifnot menu closed then key esc 4", "dev wait 30", "dev ifnot menu closed then key esc 4",
                   "dev wait 40"]
-    return base(f"Start closes the Start menu at once from each of its game and port tabs, categories and pages, "
+    where = ("the full settings page opened from the Settings home's foot row (Full settings page...)" if full_page
+             else "each of its game and port tabs, the Settings home and its tabs' pages")
+    return base(f"Start closes the Start menu at once from {where}, "
                 f"{'a controller' if pad else 'the keyboard'}'s Start (tools/port/crawl_gen.py)", way, steps,
                 [r"^\[flows\] ok: menu closed"])
 
@@ -193,6 +261,7 @@ def scenarios():
     yield from ((f"dead_pause_{w}", pause_scenario(w)) for w in ("b", "switch", "esc", "mouse", "touch"))
     yield from ((f"dead_choice_{w}", choice_scenario(w)) for w in ("b", "esc", "mouse"))
     yield from ((f"dead_start_{w}", start_scenario(w)) for w in ("pad", "key"))
+    yield from ((f"dead_start_fullpage_{w}", start_scenario(w, full_page=True)) for w in ("pad", "key"))
     yield from ((f"dead_page_{w}", page_scenario(w)) for w in ("b", "esc"))
     yield from ((f"dead_editor_{w}", editor_scenario(w)) for w in ("b", "esc", "start"))
     yield from ((f"dead_title_{w}", title_scenario(w)) for w in ("mouse", "touch"))
@@ -200,15 +269,15 @@ def scenarios():
 
 def main():
     os.makedirs(OUT, exist_ok=True)
+    names = {name + ".json" for name, _ in scenarios()}
     for f in os.listdir(OUT):
         # (its own families only: dead_rowf.json and the like are written by hand)
-        if f.startswith(("dead_pause_", "dead_page_", "dead_editor_", "dead_title_", "dead_choice_", "dead_start_")):
+        if f.startswith(("dead_pause_", "dead_page_", "dead_editor_", "dead_title_", "dead_choice_", "dead_start_")) \
+                and f not in names:
             os.remove(os.path.join(OUT, f))
     n = 0
     for name, s in scenarios():
-        with open(os.path.join(OUT, name + ".json"), "w", encoding="utf-8", newline="\n") as f:
-            json.dump(s, f, indent=1)
-            f.write("\n")
+        write_json(os.path.join(OUT, name + ".json"), s, ascii_only=True)
         n += 1
     print(f"{n} scenarios in {OUT}")
 

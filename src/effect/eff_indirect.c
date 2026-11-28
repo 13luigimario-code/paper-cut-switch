@@ -59,6 +59,7 @@ EffectEntry* effIndirectEntry(s32 type, s32 duration, f32 x, f32 y, f32 z) {
     work->timer = duration;
     work->counter = 0;
     work->speed = -0.05f;
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -232,3 +233,24 @@ static void effIndirectDisp(CameraId cameraId, EffectEntry* effect) {
     GXSetTevDirect(GX_TEVSTAGE1);
 #endif
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffIndirectWork[] = {
+    {offsetof(EffIndirectWork, position), PORT_EFF_WORDS(EffIndirectWork, position), 1, 0},
+    {offsetof(EffIndirectWork, rotX), PORT_EFF_WORDS(EffIndirectWork, rotX), 1, 0},
+    {offsetof(EffIndirectWork, rotY), PORT_EFF_WORDS(EffIndirectWork, rotY), 1, 0},
+    {offsetof(EffIndirectWork, rotZ), PORT_EFF_WORDS(EffIndirectWork, rotZ), 1, 0},
+    {offsetof(EffIndirectWork, scale), PORT_EFF_WORDS(EffIndirectWork, scale), 1, 0},
+    {offsetof(EffIndirectWork, speed), PORT_EFF_WORDS(EffIndirectWork, speed), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effIndirectMain, sizeof(EffIndirectWork), PORT_EFF_ELEMS_ONE, sEffRuns_EffIndirectWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

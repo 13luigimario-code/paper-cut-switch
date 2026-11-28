@@ -28,9 +28,13 @@
 #ifdef TARGET_PC
 #include <stdio.h>
 #include "port/statesync.h"
+#include "port/remake_npc_tribe.h"
 /* evt_npc_battle_start gave a fight already won with the other players its result (no battle started):
    evt_npc_wait_battle_end leaves the field's music playing */
 static int sWonTogether;
+#endif
+#ifndef TARGET_PC /* (the remake look's tribe states: PC only) */
+#define portRemakeTribeAnim(tribe, slot, name, poseId) (name)
 #endif
 
 static f32 _intplGetFloat(s32 mode, f32 t);
@@ -1300,7 +1304,7 @@ USER_FUNC(evt_npc_set_anim) {
     return EVT_RETURN_DONE;
 }
 
-#define NPC_SET_TRIBE_ANIM(funcName, field)              \
+#define NPC_SET_TRIBE_ANIM(funcName, field, slot)        \
     USER_FUNC(funcName) {                                \
         EvtWord* args = event->args;                     \
         const char* name;                                \
@@ -1313,18 +1317,18 @@ USER_FUNC(evt_npc_set_anim) {
         if (event->wNpcEventType == 1) {                 \
             strcpy(npc->currentAnim, anim);              \
         }                                                \
-        animPoseSetAnim(npc->poseId, anim, TRUE);        \
+        animPoseSetAnim(npc->poseId, portRemakeTribeAnim(npc->tribe, slot, anim, npc->poseId), TRUE); \
         return EVT_RETURN_DONE;                          \
     }
 
-// const char* lookupName
-NPC_SET_TRIBE_ANIM(evt_npc_set_damage_anim, damageAnimation)
-NPC_SET_TRIBE_ANIM(evt_npc_set_confuse_anim, confuseAnimation)
-NPC_SET_TRIBE_ANIM(evt_npc_set_stop_anim, stopAnimation)
-NPC_SET_TRIBE_ANIM(evt_npc_set_stay_anim, stayAnim)
-NPC_SET_TRIBE_ANIM(evt_npc_set_talk_anim, talkAnim)
-NPC_SET_TRIBE_ANIM(evt_npc_set_walk_anim, walkAnimation)
-NPC_SET_TRIBE_ANIM(evt_npc_set_run_anim, runAnimation)
+// const char* lookupName (slot: the remake look's tribe state, port/remake_npc_tribe.h; -1 none)
+NPC_SET_TRIBE_ANIM(evt_npc_set_damage_anim, damageAnimation, PORT_TRIBE_DAMAGE)
+NPC_SET_TRIBE_ANIM(evt_npc_set_confuse_anim, confuseAnimation, -1)
+NPC_SET_TRIBE_ANIM(evt_npc_set_stop_anim, stopAnimation, PORT_TRIBE_STOP)
+NPC_SET_TRIBE_ANIM(evt_npc_set_stay_anim, stayAnim, PORT_TRIBE_STAY)
+NPC_SET_TRIBE_ANIM(evt_npc_set_talk_anim, talkAnim, PORT_TRIBE_TALK)
+NPC_SET_TRIBE_ANIM(evt_npc_set_walk_anim, walkAnimation, PORT_TRIBE_WALK)
+NPC_SET_TRIBE_ANIM(evt_npc_set_run_anim, runAnimation, PORT_TRIBE_RUN)
 
 /** const char* lookupName, const char* paperGroup */
 USER_FUNC(evt_npc_set_paper) {

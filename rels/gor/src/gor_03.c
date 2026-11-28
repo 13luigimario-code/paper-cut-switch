@@ -5,6 +5,7 @@
 #include "battle/battle_unit.h"
 #include "evt/evt_cmd.h"
 #ifdef TARGET_PC
+#include "port/remake_music.h"
 #include "port/scene_skip.h"
 #endif
 
@@ -5771,6 +5772,15 @@ EVT_BEGIN(kuzi_keiziban_normal)
     // Mario reads the board, which shows today's winning number.
     CALL(evt_mario_key_onoff, 0)
     CALL(evt_lottery_todaynum, LW(0))
+#ifdef TARGET_PC
+    /* the remake's town music (gor_03::kuji_keijiban_normal): down to 0.3 as the board is read, up to 0.7 two
+       seconds on (SND_WAIT_LONG); with no number it stays there, as in the remake */
+    CALL(portEvtRemakeTown, PORT_TOWN_FIELD_VOLUME, FLOAT(0.3f), 100)
+    BEGIN_INLINE_EVENT
+        WAIT_MS(2000)
+        CALL(portEvtRemakeTown, PORT_TOWN_FIELD_VOLUME, FLOAT(0.7f), 1650)
+    END_INLINE_EVENT
+#endif
     CALL(evt_msg_print_insert, 0, STRING("kuji_bomb_023"), 0, 0, LW(0))
     // Without a lottery number there is nothing more to do.
     CALL(evt_pouch_check_item, ITEM_LOTTERY_PICK, LW(0))
@@ -5812,6 +5822,10 @@ EVT_BEGIN(kuzi_keiziban_normal)
             CALL(evt_cam3d_evt_set, -150, 120, 890, -150, 50, 470, 800, 11)
             WAIT_MS(800)
             IF_INT_LESS_OR_EQUAL(LW(0), 1)
+#ifdef TARGET_PC
+                /* (the remake: a jackpot or second prize takes the town music to 0.5 as Lucky gets excited) */
+                CALL(portEvtRemakeTown, PORT_TOWN_FIELD_VOLUME, FLOAT(0.5f), 500)
+#endif
                 CALL(evt_npc_flag_onoff, 0, STRING("グルメボム兵"), NPC_FLAG_MOVE_ANIM | NPC_FLAG_TALK_ANIM)
                 CALL(evt_npc_set_anim, STRING("グルメボム兵"), STRING("B_1"))
             END_IF
@@ -5821,6 +5835,9 @@ EVT_BEGIN(kuzi_keiziban_normal)
                 SET_VALUE(GW(0), LW(0))
                 CALL_CHILD(kuzi_bomb_bomb)
                 SET_VALUE(LW(0), GW(0))
+#ifdef TARGET_PC
+                CALL(portEvtRemakeTown, PORT_TOWN_FIELD_VOLUME, FLOAT(0.7f), 1650) /* (after his explosion) */
+#endif
             END_IF
             CALL(evt_npc_flag_onoff, 1, STRING("グルメボム兵"), NPC_FLAG_MOVE_ANIM | NPC_FLAG_TALK_ANIM)
             // Mario reacts to the size of the prize, and Lucky announces it.
@@ -5910,6 +5927,9 @@ EVT_BEGIN(kuzi_keiziban_normal)
             CALL(evt_msg_print, 0, STRING("kuji_bomb_035"), 0, STRING("グルメボム兵"))
         END_IF
     END_IF
+#ifdef TARGET_PC
+    CALL(portEvtRemakeTown, PORT_TOWN_FIELD_VOLUME, FLOAT(1.0f), 1000) /* (back up, SND_FADE_EVENT) */
+#endif
     CALL(evt_mario_key_onoff, 1)
     CALL(evt_npc_set_autotalkpose, STRING("グルメボム兵"), STRING("S_1"), STRING("T_1"))
     CALL(evt_npc_set_anim, STRING("グルメボム兵"), STRING("S_1"))

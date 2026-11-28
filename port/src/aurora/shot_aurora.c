@@ -20,6 +20,11 @@
  *                                   (a $TTYD_FAST run's frames stay the same; only the wall clock slows).
  *                                   $TTYD_USER_SHOT_FORMAT=qoi (default: fast, lossless, ffmpeg and Pillow
  *                                   read it), bmp (uncompressed) or png; $TTYD_USER_SHOT_THREADS (default 4)
+ * $TTYD_USER_SHOT=@NAME:<count>[:<step>]  the same from the frame the input script says `shot NAME`;
+ * $TTYD_USER_SHOT=@NAME*:<count>[:<step>]  every `shot` whose name holds NAME starts count more frames (one
+ *                                   game through many rooms: tools/port/remake_light_census.py), numbered on
+ *                                   from the last; the log names each one's first and last
+ * $TTYD_USER_SHOT_UNTIL=END         and with this, ending at its `shot END` (count then the most it takes)
  * $TTYD_USER_SHOT_INBETWEEN=1       a burst takes every frame shown: a higher frame rate's in-between frames
  *                                   too, each in its own file in the order shown (the edge check, edge_check.py)
  * $TTYD_SHOT_EFB=1                  the player's screenshots from the EFB copy
@@ -41,6 +46,7 @@
 #include <SDL3/SDL_atomic.h>
 #include "port/stereo.h"
 #include "port/interp_replay.h"
+#include "port/gxlog.h"
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_surface.h>
@@ -50,6 +56,7 @@
 #include <aurora/picture.h>
 #include <time.h>
 #include "port/settings.h"
+int portStatusWinBlinkOff(void); /* port/hud.h (statuswindow.c) */
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #if TARGET_OS_IPHONE
@@ -67,6 +74,7 @@
 #include "port/ui_shot.h"
 #include "port/widescreen.h"
 #include "port/tr.h"
+#include "port/video_export.h"
 
 #define SHOT_W 640
 #define SHOT_H 480
@@ -232,6 +240,89 @@ void portShotWriteNamed(const char* name, const u8* rgb, u32 w, u32 h) {
     writePng(path, rgb, w, h);
 }
 
+/* --- $TTYD_SHOT_FINAL=1 (tests): each named capture (the input script's `shot NAME`, portShotRequest) also as
+ * the picture as presented, post-effects (grading, bloom, depth of field) and all, at its full size (the window's:
+ * $TTYD_WINDOW_SIZE=2560x1440 sets it, offscreen too), read back from Aurora (aurora_capture_picture) and written
+ * as NAME_final.png beside NAME.png (the 640x480 EFB copy, before the post-effects). One at a time; the next
+ * waits its turn; one with no answer in 240 frames is given up on (logged). --- */
+#define FINAL_QUEUE 16
+static char sFinalQueue[FINAL_QUEUE][260];
+static int sFinalCount;
+static SDL_AtomicInt sFinalBusy; /* 1: asked for, its answer not written yet */
+static u32 sFinalAskedAt;
+
+static int finalOn(void) {
+    static int sOn = -1;
+    if (sOn < 0) {
+        const char* e = getenv("TTYD_SHOT_FINAL");
+        sOn = e != NULL && e[0] == '1';
+    }
+    return sOn;
+}
+
+/* on the GPU's map callback's thread; user: the file's name (malloc'd, freed here) */
+static void finalRead(void* user, const unsigned char* rgba, unsigned int w, unsigned int h) {
+    char* name = (char*)user;
+    if (rgba != NULL && w != 0 && h != 0) {
+        u8* rgb = (u8*)malloc((size_t)w * h * 3);
+        if (rgb != NULL) {
+            char path[600];
+            size_t i;
+            for (i = 0; i < (size_t)w * h; i++) {
+                rgb[i * 3 + 0] = rgba[i * 4 + 0];
+                rgb[i * 3 + 1] = rgba[i * 4 + 1];
+                rgb[i * 3 + 2] = rgba[i * 4 + 2];
+            }
+            snprintf(path, sizeof(path), "%s/%s_final.png", dir(), name);
+            writePng(path, rgb, w, h);
+            free(rgb);
+            printf("[shot] final %s_final.png %ux%u\n", name, w, h);
+        }
+    } else {
+        printf("[shot] final %s: the presented picture can't be read here\n", name);
+    }
+    fflush(stdout);
+    free(name);
+    SDL_SetAtomicInt(&sFinalBusy, 0);
+}
+
+static void finalRequest(const char* name) {
+    if (!finalOn()) {
+        return;
+    }
+    if (sFinalCount == FINAL_QUEUE) {
+        printf("[shot] final queue full: %s dropped\n", name);
+        return;
+    }
+    snprintf(sFinalQueue[sFinalCount++], sizeof(sFinalQueue[0]), "%s", name);
+}
+
+/* each frame: the next queued one asked for once none is in flight */
+static void finalFrame(u32 frame) {
+    char* name;
+    if (SDL_GetAtomicInt(&sFinalBusy) != 0) {
+        if ((s32)(frame - sFinalAskedAt) > 240) {
+            printf("[shot] final: no answer in 240 frames; given up\n");
+            SDL_SetAtomicInt(&sFinalBusy, 0); /* (a late answer still writes its own file) */
+        }
+        return;
+    }
+    if (sFinalCount == 0 || (name = (char*)malloc(sizeof(sFinalQueue[0]))) == NULL) {
+        return;
+    }
+    snprintf(name, sizeof(sFinalQueue[0]), "%s", sFinalQueue[0]);
+    SDL_SetAtomicInt(&sFinalBusy, 1);
+    if (!aurora_capture_picture(finalRead, name)) {
+        /* another capture of the picture is waiting (the player's screenshot): try again next frame */
+        SDL_SetAtomicInt(&sFinalBusy, 0);
+        free(name);
+        return;
+    }
+    sFinalAskedAt = frame;
+    sFinalCount--;
+    memmove(sFinalQueue[0], sFinalQueue[1], sizeof(sFinalQueue[0]) * (size_t)sFinalCount);
+}
+
 /* GameCube RGBA8: 4x4 tiles of 64 bytes, 16 AR pairs then 16 GB pairs. */
 static void untile(const u8* tex, u8* rgb) {
     u32 tx, ty, i;
@@ -283,14 +374,38 @@ void portShotRequestIn(const char* name, int frames) { enqueue(name, frames, 0);
  * its turn (an input script's `shot` every few frames once replaced the one before it under load). */
 static void burstMark(const char* name);
 
+void aurora_texture_trace_report(const char* label); /* Aurora (lib/gx/texture.cpp; patch 0084) */
+
 void portShotRequest(const char* name) {
-    burstMark(name); /* (a burst given as @NAME starts here) */
+    burstMark(name);    /* (a burst given as @NAME starts here) */
+    finalRequest(name); /* (with $TTYD_SHOT_FINAL, NAME_final.png too) */
+    /* tests: with $AURORA_TEXTURE_TRACE=1, the textures this frame samples and which a replacement drew */
+    aurora_texture_trace_report(name);
+    portGxLogShot(name); /* tests: with $TTYD_GXLOG_FRAME=shot, the lighting log of the next frame (port/gxlog.h) */
     if (sCapturing || sNext[0] != '\0') {
         portShotRequestIn(name, 0);
         return;
     }
     snprintf(sNext, sizeof(sNext), "%s", name);
     portUiShotRequest(name); /* tests: with $TTYD_SHOT_UI, <name>_ui.png too (port/ui_shot.h) */
+}
+
+/* tests: the named capture asked for and its frame not copied yet (sNext, or waiting in the queue); the input
+ * script's `shot` holds its next step until it is (port/src/common/input_pc.c) */
+int portShotQueued(const char* name) {
+    int i;
+    if (name == NULL || name[0] == '\0') {
+        return 0;
+    }
+    if (strcmp(sNext, name) == 0) {
+        return 1;
+    }
+    for (i = 0; i < SHOT_QUEUE; i++) {
+        if (sQueue[i].used && strcmp(sQueue[i].name, name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* the earliest queued capture that's due, into sNext */
@@ -652,6 +767,10 @@ static Uint64 sBurstT0, sBurstWaitNs;
 static u32 sBurstW, sBurstH;
 static int sBurstReported;
 static char sBurstMark[64]; /* @NAME: the script's shot it starts at */
+/* @NAME*:count[:step]: every `shot` whose name holds NAME starts a burst of its own, count frames each (the light
+ * census, tools/port/remake_light_census.py: one game, many rooms); sBurstBase: frames asked before this one's */
+static int sBurstRearm;
+static u32 sBurstSeg, sBurstBase;
 
 /* the frames' buffers, used again (a fresh 8 MB a frame at 1080p cost its page faults on the drawing thread) */
 static BurstJob* sBurstFree;
@@ -910,8 +1029,16 @@ static int burstMode(void) {
             if (colon != NULL) {
                 sscanf(colon + 1, "%u:%u", &c, &s);
             }
+            {
+                const size_t m = strlen(sBurstMark);
+                if (m > 1 && sBurstMark[m - 1] == '*') {
+                    sBurstMark[m - 1] = '\0';
+                    sBurstRearm = 1;
+                }
+            }
             sBurstMode = 2;
             sBurstStart = 0xFFFFFFFFu; /* (not yet) */
+            sBurstSeg = c;
             sBurstCount = c;
             sBurstStep = s ? s : 1;
         } else if (u != NULL && strchr(u, ':') != NULL) {
@@ -964,17 +1091,39 @@ static int burstMode(void) {
     return sBurstMode;
 }
 
-/* the input script's `shot NAME` (portShotRequest): a burst given as @NAME starts this frame */
+/* a capture's name is the mark's: NAME, or a TTYD_MAP run's map__NAME */
+static int burstNameIs(const char* name, const char* mark) {
+    const size_t n = strlen(name), m = strlen(mark);
+    return m != 0 && (strcmp(name, mark) == 0 || (n > m + 2 && strcmp(name + n - m, mark) == 0 &&
+                                                  name[n - m - 1] == '_' && name[n - m - 2] == '_'));
+}
+
+/* the input script's `shot NAME` (portShotRequest): a burst given as @NAME starts this frame, and with
+ * $TTYD_USER_SHOT_UNTIL=END (a review clip, testpass.py's "clip") it ends at `shot END`: the frames taken by
+ * then are the whole burst (its count only the most it may take) */
 static void burstMark(const char* name) {
-    const size_t n = strlen(name), m = strlen(sBurstMark);
-    /* (a TTYD_MAP run's script names its captures map__NAME) */
-    const int match = m != 0 && (strcmp(name, sBurstMark) == 0 ||
-                                 (n > m + 2 && strcmp(name + n - m, sBurstMark) == 0 && name[n - m - 1] == '_' &&
-                                  name[n - m - 2] == '_'));
-    if (burstMode() == 2 && match && sBurstStart == 0xFFFFFFFFu) {
+    static const char* sUntil = (const char*)-1;
+    if (sUntil == (const char*)-1) {
+        sUntil = getenv("TTYD_USER_SHOT_UNTIL");
+    }
+    if (burstMode() == 2 && sBurstRearm && strstr(name, sBurstMark) != NULL &&
+        (sBurstStart == 0xFFFFFFFFu || sBurstAsked >= sBurstCount)) {
+        sBurstBase = sBurstAsked;
+        sBurstCount = sBurstAsked + sBurstSeg;
+        sBurstStart = VIGetRetraceCount();
+        printf("[burst] %s: from frame %u (frames %u..%u)\n", name, (unsigned)sBurstStart, (unsigned)sBurstBase,
+               (unsigned)(sBurstCount - 1));
+        fflush(stdout);
+    } else if (burstMode() == 2 && !sBurstRearm && burstNameIs(name, sBurstMark) && sBurstStart == 0xFFFFFFFFu) {
         sBurstStart = VIGetRetraceCount();
         printf("[burst] %s: from frame %u\n", name, (unsigned)sBurstStart);
         fflush(stdout);
+    } else if (burstMode() == 2 && sUntil != NULL && burstNameIs(name, sUntil) && sBurstStart != 0xFFFFFFFFu &&
+               sBurstAsked < sBurstCount) {
+        printf("[burst] %s: until frame %u (%u frames taken of at most %u)\n", name, (unsigned)VIGetRetraceCount(),
+               (unsigned)sBurstAsked, (unsigned)sBurstCount);
+        fflush(stdout);
+        sBurstCount = sBurstAsked;
     }
 }
 
@@ -982,7 +1131,7 @@ static BOOL burstWants(u32 frame) {
     u32 i;
     if (burstMode() == 2) {
         return sBurstStart != 0xFFFFFFFFu && frame >= sBurstStart && (frame - sBurstStart) % sBurstStep == 0 &&
-               (frame - sBurstStart) / sBurstStep < sBurstCount;
+               (frame - sBurstStart) / sBurstStep < sBurstCount - sBurstBase;
     }
     if (sBurstMode == 1) {
         for (i = 0; i < sBurstListN; i++) {
@@ -1025,7 +1174,18 @@ static void burstReport(void);
 
 /* a burst asked for and not all written yet (once it is, its report: an exit can come before the next frame) */
 static BOOL burstPending(void) {
-    const BOOL pending = burstMode() != 0 && (sBurstAsked < sBurstCount
+    BOOL pending;
+    /* a start:count:step burst whose last frame has gone by with pictures still not asked for: a frame of its
+     * own was never copied out (a load, the file select's card check), and none later is wanted, so a test's
+     * `end` waited for it until its timeout (qol060_file_backups: 224 of 225). It ends with what it has. */
+    if (burstMode() == 2 && sBurstStart != 0xFFFFFFFFu && sBurstAsked > 0 && sBurstAsked < sBurstCount &&
+        sBurstAsked > sBurstBase && VIGetRetraceCount() > sBurstStart + (sBurstCount - sBurstBase - 1) * sBurstStep) {
+        printf("[burst] %u of %u frames taken: the others' frames were never drawn; ended\n", (unsigned)sBurstAsked,
+               (unsigned)sBurstCount);
+        fflush(stdout);
+        sBurstCount = sBurstAsked;
+    }
+    pending =burstMode() != 0 && (sBurstAsked < sBurstCount
                                                   ? sBurstAsked > 0
                                                   : (u32)SDL_GetAtomicInt(&sBurstWritten) < sBurstCount);
     if (!pending) {
@@ -1048,6 +1208,11 @@ static void burstReport(void) {
     }
 }
 
+int portShotUserPending(void) {
+    const int state = SDL_GetAtomicInt(&sPictureState);
+    return state == 1 || state == 5 || (sNext[0] != '\0' && sUserNext) || (sCapturing && sUser);
+}
+
 BOOL portShotPending(void) {
     const int state = SDL_GetAtomicInt(&sPictureState);
     const u32 now = VIGetRetraceCount();
@@ -1060,7 +1225,7 @@ BOOL portShotPending(void) {
     /* (and the <name>_ui.png: begun a frame after the game's capture, its readback in real time, it could
      * still be on its way once the game's was written, and a test's end left without it) */
     return sNext[0] != '\0' || sCapturing || state == 1 || state == 2 || state == 5 || burstPending() ||
-           portUiShotPending();
+           portUiShotPending() || sFinalCount > 0 || SDL_GetAtomicInt(&sFinalBusy) != 0;
 }
 
 /* $TTYD_SHOT: frames, and ranges A-B (every frame) or A-B/S (every S-th from A) */
@@ -1121,7 +1286,9 @@ static void listedWait(u32 frame) {
 
 /* Called just before the game's GXCopyDisp (aurora_overlay/dolphin/gx.h). */
 void portShotBeforeCopyDisp(u32 frame) {
+    portVideoExportBeforeCopyDisp(); /* a replay saved as a video: this frame's picture (video_export.cpp) */
     burstFrame(frame); /* $TTYD_USER_SHOT's burst: the window's picture this frame */
+    finalFrame(frame); /* $TTYD_SHOT_FINAL: a named capture's presented picture */
     if (sCapturing) {
         listedWait(frame);
         return;
@@ -1147,6 +1314,24 @@ void portShotBeforeCopyDisp(u32 frame) {
         portUiShotRequest(sNext); /* with $TTYD_SHOT_UI, the listed frames' shot_N_ui.png too */
     } else {
         listedWait(frame);
+    }
+    if (sNext[0] != '\0' && !sUserNext && strncmp(sNext, "shot_", 5) != 0 && portStatusWinBlinkOff()) {
+        /* a test's named shot with the HUD's change blink on its hidden half (Mario's face and HP away: a battle's
+           damage healed, a pouch given back): taken on the blink's next shown frame, at most 10 frames on (the
+           half lasts 6), so the picture never reads as a missing face or number. Listed frames and the player's
+           screenshots are taken as asked. */
+        static char sHeldName[sizeof sNext];
+        static int sHeld;
+        if (strcmp(sHeldName, sNext) != 0) {
+            snprintf(sHeldName, sizeof(sHeldName), "%s", sNext);
+            sHeld = 0;
+        }
+        if (sHeld++ < 10) {
+            if (sHeld == 1) {
+                printf("[shot] %s waits out the HUD's change blink\n", sNext);
+            }
+            return;
+        }
     }
     if (sNext[0] != '\0') {
         capture();
@@ -1242,6 +1427,7 @@ static void shotFailed(void) {
 /* Called once per retrace: collects a finished capture. */
 void portShotFrame(void) {
     AuroraReadbackDest dest;
+    portVideoExportFrame(); /* a replay saved as a video: its end and its finish (video_export.cpp) */
     burstReport();
     pictureFrame();
     if (!sCapturing) {

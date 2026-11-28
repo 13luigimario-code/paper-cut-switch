@@ -19,9 +19,17 @@ usage: rel_rename.py --rel NAME --out LIB [--nm llvm-nm] [--objcopy llvm-objcopy
                      [--ar llvm-ar] OBJ...
 """
 import argparse
+import concurrent.futures
+import hashlib
+import json
 import os
 import subprocess
 import sys
+
+# nm and objcopy run once per object (2 x ~0.6 s each on a busy machine: 115 s for tou2's 50 objects in a row), so
+# they run side by side, and an object whose input and rename map are unchanged since the last run keeps its renamed
+# copy (stamp.json in the work dir). The archive is the same either way.
+JOBS = max(1, min(8, os.cpu_count() or 1))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wasm_redefine_syms  # noqa: E402
@@ -63,31 +71,51 @@ def main():
     ap.add_argument("objs", nargs="+")
     a = ap.parse_args()
 
-    names = set()
-    macho = False
-    for obj in a.objs:
+    def globals_of(obj):
         if is_wasm(obj):
             # llvm-nm crashes on some wasm objects; read the symbol table directly.
-            names |= wasm_redefine_syms.defined_globals(obj)
-        else:
-            names |= defined_globals(a.nm, obj)
-        macho = macho or is_macho(obj)
+            return wasm_redefine_syms.defined_globals(obj)
+        return defined_globals(a.nm, obj)
+
+    names = set()
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+        for found in pool.map(globals_of, a.objs):
+            names |= found
     prefix = f"rel_{a.rel}__"
     macho = is_macho(a.objs[0])
     work = a.out + ".d"
     os.makedirs(work, exist_ok=True)
     mapfile = os.path.join(work, "rename.txt")
+    lines = []
+    for n in sorted(names):
+        if macho and n.startswith("_"):
+            lines.append(f"{n} _{prefix}{n[1:]}\n")
+        else:
+            lines.append(f"{n} {prefix}{n}\n")
+    maptext = "".join(lines)
     with open(mapfile, "w", newline="\n") as f:
-        for n in sorted(names):
-            if macho and n.startswith("_"):
-                f.write(f"{n} _{prefix}{n[1:]}\n")
-            else:
-                f.write(f"{n} {prefix}{n}\n")
+        f.write(maptext)
+    maphash = hashlib.sha1(maptext.encode()).hexdigest()
 
-    renamed = []
+    stampfile = os.path.join(work, "stamp.json")
+    try:
+        with open(stampfile) as f:
+            old = json.load(f)
+        if old.get("map") != maphash:
+            old = {}
+    except (OSError, ValueError):
+        old = {}
+    stamps = {"map": maphash, "objs": {}}
+
     wasm_tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wasm_redefine_syms.py")
-    for i, obj in enumerate(a.objs):
+
+    def rename(job):
+        i, obj = job
         dst = os.path.join(work, f"{i:04d}_{os.path.basename(obj)}")
+        st = os.stat(obj)
+        stamp = [os.path.abspath(obj), st.st_size, st.st_mtime_ns]
+        if old.get("objs", {}).get(dst) == stamp and os.path.exists(dst):
+            return dst, stamp
         if is_wasm(obj):
             # llvm-objcopy cannot rename wasm symbols, and clang ignores
             # #pragma clang section for wasm: the tool does both.
@@ -95,7 +123,15 @@ def main():
                             "--bss", f"rel_{a.rel}_bss", mapfile, obj, dst], check=True)
         else:
             subprocess.run([a.objcopy, f"--redefine-syms={mapfile}", obj, dst], check=True)
-        renamed.append(dst)
+        return dst, stamp
+
+    renamed = []
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+        for dst, stamp in pool.map(rename, enumerate(a.objs)):
+            renamed.append(dst)
+            stamps["objs"][dst] = stamp
+    with open(stampfile, "w") as f:
+        json.dump(stamps, f)
     if os.path.exists(a.out):
         os.remove(a.out)
     fmt = ["--format=darwin"] if macho else []

@@ -4,7 +4,9 @@
 #include "battle/battle_unit.h"
 #include "evt/evt_cmd.h"
 #ifdef TARGET_PC
+#include "port/platform.h"
 #include "port/scene_skip.h"
+#include "port/remake_movie.h"
 #endif
 
 #include "manager/evtmgr_cmd.h"
@@ -1424,6 +1426,16 @@ EVT_BEGIN(peach_dance_light)
     RETURN
 EVT_END()
 
+#ifdef TARGET_PC
+/* Tests (input_pc.c's `dance` step): the prompt that comes up wants A (1: step), B (2: turn) or X (0: reverse);
+ * -1: the dance starts */
+static USER_FUNC(port_dance_cue) {
+    const s32 dir = evtGetValue(event, event->args[0]);
+    portInputDanceCue(dir < 0 ? 0 : dir == 1 ? PAD_BUTTON_A : dir == 2 ? PAD_BUTTON_B : PAD_BUTTON_X);
+    return EVT_RETURN_DONE;
+}
+#endif
+
 /**
  * Peach's waltz with her hologram (the dance minigame in TEC's room):
  * to BGM_EVT_PEACH_WALTZ1, for 32 seconds, a random button prompt (A: step, B: turn, X: reverse) appears every
@@ -1437,6 +1449,9 @@ EVT_BEGIN(peach_evt_dance)
     CALL(evt_npc_pera_onoff, STRING("ホログラム2"), 0)
     CALL(evt_npc_set_ry, STRING("ホログラム2"), 180)
     LABEL(100)
+#ifdef TARGET_PC
+    CALL(port_dance_cue, -1)
+#endif
     SET_VALUE(LW(15), 0)
     SET_VALUE(LW(14), 0)
     SET_VALUE(LW(13), 0)
@@ -1496,6 +1511,9 @@ EVT_BEGIN(peach_evt_dance)
         END_SWITCH
         // A button prompt appears on the beat.
         CALL_CHILD(dance_btn_disp)
+#ifdef TARGET_PC
+        CALL(port_dance_cue, LW(2))
+#endif
 #if VERSION >= VERSION_DEMO_EU
         CALL(wait_move_end_50hz)
 #endif
@@ -3038,6 +3056,17 @@ static EVT_BEGIN(peach_evt_stg6)
     // TEC's last mail goes out as it is shut down (peach_aji_313 and 314).
     CALL(evt_msg_print, 0, STRING("peach_aji_314"), 0, 0)
     WAIT_MS(1000)
+#ifdef TARGET_PC
+    // Paper Cut: with the remake's look on, its movies of TEC's screen play here, as in the remake: the mail's
+    // progress through the noise, then the error as he is deleted (port/remake_movie.h). evt_tec_c03, the
+    // remake's sheet of pieces for its monitor's power-off, is no picture of its own: the game's power-off stays.
+    CALL(evt_port_movie_start, STRING("evt_tec_c01"), 0, LW(10))
+    CALL(evt_port_movie_wait)
+    IF_INT_EQUAL(LW(10), 1)
+        CALL(evt_port_movie_start, STRING("evt_tec_c02"), 0, LW(10))
+        CALL(evt_port_movie_wait)
+    END_IF
+#endif
     CALL(evt_cam3d_evt_set, 0, 75, 387, 0, 75, -13, 0, 11)
     WAIT_FRAMES(1)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("S_kikai"), MAPOBJ_FLAG_HIDE)

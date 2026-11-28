@@ -26,6 +26,11 @@
 #ifdef PORT_MODS
 #include "port/hooks/src_driver_mobjdrv.h"
 #endif
+#ifdef TARGET_PC
+#include "driver/effdrv.h"
+#include <stdio.h>
+#include "port/split_screen.h"
+#endif
 #include "manager/evtmgr_cmd.h"
 #include "version.h"
 #include <dolphin/pad.h>
@@ -486,6 +491,13 @@ void PORT_HOOKABLE(mobjInit)(void) {
 void PORT_HOOKABLE(mobjReset)(BOOL inBattle) {
     MapObjectWork* wp = mobjGetWorkFlag(inBattle);
     memset(wp->entries, 0, sizeof(MapObjectEntry) * wp->count);
+#ifdef TARGET_PC
+    /* PC port: mobjMain's last-frame hits (MobjWorkHit, kept in pad_08) point into the map being unloaded. On the
+       next map's first frames mobjMain strcmp's their names: hitGetName returns NULL for a hit outside the loaded
+       maps' tables, which the GameCube read from address 0 (never a hit's name: "changed") and the PC crashed
+       on. Forgotten here, they are "none" (NULL), which mobjMain also takes as changed: the same outcome. */
+    memset(wp->pad_08, 0, sizeof(wp->pad_08));
+#endif
     koopaRunFlag = FALSE;
 }
 
@@ -665,6 +677,17 @@ void PORT_HOOKABLE(mobjDelete)(const char* name) {
                     hitDelete(entry->hitObj[i].name);
                 }
             }
+#ifdef TARGET_PC
+            /* PC port: a Heart Block's price balloon (mobj_recovery_blk's effCoinFukidashiEntry) goes with it. The
+               game never deletes a priced block in its room; a setting taking a placed one away (the remake's
+               blocks, map edits, online) left the balloon floating where it was */
+            if (entry->effect != NULL) {
+                effSoftDelete(entry->effect);
+                entry->effect = NULL;
+                printf("[mobj] %s deleted: its price balloon with it\n", name);
+                fflush(stdout);
+            }
+#endif
             entry->flags &= ~MOBJ_FLAG_USED;
             break;
         }
@@ -974,7 +997,11 @@ void PORT_HOOKABLE(mobjMain)(void) {
         if (!(entry->flags & MOBJ_FLAG_NO_CULL)) {
             PSMTXMultVec(camGetPtr(CAMERA_3D)->view, &entry->position, &camPos);
             PSMTX44MultVec(camGetPtr(CAMERA_3D)->projection, &camPos, &camPos);
-            if (__fabs(camPos.x) > WIDE_X(1.5) || __fabs(camPos.y) > 1.5 || __fabs(camPos.z) > 1.0) {
+            if ((__fabs(camPos.x) > WIDE_X(1.5) || __fabs(camPos.y) > 1.5 || __fabs(camPos.z) > 1.0)
+#ifdef TARGET_PC
+                && !portSplitScreenSees(&entry->position, 1.5f, 0) /* (split screen's other view) */
+#endif
+            ) {
                 continue;
             }
         }

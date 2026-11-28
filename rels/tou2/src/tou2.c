@@ -7,6 +7,8 @@
 #include "port/scene_skip.h"
 #include "port/menu_tap.h"
 #include "port/statesync.h"
+#include "port/gameplus.h"
+#include "port/rules.h"
 #endif
 #include "dolphin/mtx.h"
 #include "dolphin/gx.h"
@@ -555,7 +557,18 @@ USER_FUNC(evt_tou_set_ranking_win_lose) {
         }
         swSet(GSWF_TOU_LAST_MATCH_WON);
     } else {
+#ifdef TARGET_PC
+        /* Enhancements, Glitz Pit kindness: a lost match costs no rank. The arena's own copy (tou_03 calls this
+           one; tou.c's had it alone, so the setting did nothing, fin35 gm_glitz_kind_*) */
+        portRuleTrace("glitz_pit_kind", portGameplus("glitz_pit_kind"), "a lost match against %d: %s", (int)id,
+                      portGameplus("glitz_pit_kind") ? "no rank lost" : "a rank lost");
+#endif
         for (i = 0; i < rank_wp->count; i++) {
+#ifdef TARGET_PC
+            if (portGameplus("glitz_pit_kind")) {
+                break;
+            }
+#endif
             if (id == rank_wp->entries[i].id) {
                 rank_wp->entries[i].flags &= ~RANK_BELOW;
                 break;

@@ -3,6 +3,7 @@
 #include "port_hook.h"
 #ifdef TARGET_PC
 #include "port/field_remake.h"
+#include "port/pm64_spin.h"
 #endif
 #include "dolphin/types.h"
 #include "mario/mario.h"
@@ -1117,6 +1118,40 @@ BOOL PORT_HOOKABLE(marioChkJump)(void) {
     return TRUE;
 }
 
+#ifdef TARGET_PC
+/* port: A acts here on something that isn't an NPC (marioChkJump's own refusals, the NPC's and Yoshi's left out): a
+   hinted object or an A check in front of Mario or under him, a pipe A goes down. The paper notes
+   (port/include/port/notes.h) leave A to it, as the game leaves its jump. */
+static BOOL portAThingAt(HitEntry* hit, BOOL under) {
+    CaseEntry* ce;
+    if (hit == NULL) {
+        return FALSE;
+    }
+    if ((hitGetAttr(hit) & HIT_ATTR_MOBJ) && mobjGetHint(mobjHitObjPtrToPtr(hit)) == 1) {
+        return TRUE;
+    }
+    ce = caseCheckHitObj(hit);
+    if (ce == NULL) {
+        return FALSE;
+    }
+    if (under) {
+        return ce->conditionId == CASE_COND_STAND_ON_A ||
+               (ce->conditionId == CASE_COND_STAND_ON_STICK_DOWN && portPipeByA());
+    }
+    return ce->conditionId == CASE_COND_FRONT_A || ce->conditionId == CASE_COND_JUMP_FROM_A ||
+           ce->conditionId == CASE_COND_PUSH_A;
+}
+
+int portMarioAThing(void) {
+    MarioWork* mario = marioGetPtr();
+    if (mario == NULL) {
+        return 0;
+    }
+    return portAThingAt(mario->hitobjFrontA, FALSE) || portAThingAt(mario->hitobjFront, FALSE) ||
+           portAThingAt(mario->hitobjStandOn, TRUE);
+}
+#endif
+
 /**
  * On Y, turns Mario into the boat or the plane when he stands on a matching panel and has the Boat
  * or Plane Curse (retail: not while a partner use is pending).
@@ -1297,9 +1332,17 @@ static void mot_kaze(void) {
                 mario->mot.kaze.spinSpeed = 60.0f;
             }
             mario->displayDirection = revise360(mario->displayDirection + mario->mot.kaze.spinSpeed);
+#ifdef TARGET_PC
+            /* (held by the Spin Dash control, the game's L or its binding, never a controller's Z: Paper Cut's Spin
+               Dash is built on this motion's turn, pm64_spin_pc.c, which enters it only for its tests) */
+            if (portSpinDashHeld()) {
+                break;
+            }
+#else
             if (mario->buttonHold & PAD_TRIGGER_Z) {
                 break;
             }
+#endif
             mario->displayDirectionTarget = marioChkBackAngle(mario->displayDirection) ? 180.0f : 0.0f;
             mario->currSubMotionId = 100;
             mario->multiTimer = 10;

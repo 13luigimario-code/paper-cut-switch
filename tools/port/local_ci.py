@@ -213,6 +213,12 @@ def stage_audits(s):
     s.run([sys.executable, "tools/port/gen_hooks.py", "--check"])
     s.run([sys.executable, "tools/port/character_tool.py", "selftest"])
     s.run([sys.executable, "tools/port/anim_parity.py", "check"])
+    s.run([sys.executable, "tools/port/gen_playas_look.py", "--check"])  # Play as's look scenarios as generated
+    s.run([sys.executable, "tools/port/gen_cosmetics_look.py", "--check"])  # the Wardrobe's, as generated
+    s.run([sys.executable, "tools/port/gen_labs_off.py", "--check"])  # each Lab's OFF twin of its ON scenario
+    s.run([sys.executable, "tools/port/gen_labs_b.py", "--check"])  # group B's Labs graduation scenarios
+    s.run([sys.executable, "tools/port/gen_practice_look.py", "--check"])  # Practice, Mods and the settings tours
+    s.run([sys.executable, "tools/port/gen_ftmap_scenarios.py", "--check"])  # fast travel's map with the pictures
     s.run([sys.executable, "tools/port/save_words.py", "--check"])
     s.run([sys.executable, "tools/port/pm64_swap_check.py", "all"])
     s.run([sys.executable, "tools/port/diag_census.py"] + [build_dir(short, "headless") for _, short in VERSIONS])

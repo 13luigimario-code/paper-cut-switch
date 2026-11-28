@@ -8,6 +8,9 @@
 #include <dolphin/mtx.h>
 #include "eff/n64/eff_stardust_n64.h"
 #include "version.h"
+#ifdef TARGET_PC
+#include "port/remake_fx_break.h" /* the remake's motion for the banner */
+#endif
 #ifdef TARGET_PC /* PC port: the header's prototypes are skipped on PC (these are static here) */
 static void effBreakMain(EffectEntry* effect);
 static void effBreakDisp(CameraId cameraId, EffectEntry* effect);
@@ -122,6 +125,7 @@ EffectEntry* effBreakEntry(s32 type, s32 duration, f32 x, f32 y, f32 z) {
         w->timer = (i - 1) * 21;
         w->state = 0;
     }
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -198,6 +202,9 @@ static void effBreakMain(EffectEntry* effect) {
                 done++;
                 break;
         }
+#ifdef TARGET_PC
+        portRemakeFxBreakTick(i, work->state, &work->counter);
+#endif
     }
     if (done >= effect->count - 1) {
         effDelete(effect);
@@ -248,9 +255,20 @@ static void effBreakDisp(CameraId cameraId, EffectEntry* effect) {
         effGetTexObj(texid_tbl[gp->language != 0][i - 1], &texObj);
 #endif
         GXLoadTexObj(&texObj, GX_TEXMAP0);
+#ifdef TARGET_PC
+        {
+            /* remake menus: the word dropped in and lifted out whole (remake_fx_break.h); else the game's letters */
+            f32 oy = work->offsetY, dy = 0.0f;
+            portRemakeFxBreakLetter(((EffBreakWork*)effect->userdata)[1].counter, scale, &oy, &dy);
+            PSMTXTrans(mtx, 0.0f, oy, 0.0f);
+            GXLoadTexMtxImm(mtx, GX_TEXMTX0, GX_MTX2x4);
+            PSMTXTrans(mtx, work->position.x, work->position.y + dy, work->position.z);
+        }
+#else
         PSMTXTrans(mtx, 0.0f, work->offsetY, 0.0f);
         GXLoadTexMtxImm(mtx, GX_TEXMTX0, GX_MTX2x4);
         PSMTXTrans(mtx, work->position.x, work->position.y, work->position.z);
+#endif
         PSMTXScale(scaleMtx, scale, scale, scale);
         PSMTXConcat(base, mtx, mtx);
         PSMTXConcat(mtx, scaleMtx, mtx);
@@ -269,3 +287,21 @@ static void effBreakDisp(CameraId cameraId, EffectEntry* effect) {
         GXTexCoord2f32(0.0f, 1.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffBreakWork[] = {
+    {offsetof(EffBreakWork, position), PORT_EFF_WORDS(EffBreakWork, position), 1, 0},
+    {offsetof(EffBreakWork, offsetY), PORT_EFF_WORDS(EffBreakWork, offsetY), 1, 0},
+    {offsetof(EffBreakWork, scale), PORT_EFF_WORDS(EffBreakWork, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effBreakMain, sizeof(EffBreakWork), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffBreakWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

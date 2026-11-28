@@ -10,6 +10,9 @@
 #include <dolphin/mtx.h>
 #include <string.h>
 #include "libc_decls.h"
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
 
 static void effKemuriMain(EffectEntry* effect);
 
@@ -51,6 +54,7 @@ EffectEntry* effKemuriEntry(s32 type, f32 x, f32 y, f32 z, f32 dir) {
     s32 numEffects, i;
 
     EffectEntry* entry = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, entry);
     numEffects = 1;
     switch (type) {
         case 0:
@@ -127,6 +131,7 @@ EffectEntry* effKemuri2Entry(s32 type, f32 x, f32 y, f32 z, f32 dx, f32 dz) {
     s32 ia;
 
     entry = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, entry);
     entry->type = "Kemuri2";
     entry->count = 1;
     data = (effKemuri2Data*)__memAlloc(HEAP_EFFECT, sizeof(effKemuri2Data));
@@ -147,6 +152,8 @@ EffectEntry* effKemuri2Entry(s32 type, f32 x, f32 y, f32 z, f32 dx, f32 dz) {
     rot = 0.0f;
     data->dirX = sin(rad);
     data->dirZ = cos(rad);
+    /* the remake run dust (its puffs drift +x as authored) along the puff's own drift (effKemuri2Main) */
+    PORT_REMAKE_FX_AIM(entry, data->dirX, 0.0f, data->dirZ);
     data->x = x;
     data->y = y;
     data->z = zz;
@@ -469,3 +476,43 @@ static void effKemuri2Disp(CameraId camId, void* param) {
         GXTexCoord2f32(0.0f, 1.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_effKemuri2Data[] = {
+    {offsetof(effKemuri2Data, x), PORT_EFF_WORDS(effKemuri2Data, x), 1, 0},
+    {offsetof(effKemuri2Data, y), PORT_EFF_WORDS(effKemuri2Data, y), 1, 0},
+    {offsetof(effKemuri2Data, z), PORT_EFF_WORDS(effKemuri2Data, z), 1, 0},
+    {offsetof(effKemuri2Data, speed), PORT_EFF_WORDS(effKemuri2Data, speed), 1, 0},
+    {offsetof(effKemuri2Data, vy), PORT_EFF_WORDS(effKemuri2Data, vy), 1, 0},
+    {offsetof(effKemuri2Data, dirX), PORT_EFF_WORDS(effKemuri2Data, dirX), 1, 0},
+    {offsetof(effKemuri2Data, dirZ), PORT_EFF_WORDS(effKemuri2Data, dirZ), 1, 0},
+    {offsetof(effKemuri2Data, rotVel), PORT_EFF_WORDS(effKemuri2Data, rotVel), 1, 0},
+    {offsetof(effKemuri2Data, rot), PORT_EFF_WORDS(effKemuri2Data, rot), 1, 0},
+    {offsetof(effKemuri2Data, scale), PORT_EFF_WORDS(effKemuri2Data, scale), 1, 0},
+    {offsetof(effKemuri2Data, scale2), PORT_EFF_WORDS(effKemuri2Data, scale2), 1, 0},
+    {offsetof(effKemuri2Data, angle), PORT_EFF_WORDS(effKemuri2Data, angle), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffRun sEffRuns_effKemuriData[] = {
+    {offsetof(effKemuriData, x), PORT_EFF_WORDS(effKemuriData, x), 1, 0},
+    {offsetof(effKemuriData, y), PORT_EFF_WORDS(effKemuriData, y), 1, 0},
+    {offsetof(effKemuriData, z), PORT_EFF_WORDS(effKemuriData, z), 1, 0},
+    {offsetof(effKemuriData, scaleX), PORT_EFF_WORDS(effKemuriData, scaleX), 1, 0},
+    {offsetof(effKemuriData, scaleY), PORT_EFF_WORDS(effKemuriData, scaleY), 1, 0},
+    {offsetof(effKemuriData, velX), PORT_EFF_WORDS(effKemuriData, velX), 1, 0},
+    {offsetof(effKemuriData, offsetX), PORT_EFF_WORDS(effKemuriData, offsetX), 1, 0},
+    {offsetof(effKemuriData, reserved_5C), PORT_EFF_WORDS(effKemuriData, reserved_5C), 1, 0},
+    {offsetof(effKemuriData, scale), PORT_EFF_WORDS(effKemuriData, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effKemuri2Main, sizeof(effKemuri2Data), PORT_EFF_ELEMS_ONE, sEffRuns_effKemuri2Data},
+    {effKemuriMain, sizeof(effKemuriData), PORT_EFF_ELEMS_BLOCK, sEffRuns_effKemuriData},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

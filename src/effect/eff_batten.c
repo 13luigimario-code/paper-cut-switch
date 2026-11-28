@@ -27,6 +27,7 @@ EffectEntry* effBattenEntry(s32 type, s32 duration, f32 x, f32 y, f32 z, f32 sca
     s32 i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     count = (type == 0) ? 4 : 1;
     effect->type = "Batten";
     effect->count = count;
@@ -267,3 +268,21 @@ static void effBattenDisp2(CameraId cameraId, EffectEntry* effect) {
     animPoseDrawMtx(work->poseId, mtx, 2, 0.0f, 2.0f);
     animPoseDrawMtx(work->poseId, mtx, 3, 0.0f, 2.0f);
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffBattenWork[] = {
+    {offsetof(EffBattenWork, position), PORT_EFF_WORDS(EffBattenWork, position), 1, 0},
+    {offsetof(EffBattenWork, scale), PORT_EFF_WORDS(EffBattenWork, scale), 1, 0},
+    {offsetof(EffBattenWork, mtx), PORT_EFF_WORDS(EffBattenWork, mtx), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effBattenMain, sizeof(EffBattenWork), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffBattenWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

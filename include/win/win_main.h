@@ -172,7 +172,7 @@ typedef struct WinLogState {
     s32 cursor;                   // 0xD6C
     s32 count;                    // 0xD70
 #ifdef TARGET_PC
-    WinLogMenu menu[9]; // and Paper Cut's Photos, Stats, Tracker and Paper Mario 64 Tattle Log (port/include/port/photo.h, stats.h, rando_tracker.h, pm64_media.h)
+    WinLogMenu menu[13]; // and Paper Cut's Photos, Stats, Tracker, Paper Mario 64 Tattle Log, Quests, Recap, Scrapbook and Card players (port/include/port/photo.h, stats.h, rando_tracker.h, pm64_media.h, journal_quests.h, story_recap.h, scrapbook.h, cards_journey.h)
 #else
     WinLogMenu menu[5];           // 0xD74
 #endif
@@ -251,7 +251,7 @@ typedef struct WindowWork {
     s32 tabSel;               // 0x40
     s32 tabNum;               // 0x44
 #ifdef TARGET_PC
-    WinTab tab[8]; // and three of Paper Cut's: the Wardrobe, Online and Settings (port/include/port/pause_settings.h)
+    WinTab tab[9]; // and four of Paper Cut's: the Wardrobe, Online, Settings and Quit (port/include/port/pause_settings.h)
 #else
     WinTab tab[5];            // 0x48
 #endif

@@ -3,13 +3,19 @@
 #ifdef TARGET_PC
 #include "port/open_world.h"
 #include "port/duo.h"
+#include "port/legend_rank.h"
+#include "port/bros_attacks.h"
 #include "port/fire_breath.h"
+#include "port/inn_chats.h"
 #include "port/rules.h"
 #endif
 #include "port_hook.h"
 #include "driver/msgdrv.h"
 #ifdef TARGET_PC
 #include "port/platform.h"
+#include "port/remake_sfx.h"
+#include "port/ui_kit.h" /* (portSelectClearX: the picture's safe edge) */
+#include "mario/mario.h"
 #include "port/speech.h"
 #include "port/gameplay.h"
 #include "port/gameplus.h"
@@ -18,18 +24,26 @@
 #include "port/port_text.h"
 #include "port/statesync.h"
 #include "port/menu_tap.h"
+#include "port/large_text.h"
 #ifdef PORT_MODS
 #include "port/mods.h"
 #endif
 #ifdef TTYD_BACKEND_AURORA
+#include "port/font_ext.h" /* (_ismbblead: Paper Cut's own letters' codes) */
 #include "port/menu_buttons.h"
 #include "port/pause_settings.h" /* (used under TTYD_BACKEND_AURORA: tools/port/gen_hooks.py parses without PORT_MODS) */
 #include "port/journal_hint.h"
 #include "port/photo.h"
 #include "port/stats.h"
 #include "port/rando_tracker.h"
+#include "port/journal_quests.h"
+#include "port/cards_journey.h"
+#include "port/story_recap.h"
+#include "port/scrapbook.h"
+#include "port/progress_hub.h"
 #include "port/pm64_media.h"
 #include "port/warp_map.h"
+#include "port/remake_worldmap.h"
 #else
 #include "port/pause_settings.h" /* (headless: portHeadlessMsg) */
 #endif
@@ -66,6 +80,7 @@
 #ifdef TARGET_PC
 #include "port/bedecode.h"
 #include "port/hud.h"
+#include "port/remake_icons.h" /* remake mode: the choice in the remake's layout */
 /* PC port: Shift-JIS text is a byte stream; read a double-byte code big-endian. */
 #define SJIS_CODE(p) portBE16(p)
 #else
@@ -129,6 +144,47 @@ static void msgWindow_Main(WindowEntry* window);
 static void msgWindow_Clear_Main(WindowEntry* window);
 static void msgWindow_Delete(WindowEntry* window);
 static void selectWindow_Main(WindowEntry* window);
+#ifdef TARGET_PC
+#define PORT_SELECT_Y_AUTO 999 /* a <select> tag's top: placed clear of the question (portSelectPlace) */
+/* a choice's frame on the 4:3 picture (2D units, x from the centre): its hand, drawn left of the frame, inside too */
+#define PORT_SELECT_LEFT (-320 + 44)
+#define PORT_SELECT_RIGHT (320 - 6)
+/* a <select> tag's fifth number 999: the list at the picture's right (a port text's choices clear of Mario and
+   the partner standing mid-picture, r62's Glitz Pit career); any other fifth number is ignored, as before.
+   Read by msgAnalize, used by the select window it opens */
+#define PORT_SELECT_X_RIGHT 999
+static s32 sPortSelectRight;
+static void portSelectPlace(WindowEntry* window);
+
+/* that list's left edge: at the picture's right (its right edge 16 inside the picture's safe edge, the 4:3
+   frame's 288 at 4:3), or at its left when Mario would be behind it there. The locker room's camera has Mario
+   right of the middle: a list at the 4:3 frame's right still covered him at 16:9 (review, gc2 04_offers,
+   11_offers, 16_offers, r64_adfix19) */
+static s16 portSelectClearX(s32 width) {
+    const f32 edge = portUiSafeHalfWidth() - 16.0f;
+    const f32 right = edge - (f32)width, left = -edge;
+    const f32 half = 36.0f; /* (Mario's half width on the picture, about) */
+    MarioWork* mario = marioGetPtr();
+    Vec at, on;
+    f32 overR, overL;
+    if (mario == NULL) {
+        return (s16)right;
+    }
+    at = mario->position;
+    at.y += 30.0f;
+    getScreenPoint(&at, &on);
+    if (portViewMirrored()) {
+        on.x = -on.x; /* (the picture drawn mirrored: where he shows, as hub_aurora.c's screenOf) */
+    }
+    /* (how much of him each place covers) */
+    overR = on.x + half - right;
+    overL = left + (f32)width - (on.x - half);
+    overR = overR < 0.0f ? 0.0f : overR > 2.0f * half ? 2.0f * half : overR;
+    overL = overL < 0.0f ? 0.0f : overL > 2.0f * half ? 2.0f * half : overL;
+    printf("[msg] select clear of Mario (at %.0f on the picture): %s\n", on.x, overL < overR ? "left" : "right");
+    return (s16)(overL < overR ? left : right);
+}
+#endif
 
 static s32 msgMain(smartEntry* smart);
 static void selectWindow_Disp(CameraId camId, void* param);
@@ -462,6 +518,22 @@ static inline void msgAddPage(smartEntry* smart, s32 y) {
     }
 }
 
+#ifdef TARGET_PC
+int portMsgWaiting(int* sel, int* numSel, const char** tag);
+
+/* PC port: a click (or a tap) anywhere on the picture, this frame, while a message waits or prints: A, as for a
+ * controller (port/menu_tap.h; asking makes the mouse's and the touch controls' clicks the message's). Not while a
+ * choice is up: the click there is its row's (selectWindow_Main). */
+static int portMsgClick(MsgWinData* data) {
+    int sel = 0, num = 0;
+    const char* tag = NULL;
+    if (data->portFollow || portMsgWaiting(&sel, &num, &tag) == 2) {
+        return 0;
+    }
+    return portMenuClicked();
+}
+#endif
+
 /** Lets A or B (and X after <keyxon>) speed up the printing, unless <dkey> turned that off. */
 static inline void msgCheckSkip(smartEntry* smart, MsgWinData* data) {
     s32 btn, trgv;
@@ -476,7 +548,11 @@ static inline void msgCheckSkip(smartEntry* smart, MsgWinData* data) {
             btn = PAD_BUTTON_A | PAD_BUTTON_X;
         }
         trgv = keyGetButtonTrg(0);
+#ifdef TARGET_PC
+        if ((trgv & (btn | PAD_BUTTON_B)) || portMsgClick(data)) {
+#else
         if (trgv & (btn | PAD_BUTTON_B)) {
+#endif
             data->flags |= MSG_WIN_FLAG_FAST;
         }
     }
@@ -486,6 +562,10 @@ static inline void msgCheckSkip(smartEntry* smart, MsgWinData* data) {
 static inline void msgVoiceSE(smartEntry* smart) {
     MsgWinData* d = smart->address;
     if (d->window->type != 1 && !msgSEflag) {
+#ifdef TARGET_PC
+        /* the remake's blip for who talks (port/include/port/remake_sfx.h) */
+        portRemakeSfxSpeaker((d->flags & MSG_WIN_FLAG_BATTLE_UNIT) ? NULL : d->speakerName);
+#endif
         psndSFXOnVol(SFX_NAME_WORD(0x20044), d->talkVolume);
         msgSEflag = 1;
     }
@@ -605,6 +685,12 @@ static s32 msgMain(smartEntry* smart) {
                     data->scrollPos = data->scrollTarget;
                     break;
                 }
+                if (data->portJumpPages) { /* the next page in place of this one, header first (no half-way frame) */
+                    data->playTime = entry->time;
+                    msgAddPage(smart, data->scrollTarget);
+                    data->scrollPos = data->scrollTarget;
+                    break;
+                }
 #endif
                 data->playTime = entry->time;
                 msgAddPage(smart, data->scrollTarget);
@@ -698,6 +784,13 @@ static BOOL msgDisp(smartEntry* smart, u8 alpha, f32 x, f32 y) {
 #define msgDisp msgDispText
 #endif
 static BOOL msgDisp(smartEntry* smart, u8 alpha, f32 x, f32 y);
+#ifdef TARGET_PC
+/* remake mode's choice (portChoiceRemakeDisp): the chosen row's letters drawn as the others, no wave or rainbow */
+static int sPortChoicePlain;
+#define PORT_CHOICE_PLAIN sPortChoicePlain
+#else
+#define PORT_CHOICE_PLAIN 0
+#endif
 /**
  * Draws the parsed message text of a window at (x, y):
  * the characters revealed so far on the current page, with colour, shaking, waves, ruby text,
@@ -918,7 +1011,7 @@ static BOOL msgDisp(smartEntry* smart, u8 alpha, f32 x, f32 y) {
                     FontDrawScale(c->scale);
                     FontDrawCode(sx + 3.2f * hx, sy - 3.2f * hy, c->glyph);
 #endif
-                } else if (c->value & (MSG_CHAR_OPTION_0 << data->sel)) {
+                } else if ((c->value & (MSG_CHAR_OPTION_0 << data->sel)) && !PORT_CHOICE_PLAIN) {
                     f32 hx2;
                     t = 0.01f * OSTicksToMilliseconds(gp->renderTime - data->openTime) - 0.02f * sx;
 #if VERSION >= VERSION_US
@@ -1147,14 +1240,24 @@ void PORT_HOOKABLE(msgAnalize)(smartEntry* smart, const char* msg) {
         }
 #endif
         check = *((const u8*)msg);
-#if VERSION >= VERSION_US
+#if defined(TARGET_PC) && VERSION >= VERSION_US
+        /* PC port: a lead byte with no trail after it (a text cut short) is read as one byte, never past its end */
+        if (_ismbblead((s8)check) && ((const u8*)msg)[1] != 0) {
+#elif VERSION >= VERSION_US
         if (_ismbblead((s8)check)) {
+#elif defined(TARGET_PC)
+        if (_ismbblead((u8)check) && ((const u8*)msg)[1] != 0) {
 #else
         if (_ismbblead((u8)check)) {
 #endif
             glyph = kanjiSearch(SJIS_CODE(msg));
 #if VERSION >= VERSION_US
             ww = scale.x * ((f32)(kanjiGetWidth((u16)(glyph + 0)) + 4));
+#ifdef TTYD_BACKEND_AURORA
+            if ((u32)gp->language != 0 && portFontExtSlot(SJIS_CODE(msg)) >= 0) {
+                ww -= scale.x * 2.0f; /* (Paper Cut's own letter on the US/EU font: its letters' spacing, not kanji's) */
+            }
+#endif
             entry->glyph = glyph;
             entry->x = x;
             entry->y = y - (s16)(10.0f * scale.y);
@@ -1203,6 +1306,24 @@ void PORT_HOOKABLE(msgAnalize)(smartEntry* smart, const char* msg) {
                     }
                     data->selWidth = maxW + 80;
                 }
+#ifdef TARGET_PC
+                else if (data->flags & MSG_WIN_FLAG_SELECT) {
+                    /* a list given its width ("<select 0 4 440 ...>": Paper Cut's own lists, sized from their
+                       rows' widths and capped) grows to its widest row as the game's own measure has it, to the
+                       picture's safe width: "Rogueport regular (20 tickets)" ran out of the usher's box (J2,
+                       playbill_usher_keys 04_counter) */
+                    const s32 most = (s32)(portUiSafeHalfWidth() * 2.0f) - 32;
+                    s32 want;
+                    if (maxW < x) {
+                        maxW = x;
+                    }
+                    want = (s32)maxW + 80;
+                    want = want > most ? most : want;
+                    if (want > data->selWidth) {
+                        data->selWidth = (s16)want;
+                    }
+                }
+#endif
 #endif
                 data->parseTime = time;
                 data->parseX = x;
@@ -1245,11 +1366,17 @@ void PORT_HOOKABLE(msgAnalize)(smartEntry* smart, const char* msg) {
                     flags |= MSG_CHAR_OPTION_0 << data->numSel;
                     data->numSel++;
 #if VERSION >= VERSION_US
+#ifdef TARGET_PC
+                    if (maxW < x) { /* (a given width too: it grows to its widest row, at the end) */
+                        maxW = x;
+                    }
+#else
                     if (data->selWidth == 0) {
                         if (maxW < x) {
                             maxW = x;
                         }
                     }
+#endif
 #endif
                 }
 #if VERSION >= VERSION_US
@@ -1279,6 +1406,14 @@ void PORT_HOOKABLE(msgAnalize)(smartEntry* smart, const char* msg) {
                     data->flags |= MSG_WIN_FLAG_KEY_X;
                 } else if ((strcmp(tag, "p") == 0) || (strcmp(tag, "scrl_auto") == 0)) {
                     if (scroll != 0) {
+#ifdef TARGET_PC
+                        /* (Large text's bigger letters reach higher over their line than the window's text area
+                           allows for: a page turned by its lines alone left the last line's lower half showing
+                           over page 2 at 150 and 200 %. The page goes that much further, the next one with it) */
+                        const s16 more = (s16)(data->portLarge > 1.0f ? 64.0f * (data->portLarge - 1.0f) : 0.0f);
+                        scroll -= more;
+                        y -= more;
+#endif
                         entry->glyph = MSG_GLYPH_SCROLL;
                         entry->y = scroll - 3;
                         pageTopY = y - 6;
@@ -1449,8 +1584,9 @@ void PORT_HOOKABLE(msgAnalize)(smartEntry* smart, const char* msg) {
                     /* PC port: the fifth number goes to a dummy. On x86-64 and arm64 the missing fifth argument is
                      * whatever the stack or register holds, a wild write for a text (a mod's, a language pack's)
                      * whose select tag has five numbers. */
-                    s16 unused;
+                    s16 unused = 0;
                     sscanf(args, "%hd%hd%hd%hd%hd", &sel0, &sel1, &data->selWidth, &data->selY, &unused);
+                    sPortSelectRight = unused == PORT_SELECT_X_RIGHT;
                 }
 #else
                     sscanf(args, "%hd%hd%hd%hd%hd", &sel0, &sel1, &data->selWidth, &data->selY);
@@ -1923,15 +2059,14 @@ static s32 portMsgAreaAdd(PortMsgPair** pairs, s32 count, s32* cap, const char* 
     return count;
 }
 
-/* the text of tag in another room's file of the current area (*file: that file's name), or NULL */
-static const char* portMsgArea(const char* tag, const char** file) {
-    const char* map = gp != NULL ? gp->currentMapName : NULL;
+/* the text of tag in a room's file of the area named by map's first three letters (*file: that file's
+ * name), or NULL */
+static const char* portMsgAreaOf(const char* map, const char* tag, const char** file) {
     PortMsgPair key;
     const PortMsgPair* found;
     s32 i, a = -1;
 
-    /* the room's own Tattle (Goombella's of the room, each room's own): never another room's */
-    if (map == NULL || strlen(map) < 4 || map[3] != '_' || !strcmp(tag, "msg_kuri_map")) {
+    if (map == NULL || strlen(map) < 4 || map[3] != '_') {
         return NULL;
     }
     for (i = 0; i < sMsgAreaCount; i++) {
@@ -1977,6 +2112,39 @@ static const char* portMsgArea(const char* tag, const char** file) {
     return found->text;
 }
 
+/* the text of tag in another room's file of the current area (*file: that file's name), or NULL */
+static const char* portMsgArea(const char* tag, const char** file) {
+    /* the room's own Tattle (Goombella's of the room, each room's own): never another room's */
+    if (gp == NULL || !strcmp(tag, "msg_kuri_map")) {
+        return NULL;
+    }
+    return portMsgAreaOf(gp->currentMapName, tag, file);
+}
+
+/*
+ * A chapter's line read away from its chapter: a tag "stg<N>_<area>_..." from that area's rooms. A key
+ * item read from Important Items speaks with its chapter's text (the Ragged Diary's stg6_rsh_diary_*,
+ * only in rsh_00..05's files); the open world hands it out from the start, and reading it anywhere else
+ * printed the red "No messages" for the question and for its yes/no choice, which then had no choices
+ * to pick and never ended (the menu held, the game stuck).
+ */
+static const char* portMsgTagArea(const char* tag, const char** file) {
+    char area[5];
+    if (strncmp(tag, "stg", 3) != 0 || tag[3] < '0' || tag[3] > '9' || tag[4] != '_' || tag[5] == 0 ||
+        tag[6] == 0 || tag[7] == 0 || tag[8] != '_') {
+        return NULL;
+    }
+    area[0] = tag[5];
+    area[1] = tag[6];
+    area[2] = tag[7];
+    area[3] = '_';
+    area[4] = 0;
+    if (gp != NULL && !strncmp(gp->currentMapName, area, 3)) {
+        return NULL; /* (the current area's own: portMsgArea looked there) */
+    }
+    return portMsgAreaOf(area, tag, file);
+}
+
 /* Goombella's Tattles of what has none: Paper Cut's own lines (npc_tattles_aurora.c sets them in the
  * player's language; these where nothing set them, the headless build) */
 static const char* portMsgBuiltIn(const char* tag) {
@@ -1989,6 +2157,42 @@ static const char* portMsgBuiltIn(const char* tag) {
                "find!<k>";
     }
     return NULL;
+}
+#endif
+
+#ifdef TARGET_PC
+/* PC port: the release's own lines that run past the speech bubble's side (no line break where its window needs one:
+ * the bubble never grows past the screen's text width, msg_pages.py measures them), each given the break it lacks.
+ * Only when the text is exactly the release's (a language pack's or another release's text is left as it is). */
+static const struct {
+    const char* tag;
+    const char* release;
+    const char* fitted;
+} kMsgFitFixes[] = {
+    /* (Iron Cleft's rematch taunts in the Glitz Pit locker room, tou_10: 621 and 610 of the bubble's 470, mapping
+       #15's text sweep) */
+    {"stg3_npc_re_080", "I've been waiting, Gonzales!\n<wait 250>\nToday's the day you join the head trauma ward!\n<k>",
+     "I've been waiting, Gonzales!\n<wait 250>\nToday's the day you join the\nhead trauma ward!\n<k>"},
+    {"stg3_npc_re_081", "So you're back, Gonzales!\n<wait 250>\nI'll make sure you never get back to the majors!!\n<k>",
+     "So you're back, Gonzales!\n<wait 250>\nI'll make sure you never get\nback to the majors!!\n<k>"},
+};
+
+static const char* portMsgFitFix(const char* tag, const char* text) {
+    size_t i;
+#if VERSION >= VERSION_US
+    /* the unused items' description (a hidden item the game never gives, held anyway: a save, a mode's carry): the
+       US and EU releases' is the Japanese file's text read as theirs, garbage in the help box; their name's "Invalid
+       Item" in its place, in the release's language */
+    if (tag[0] == 'm' && !strcmp(tag, "msg_unknown_item")) {
+        return msgSearch("in_unknown_item");
+    }
+#endif
+    for (i = 0; i < sizeof(kMsgFitFixes) / sizeof(kMsgFitFixes[0]); i++) {
+        if (!strcmp(tag, kMsgFitFixes[i].tag) && !strcmp(text, kMsgFitFixes[i].release)) {
+            return kMsgFitFixes[i].fitted;
+        }
+    }
+    return text;
 }
 #endif
 
@@ -2036,10 +2240,19 @@ const char* PORT_HOOKABLE(msgSearch)(const char* tag) {
             pc = portDuoMsg(tag); /* duo moves' names and help (port/include/port/duo.h) */
         }
         if (pc == NULL) {
+            pc = portLegendMsg(tag); /* Legend rank's moves and Merlon's lines (port/include/port/legend_rank.h) */
+        }
+        if (pc == NULL) {
+            pc = portBrosAttacksMsg(tag); /* Bros. Attacks' (port/include/port/bros_attacks.h) */
+        }
+        if (pc == NULL) {
             pc = portRulesMsg(tag); /* the remake rules' own lines (port/include/port/rules.h) */
         }
         if (pc == NULL) {
             pc = portFireBreathMsg(tag); /* Bowser's Fire Breath (port/include/port/fire_breath.h) */
+        }
+        if (pc == NULL) {
+            pc = portInnChatMsg(tag); /* partner chats at inns (port/include/port/inn_chats.h) */
         }
         if (pc != NULL) {
             /* Paper Cut's text, in each player's language: the font puts the game's random
@@ -2064,6 +2277,21 @@ const char* PORT_HOOKABLE(msgSearch)(const char* tag) {
         if (pc == NULL) {
             pc = portPm64JournalMsg(tag); /* the Journal's Paper Mario 64 Tattle Log (port/src/aurora/pm64_journal_aurora.c) */
         }
+        if (pc == NULL) {
+            pc = portQuestJournalMsg(tag); /* the Journal's Quests and map pins (port/src/aurora/journal_quests_aurora.c) */
+        }
+        if (pc == NULL) {
+            pc = portCardsJournalMsg(tag); /* the Journal's Card players (port/src/aurora/cards_journey_aurora.c) */
+        }
+        if (pc == NULL) {
+            pc = portStoryRecapJournalMsg(tag); /* the Journal's Recap (port/src/aurora/story_recap_aurora.c) */
+        }
+        if (pc == NULL) {
+            pc = portProgressHubMsg(tag); /* the Journal's Progress book in the Scrapbook's place (port/src/aurora/progress_hub_aurora.c) */
+        }
+        if (pc == NULL) {
+            pc = portScrapbookJournalMsg(tag); /* the Journal's Scrapbook (port/src/aurora/scrapbook_aurora.c) */
+        }
         if (pc != NULL) {
             /* Paper Cut's pages: their {A}, {B}, {X} and {Y} as the controller's buttons that do them
              * there (port/include/port/menu_buttons.h) */
@@ -2074,6 +2302,9 @@ const char* PORT_HOOKABLE(msgSearch)(const char* tag) {
         }
         if (pc == NULL) {
             pc = portTravelJournalMsg(tag); /* fast travel from the Journal's map (port/include/port/warp_map.h) */
+        }
+        if (pc == NULL) {
+            pc = portRemakeWorldMapMsg(tag); /* the remake's map's own places (port/include/port/remake_worldmap.h) */
         }
         if (pc == NULL) {
             pc = portDirectorsCutMsg(tag); /* Director's Cut's restored badges (port/include/port/directors_cut.h) */
@@ -2105,7 +2336,7 @@ const char* PORT_HOOKABLE(msgSearch)(const char* tag) {
                 result = strcmp(tag, msgEntryText(entry) + lookup[index].startaddr);
                 if (!result) {
 #ifdef TARGET_PC /* Play as Luigi: his name for Mario's (port/include/port/luigi.h) */
-                    return portLuigiTextTag(tag, msgEntryText(entry) + lookup[index].endaddr);
+                    return portLuigiTextTag(tag, portMsgFitFix(tag, msgEntryText(entry) + lookup[index].endaddr));
 #else
                     return msgEntryText(entry) + lookup[index].endaddr;
 #endif
@@ -2130,6 +2361,9 @@ const char* PORT_HOOKABLE(msgSearch)(const char* tag) {
         /* a line of another room of the area (a boss's, its fight met away from its room) */
         const char* file = NULL;
         const char* area = portMsgArea(tag, &file);
+        if (area == NULL) {
+            area = portMsgTagArea(tag, &file); /* (a chapter's line read away from it: the Ragged Diary's) */
+        }
         if (area != NULL) {
             portTraceMsgElsewhere(tag, file, sMsgFile[0]);
             return portLuigiTextTag(tag, area);
@@ -2200,6 +2434,13 @@ int portMsgHas(const char* tag) {
  * Later versions return FALSE for every language but Japanese.
  */
 BOOL _ismbblead(u32 c) {
+#ifdef TTYD_BACKEND_AURORA
+    /* PC port: Paper Cut's own letters the font lacks are two bytes on every release (port/include/port/font_ext.h:
+       on the US and EU ones lead bytes their font has no letter for, so never in the game's own text) */
+    if (portFontExtLead((u8)c)) {
+        return TRUE;
+    }
+#endif
 #if VERSION >= VERSION_US
     if ((u32)gp->language != 0) {
         return FALSE;
@@ -2224,6 +2465,17 @@ const char* PORT_HOOKABLE(msgGetCommand)(const char* msg, char* cmd, char* arg) 
     char* a = arg;
 
     for (i = 0; i < 0x80; i++, m++) {
+#ifdef TARGET_PC
+        /* a '<' with no '>' before the text's end (a stray mark, as a bare "<" drawn for an arrow): the tag ends with
+           the text, where the GameCube read on past it and returned NULL for its callers to read address 0 */
+        if (*m == '\0') {
+            *c = 0;
+            if (inArg) {
+                *a = 0;
+            }
+            return m;
+        }
+#endif
         switch ((s8)*m) {
             case '>':
                 if (!inArg) {
@@ -2263,6 +2515,188 @@ s32 PORT_HOOKABLE(msgIconStr2ID)(const char* str) {
     }
     return -1;
 }
+
+#ifdef TARGET_PC
+/* Large text (port/include/port/large_text.h): a letter's advance as msgAnalize measures it */
+static int portMsgLead(unsigned char c) {
+    return _ismbblead(c);
+}
+
+static float portMsgLetterWidth(const char* p) {
+    const u8 c = *(const u8*)p;
+    if (_ismbblead(c) && p[1] != '\0') { /* (as msgAnalize: a lead byte with no trail is one byte) */
+#ifdef TTYD_BACKEND_AURORA
+        if ((u32)gp->language != 0 && portFontExtSlot(SJIS_CODE(p)) >= 0) {
+            return (f32)(kanjiGetWidth(kanjiSearch(SJIS_CODE(p))) + 2); /* (as msgAnalize: font_ext.h) */
+        }
+#endif
+        return (f32)(kanjiGetWidth(kanjiSearch(SJIS_CODE(p))) + 4);
+    }
+    if ((u32)gp->language == 0 && c >= '0' && c <= '9') {
+        return (f32)(kanjiGetWidth(kanjiSearch((u16)(c + 0x821F))) + 2);
+    }
+    return (f32)(kanjiGetWidth(hankakuSearch(c)) + 2);
+}
+
+/* an <icon name scale x y advance>: the window moves on 40 and its advance */
+static float portMsgIconWidth(const char* args) {
+    char name[0x40];
+    f32 scale = 1.0f;
+    s32 dx = 0, dy = 0, advance = 0;
+    sscanf(args, "%63s%f%d%d%d", name, &scale, &dx, &dy, &advance);
+    return 40.0f + (f32)advance;
+}
+
+/* The page guard: Paper Cut's own text at 100 % (a Tattle, a speech of a mode's NPC, Paper Mario 64's text from the
+ * player's ROM) never runs off the window. A page of more lines than the window shows (three: its 100 of text, a
+ * line's letters 34 below its top and each next one 32 on) ran off the bottom of the bubble, unreadable (a player's
+ * report: the Paper Mario 64 enemies' Tattles, all in one box), and a line wider than the bubble off its side. Such a
+ * text is split where it overflows, with the game's own key wait and page turn ("\n<k>\n<p>\n"), as Large text's
+ * rewrap does at scale 1; a text that fits is left exactly as it is, and so is the game's own text. Each one
+ * paged is logged ("[msg pages]": the texts should never need it, tools/port/msg_pages.py checks them). Not while
+ * online's state sync runs: the pages would ask for presses another player's game doesn't. start: the lines on the
+ * page already (an added text's). The paged text in the game's heap, or NULL: as it is. */
+#define PORT_PAGE_LINES 3
+#define PORT_PAGE_ROOM 470.0f /* (the speech window's 560 less the text's left 62 and its border) */
+static char* portMsgPageGuard(const char* msg, int own, s32 start) {
+    static const PortTextMeasure kMeasure = {portMsgLead, portMsgLetterWidth, portMsgIconWidth};
+    static const char kScale[] = "<scale 1.000>"; /* (what the rewrap puts first at scale 1) */
+    s32 size;
+    char* out;
+    char* heap;
+    const char* body;
+    if (!own || msg == NULL || portStateSyncOn() || !portLargeTextMsgFits(msg) || strstr(msg, "scale") != NULL) {
+        return NULL; /* (a text with its own <scale>: the rewrap writes it anew, never "as it is") */
+    }
+    size = (s32)strlen(msg) * 3 + 256;
+    out = malloc((size_t)size);
+    if (out == NULL) {
+        return NULL;
+    }
+    if (portLargeTextWrap(msg, out, size, PORT_PAGE_ROOM, 1.0f, PORT_PAGE_LINES, start, &kMeasure) < 0 ||
+        strncmp(out, kScale, sizeof(kScale) - 1) != 0 || strcmp(body = out + sizeof(kScale) - 1, msg) == 0) {
+        free(out);
+        return NULL;
+    }
+    {
+        s32 before = 0, after = 0, i;
+        const char* p;
+        char shown[49];
+        for (p = msg; (p = strstr(p, "<p>")) != NULL; p += 3) {
+            before++;
+        }
+        for (p = body; (p = strstr(p, "<p>")) != NULL; p += 3) {
+            after++;
+        }
+        for (i = 0; i < 48 && msg[i] != '\0'; i++) { /* (its start, on one line) */
+            shown[i] = msg[i] == '\n' ? '|' : msg[i];
+        }
+        shown[i] = '\0';
+        printf("[msg pages] Paper Cut's text paged to fit: %d pages more, \"%s\"\n", (int)(after - before), shown);
+        fflush(stdout);
+    }
+    heap = __memAlloc(HEAP_DEFAULT, strlen(body) + 1);
+    strcpy(heap, body);
+    free(out);
+    return heap;
+}
+
+/* tests ($TTYD_MSG_PAGES_CHECK=1, port/include/port/large_text.h): whether text would be paged by the guard (1), fits
+ * (0), or is left to the window's own rules (-1) */
+int portMsgPagesOverflow(const char* text) {
+    static const PortTextMeasure kMeasure = {portMsgLead, portMsgLetterWidth, portMsgIconWidth};
+    s32 size;
+    char* out;
+    int over;
+    if (text == NULL || !portLargeTextMsgFits(text) || strstr(text, "scale") != NULL) {
+        return -1;
+    }
+    size = (s32)strlen(text) * 3 + 256;
+    if ((out = malloc((size_t)size)) == NULL) {
+        return -1;
+    }
+    over = portLargeTextWrap(text, out, size, PORT_PAGE_ROOM, 1.0f, PORT_PAGE_LINES, 0, &kMeasure) >= 0 &&
+           strcmp(out + 13, text) != 0; /* (past its "<scale 1.000>") */
+    free(out);
+    return over;
+}
+
+/* msg rewrapped for Large text's letters (a page split where it no longer fits the window), in the game's
+ * heap, or NULL: as it is. first: a window's own text (its lines a page and its growth decided and kept in
+ * data); else a text added to it (msgWindow_Add), starting on the page it is on. At 100 % (or where Large text
+ * doesn't reach), Paper Cut's own text through the page guard (portMsgPageGuard). */
+static char* portMsgLarge(MsgWinData* data, const char* msg, int first) {
+    static const PortTextMeasure kMeasure = {portMsgLead, portMsgLetterWidth, portMsgIconWidth};
+    /* (the speech window's 560 less the text's left 62, a margin, and the continue star's place at the page's
+       right: 450 let a 150 % line run into the star, "out here" over it, J3 11-20) */
+    const f32 room = 418.0f;
+    f32 k;
+    s32 len, size, start = 0, lines, grow = 0;
+    char* out;
+    char* heap;
+    if (first) {
+        k = portLargeTextMessages();
+        if (k <= 1.0f || !portLargeTextMsgFits(msg)) {
+            return portMsgPageGuard(msg, data->portText, 0);
+        }
+        /* the lines a page holds: a line's letters reach 34 * k below its top, each next one 32 * k on, in the
+           window's 100 of text; at least two, the window grown for them */
+        lines = (s32)((100.0f / k - 34.0f) / 32.0f) + 1;
+        if (lines < 2) {
+            lines = 2;
+            grow = (s32)(66.0f * k - 100.0f + 3.0f);
+        }
+    } else {
+        k = data->portLarge;
+        if (k <= 1.0f || !portLargeTextMsgFits(msg)) {
+            /* (the lines on its page already: the window's text scrolls 32 a line) */
+            return portMsgPageGuard(msg, portTextIsOwn(msg), (s32)(-data->parseScroll / 32.0f + 0.5f));
+        }
+        lines = data->portLargeLines;
+        start = (s32)(-data->parseScroll / (32.0f * k) + 0.5f);
+    }
+    len = (s32)strlen(msg);
+    size = len * 3 + 256;
+    out = malloc((size_t)size);
+    if (out == NULL) {
+        return NULL;
+    }
+    if (portLargeTextWrap(msg, out, size, room, k, lines, start, &kMeasure) < 0) {
+        free(out);
+        return NULL;
+    }
+    if (first) {
+        data->portLarge = k;
+        data->portLargeLines = (s16)lines;
+        data->portLargeGrow = (s16)grow;
+    }
+    {
+        /* tests ($TTYD_LARGE_TEXT_LOG=1): each text rewrapped, and the pages it gained */
+        static s32 sLog = -1;
+        if (sLog < 0) {
+            sLog = getenv("TTYD_LARGE_TEXT_LOG") != NULL;
+        }
+        if (sLog) {
+            s32 before = 0, after = 0;
+            const char* p;
+            for (p = msg; (p = strstr(p, "<p>")) != NULL; p += 3) {
+                before++;
+            }
+            for (p = out; (p = strstr(p, "<p>")) != NULL; p += 3) {
+                after++;
+            }
+            printf("[large text] %d%% text rewrapped: %d lines a page, window %d taller, %d pages more\n",
+                   (int)(k * 100.0f + 0.5f), (int)lines, first ? (int)grow : (int)data->portLargeGrow,
+                   (int)(after - before));
+            fflush(stdout);
+        }
+    }
+    heap = __memAlloc(HEAP_DEFAULT, strlen(out) + 1);
+    strcpy(heap, out);
+    free(out);
+    return heap;
+}
+#endif
 
 /**
  * Opens a speech window for message text msg at the given priority (type and options come from the markup),
@@ -2311,6 +2745,15 @@ s32 PORT_HOOKABLE(msgWindow_Entry)(const char* msg, EvtWord callback, u16 priori
     data->pageCount = 0;
 #ifdef TARGET_PC
     data->portText = portTextIsOwn(msg); /* Paper Cut's text (msgDisp) */
+    data->portJumpPages = portInnChatShowing(msg); /* (a page sliding up took the speaker's name off first) */
+    {
+        /* Large text (port/include/port/large_text.h): rewrapped for the bigger letters */
+        char* large = portMsgLarge(data, copy, 1);
+        if (large != NULL) {
+            __memFree(HEAP_DEFAULT, copy);
+            copy = large;
+        }
+    }
 #endif
     msgAnalize(smart, copy);
 #ifdef TARGET_PC
@@ -2346,10 +2789,41 @@ s32 PORT_HOOKABLE(msgWindow_Entry)(const char* msg, EvtWord callback, u16 priori
         case 5:
             window->main = selectWindow_Main;
             window->x = (s16)(-WIN_DATA(window)->selWidth / 2);
+#ifdef TARGET_PC
+            if (sPortSelectRight) {
+                window->x = portSelectClearX(WIN_DATA(window)->selWidth);
+                sPortSelectRight = 0;
+            }
+#endif
             window->y = WIN_DATA(window)->selY;
             window->height = WIN_DATA(window)->selWidth;
             window->width = (s16)(WIN_DATA(window)->numSel * 36 + 40);
             WIN_DATA(window)->sel = WIN_DATA(window)->defSel;
+#ifdef TARGET_PC
+            {
+                /* the frame and the hand left of it on the 4:3 picture whatever the rows' width (a French choice
+                   620 wide sat at x -310 and the hand, drawn from x + 2 leftwards, was cut by the screen's edge,
+                   J2 world_host_fit_fr): no further left than the hand's room, no further right than the edge, and
+                   no wider than that span */
+                const s16 left = PORT_SELECT_LEFT, right = PORT_SELECT_RIGHT;
+                if (window->height > right - left) {
+                    window->height = (s16)(right - left);
+                }
+                if (window->x < left) {
+                    window->x = left;
+                }
+                if (window->x + window->height > right) {
+                    window->x = (s16)(right - window->height);
+                }
+            }
+            if (WIN_DATA(window)->selY == PORT_SELECT_Y_AUTO) {
+                portSelectPlace(window); /* (clear of the question's bubble from its first frame) */
+            }
+            /* (the tests' check: the frame's span and the hand's left edge, about 20 left of x + 2, on the 4:3
+               picture's 640) */
+            printf("[choice] frame x %d..%d, hand %s\n", (int)window->x, (int)(window->x + window->height),
+                   window->x + 2 - 22 >= -320 && window->x + window->height <= 320 ? "inside" : "OUTSIDE the picture");
+#endif
             data->cursorY = window->y - (data->sel * 31 + 58);
             break;
         case 1:
@@ -2362,6 +2836,23 @@ s32 PORT_HOOKABLE(msgWindow_Entry)(const char* msg, EvtWord callback, u16 priori
             window->width = VERSION_PICK(0.7f, 0.9f) * GXGetTexObjHeight(getWakuTexObj(3));
             break;
     }
+#ifdef TARGET_PC
+    /* Large text: the speech or system window taller (downward) for two lines of its bigger letters (its
+       height is window->width; msgWindow_Disp's text area follows) */
+    if (data->portLargeGrow > 0 && !(window->flags & WINDOW_FLAG_FIXED_POS) &&
+        (window->type == 0 || window->type == 3 || window->type == 6 || window->type == 8 || window->type == 9)) {
+        window->width += data->portLargeGrow;
+    } else {
+        data->portLargeGrow = 0;
+    }
+    /* an inn chat's bubble (Paper Cut's own) clear of the touch controls along the picture's top (a phone's
+       Start, menu and fast-forward buttons sat over its header): moved down until none lies under it; without
+       the controls this moves nothing (port/include/port/ui_kit.h) */
+    if (data->portJumpPages && !(window->flags & WINDOW_FLAG_FIXED_POS) &&
+        (window->type == 0 || window->type == 3 || window->type == 6 || window->type == 8 || window->type == 9)) {
+        window->y -= portUiTouchDrop(window->x, window->y, window->height, window->width);
+    }
+#endif
     return id;
 }
 
@@ -2401,11 +2892,18 @@ void PORT_HOOKABLE(msgWindow_Add)(const char* msg, s32 id) {
     ((MsgWinData*)smart->address)->lastUpdateTime = gp->renderTime;
 #ifdef TARGET_PC
     ((MsgWinData*)smart->address)->portText |= portTextIsOwn(msg); /* Paper Cut's text (msgDisp) */
-#endif
-    msgAnalize(smart, msg);
-#ifdef TARGET_PC
-    portSpeechAppend(window, msg);
+    {
+        /* Large text: the added text rewrapped as the window's own was */
+        char* large = portMsgLarge((MsgWinData*)smart->address, msg, 0);
+        msgAnalize(smart, large != NULL ? large : msg);
+        portSpeechAppend(window, large != NULL ? large : msg);
+        if (large != NULL) {
+            __memFree(HEAP_DEFAULT, large);
+        }
+    }
     portStateSyncSceneTextAdd(msg, id); /* (a scene's text box: its players' copies get it too) */
+#else
+    msgAnalize(smart, msg);
 #endif
     WIN_STATE(window) = 1;
     window->flags |= WINDOW_FLAG_PRINTING;
@@ -2515,6 +3013,7 @@ static void msgWindow_Main(WindowEntry* window) {
 #ifdef TARGET_PC
     /* the page shown now, read once and logged; who says it (an NPC's name, not a battle unit's) */
     portSpeechPage(window, data->page, (data->flags & MSG_WIN_FLAG_BATTLE_UNIT) ? NULL : data->speakerName);
+    portSpeechWindowSeen(); /* (the modes' top lines step aside while a bubble is up: port/overlay_place.h) */
     /* a message up: B pages through it on every controller, as in the menus; its pictures of the game's
      * buttons stay the field's (a lesson's "press B" is the hammer's button: port/include/port/menu_buttons.h).
      * Only while it reads the buttons (opening, printing, waiting for A, turning a page): stopped for its
@@ -2621,6 +3120,11 @@ static void msgWindow_Main(WindowEntry* window) {
                 target = PAD_BUTTON_A | PAD_BUTTON_X;
             }
             trg = keyGetButtonTrg(0);
+#ifdef TARGET_PC
+            if (portMsgClick(data)) {
+                trg |= PAD_BUTTON_A; /* (a click or a tap: A) */
+            }
+#endif
             if (trg & (target | PAD_BUTTON_B)) {
                 WIN_STATE(window) = 1;
                 data->pageState = 2;
@@ -2681,6 +3185,11 @@ static void msgWindow_Main(WindowEntry* window) {
                 target = PAD_BUTTON_A | PAD_BUTTON_X;
             }
             trg = keyGetButtonTrg(0);
+#ifdef TARGET_PC
+            if (portMsgClick(data)) {
+                trg |= PAD_BUTTON_A; /* (a click or a tap: A) */
+            }
+#endif
             if (trg & target) {
                 WIN_STATE(window) = 10;
                 window->timestamp = gp->renderTime;
@@ -2780,8 +3289,13 @@ static void msgWindow_Clear_Main(WindowEntry* window) {
  * Draw callback for a message window: draws the frame for its type (speech balloon with tail toward the speaker,
  * sign plate, system box, ...) and the text with msgDisp.
  */
+int gPortMsgWindowsHidden; /* port/speech.h: the message log is open */
+
 static void msgWindow_Disp(CameraId camId, void* param) {
     CameraEntry* camera = camGetCurPtr();
+    if (gPortMsgWindowsHidden) {
+        return;
+    }
     BOOL ret = FALSE;
     WindowEntry* window = param;
     Vec pos;
@@ -2821,7 +3335,15 @@ static void msgWindow_Disp(CameraId camId, void* param) {
                         h = intplGetValue(0, 10.0f, window->width, window->alpha, 255);
                         windowDispGX_Message(window->type, window->tailMode, window->alpha, ex - (w / 2.0f), ey + (h / 2.0f), w, h, pos.x, pos.y);
                         if (window->alpha == 255) {
+#ifdef TARGET_PC
+                            /* (Large text: the grown window's text area too. Its top 16 over the text's origin,
+                               still inside the balloon (36 under its top): at 21:9 the first line's letters stood
+                               over the game's edge and were cut, "Bloobloop!" in J1 lab_rogue_look_219 07_boss) */
+                            GXSetScissor(camera->scissor[0], 240.0f - (window->y - 20.0f), camera->scissor[2],
+                                         116 + WIN_DATA(window)->portLargeGrow);
+#else
                             GXSetScissor(camera->scissor[0], 240.0f - (window->y - 36.0f), camera->scissor[2], 100);
+#endif
                             ret = msgDisp(window->userdata, window->alpha, 62.0f + window->x, window->y - 36.0f);
                         }
                         break;
@@ -2852,7 +3374,13 @@ static void msgWindow_Disp(CameraId camId, void* param) {
                 }
             } else {
                 windowDispGX_Message(window->type, 0, window->alpha, window->x, window->y, window->height, window->width, 0.0f, 0.0f);
+#ifdef TARGET_PC
+                /* (Large text: the grown window's text area too) */
+                GXSetScissor(camera->scissor[0], (240.0f - (window->y - 36.0f)) - 8.0f, camera->scissor[2],
+                             0x7E + WIN_DATA(window)->portLargeGrow);
+#else
                 GXSetScissor(camera->scissor[0], (240.0f - (window->y - 36.0f)) - 8.0f, camera->scissor[2], 0x7E);
+#endif
                 ret = msgDisp(window->userdata, window->alpha, 62.0f + window->x, window->y - 36.0f);
             }
             break;
@@ -2898,14 +3426,384 @@ static void msgWindow_Disp(CameraId camId, void* param) {
     }
 }
 
+#ifdef TARGET_PC
+/* PC port: a choice's rows where they are drawn (selectWindow_Disp: the frame at window x, y, window->height wide
+ * and window->width tall; the text from x + 40, y - 25), in the 2D units (608 x 480 from the centre, y up): row k's
+ * middle, from the first letter of option k (a letter's y is its line's less 10, drawn down from there) */
+static int portChoiceRemake(WindowEntry* window, PortRemakeChoice* rc);
+static int portChoiceRowsGame(WindowEntry* window, f32* rowY, int max);
+static int portChoiceRows(WindowEntry* window, f32* rowY, int max) {
+    PortRemakeChoice rc;
+    int k;
+    if (portChoiceRemake(window, &rc)) {
+        for (k = 0; k < rc.rows && k < max; k++) {
+            rowY[k] = rc.rowY[k];
+        }
+        return k;
+    }
+    return portChoiceRowsGame(window, rowY, max);
+}
+
+/* remake mode (port/remake_icons.h portRemakeChoiceLayout): the choice's layout from its rows' text (the widest
+ * row's letters) and the game's window's middle; 0: the game's window */
+static int portChoiceRemake(WindowEntry* window, PortRemakeChoice* rc) {
+    MsgWinData* data = WIN_DATA(window);
+    f32 lo[6], hi[6];
+    int i, k;
+    memset(rc, 0, sizeof(*rc));
+    rc->rows = data->numSel;
+    if (rc->rows < 2 || rc->rows > 6) {
+        return 0;
+    }
+    for (k = 0; k < 6; k++) {
+        lo[k] = 1.0e9f;
+        hi[k] = -1.0e9f;
+    }
+    for (i = 0; i < data->charCount && i < (int)(sizeof(data->entries) / sizeof(data->entries[0])); i++) {
+        const MsgChar* c = &data->entries[i];
+        if (c->glyph >= MSG_GLYPH_PAPER_END || !(c->value & MSG_CHAR_OPTIONS)) {
+            continue;
+        }
+        for (k = 0; k < rc->rows; k++) {
+            if (c->value & (MSG_CHAR_OPTION_0 << k)) {
+                const f32 x0 = (f32)c->x, x1 = x0 + c->scale * (f32)kanjiGetWidth(c->glyph);
+                lo[k] = x0 < lo[k] ? x0 : lo[k];
+                hi[k] = x1 > hi[k] ? x1 : hi[k];
+            }
+        }
+    }
+    for (k = 0; k < rc->rows; k++) {
+        if (hi[k] > lo[k] && hi[k] - lo[k] > rc->textW) {
+            rc->textW = hi[k] - lo[k];
+        }
+    }
+    rc->cx = window->x + 0.5f * window->height;
+    rc->cy = window->y - 0.5f * window->width;
+    return portRemakeChoiceLayout(rc);
+}
+
+/* the game's window's rows */
+static int portChoiceRowsGame(WindowEntry* window, f32* rowY, int max) {
+    MsgWinData* data = WIN_DATA(window);
+    int found = 0, i, k;
+    for (k = 0; k < max; k++) {
+        rowY[k] = 0.0f;
+    }
+    for (i = 0; i < data->charCount && i < (int)(sizeof(data->entries) / sizeof(data->entries[0])); i++) {
+        const MsgChar* c = &data->entries[i];
+        if (c->glyph >= MSG_GLYPH_PAPER_END || !(c->value & MSG_CHAR_OPTIONS)) {
+            continue;
+        }
+        for (k = 0; k < data->numSel && k < max; k++) {
+            if ((c->value & (MSG_CHAR_OPTION_0 << k)) && !(found & (1 << k))) {
+                found |= 1 << k;
+                rowY[k] = (window->y - 25.0f) + (f32)data->scrollPos + (f32)c->y - 10.0f * c->scale;
+            }
+        }
+    }
+    for (k = 0; k < data->numSel && k < max; k++) { /* (a row with no letter: where the cursor points at it) */
+        if (!(found & (1 << k))) {
+            rowY[k] = window->y - (f32)(k * 31 + 58) + 12.0f;
+        }
+    }
+    return data->numSel < max ? data->numSel : max;
+}
+
+/* the choice's frame, as drawn */
+static void portChoiceBox(WindowEntry* window, f32* x0, f32* x1, f32* y0, f32* y1) {
+    PortRemakeChoice rc;
+    if (portChoiceRemake(window, &rc)) {
+        *x0 = rc.x0;
+        *x1 = rc.x1;
+        *y0 = rc.y0;
+        *y1 = rc.y1;
+        return;
+    }
+    *x0 = window->x;
+    *x1 = window->x + window->height;
+    *y1 = window->y;
+    *y0 = window->y - window->width;
+}
+
+/* remake mode: the choice drawn in the remake's layout (rc: portChoiceRemake): its window and buttons, each option's
+ * letters moved onto its button (the rows drawn 100 remake units apart, from the buttons' text line), the finger
+ * gliding to the chosen button as the game's hand does */
+static void portChoiceRemakeDisp(WindowEntry* window, MsgWinData* data, const PortRemakeChoice* rc) {
+    const int max = (int)(sizeof(data->entries) / sizeof(data->entries[0]));
+    f32 game[6], lo[6], hi[6], oy, want;
+    s16 shift[6], shiftX[6];
+    int i, k;
+    portChoiceRowsGame(window, game, 6);
+    for (k = 0; k < 6; k++) {
+        lo[k] = 1.0e9f;
+        hi[k] = -1.0e9f;
+    }
+    for (i = 0; i < data->charCount && i < max; i++) {
+        const MsgChar* c = &data->entries[i];
+        for (k = 0; k < rc->rows; k++) {
+            if (c->glyph < MSG_GLYPH_PAPER_END && (c->value & (MSG_CHAR_OPTION_0 << k))) {
+                const f32 x0 = (f32)c->x, x1 = x0 + c->scale * (f32)kanjiGetWidth(c->glyph);
+                lo[k] = x0 < lo[k] ? x0 : lo[k];
+                hi[k] = x1 > hi[k] ? x1 : hi[k];
+                break;
+            }
+        }
+    }
+    /* game[k] is row k's middle with the text at (window->x + 40, window->y - 25); the first row's letters go where
+       they meet its button's face, the others moved down onto theirs (only ever down: a letter far up is not drawn,
+       msgDisp); each row centred in its button's text box (rc->textX to textX + textBoxW) */
+    oy = rc->textY[0] - (game[0] - (window->y - 25.0f));
+    for (k = 0; k < rc->rows; k++) {
+        want = rc->textY[k] - (oy + (game[k] - (window->y - 25.0f)));
+        shift[k] = (s16)(want < 0.0f ? want - 0.5f : want + 0.5f);
+        want = hi[k] > lo[k] ? rc->textX + 0.5f * (rc->textBoxW - (hi[k] - lo[k])) - lo[k] : 0.0f;
+        shiftX[k] = (s16)(want < 0.0f ? want - 0.5f : want + 0.5f);
+    }
+    portRemakeChoiceDisp(rc, data->sel, window->alpha,
+                         WIN_STATE(window) == 7 ? (f32)(255 - window->alpha) / 255.0f : -1.0f);
+    for (i = 0; i < data->charCount && i < max; i++) {
+        MsgChar* c = &data->entries[i];
+        for (k = 0; k < rc->rows; k++) {
+            if (c->glyph < MSG_GLYPH_PAPER_END && (c->value & (MSG_CHAR_OPTION_0 << k))) {
+                c->y += shift[k];
+                c->x += shiftX[k];
+                break;
+            }
+        }
+    }
+    sPortChoicePlain = 1; /* (the chosen row's letters as the others: the remake lights its button instead) */
+    msgDisp(window->userdata, window->alpha, 0.0f, oy);
+    sPortChoicePlain = 0;
+    for (i = 0; i < data->charCount && i < max; i++) {
+        MsgChar* c = &data->entries[i];
+        for (k = 0; k < rc->rows; k++) {
+            if (c->glyph < MSG_GLYPH_PAPER_END && (c->value & (MSG_CHAR_OPTION_0 << k))) {
+                c->y -= shift[k];
+                c->x -= shiftX[k];
+                break;
+            }
+        }
+    }
+    /* the cancel row's key mark (Txt_Key: the B button, as the player's controller shows it) */
+    if (data->cancel >= 0 && data->cancel < rc->rows) {
+        u16 iw = 0, ih = 0;
+        iconGetWidthHight(&iw, &ih, ICON_066);
+        if (iw > 0) {
+            const f32 s = rc->keySize / (f32)iw;
+            Vec pos;
+            pos.x = rc->keyX;
+            /* (the icon is drawn up from pos: its middle on the row's text, as Txt_Key shares the text's line) */
+            pos.y = rc->textY[data->cancel] - 0.5f * s * (f32)ih;
+            pos.z = 0.0f;
+            iconDispGxAlpha(&pos, ICON_FLAG_2D, ICON_066, window->alpha, s);
+        }
+    }
+    /* the finger glides as the game's hand (straight there as the window opens) */
+    portInterpKeep(&data->cursorY, sizeof(data->cursorY));
+    want = rc->rowY[data->sel >= 0 && data->sel < rc->rows ? data->sel : 0];
+    if (window->alpha < 60) {
+        data->cursorY = want;
+    }
+    data->cursorY += 0.3f * (want - data->cursorY);
+    portRemakeChoiceFinger(rc, data->cursorY, window->alpha);
+}
+
+/* the pointer on the choice this frame (port/menu_tap.h): the row it picks (-1 none); *confirm a click on the row
+ * already chosen (A) */
+static s32 portChoicePointer(WindowEntry* window, s32 cur, s32* confirm) {
+    f32 rows[8], x0, x1, y0, y1;
+    int click = 0;
+    const int n = portChoiceRows(window, rows, 8);
+    const int row = (portChoiceBox(window, &x0, &x1, &y0, &y1), portMenuPickRow(n, rows, x0, x1, y0, y1, cur, &click, "choice"));
+    *confirm = click;
+    return row;
+}
+
+/* the choice up now, taking keys: its window (NULL none) */
+static WindowEntry* portChoiceUp(void) {
+    int i;
+    for (i = 0; i < PORT_WINDOW_SLOTS; i++) {
+        WindowEntry* w = windowGetPointer(i);
+        if ((w->flags & WINDOW_FLAG_USED) && w->userdata != NULL && w->main == selectWindow_Main && WIN_STATE(w) == 1) {
+            return w;
+        }
+    }
+    return NULL;
+}
+
+/* does option opt's text start with name (spaces and '_' skipped on both sides; any case)? */
+static int portChoiceNamed(MsgWinData* data, int opt, const char* name) {
+    const u16 space = hankakuSearch(' ');
+    const char* p = name;
+    int i;
+    for (i = 0; i < data->charCount; i++) {
+        const MsgChar* c = &data->entries[i];
+        char want, other;
+        if (c->glyph >= MSG_GLYPH_PAPER_END || !(c->value & (MSG_CHAR_OPTION_0 << opt)) || c->glyph == space) {
+            continue;
+        }
+        while (*p == ' ' || *p == '_') {
+            p++;
+        }
+        want = *p;
+        if (want == '\0') {
+            return 1;
+        }
+        other = want >= 'a' && want <= 'z' ? (char)(want - 32) : want >= 'A' && want <= 'Z' ? (char)(want + 32) : want;
+        if (c->glyph != hankakuSearch((u8)want) && c->glyph != hankakuSearch((u8)other)) {
+            /* (the row's punctuation, left out of the name: passed over, so "no_thanks" reads "No, thanks.") */
+            static const char kMarks[] = ".,!?'\"-:;";
+            const char* m;
+            for (m = kMarks; *m != '\0' && c->glyph != hankakuSearch((u8)*m); m++) {
+            }
+            if (*m == '\0') {
+                return 0;
+            }
+            continue;
+        }
+        p++;
+    }
+    while (*p == ' ' || *p == '_') {
+        p++;
+    }
+    return *p == '\0';
+}
+
+/* tests (flows_pc.c's "choice:N" and "choice:TEXT"): the middle of the open choice's row k (-1: the last), or of the
+ * row whose text starts with name, in the 2D units; 0 if there is none */
+int portMsgChoiceRowAt(int k, const char* name, float* gx, float* gy) {
+    WindowEntry* w = portChoiceUp();
+    f32 rows[8], x0, x1, y0, y1;
+    int n, opt;
+    if (w == NULL) {
+        return 0;
+    }
+    n = portChoiceRows(w, rows, 8);
+    portChoiceBox(w, &x0, &x1, &y0, &y1);
+    if (name != NULL && name[0] != '\0') {
+        k = -2;
+        for (opt = 0; opt < n && k == -2; opt++) {
+            if (portChoiceNamed(WIN_DATA(w), opt, name)) {
+                k = opt;
+            }
+        }
+        if (k == -2) {
+            /* (none: its rows as they read, for the test's writer; letters only, as the font has them) */
+            char line[160];
+            size_t len = 0;
+            line[0] = '\0';
+            for (opt = 0; opt < n && len + 8 < sizeof(line); opt++) {
+                int i, ch;
+                len += (size_t)snprintf(line + len, sizeof(line) - len, "%s", opt ? " | " : "");
+                for (i = 0; i < WIN_DATA(w)->charCount && len + 2 < sizeof(line); i++) {
+                    const MsgChar* c = &WIN_DATA(w)->entries[i];
+                    if (c->glyph >= MSG_GLYPH_PAPER_END || !(c->value & (MSG_CHAR_OPTION_0 << opt))) {
+                        continue;
+                    }
+                    for (ch = 32; ch < 127 && hankakuSearch(ch) != c->glyph; ch++) {
+                    }
+                    line[len++] = ch < 127 ? (char)ch : '?';
+                    line[len] = '\0';
+                }
+            }
+            printf("[flows] choice: no row reads '%s'; its rows: %s\n", name, line);
+            fflush(stdout);
+            return 0;
+        }
+    } else if (k < 0) {
+        k = n - 1;
+    }
+    if (k < 0 || k >= n) {
+        return 0;
+    }
+    *gx = x0 + 0.5f * (x1 - x0);
+    *gy = rows[k];
+    return 1;
+}
+#endif
+
 /**
  * Per-frame update for selection lists (type 5):
  * fades in, moves the choice with the stick or D-pad (wrapping), confirms with A,
  * and on B cancels to the option given by the markup (or -1) unless cancelling is off; then fades out.
  */
+#ifdef TARGET_PC
+/* PC port: a choice whose <select> tag gives its top as PORT_SELECT_Y_AUTO (999: Paper Cut's own long lists,
+ * Jolene's six and seven rows) is placed clear of the question's bubble every frame, whatever its lines (a
+ * language's two, Large text's) or the picture's shape: under the bubble when the bubble is in the upper half,
+ * over it when in the lower; where neither fits, the side with more room, kept on the picture (the 2D units:
+ * 480 tall, y up from the centre). A message window's x, y is its top left, its height its width across and its
+ * width its height down (msgWindow_Disp). */
+extern WindowEntry* WinObjects;
+static void portSelectPlace(WindowEntry* window) {
+    const int rows = WIN_DATA(window)->numSel;
+    const f32 gap = 8.0f, top = 232.0f, bottom = -232.0f;
+    f32 tall = (f32)(rows * 36 + 40), y = 83.0f, bubbleTop = 0.0f, bubbleBottom = 0.0f;
+    int i, any = 0;
+    for (i = 0; i < PORT_WINDOW_SLOTS; i++) {
+        const WindowEntry* w = &WinObjects[i];
+        if (w == window || !(w->flags & WINDOW_FLAG_USED) || w->type == 5 || w->userdata == NULL) {
+            continue;
+        }
+        if (!any || w->y > bubbleTop) {
+            bubbleTop = w->y;
+        }
+        if (!any || w->y - w->width < bubbleBottom) {
+            bubbleBottom = w->y - w->width;
+        }
+        any = 1;
+    }
+    if (any) {
+        const f32 below = bubbleBottom - gap - bottom, above = top - (bubbleTop + gap);
+        if (below < tall && above < tall) {
+            /* (a long list beside a tall bubble: its frame drawn closer round the rows, 31 apart as the hand
+               steps, rather than over the question) */
+            const f32 compact = (f32)(rows * 31 + 44);
+            tall = compact < (below > above ? below : above) ? (below > above ? below : above) : compact;
+        }
+        window->width = tall;
+        if (below >= tall && (bubbleTop + bubbleBottom > 0.0f || above < tall)) {
+            y = bubbleBottom - gap;
+        } else if (above >= tall) {
+            y = bubbleTop + gap + tall;
+        } else {
+            y = below >= above ? bottom + tall : top;
+        }
+    }
+    if (y > top) {
+        y = top;
+    }
+    if (y - tall < bottom) {
+        y = bottom + tall;
+    }
+    window->y = y;
+    {
+        /* the touch-safe area (port/include/port/ui_kit.h): on a phone held sideways the C disc and the A, B cluster
+           sat over the rows' right end ("Leave or re[C]", J1 lab_glitz_career_phone_land): the list moves across
+           towards the middle till no control is under it (idempotent: once clear, no move), else up or down */
+        const f32 w = (f32)window->height, h = (f32)window->width;
+        if (portUiTouchUnder((f32)window->x, y, w, h)) {
+            const f32 dx = portUiTouchShiftX((f32)window->x, y, w, h);
+            if (dx != 0.0f) {
+                window->x = (s16)(window->x + dx);
+            } else {
+                const f32 lift = portUiTouchLift((f32)window->x, y, w, h);
+                window->y = y + (lift > 0.0f ? lift : -portUiTouchDrop((f32)window->x, y, w, h));
+            }
+        }
+    }
+}
+#endif
+
 static void selectWindow_Main(WindowEntry* window) {
     MsgWinData* data = window->userdata->address;
     s8 prev;
+#ifdef TARGET_PC
+    s32 pointerConfirm = 0;
+    if (data->selY == PORT_SELECT_Y_AUTO) {
+        portSelectPlace(window);
+    }
+#endif
 
     msgMain(window->userdata);
     switch (WIN_STATE(window)) {
@@ -2944,6 +3842,16 @@ static void selectWindow_Main(WindowEntry* window) {
             if (data->sel >= data->numSel) {
                 data->sel = 0;
             }
+#ifdef TARGET_PC
+            {
+                /* the mouse and a finger (port/menu_tap.h): the pointer over a row chooses it, a click or tap on
+                 * the row already chosen is A; a right click is B already (portMenuBack) */
+                const s32 row = portChoicePointer(window, prev, &pointerConfirm);
+                if (row >= 0 && row < data->numSel) {
+                    data->sel = (s8)row;
+                }
+            }
+#endif
             if (prev != data->sel) {
                 psndSFXOn(SFX_NAME_WORD(0x20005));
             }
@@ -2962,7 +3870,11 @@ static void selectWindow_Main(WindowEntry* window) {
                         psndSFXOn(SFX_NAME_WORD(0x20013));
                         break;
                 }
+#ifdef TARGET_PC
+            } else if ((keyGetButtonTrg(0) & PAD_BUTTON_A) || pointerConfirm) {
+#else
             } else if (keyGetButtonTrg(0) & PAD_BUTTON_A) {
+#endif
                 WIN_STATE(window) = 7;
                 psndSFXOn(SFX_NAME_WORD(0x20012));
             }
@@ -2990,8 +3902,18 @@ static void selectWindow_Main(WindowEntry* window) {
  */
 static void selectWindow_Disp(CameraId camId, void* param) {
     WindowEntry* window = param; // cast to correct type
+    if (gPortMsgWindowsHidden) { /* (the message log is open: port/speech.h) */
+        return;
+    }
     MsgWinData* data = window->userdata->address;
     Vec pos;
+#ifdef TARGET_PC
+    PortRemakeChoice rc;
+    if (portChoiceRemake(window, &rc)) {
+        portChoiceRemakeDisp(window, data, &rc);
+        return;
+    }
+#endif
 
     GXSetFog(GX_FOG_NONE, 0.0f, 0.0f, 0.0f, 0.0f, (GXColor){0, 0, 0, 0});
     windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, window->alpha}, window->x, window->y, window->height, window->width, 30.0f);
@@ -3043,6 +3965,21 @@ int portMsgWaiting(int* sel, int* numSel, const char** tag) {
         }
     }
     return found;
+}
+
+/* PC port, achievements' toast (port/src/common/achievements_pc.c): a message or choice window of the game is
+ * up in any state (opening and closing too): the toast at the top waits for it, as two of the game's windows
+ * never lie over each other ("You got an item!" hid all but its tab) */
+int portMsgWindowUp(void) {
+    int i;
+    for (i = 0; i < PORT_WINDOW_SLOTS; i++) {
+        WindowEntry* w = windowGetPointer(i);
+        if ((w->flags & WINDOW_FLAG_USED) &&
+            (w->main == msgWindow_Main || w->main == msgWindow_Clear_Main || w->main == selectWindow_Main)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* PC port, Skip any scene (port/src/common/scene_skip_pc.c): a choice window is up in any state (fading in

@@ -15,6 +15,9 @@ extern "C" {
 #define OS_FASTCAST_U16 3
 #define OS_FASTCAST_S8  4
 #define OS_FASTCAST_S16 5
+#ifndef __MWERKS__
+extern u32 portGQR5; /* (runtime_pc.c: GQR5 as the game last set it) */
+#endif
 // clang-format off
 static inline void OSInitFastCast(void) {
 #ifdef __MWERKS__
@@ -37,7 +40,10 @@ static inline void OSInitFastCast(void) {
         mtspr   GQR5, r3
   }
 #else
-
+  /* GQR5 back to signed 16-bit with scale 0, as the mtspr above: hitdrv and the Maya effects (effdrv) leave
+   * their own scale in it, which OSs16tof32 after this call must not keep (Tornado Jump's twister drew as
+   * slivers 1/64 its size) */
+  portGQR5 = (OS_GQR_S16 << 16) | OS_GQR_S16;
 #endif
 }
 // clang-format off

@@ -3,9 +3,12 @@
 #include "evt/evt_cmd.h"
 #ifdef TARGET_PC
 #include "port/brothers.h"
+#include "port/look_hp.h"
 #include "port/field_remake.h"
+#include "port/open_world.h" /* (a block's "10 Coins": portOpenCoinsAt) */
 #include "port/statesync.h" /* (a scene's text boxes shown to the players pulled into it) */
 #include "wide_x.h" /* mirror mode: the pole score reads as it is */
+#include "port/ap_native.h" /* (a seed's item where a block fills anew: portApOnceItem) */
 #endif
 #include "driver/mobjdrv.h"
 #include "driver/animdrv.h"
@@ -20,6 +23,10 @@
 #include <dolphin/mtx.h>
 #include "manager/fontmgr.h"
 #include <string.h>
+#ifdef TARGET_PC
+#include <stdio.h>
+#include <stdlib.h>
+#endif
 #include "evt/evt_cam.h"
 #include "evt/evt_img.h"
 #include "evt/evt_memcard.h"
@@ -2506,6 +2513,7 @@ static inline void recoveryHeal(void) {
     }
 #ifdef TARGET_PC
     portBrothersHealFull("a Heart Block"); /* Brothers mode: Luigi's too (port/include/port/brothers.h) */
+    portLookHpHeal(0); /* every partner's own HP (port/look_hp.h) */
 #endif
 }
 
@@ -2606,6 +2614,7 @@ static s32 mobj_recovery_blk(MapObjectEntry* mobj) {
                 }
 #ifdef TARGET_PC
                 portBrothersHealFull("a Heart Block"); /* Brothers mode: Luigi's too (port/include/port/brothers.h) */
+                portLookHpHeal(0); /* every partner's own HP (port/look_hp.h) */
 #endif
                 pouchAddCoin(-kind);
             }
@@ -3018,6 +3027,19 @@ USER_FUNC(evt_mobj_blk) {
  * which is collected at once and sets the flag), or runs the event instead if one is set.
  * The block then turns into an empty block that just bounces when hit again.
  */
+#ifdef TARGET_PC
+/* A block's coin whose place holds the apworld's "10 Coins" in Paper Cut's open world (the words hold the
+ * game's coin): the other nine, by the block's saved flag (port/include/port/open_world.h) */
+static void openBlockCoins(s32 flagVar) {
+    if (flagVar >= GSWF(0) && flagVar <= EVTDAT_GSWF_MAX) {
+        const int coins = portOpenCoinsAt(flagVar + EVTDAT_GSWF_BASE);
+        if (coins > 1) {
+            pouchAddCoin(coins - 1);
+        }
+    }
+}
+#endif
+
 static s32 mobj_badgeblk(MapObjectEntry* mobj) {
     ItemEntry* item;
     switch (mobj->state) {
@@ -3060,6 +3082,9 @@ static s32 mobj_badgeblk(MapObjectEntry* mobj) {
                     psndSFXOn_3D((const char*)0x1bc, &mobj->position);
                 } else {
                     pouchAddCoin(1);
+#ifdef TARGET_PC
+                    openBlockCoins(mobj->flagVar); /* (an open-world seed's "10 Coins": the other nine) */
+#endif
                     itemEntry(mobj->position.x, mobj->position.y, mobj->position.z, NULL, ITEM_COIN, ITEM_ENTRY_POP_VANISH, -1, NULL);
                     evtSetValue(NULL, mobj->flagVar, 1);
                     psndSFXOn_3D((const char*)0x5b, &mobj->position);
@@ -3160,6 +3185,16 @@ USER_FUNC(evt_mobj_badgeblk) {
  * word that the game always leaves 0 (docs/RANDOMIZER.md); the Shine Sprite
  * otherwise */
 static s32 powerupblkItem(MapObjectEntry* mobj) {
+    /* $TTYD_SHINE_BLOCK_ITEM=<item id> (tests): every Shine Sprite block gives that item, as a seed that
+     * placed it there would (#91: a coin) */
+    static s32 sTestItem = -1;
+    if (sTestItem < 0) {
+        const char* v = getenv("TTYD_SHINE_BLOCK_ITEM");
+        sTestItem = v != NULL ? (s32)strtol(v, NULL, 0) : 0;
+    }
+    if (sTestItem > 0 && sTestItem < 0x200) {
+        return sTestItem;
+    }
     return mobj->event > 0 && mobj->event < 0x200 ? (s32)mobj->event : ITEM_SHINE_SPRITE;
 }
 #define POWERUPBLK_ITEM(mobj) powerupblkItem(mobj)
@@ -3216,9 +3251,24 @@ static s32 mobj_powerupblk(MapObjectEntry* mobj) {
             /* PC port: itemEntry returns NULL when the field item table is full */
             {
                 ItemEntry* pwr = itemEntry(mobj->position.x, 40.0f + mobj->position.y, mobj->position.z, "pwrblk2", POWERUPBLK_ITEM(mobj), ITEM_ENTRY_FIXED_NO_TOUCH, -1, NULL);
+                /* The stop flags set at the hit (state 0) are the item get's to clear (itemdrv.c itemGetEnd).
+                 * A randomizer's coin, Pianta token, heart or flower goes straight into the pouch with no get
+                 * sequence, and no item at all when the table is full: nothing would clear them, and the field
+                 * stayed stopped for good, no pause, doors or partner swap (#91). Cleared here as the get's end
+                 * does; the coin popped out of the block at the hit and the coin counter shows it. */
+                const BOOL noGetSequence = pwr == NULL || (pwr->flags & ITEM_FLAG_INSTANT_GET);
                 if (pwr != NULL) {
                     itemForceGet(pwr);
                 }
+                if (noGetSequence) {
+                    marioStSystemLevel(0);
+                }
+                if (POWERUPBLK_ITEM(mobj) == ITEM_COIN) {
+                    openBlockCoins(mobj->flagVar); /* (an open-world seed's "10 Coins": the other nine) */
+                }
+                printf("[mobj] Shine Sprite block %s: item %d%s\n", mobj->name, (int)POWERUPBLK_ITEM(mobj),
+                       noGetSequence ? " (no item get: the field started again)" : "");
+                fflush(stdout);
             }
 #else
             itemForceGet(itemEntry(mobj->position.x, 40.0f + mobj->position.y, mobj->position.z, "pwrblk2", POWERUPBLK_ITEM(mobj), ITEM_ENTRY_FIXED_NO_TOUCH, -1, NULL));
@@ -3496,6 +3546,11 @@ USER_FUNC(evt_mobj_brick) {
     kind = args[5];
     val = evtGetValue(event, args[6]);
     flagVar = args[7];
+#ifdef TARGET_PC
+    /* a seed's item in a block the game fills anew each visit (the Zigzag Room's hidden coin, a
+       local flag): its place's own flag, once, then the game's own (GitHub #106) */
+    item = portApOnceItem(&args[4], item, 1, &flagVar);
+#endif
     inBattle = gp->inBattle != 0;
     switch (kind) {
         case 0:

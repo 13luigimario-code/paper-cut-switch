@@ -5,6 +5,9 @@
 #include "mario/mariost.h"
 #include "manager/evtmgr_cmd.h"
 #include <dolphin/gx.h>
+#ifdef TARGET_PC
+#include "port/remake_subparams.h"
+#endif
 
 /** Fades in from black over args[0] frames and blocks until the fade is done. */
 USER_FUNC(evt_fade_in) {
@@ -49,6 +52,9 @@ USER_FUNC(evt_fade_entry) {
     g = evtGetValue(event, *args++);
     b = evtGetValue(event, *args++);
     fadeEntry(type, duration, (GXColor){r, g, b, 0xFF});
+#ifdef TARGET_PC
+    portRemakeSubParamsFade(type); /* (remake look: a light switch the remake makes with this fade) */
+#endif
     return EVT_RETURN_DONE;
 }
 

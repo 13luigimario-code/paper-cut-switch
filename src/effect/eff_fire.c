@@ -119,6 +119,7 @@ EffectEntry* effFireEntry(s32 type, s32 duration, f32 x, f32 y, f32 z, f32 scale
     EffFireWork* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     effect->type = "Fire";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffFireWork));
@@ -928,3 +929,36 @@ static void effFireSmokeDisp(CameraId cameraId, EffectEntry* effect) {
     GXPosition3f32(-w / 2.0f, -w / 2.0f, 0.0f);
     GXTexCoord2f32(0.0f, 1.0f);
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffFireSmokeWork[] = {
+    {offsetof(EffFireSmokeWork, position), PORT_EFF_WORDS(EffFireSmokeWork, position), 1, 0},
+    {offsetof(EffFireSmokeWork, velocity), PORT_EFF_WORDS(EffFireSmokeWork, velocity), 1, 0},
+    {offsetof(EffFireSmokeWork, rotation), PORT_EFF_WORDS(EffFireSmokeWork, rotation), 1, 0},
+    {offsetof(EffFireSmokeWork, rotSpeed), PORT_EFF_WORDS(EffFireSmokeWork, rotSpeed), 1, 0},
+    {offsetof(EffFireSmokeWork, scale), PORT_EFF_WORDS(EffFireSmokeWork, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffRun sEffRuns_EffFireWork[] = {
+    {offsetof(EffFireWork, position), PORT_EFF_WORDS(EffFireWork, position), 1, 0},
+    {offsetof(EffFireWork, scale), PORT_EFF_WORDS(EffFireWork, scale), 1, 0},
+    {offsetof(EffFireWork, pulseScale), PORT_EFF_WORDS(EffFireWork, pulseScale), 1, 0},
+    {offsetof(EffFireWork, pad_48), PORT_EFF_WORDS(EffFireWork, pad_48), 1, 0},
+    {offsetof(EffFireWork, f4c), PORT_EFF_WORDS(EffFireWork, f4c), 1, 0},
+    {offsetof(EffFireWork, scaleX), PORT_EFF_WORDS(EffFireWork, scaleX), 1, 0},
+    {offsetof(EffFireWork, scaleY), PORT_EFF_WORDS(EffFireWork, scaleY), 1, 0},
+#if VERSION >= VERSION_JP
+#endif
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effFireMain, sizeof(EffFireWork), PORT_EFF_ELEMS_ONE, sEffRuns_EffFireWork},
+    {effFireSmokeMain, sizeof(EffFireSmokeWork), PORT_EFF_ELEMS_ONE, sEffRuns_EffFireSmokeWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

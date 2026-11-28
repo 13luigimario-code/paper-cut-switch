@@ -15,6 +15,7 @@
 #include "port/port_text.h"
 #include "port/statesync.h"
 #include "port/view.h"
+#include "port/remake_roadcam.h" /* the remake cameras: a shot answered after a given line */
 #include <stdint.h>
 void portCoopTextOpened(s32 window); /* port/src/common/second_player_pc.c */
 /* PC port: a message filled in from Paper Cut's text (its own message, or an item's name of its
@@ -229,6 +230,9 @@ USER_FUNC(evt_msg_print) {
     if (isFirstCall && portOpenMuteLine(event, (const char*)d)) {
         return EVT_RETURN_DONE; /* (an open-world joining scene that gave something else: port/open_world.h) */
     }
+    if (isFirstCall && !(a & MSG_PRINT_DIRECT)) {
+        portRemakeShotMsg(b);
+    }
 #endif
     return _evt_msg_print(event, isFirstCall, a, b, c, d);
 }
@@ -307,6 +311,9 @@ USER_FUNC(evt_msg_print_party) {
     if (isFirstCall && portOpenMuteLine(event, "party")) {
         return EVT_RETURN_DONE; /* (an open-world joining scene that gave something else: port/open_world.h) */
     }
+    if (isFirstCall) {
+        portRemakeShotMsg(msg); /* (the script's own key, before the partner's suffix) */
+    }
 #endif
     strcpy(partyLabel, msg);
     strcat(partyLabel, partyMsgStr[id]);
@@ -384,6 +391,9 @@ USER_FUNC(evt_msg_print_insert) {
             m = msg;
         } else {
             m = msgSearch(msg);
+#ifdef TARGET_PC
+            portRemakeShotMsg(msg);
+#endif
         }
         switch (n) {
             case 0:
@@ -416,6 +426,9 @@ USER_FUNC(evt_msg_print_add) {
     const char* msg = (const char*)evtGetValue(event, args[1]);
     if (isFirstCall) {
         if (!(flags & MSG_PRINT_DIRECT)) {
+#ifdef TARGET_PC
+            portRemakeShotMsg(msg);
+#endif
             msgWindow_Add(msgSearch(msg), event->printWindowId);
         } else {
             msgWindow_Add(msg, event->printWindowId);
@@ -446,6 +459,9 @@ USER_FUNC(evt_msg_print_add_insert) {
             m = msg;
         } else {
             m = msgSearch(msg);
+#ifdef TARGET_PC
+            portRemakeShotMsg(msg);
+#endif
         }
         switch (n) {
             case 0:
@@ -515,6 +531,9 @@ USER_FUNC(evt_msg_select) {
         const char* m;
         if (!(flags & MSG_PRINT_DIRECT)) {
             m = msgSearch(msg);
+#ifdef TARGET_PC
+            portRemakeShotMsg(msg);
+#endif
         } else {
             m = msg;
             msg = "DIRECT";

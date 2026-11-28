@@ -6,6 +6,7 @@
 #include <string.h> //memset prototype
 #ifdef TARGET_PC
 #include "port/qol.h"
+#include "port/ap_native.h"
 #endif
 
 #ifdef PORT_MODS
@@ -68,9 +69,13 @@ void PORT_HOOKABLE(seqMain)(void) {
 void PORT_HOOKABLE(seqSetSeq)(SequenceType seq, const char* map, const char* bero) {
 #ifdef TARGET_PC
     if (seq == SEQ_MAP_CHANGE) {
-        portOpenGate(&map, &bero); /* the open world's chapter gates (port/include/port/open_world.h) */
-        portInterludeMapChange(&map, &bero); /* Skip the interludes on a replay (port/include/port/qol.h) */
-        portSpecialMapChange(&map, &bero); /* a special place's visit: its way out back (port/special_places.h) */
+        /* a special place's visit first: its trip, its rooms and its way home are the visit's, and no other
+           hook may reroute them (port/special_places.h) */
+        if (!portSpecialMapChange(&map, &bero)) {
+            portOpenGate(&map, &bero); /* the open world's chapter gates (port/include/port/open_world.h) */
+            portInterludeMapChange(&map, &bero); /* Skip the interludes on a replay (port/include/port/qol.h) */
+            portApNativeMapChange(&map, &bero);  /* Archipelago's palace skip (port/include/port/ap_native.h) */
+        }
     } else {
         portSpecialSeq((int)seq);
     }

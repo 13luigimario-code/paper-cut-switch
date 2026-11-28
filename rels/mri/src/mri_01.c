@@ -3710,6 +3710,11 @@ EVT_BEGIN(mri_01_init_evt)
         SET_VALUE(LW(8), 0)
         SET_VALUE(LW(9), 0)
         CALL_CHILD(mri_puni_init)
+#ifdef TARGET_PC
+    ELSE
+        // Paper Cut: no Puni system in Bowser's visit; the last Great Tree room's work is not this one's
+        CALL(evt_puni_mem_off)
+#endif
     END_IF
     SET_VALUE(LW(0), PTR(bero_entry_data))
     CALL(evt_bero_get_info)

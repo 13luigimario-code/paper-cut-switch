@@ -8,7 +8,8 @@ A client's first frame is the text "OPEN /room/<HALF>?role=host|guest|peer[&tick
 may list the room: &list=<SECRET>&name=<NAME>&game=<ID>&v=<VERSION>&max=<2-4>). The room
 answers "open", "you <address>", "ticket <T>", and "peer" to both once both are in; it passes
 each one's binary frames to the other and says "gone" when one leaves. A ticket takes its place
-again (the old connection replaced, no "gone"). Refusals keep the relay's words.
+again (the old connection replaced, no "gone"; the old one told "close 4000", the relay's "Replaced", then
+closed: a host hand-off's old host learns so that the new host is in). Refusals keep the relay's words.
 Peers (players 3 and 4, and sync's watchers): up to 2, as the relay's role=peer: the host told
 "peer <N>"/"peergone <N>", a peer's messages to the host wrapped [u32 len][0xF1][N][message], the
 host's that start FE FE FE N to that peer without the four bytes. A host that opens with
@@ -26,7 +27,7 @@ today's block empty: the stand-in counts nothing).
 test_relay.py PORT [--kill ROLE:SECONDS ...] [--quiet ROLE:SECONDS[:FAIL] ...] [--log FILE] [--no-peer] [--no-framed]
               [--forge SECONDS] [--full-today] [--no-caps] [--budget N]
               [--hostile SEED:PERCENT[:ROLES[:UNTIL[:FROM]]]]
-              [--lifetime SECONDS]
+              [--lifetime SECONDS] [--hub-max N] [--hub-closed] [--hub-cut N[:restart]]
 --kill: that role's connection closed after that many seconds from its first open (a drop).
 --go FILE: --kill's, --quiet's, --zombie's, --forget's and --seconds' times count from when FILE appears (testpass's "relay_go": a game's log line).
 --quiet: that role's connection goes quiet that many seconds from its first open, as the deployed relay's
@@ -553,6 +554,21 @@ async def lifetimer(w, seconds):
     await close_with(w, 1009, "lifetime")
 
 
+async def replace(old):
+    """a place's old connection let go for the one that came with its ticket: told as the relay's 4000 "Replaced"
+    (the host hand-off's sign that the new host took the place), nothing more passed from or to it, then closed"""
+    if old.is_closing():
+        return
+    await send(old, 2, b"close 4000")
+    DEAF.add(old)
+    if old not in LINKS:  # (a shaped link's words go out on its own pump: closed once they had time to)
+        try:
+            old.write_eof()
+        except Exception:
+            pass
+    asyncio.get_running_loop().call_later(1.0 if old in LINKS else 0.3, old.close)
+
+
 def let_in(w):
     """a room connection let in: timed for --lifetime"""
     if LIFETIME is not None:
@@ -823,6 +839,252 @@ async def guesser(n):
         "half takes %.0f days" % (n, asked, found, held, ROOM_OPENS_A_MINUTE, days))
 
 
+# --- letters from friends (0.6.0), as index.js's Mail class: "OPEN /mail?to=<ADDRESS>", then the request's body
+# as one text frame ("send <FROM> <PHRASE> <WORD>" or "take <KEY>"); answered with one frame of kind 3:
+# "<STATUS> <the relay's text>" (200 "ok <ID>", 200 "letters <N>..." or a refusal's status and words). The relay's
+# rules: MAIL_BOX letters a box, MAIL_A_DAY from one sender a box (by the sender's letters address here: every game
+# is on 127.0.0.1), the first take's key claims the box. A "mail" log line for each.
+MAIL = {}  # address -> {"key": key or None, "letters": [(id, from, phrase, word, unix)], "sent": {from: n}}
+MAIL_ADDRESS = re.compile(r"^[0-9A-Z]{8}$")
+MAIL_KEY = re.compile(r"^[0-9a-f]{32}$")
+MAIL_BOX = 20
+MAIL_A_DAY = 5
+
+
+def mail_answer(to, body):
+    """(status, text) as index.js's Mail.fetch answers"""
+    words = body.split()
+    box = MAIL.setdefault(to, {"key": None, "letters": [], "sent": {}})
+    if len(words) == 4 and words[0] == "send":
+        if not MAIL_ADDRESS.match(words[1]) or not words[2].isdigit() or not words[3].isdigit() or \
+                int(words[2]) > 255 or int(words[3]) > 1023:
+            return 400, "bad: not a letter"
+        if words[1] == to:
+            return 400, "self: that's your own letters address"
+        if len(box["letters"]) >= MAIL_BOX:
+            return 409, "full: that friend's letters box is full"
+        if box["sent"].get(words[1], 0) >= MAIL_A_DAY:
+            return 429, "today: no more letters to that friend today"
+        box["sent"][words[1]] = box["sent"].get(words[1], 0) + 1
+        lid = secrets.token_hex(6)
+        box["letters"].append((lid, words[1], int(words[2]), int(words[3]), int(time.time())))
+        return 200, "ok " + lid
+    if len(words) == 2 and words[0] == "take":
+        if not MAIL_KEY.match(words[1]):
+            return 400, "bad: not a key"
+        if box["key"] is not None and box["key"] != words[1]:
+            return 403, "key: that letters box is another key's"
+        box["key"] = words[1]
+        letters, box["letters"] = box["letters"], []
+        return 200, "letters %d" % len(letters) + "".join("\n%s %s %d %d %d" % x for x in letters)
+    return 400, "bad: send or take"
+
+
+async def mail_client(r, w, q):
+    to = q.get("to", [""])[0]
+    try:
+        kind, data = await read_frame(r)
+    except Exception:
+        w.close()
+        return
+    body = data.decode(errors="replace") if kind == 1 else ""
+    if kind != 1 or not MAIL_ADDRESS.match(to):
+        status, text = 400, "bad: to (a letters address), by POST"
+    else:
+        status, text = mail_answer(to, body)
+    log("mail", to[:2] + "******", body.split(" ")[0] or "?", "->", status, text.split("\n")[0])
+    await send(w, 3, ("%d %s\n" % (status, text)).encode())
+    try:
+        await read_frame(r)  # (until the client closes)
+    except Exception:
+        pass
+    w.close()
+
+
+# --- paper echoes (0.6.0), as index.js's Echoes class: "OPEN /echoes?area=<AAA>", then one text frame: "get"
+# (the area's echoes) or "echo <MAP> <HERO> <EVERY_MS> <X,Y,Z,DIR,POSE> ..."; answered with one frame of kind 3,
+# "<STATUS> <the relay's text>" (200 "echoes <N>\n<MAP> <HERO> <EVERY> <samples>..." or 200 "ok"). The relay's
+# rules: ECHOES_PER_MAP newest kept a map, ECHOES_SHOWN sent, 4-40 samples. An "echoes" log line for each.
+ECHOES = {}  # area -> {map: [(hero, every, samples text)]}, oldest first
+ECHO_AREA = re.compile(r"^[a-z]{3}$")
+ECHO_MAP = re.compile(r"^[a-z]{3}_[0-9a-z_]{1,13}$")
+ECHO_SAMPLE = re.compile(r"^-?[0-9]{1,5},-?[0-9]{1,5},-?[0-9]{1,5},[0-9]{1,2},[0-9]{1,2}$")
+ECHOES_PER_MAP = 12
+ECHOES_SHOWN = 3
+
+
+def echoes_answer(area, body):
+    """(status, text) as index.js's Echoes.fetch answers"""
+    words = body.split()
+    store = ECHOES.setdefault(area, {})
+    if words == ["get"]:
+        lines = []
+        for m, kept in store.items():
+            lines += ["%s %d %d %s" % (m, h, e, s) for h, e, s in reversed(kept[-ECHOES_SHOWN:])]
+        return 200, "echoes %d" % len(lines) + "".join("\n" + x for x in lines)
+    if len(words) < 4 or words[0] != "echo":
+        return 400, "bad: echo"
+    if not ECHO_MAP.match(words[1]) or not words[1].startswith(area + "_"):
+        return 400, "bad: not a map of this area"
+    samples = words[4:]
+    if not words[2].isdigit() or int(words[2]) > 15 or not words[3].isdigit() or \
+            not 100 <= int(words[3]) <= 1000 or not 4 <= len(samples) <= 40 or \
+            not all(ECHO_SAMPLE.match(t) for t in samples):
+        return 400, "bad: not an echo"
+    kept = store.setdefault(words[1], [])
+    kept.append((int(words[2]), int(words[3]), " ".join(samples)))
+    del kept[:-ECHOES_PER_MAP]
+    return 200, "ok"
+
+
+async def echoes_client(r, w, q):
+    area = q.get("area", [""])[0]
+    try:
+        kind, data = await read_frame(r)
+    except Exception:
+        w.close()
+        return
+    body = data.decode(errors="replace") if kind == 1 else ""
+    if kind != 1 or not ECHO_AREA.match(area):
+        status, text = 400, "bad: area, a map's first three letters"
+    else:
+        status, text = echoes_answer(area, body)
+    log("echoes", area, (body.split(" ")[0] or "?") + (" " + body.split(" ")[1] if body.startswith("echo ") else ""),
+        "->", status, text.split("\n")[0])
+    await send(w, 3, ("%d %s\n" % (status, text)).encode())
+    try:
+        await read_frame(r)  # (until the client closes)
+    except Exception:
+        pass
+    w.close()
+
+
+# --- hub lobbies (0.6.0), as index.js's Hub class: "OPEN /hub/<PLACE><SHARD>?hp=<P>&name=<NAME>" ---
+# Walkers' messages [u8 kind][body] (1 a pose, 76 bytes; 2 an emote, 4; 3 a set phrase, 8) checked, held to
+# HUB_POSES_A_SECOND a second and one emote or phrase each HUB_SAY_GAP seconds, and passed to every other walker
+# of that hub as [u8 length][u8 slot][message]; texts "hub <SLOT> <MAX>", "here <SLOT> <NAME>", "left <SLOT>".
+# --hub-max N: a hub's walkers (default 16: a test with fewer games fills one and sees the next shard taken);
+# --hub-closed: every hub refused as the relay's day past its hubs' share (the 429's words).
+# A "hub" log line for each walker in and out, each emote or phrase passed on ("hub pass"), each dropped
+# ("hub drop").
+HUBS = {}  # "<hp>:<id>" -> {slot: [w, name, last pose bytes or None, pose second, poses that second, last say]}
+HUB_ID = re.compile(r"^(gor|tou|tik)[1-8]$")
+HUB_SIZES = {1: 76, 2: 4, 3: 8}
+HUB_POSES_A_SECOND = 5
+HUB_SAY_GAP = 1.5
+HUB_MAX = [16]
+HUB_CLOSED = [False]
+# --hub-cut N[:restart]: once the Nth emote or phrase has been passed on, every hub walker's connection cut (a phone's
+# Wi-Fi to mobile data, a router's restart: the socket just ends, no close word; ":restart" the relay's close 1012
+# first, a deploy's), the listener still up: the games must join again by themselves (hub_pc.c retryLater). Once.
+HUB_CUT = [0, False]  # [after this many passed (0 never), with the close word]
+HUB_SAID = [0]
+
+
+async def hub_client(r, w, hub_id, q):
+    hp = q.get("hp", [""])[0]
+    name = q.get("name", ["?"])[0][:24] or "?"
+    if not HUB_ID.match(hub_id) or not re.match(r"^[0-9]{1,3}$", hp):
+        log("hub", hub_id, "refused: bad")
+        await send(w, 2, b"The relay refused the connection.")
+        w.close()
+        return
+    if HUB_CLOSED[0]:
+        log("hub", hub_id, "refused: closed for today")
+        await send(w, 2, b"The relay is full for today: it opens again at midnight UTC. Connecting by address "
+                         b"still works.")
+        w.close()
+        return
+    hub = HUBS.setdefault(hp + ":" + hub_id, {})
+    if len(hub) >= HUB_MAX[0]:
+        log("hub", hub_id, "refused: full", len(hub))
+        await send(w, 2, b"That room already has its second player: play as player 3 or 4, or watch.")
+        w.close()
+        return
+    slot = 0
+    while slot in hub:
+        slot += 1
+    me = [w, name, None, 0, 0, 0.0]
+    hub[slot] = me
+    # (--net / --net-role hub=SPEC: the hub's walkers' links shaped as a room's are; their stalls count from the
+    # first walker's open; --restart counts from it too when no room's host ever opens)
+    ROLE_START.setdefault(("hub", "hub"), now_ms())
+    shape(w, "hub", "hub")
+    log("hub", hub_id, "walker", slot, repr(name), "in:", len(hub), "here")
+    await send(w, 1, b"open")
+    await send(w, 1, ("hub %d %d" % (slot, HUB_MAX[0])).encode())
+    for s, other in list(hub.items()):
+        if s == slot:
+            continue
+        await send(w, 1, ("here %d %s" % (s, quote(other[1], safe=""))).encode())
+        if other[2] is not None:
+            await send(w, 0, bytes([len(other[2]), s]) + other[2], plain=True)
+        await send(other[0], 1, ("here %d %s" % (slot, quote(name, safe=""))).encode())
+    try:
+        while True:
+            kind, data = await read_frame(r)
+            if kind != 0:
+                continue
+            if len(data) < 1 or HUB_SIZES.get(data[0]) != len(data):
+                log("hub drop", hub_id, slot, "not a hub message (%d bytes)" % len(data))
+                continue
+            now = time.time()
+            if data[0] == 1:
+                second = int(now)
+                me[4] = me[4] + 1 if me[3] == second else 1
+                me[3] = second
+                if me[4] > HUB_POSES_A_SECOND:
+                    log("hub drop", hub_id, slot, "pose over the rate")
+                    continue
+                me[2] = data
+            else:
+                if now - me[5] < HUB_SAY_GAP:
+                    log("hub drop", hub_id, slot, "say too soon")
+                    continue
+                me[5] = now
+            COUNTS["hub"] = COUNTS.get("hub", 0) + 1
+            if data[0] != 1:
+                log("hub pass", hub_id, slot, "kind", data[0], data[1:].hex())
+            for s, other in list(hub.items()):
+                if s != slot:
+                    await send(other[0], 0, bytes([len(data), slot]) + data, plain=True)
+            if data[0] != 1 and HUB_CUT[0] > 0:
+                HUB_SAID[0] += 1
+                if HUB_SAID[0] == HUB_CUT[0]:
+                    asyncio.ensure_future(hub_cut())
+    except Exception:
+        pass
+    finally:
+        hub.pop(slot, None)
+        log("hub", hub_id, "walker", slot, "left:", len(hub), "here")
+        for other in list(hub.values()):
+            await send(other[0], 1, ("left %d" % slot).encode())
+        try:
+            w.close()
+        except Exception:
+            pass
+
+
+async def hub_cut():
+    """--hub-cut: every hub walker's connection ended (after what was passed had a moment to go out)"""
+    await asyncio.sleep(0.5)
+    cut = [m[0] for hub in HUBS.values() for m in hub.values()]
+    log("hub cut:", len(cut), "walkers' connections", "closed with 1012" if HUB_CUT[1] else "cut without a word")
+    for w in cut:
+        try:
+            if HUB_CUT[1]:
+                await send(w, 2, b"close 1012")
+            w.write_eof()
+        except Exception:
+            pass
+    await asyncio.sleep(0.3)
+    for w in cut:
+        try:
+            w.transport.abort()
+        except Exception:
+            pass
+
+
 async def client(r, w):
     CONNS.add(w)
     try:
@@ -872,6 +1134,14 @@ async def client_in(r, w):
         except Exception:
             pass
         w.close()
+        return
+    if u.path.startswith("/hub/"):
+        await hub_client(r, w, u.path.split("/")[-1], q)
+        return
+    if u.path == "/mail":
+        await mail_client(r, w, q)
+    if u.path == "/echoes":
+        await echoes_client(r, w, q)
         return
     if u.path in ("/health", "/health.json"):
         # the relay's health report (index.js's Lobby.health), its shape only: who's here now; the stand-in
@@ -965,7 +1235,7 @@ async def client_in(r, w):
     shape(w, half, role)
     if old is not None:
         log(half, role, "replaced (ticket)")
-        old.close()
+        await replace(old)
     if not reconnect:
         room.ticket[role] = secrets.token_hex(8)
     log(half, role, "in" + (" again" if reconnect else ""))
@@ -1064,7 +1334,7 @@ async def peer_client(r, w, half, room, ticket, mark=None):
     room.mark[key] = mark
     shape(w, half, key)
     if old is not None:
-        old.close()
+        await replace(old)
     log(half, key, "in" + (" (%s)" % mark if mark else ""))
     let_in(w)
     if key + half not in FIRST:
@@ -1113,9 +1383,11 @@ async def peer_client(r, w, half, room, ticket, mark=None):
 
 
 async def restarter(at, down, port):
-    """--restart: AT seconds after the first host's open, everything cut and forgotten, DOWN seconds closed"""
+    """--restart: AT seconds after the first host's open (or a hub walker's), everything cut and forgotten, DOWN
+    seconds closed"""
     global SERVER
-    while not any(k[1] == "host" for k in ROLE_START) and not any(k.startswith("host") for k in FIRST):
+    while (not any(k[1] in ("host", "hub") for k in ROLE_START)
+           and not any(k.startswith("host") for k in FIRST)):
         await asyncio.sleep(0.1)
     await asyncio.sleep(at)
     log("restart: every connection cut, rooms forgotten, closed for %.1f s" % down)
@@ -1136,6 +1408,7 @@ async def restarter(at, down, port):
         except Exception:
             pass
     ROOMS.clear()
+    HUBS.clear()
     DEAF.clear()
     await asyncio.sleep(down)
     SERVER = await asyncio.start_server(client, "127.0.0.1", port)
@@ -1183,6 +1456,9 @@ async def main():
     ap.add_argument("--short", nargs="*", default=[])
     ap.add_argument("--big", nargs="*", default=[])
     ap.add_argument("--lifetime", type=float, default=None)
+    ap.add_argument("--hub-max", type=int, default=16)
+    ap.add_argument("--hub-closed", action="store_true")
+    ap.add_argument("--hub-cut", default=None)
     ap.add_argument("--go", default=None)
     a = ap.parse_args()
     global NET, SEED, SERVER
@@ -1221,6 +1497,10 @@ async def main():
     global SQUAT, FLOOD, GUESS, PORT, GO
     GO = a.go
     LIFETIME = a.lifetime
+    HUB_MAX[0], HUB_CLOSED[0] = a.hub_max, a.hub_closed
+    if a.hub_cut:
+        n, _, how = a.hub_cut.partition(":")
+        HUB_CUT[0], HUB_CUT[1] = int(n), how == "restart"
     SQUAT, FLOOD, GUESS, PORT = a.squat, a.flood, a.guess, a.port
     FULL_TODAY = a.full_today
     global NEVER_ANSWER

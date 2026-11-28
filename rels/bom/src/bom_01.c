@@ -5,6 +5,7 @@
 #ifdef TARGET_PC
 #include "port/open_world.h"
 #include "port/platform.h"
+#include "port/special_places.h"
 #endif
 #include "wide_x.h"
 #include "eff/eff_starstone.h"
@@ -390,7 +391,9 @@ static void disp_sight(CameraId camera, void* param) {
 
 #ifdef TARGET_PC
     /* the sight's spin, the sound meter and the arrow counters step in each draw: as they were after a frame drawn
-     * between the game's (Frame rate above 60) or stereo 3D's first eye */
+     * between the game's (Frame rate above 60) or stereo 3D's first eye; and drawn there as the game frame shown
+     * has them, not the one computed next (portInterpHold): the sight moves on the game's frames */
+    portInterpHold(sight_wp, sizeof(*sight_wp));
     portInterpKeep(sight_wp, sizeof(*sight_wp));
 #endif
     drawBG(0, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f);
@@ -2056,6 +2059,22 @@ static EVT_BEGIN(evt_taihou)
     RETURN
 EVT_END()
 
+#ifdef TARGET_PC
+/* Paper Cut, the cannon to the Moon after the ending (GitHub #77, port/include/port/special_places.h): the cannon
+   powers up and Mario is fired off, as the story's scene ends; moo_03's flight then lands on the Moon */
+static EVT_BEGIN(evt_taihou_again)
+    CALL(evt_mario_key_onoff, 0)
+    CALL(evt_snd_bgmoff_f, PSND_FADE_OUT, 1500)
+    CALL(evt_snd_sfxon, STRING("SFX_STG7_CANNON_SYS_ACTIVE2"), 0)
+    WAIT_MS(1500)
+    CALL(evt_snd_sfxon, STRING("SFX_VOICE_MARIO_AC3_4"), 0)
+    CALL(evt_snd_sfxon, STRING("SFX_STG7_MARIO_FLY1"), 0)
+    WAIT_MS(300)
+    CALL(evt_bero_mapchange, STRING("moo_03"), 0)
+    RETURN
+EVT_END()
+#endif
+
 /** Init of the mayor (村長): from STORY_STG7_04_BACK_ONLINE on he stands at (-15, 0, -35). */
 static EVT_BEGIN(init_soncho)
     SWITCH(GSW(GSW_STORY_PROGRESS))
@@ -2086,6 +2105,20 @@ static EVT_BEGIN(talk_soncho)
         CALL(evt_msg_print, 0, STRING("stg7_bom_59_04_1"), 0, STRING("me"))
         CASE_DEFAULT
         CALL(evt_msg_print, 0, STRING("stg7_bom_59_04_2"), 0, STRING("me"))
+#ifdef TARGET_PC
+        // Paper Cut: after the ending, the cannon again (GitHub #77; with its setting on)
+        CALL(portEvtMoonCannonOn, LW(0))
+        IF_INT_EQUAL(LW(0), 1)
+            CALL(portEvtMoonCannonText, 0, LW(12))
+            CALL(evt_msg_print, MSG_PRINT_DIRECT, LW(12), 0, STRING("me"))
+            CALL(portEvtMoonCannonText, 1, LW(12))
+            CALL(evt_msg_select, MSG_PRINT_DIRECT, LW(12))
+            CALL(evt_msg_continue)
+            IF_INT_EQUAL(LW(0), 0)
+                CALL_CHILD(evt_taihou_again)
+            END_IF
+        END_IF
+#endif
     END_SWITCH
     RETURN
 EVT_END()

@@ -3,6 +3,8 @@
 #include "port_hook.h"
 #ifdef TARGET_PC
 #include "port/story_test.h"
+#include "port/labs.h"
+#include "port/turn_replay.h"
 #endif
 #include <dolphin/pad.h>
 #ifdef TARGET_PC
@@ -13,8 +15,12 @@
 #include "evt/evt_msg.h"
 #include "port/menu_tap.h"
 #include "port/duo.h"
+#include "port/legend_rank.h"
 #include "port/achievements.h" /* the Special moves used (Star Studded) */
 #include "port/fire_breath.h"
+#include "port/brothers.h" /* Brothers mode's Luigi as the partner: his moves */
+#include "port/bros_attacks.h" /* Brothers mode's Bros. Attacks: the Bros. entry and its list */
+#include "port/music.h"        /* the remake's battle music's Think layer while the menu is up */
 /* A, or the mouse on the ring (0) or a list (1): moves the cursor to the pointer, a click on the cursor's
  * choice is A (battle_menu_disp.c) */
 #define BTL_MENU_A(list) (BattlePadCheckTrigger(PAD_BUTTON_A) | portBattleMenuMouse(list))
@@ -45,7 +51,10 @@
 #include "battle/battle_item_data.h"
 #ifdef TARGET_PC
 #include "port/pm64.h"       /* Paper Mario 64's partners in the partner change */
+#include "port/spm.h"        /* Super Paper Mario's Pixls in a partner's place: their moves */
+#include "port/look_hp.h"    /* each look's own HP in the partner change */
 #include "port/pm64_media.h" /* Paper Mario 64's Peekaboo */
+#include "port/pixl.h"       /* a Pixl's first strike: its field weapon as the one picked */
 #endif
 #include "battle/battle_ac_help.h"
 #include "battle/battle_menu_disp.h"
@@ -60,6 +69,21 @@
 typedef void (*WindowDispWakuColFloatsFirstFn)(f32, f32, f32, f32, f32, u16, GXColor);
 
 void BattleCommandDisplay_ActMenuEnd(BattleWork* wp);
+#ifdef TARGET_PC
+#include <stdio.h>
+/* PC port: the menu rebuilt after an audience member's throw (attackAudience: the states re-run with the menu's
+ * own A until it is back where it was, _commandRestoreRec) came to a greyed-out choice under a cursor left from
+ * before (a boss fight's turn 1 in the modes: the error message, "Can't flee this fight!", a couple of seconds
+ * with nobody pressing): the rebuild stops there with the menu up and no message. A press of the player's own
+ * on it still says why it can't be chosen. TRUE when it stopped. */
+static BOOL portReplayAtGrey(BattleWork* wp, const char* where) {
+    wp->commandMenu.attackAudience = 0;
+    wp->commandMenu.recCommand = 0;
+    printf("[battle] the menu's rebuild after a throw stopped at a greyed-out choice (%s): no message\n", where);
+    fflush(stdout);
+    return TRUE;
+}
+#endif
 static void _btlcmd_MakeMultiItemTable(BattleWork* wp);
 static void _btlcmd_MakeOperationTable(BattleWork* wp);
 static void _btlcmd_MakeActClassTable(BattleWork* wp);
@@ -134,6 +158,13 @@ static s32 _getHammerIconId(void);
 s32 _jump_badge_table[8] = {ITEM_POWER_JUMP, ITEM_MULTIBOUNCE, ITEM_SHRINK_STOMP, ITEM_SLEEPY_STOMP, ITEM_SOFT_STOMP, ITEM_TORNADO_JUMP, ITEM_POWER_BOUNCE, ITEM_MEGA_JUMP};
 /** Hammer badges listed in Mario's Hammer menu, in menu order, when equipped (_btlcmd_MakeSelectWeaponTable). */
 s32 _hammer_badge_table[9] = {ITEM_POWER_SMASH, ITEM_PIERCING_BLOW, ITEM_HAMMER_THROW, ITEM_HEAD_RATTLE, ITEM_ICE_SMASH, ITEM_FIRE_DRIVE, ITEM_QUAKE_HAMMER, ITEM_MEGA_SMASH, ITEM_MEGA_QUAKE};
+#ifdef TARGET_PC
+/* a jump or hammer badge in the acting unit's list: Mario's worn ones, or Brothers mode's Luigi as the partner's
+ * own set (port/brothers.h) */
+#define CMD_BADGE_WORN(unit, badge) portBrothersWeaponBadge(unit, badge, pouchEquipCheckBadge(badge))
+#else
+#define CMD_BADGE_WORN(unit, badge) pouchEquipCheckBadge(badge)
+#endif
 
 /**
  * Resets the command menu to its first step and sets BATTLE_FLAG_COMMAND_INPUT;
@@ -145,9 +176,49 @@ void PORT_HOOKABLE(BattleCommandInit)(BattleWork* wp) {
 #endif
     wp->commandMenu.state = 0;
     wp->flags |= BATTLE_FLAG_COMMAND_INPUT;
+#ifdef TARGET_PC
+    portTurnReplayMenu(1); /* a stylish turn's instant replay: the menu opening ends a turn (port/turn_replay.h) */
+#endif
 }
 
+#ifdef TARGET_PC
+/* Input parity: the battle's command ring, its lists and the target choice move by the D-pad as well as by the
+ * stick (the keyboard's arrows are the stick's by default, bindings.cpp). The game read only the stick's tilt bits
+ * (battle_pad.c BTL_PAD_STICK_*), so a controller's D-pad did nothing in a fight. Action commands and the level-up
+ * screen (its own "levelup_dpad" setting) are left as they were. */
+static int sBtlMenuDpad; /* the last move came from the D-pad (the ring's log line names it) */
+static s32 btlMenuDir(s32 stick, int repeat) {
+    const s32 dpad = ((stick & BTL_PAD_STICK_UP) ? PAD_BUTTON_UP : 0) | ((stick & BTL_PAD_STICK_DOWN) ? PAD_BUTTON_DOWN : 0) |
+                     ((stick & BTL_PAD_STICK_LEFT) ? PAD_BUTTON_LEFT : 0) |
+                     ((stick & BTL_PAD_STICK_RIGHT) ? PAD_BUTTON_RIGHT : 0);
+    static const char* const kDir[4] = {"up", "down", "left", "right"};
+    const char* dir = kDir[(stick & BTL_PAD_STICK_UP) ? 0 : (stick & BTL_PAD_STICK_DOWN) ? 1 : (stick & BTL_PAD_STICK_LEFT) ? 2 : 3];
+    if (repeat ? BattlePadCheckRepeat(stick) : BattlePadCheckTrigger(stick)) {
+        sBtlMenuDpad = 0;
+        printf("[battle] menu: %s by the stick\n", dir);
+        return 1;
+    }
+    if (dpad != 0 && (repeat ? BattlePadCheckRepeat(dpad) : BattlePadCheckTrigger(dpad))) {
+        sBtlMenuDpad = 1;
+        printf("[battle] menu: %s by the D-pad\n", dir);
+        return 1;
+    }
+    return 0;
+}
+/* the ring's new place, by name (tests read it: a move by the D-pad, the keyboard or the stick) */
+static void btlMenuLogRing(BattleCommand* cmd, BattleCursor* cursor) {
+    const char* name = cmd->act[cursor->absPos].name;
+    printf("[battle] ring: %s (%d of %d)%s\n", name != NULL ? name : "?", (int)cursor->absPos + 1, (int)cursor->count,
+           sBtlMenuDpad ? " by the D-pad" : "");
+}
+#define PADREP(x) (btlMenuDir((x), 1))
+#define PADTRG_DIR(x) (btlMenuDir((x), 0))
+#define BTLCMD_LOG_RING(cmd, cursor) btlMenuLogRing((cmd), (cursor))
+#else
 #define PADREP(x) (BattlePadCheckRepeat(x))
+#define PADTRG_DIR(x) (BattlePadCheckTrigger(x))
+#define BTLCMD_LOG_RING(cmd, cursor) ((void)0)
+#endif
 /**
  * Builds the action menu for the acting unit in cmd->act:
  * Jump, the partner's moves, Hammer, Items, Special (once a Star Power is obtained), Tactics,
@@ -280,6 +351,19 @@ static void _btlcmd_MakeActClassTable(BattleWork* wp) {
         }
         num++;
     }
+#ifdef TARGET_PC
+    { // Brothers mode's Bros. Attacks: Mario's and Luigi's "Bros." entry (port/include/port/bros_attacks.h)
+        int enabled, reason;
+        if (unit->currentKind == UNIT_MARIO && portBrosAttacksAct(wp, unit, &enabled, &reason)) {
+            cmd->act[num].type = PORT_BROS_ACT_TYPE;
+            cmd->act[num].enabled = enabled;
+            cmd->act[num].disableReason = reason;
+            cmd->act[num].name = msgSearch("pc_bros_act");
+            cmd->act[num].icon = ICON_1A3; // (Mario's face, as the HUD's)
+            num++;
+        }
+    }
+#endif
     if (unit->currentKind == UNIT_MARIO || (unit->currentKind >= TYPE_PARTNER_MIN && unit->currentKind < TYPE_PARTNER_MAX)) {
         cmd->act[num].type = 2;
         if (unit->flippedTurns) {
@@ -305,6 +389,8 @@ static void _btlcmd_MakeActClassTable(BattleWork* wp) {
             cmd->act[num].disableReason = 3;
         }
 #ifdef TARGET_PC
+        portRuleTrace("challenge_no_battle_items", portChallenge("challenge_no_battle_items"), "the Items command %s",
+                      portChallenge("challenge_no_battle_items") ? "shut" : "open");
         if (portChallenge("challenge_no_battle_items")) { // challenge: no items in battle
             cmd->act[num].enabled = 0;
             cmd->act[num].disableReason = 3;
@@ -314,7 +400,12 @@ static void _btlcmd_MakeActClassTable(BattleWork* wp) {
         cmd->act[num].icon = ICON_14C;
         num++;
     }
+#ifdef TARGET_PC
+    /* (Brothers mode's Luigi as the partner: a partner's menu, no Special moves: port/brothers.h) */
+    if (unit->currentKind == UNIT_MARIO && pouch->starPowersObtained != 0 && !portBrothersPartnerUnit(unit)) {
+#else
     if (unit->currentKind == UNIT_MARIO && pouch->starPowersObtained != 0) {
+#endif
         cmd->act[num].type = 4;
         cmd->act[num].enabled = 1;
         cmd->act[num].disableReason = 0;
@@ -644,7 +735,7 @@ static s32 _btlcmd_MakeSelectWeaponTable(BattleWork* wp, s32 type) {
         case 0:
             for (i = 0; i < 8; i++) {
                 badge = _jump_badge_table[i];
-                if (pouchEquipCheckBadge(badge) > 0) {
+                if (CMD_BADGE_WORN(unit, badge) > 0) {
                     cmd->weapon[num].index = i;
                     cmd->weapon[num].itemId = badge;
                     cmd->weapon[num].weapon = itemDataTable[badge].battle_params;
@@ -667,7 +758,7 @@ static s32 _btlcmd_MakeSelectWeaponTable(BattleWork* wp, s32 type) {
         case 1:
             for (k = 0; k < 9; k++) {
                 badge2 = _hammer_badge_table[k];
-                if (pouchEquipCheckBadge(badge2) > 0) {
+                if (CMD_BADGE_WORN(unit, badge2) > 0) {
                     cmd->weapon[num].index = k;
                     cmd->weapon[num].itemId = badge2;
                     cmd->weapon[num].weapon = itemDataTable[badge2].battle_params;
@@ -691,7 +782,16 @@ static s32 _btlcmd_MakeSelectWeaponTable(BattleWork* wp, s32 type) {
     switch (type) {
         case 6:
             func = (void (*)(BattleCommand*, s32*))BtlUnit_GetData(unit, 1);
+#ifdef TARGET_PC
+            {
+                const s32 from = num;
+                func(cmd, &num);
+                // a Super Paper Mario Pixl in the partner's place: its moves, slot by slot (port/include/port/spm.h)
+                portSpmPixlMoves(cmd, from, &num, unit->currentKind);
+            }
+#else
             func(cmd, &num);
+#endif
             break;
         case 2:
             items = pouch->heldItems;
@@ -764,7 +864,9 @@ static s32 _btlcmd_MakeSelectWeaponTable(BattleWork* wp, s32 type) {
         }
     }
 #ifdef TARGET_PC
+    portLegendAddWeapons(cmd, type, &num); // a Legend partner's move after its own (port/include/port/legend_rank.h)
     portDuoAddWeapons(cmd, type, &num); // duo moves after the list's own (port/include/port/duo.h)
+    portBrosAttacksAddWeapons(cmd, type, &num); // the Bros. list (port/include/port/bros_attacks.h)
 #endif
     if (num <= 0) {
         return 0;
@@ -871,6 +973,7 @@ static void _btlcmd_UpdateSelectWeaponTable(BattleWork* wp, s32 type) {
     }
 #ifdef TARGET_PC
     portDuoCheckWeapons(cmd, n); // a duo move needs the other one's move too (port/include/port/duo.h)
+    portBrosAttacksCheckWeapons(cmd, type, n); // a Bros. Attack needs both brothers (port/include/port/bros_attacks.h)
 #endif
 }
 
@@ -925,7 +1028,15 @@ static void _btlcmd_MakeOperationTable(BattleWork* wp) {
     }
     _btlcmd_GetCursorPtr(cmd, 5, &cursor);
     num = 0;
+#ifdef TARGET_PC
+    /* (no partner in this battle, partners joined: Brothers mode's Luigi in its place, port/brothers.h; there is
+       no partner to change, and none to read the icon from) */
+    if (_btlcmd_MakePartyTable(wp) >= 2 &&
+        ((unit->currentKind >= TYPE_PARTNER_MIN && unit->currentKind < TYPE_PARTNER_MAX) ||
+         BattleGetPartnerPtr(wp, unit) != NULL)) {
+#else
     if (_btlcmd_MakePartyTable(wp) >= 2) {
+#endif
         cmd->operation[0].type = 0;
         if (unit->flippedTurns) {
             cmd->operation[0].enabled = 0;
@@ -1246,6 +1357,14 @@ static s32 _btlcmd_MakePartyTable(BattleWork* wp) {
         }
 #ifdef TARGET_PC
         {
+            /* a Super Paper Mario Pixl in the partner's place (port/spm.h): its name in the list (the one-Pixl
+               battle switch; with the Pixls' rows below, the partner's own row is the partner's again) */
+            const char* pixl = portSpmPixlMenuName(BattleTransPartyId(kind));
+            if (pixl != NULL && !portSpmPixlPartyOn()) {
+                cmd->party[num].name = pixl;
+            }
+        }
+        {
             /* Paper Mario 64's partners (port/pm64.h), each met one after its host in a row of its own: a pick
                puts that look on the host (the TTYD row: the TTYD partner again), carried in the kind. With the
                host out, the row of the look it has now is the one taken; the others switch to it. */
@@ -1270,10 +1389,71 @@ static s32 _btlcmd_MakePartyTable(BattleWork* wp) {
                     }
                 }
             }
-            if (num > base && worn != 0) {
-                cmd->party[base].kind = PM64_BTL_KIND(kind, PM64_LOOK_TTYD);
-                if (out) {
-                    cmd->party[base].enabled = canGo;
+            /* then its Super Paper Mario Pixls (port/spm.h), as the PM64 partners: a row each, its look
+               PM64_LOOK_PIXL + its place among the partner's Pixls */
+            {
+                const s32 pixlNow = worn == 0 ? portSpmPixlOnHost(host) : 0;
+                s32 k;
+                for (k = 1; k <= portSpmPixlCountOn(host) && num + 1 < (s32)(sizeof(cmd->party) / sizeof(cmd->party[0]));
+                     k++) {
+                    const s32 which = portSpmPixlNthOn(host, k);
+                    if (PM64_LOOK_PIXL + k >= PM64_LOOK_TTYD || !portSpmPixlAvailable(which)) {
+                        continue;
+                    }
+                    num++;
+                    cmd->party[num] = cmd->party[base];
+                    cmd->party[num].kind = PM64_BTL_KIND(kind, PM64_LOOK_PIXL + k);
+                    cmd->party[num].name = portSpmPixlName(which);
+                    if (out) {
+                        cmd->party[num].enabled = pixlNow != which && canGo;
+                        if (pixlNow == which) {
+                            selected = num;
+                        }
+                    }
+                }
+                if (num > base && (worn != 0 || pixlNow != 0)) {
+                    cmd->party[base].kind = PM64_BTL_KIND(kind, PM64_LOOK_TTYD);
+                    if (out) {
+                        cmd->party[base].enabled = canGo;
+                    }
+                }
+                if (num > base && portPm64SlotStandIn(host)) {
+                    /* Watt alone in Ms. Mowz's slot (port/pm64.h): no row of hers, unrecruited (its pick, her
+                       look, is refused there: Watt stayed and the list offered her again) */
+                    memmove(&cmd->party[base], &cmd->party[base + 1], sizeof(cmd->party[0]) * (size_t)(num - base));
+                    num--;
+                    if (selected > base) {
+                        selected--;
+                    }
+                }
+            }
+            {
+                /* each row's HP its own look's (port/look_hp.h): the look worn, the place's (the unit's while it is
+                   out); another look, its own put-away HP, or the place's shared one with "Shared partner HP" on.
+                   A row can be taken while its HP is above 0 (a fallen Goombella's Goombario still can), never the
+                   one out. */
+                const BattleUnit* outUnit = unit->currentKind == kind ? unit : partner;
+                const s32 wornLook = portPartnerLookNow(host);
+                s32 r;
+                for (r = base; r <= num; r++) {
+                    const s32 rowLook = PM64_BTL_LOOK_OF(cmd->party[r].kind);
+                    const s32 look = rowLook == 0                ? wornLook
+                                     : rowLook == PM64_LOOK_TTYD ? 0
+                                     : rowLook > PM64_LOOK_PIXL
+                                         ? PORT_LOOK_PIXL + portSpmPixlNthOn(host, rowLook - PM64_LOOK_PIXL)
+                                         : rowLook;
+                    int hp, maxHp;
+                    if (!portLookHpOf(host, look, &hp, &maxHp)) {
+                        hp = out ? outUnit->currentHp : party->currentHP;
+                        maxHp = out ? outUnit->maxHp : party->maximumHP;
+                    }
+                    cmd->party[r].hp = (s16)hp;
+                    cmd->party[r].maxHp = (s16)maxHp;
+                    if (out && look == wornLook) {
+                        cmd->party[r].enabled = 0;
+                    } else {
+                        cmd->party[r].enabled = hp > 0 && !(party->flags & UNIT_FLAG_MOVE_COLOR_CHANGING);
+                    }
                 }
             }
         }
@@ -1355,6 +1535,46 @@ static void _btlcmd_SetAttackEvent(BattleUnit* unit, BattleCommand* cmd);
 
 #ifdef TARGET_PC
 #include "mario/mariost.h"
+#include "port/menu_tap.h"
+#include "battle/battle_disp.h"
+#include <stdlib.h>
+/* The mouse and a finger on the target pick (input parity: a mouse alone plays a battle; the ring's and the lists'
+ * are battle_menu_disp.c's portBattleMenuMouse): the pointer over an enemy puts the hand on it, a click on the one
+ * the hand is on (or on none of them) chooses it, as A. 1: a click chose. */
+static s32 portTargetMouse(BattleWork* wp, BattleWorkWeaponTargets* wt, s32 single) {
+    f32 gx, gy, d, best = 64.0f * 64.0f;
+    s32 kind, i, hit = -1;
+    portMenuMark(0xF); /* (a menu up: the right click and Esc are B) */
+    kind = portMenuPoint(&gx, &gy);
+    if (kind == 0) {
+        return 0;
+    }
+    for (i = 0; single && i < wt->numTargets; i++) {
+        BattleWorkTarget* t = &wt->targets[wt->targetIndices[i]];
+        Vec pos, screen;
+        pos.x = t->posX;
+        pos.y = t->posY;
+        pos.z = t->posZ;
+        btlGetScreenPoint(&pos, &screen);
+        d = (gx - screen.x) * (gx - screen.x) + (gy - screen.y + 20.0f) * (gy - screen.y + 20.0f);
+        if (d < best) {
+            best = d;
+            hit = i;
+        }
+    }
+    if (hit >= 0 && hit != wt->currentTarget) {
+        wt->currentTarget = hit;
+        psndSFXOn("SFX_BTL_CURSOR_MOVE2");
+        return 0;
+    }
+    if (kind == 1 && getenv("TTYD_INPUT") != NULL) { /* (tests) */
+        printf("[battle] target chosen by the pointer\n");
+        fflush(stdout);
+    }
+    return kind == 1;
+}
+static s32 portTargetClick;
+#define PORT_TARGET_CLICK || portTargetClick
 static u32 sPortCommandFrame = 0xFFFFFFF0u;
 static s32 sPortCommandKind;
 /* tests (the input script's "wait_command"): the battle command menu took input this frame or the last:
@@ -1362,6 +1582,69 @@ static s32 sPortCommandKind;
 int portBattleCommandMenuUp(void) {
     return gp->retraceCount - sPortCommandFrame <= 1u ? sPortCommandKind : -1;
 }
+
+/* tests (flows_pc.c "battle cursor=NAME"): the command ring up, taking input and at rest (not turning: a press
+ * while it turns is lost), its cursor on an entry: that entry's act type (0 Jump, 1 Hammer, 2 Item, 4 Special,
+ * 5 Tactics, 6 the partner's moves, PORT_BROS_ACT_TYPE Bros.); -1 otherwise */
+int portBattleCommandCursor(void) {
+    BattleWork* wp = _battleWorkPointer;
+    BattleSubMenu* menu;
+    if (wp == NULL || portBattleCommandMenuUp() < 0 || !(wp->commandMenu.flags & CMD_MENU_FLAG_ACT) ||
+        (wp->commandMenu.flags & (CMD_MENU_FLAG_WEAPON_SELECT | CMD_MENU_FLAG_OPERATION | CMD_MENU_FLAG_TARGET_SELECT |
+                                  CMD_MENU_FLAG_CHANGE_PARTY | CMD_MENU_FLAG_MULTI_ITEM)) ||
+        (menu = wp->commandMenu.subMenu) == NULL || menu->cursor == NULL) {
+        return -1;
+    }
+    if (menu->scrollState != 1 || !menu->shown || menu->cursor->absPos != menu->prevAbsPos ||
+        menu->cursor->absPos < 0 || menu->cursor->absPos >= BTL_MENU_RING_MAX) {
+        /* (still spreading out, or turning; or come to rest in this frame's draw but not yet shown: the ring
+           takes A only from the next draw's "shown" (BattleMenuKeyOKInACT), and an A the frame between was lost,
+           battleui_one_switch_battle's first pick) */
+        return -1;
+    }
+    return wp->commandMenu.act[menu->cursor->absPos].type;
+}
+
+/* tests (flows_pc.c "battle pick=KEY"): a move list up, taking input, its cursor at rest on a row: that row's
+ * move's name tag (a duo move's pc_duo_name_<key>, a Bros. Attack's pc_bros_name_<key>, the game's own); NULL
+ * otherwise */
+const char* portBattleCommandPick(void) {
+    BattleWork* wp = _battleWorkPointer;
+    BattleSubMenu* menu;
+    const BattleCommandWeapon* row;
+    if (wp == NULL || portBattleCommandMenuUp() < 0 || !(wp->commandMenu.flags & CMD_MENU_FLAG_WEAPON_SELECT) ||
+        (wp->commandMenu.flags & (CMD_MENU_FLAG_TARGET_SELECT | CMD_MENU_FLAG_MULTI_ITEM)) ||
+        (menu = wp->commandMenu.subMenu) == NULL || menu->cursor == NULL || menu->weapons == NULL) {
+        return NULL;
+    }
+    if (menu->cursor->absPos < 0 || menu->cursor->absPos >= menu->cursor->count || menu->cursor->absPos >= 21) {
+        return NULL;
+    }
+    row = &menu->weapons[menu->cursor->absPos];
+    return row->weapon != NULL ? row->weapon->name : NULL;
+}
+
+/* tests (flows_pc.c "btgt:"): the target pick up: where the hand's enemy is, in the pointer's 2D units */
+int portBattleTargetPlace(float* gx, float* gy) {
+    BattleWork* wp = _battleWorkPointer;
+    BattleWorkWeaponTargets* wt;
+    BattleWorkTarget* t;
+    Vec pos, screen;
+    if (wp == NULL || !(wp->commandMenu.flags & CMD_MENU_FLAG_TARGET_SELECT) || wp->weaponTargets.numTargets <= 0) {
+        return 0;
+    }
+    wt = &wp->weaponTargets;
+    t = &wt->targets[wt->targetIndices[wt->currentTarget]];
+    pos.x = t->posX;
+    pos.y = t->posY;
+    pos.z = t->posZ;
+    btlGetScreenPoint(&pos, &screen);
+    *gx = screen.x;
+    *gy = screen.y - 20.0f;
+    return 1;
+}
+#else
+#define PORT_TARGET_CLICK
 #endif
 
 /**
@@ -1534,6 +1817,11 @@ s32 PORT_HOOKABLE(BattleCommandInput)(void* work) {
                     i = 0;
                 }
                 targets->currentTarget = i;
+#ifdef TARGET_PC
+                portTargetClick = portTargetMouse(wp, targets,
+                                                  ((s32)cmd->weapon[cursor->absPos].weapon->targetClassFlags &
+                                                   TARGET_CLASS_SINGLE) != 0);
+#endif
                 if ((s32)cmd->weapon[cursor->absPos].weapon->targetClassFlags & TARGET_CLASS_SINGLE) {
                     if (PADREP(0x80000)) {
                         targets->currentTarget++;
@@ -1568,7 +1856,7 @@ s32 PORT_HOOKABLE(BattleCommandInput)(void* work) {
                     }
                     break;
                 }
-                if (BattlePadCheckTrigger(PAD_BUTTON_A)) {
+                if (BattlePadCheckTrigger(PAD_BUTTON_A) PORT_TARGET_CLICK) {
                     psndSFXOn((const char*)0x9d8);
                     BattleStageOffLightInCommand(1, 1);
                     cmd->state = 0x1d;
@@ -1701,6 +1989,14 @@ void PORT_HOOKABLE(BattleCommandDisplay)(BattleWork* wp) {
         dispEntry(CAMERA_2D, 501.0f, 0, BattleDrawEnemyHP, wp);
 #else
         dispEntry(CAMERA_2D, 902.0f, 0, BattleDrawEnemyHP, wp);
+#endif
+#ifdef TARGET_PC
+        if (cmd->flags & (CMD_MENU_FLAG_ACT | CMD_MENU_FLAG_WEAPON_SELECT | CMD_MENU_FLAG_OPERATION |
+                          CMD_MENU_FLAG_CHANGE_PARTY | CMD_MENU_FLAG_MULTI_ITEM)) {
+            /* the command ring or one of its lists is up: the remake's Think layer (port/music.h) */
+            const BattleUnit* unit = BattleGetUnitPtr(wp, wp->activeUnitId);
+            portMusicBattleMenuUp(unit != NULL && unit->currentKind != UNIT_MARIO);
+        }
 #endif
         if (cmd->flags & CMD_MENU_FLAG_ACT) {
             dispEntry(CAMERA_2D, 500.0f, 0, BattleCommandDisplay_ActMenuDisp, wp);
@@ -1843,7 +2139,15 @@ s32 BattleCommandDisplay_ActMenuMain(BattleWork* wp) {
                 wp->commandMenu.recCommand = 0;
             }
         }
+#ifdef TARGET_PC
+        const BOOL portPress = BTL_MENU_A(0);
+        if (portPress || wp->commandMenu.attackAudience) {
+            if (!portPress && !cmd->act[cursor->absPos].enabled && portReplayAtGrey(wp, "the ring")) {
+                break;
+            }
+#else
         if (BTL_MENU_A(0) || wp->commandMenu.attackAudience) {
+#endif
             if (cmd->act[cursor->absPos].enabled) {
                 psndSFXOn((const char*)0x9d8);
                 cmd->actType = cmd->act[cursor->absPos].type;
@@ -1899,6 +2203,7 @@ s32 BattleCommandDisplay_ActMenuMain(BattleWork* wp) {
                 psndSFXOn("SFX_BTL_CURSOR_MOVE1");
                 cursor->absPos = 0;
             }
+            BTLCMD_LOG_RING(cmd, cursor);
         } else if (PADREP(0x40000)) {
             if (cursor->absPos > 0) {
                 cursor->absPos--;
@@ -1907,6 +2212,7 @@ s32 BattleCommandDisplay_ActMenuMain(BattleWork* wp) {
                 psndSFXOn("SFX_BTL_CURSOR_MOVE1");
                 cursor->absPos = cursor->count - 1;
             }
+            BTLCMD_LOG_RING(cmd, cursor);
         } else if (!BattleCommandAttackAudienceCheck() && BattlePadCheckTrigger(PAD_BUTTON_Y) && BattleCommandCheckChangePositionEnable(wp)) {
             psndSFXOn((const char*)0x9d8);
             BattleCommandDisplay_ActMenuEnd(wp);
@@ -2035,7 +2341,7 @@ s32 BattleCommandDisplay_WeaponSelectMenuMain(BattleWork* wp, s32 type) {
                 break;
             }
         } else {
-            if (BattlePadCheckTrigger(BTL_PAD_STICK_DOWN)) {
+            if (PADTRG_DIR(BTL_PAD_STICK_DOWN)) {
                 cursor->absPos = 0;
                 psndSFXOn("SFX_BTL_CURSOR_MOVE2");
                 break;
@@ -2048,7 +2354,7 @@ s32 BattleCommandDisplay_WeaponSelectMenuMain(BattleWork* wp, s32 type) {
                 break;
             }
         } else {
-            if (BattlePadCheckTrigger(BTL_PAD_STICK_UP)) {
+            if (PADTRG_DIR(BTL_PAD_STICK_UP)) {
                 cursor->absPos = cursor->count - 1;
                 psndSFXOn("SFX_BTL_CURSOR_MOVE2");
                 break;
@@ -2123,25 +2429,25 @@ s32 BattleCommandDisplay_WeaponMultiItemCancelCheckMain(BattleWork* wp) {
         return 0;
     }
     if (cursor->absPos < cursor->count - 1) {
-        if (BattlePadCheckRepeat(BTL_PAD_STICK_DOWN)) {
+        if (PADREP(BTL_PAD_STICK_DOWN)) {
             cursor->absPos++;
             psndSFXOn("SFX_BTL_CURSOR_MOVE2");
             goto check;
         }
     } else {
-        if (BattlePadCheckTrigger(BTL_PAD_STICK_DOWN)) {
+        if (PADTRG_DIR(BTL_PAD_STICK_DOWN)) {
             cursor->absPos = 0;
             psndSFXOn("SFX_BTL_CURSOR_MOVE2");
             goto check;
         }
     }
     if (cursor->absPos > 0) {
-        if (BattlePadCheckRepeat(BTL_PAD_STICK_UP)) {
+        if (PADREP(BTL_PAD_STICK_UP)) {
             cursor->absPos--;
             psndSFXOn("SFX_BTL_CURSOR_MOVE2");
         }
     } else {
-        if (BattlePadCheckTrigger(BTL_PAD_STICK_UP)) {
+        if (PADTRG_DIR(BTL_PAD_STICK_UP)) {
             cursor->absPos = cursor->count - 1;
             psndSFXOn("SFX_BTL_CURSOR_MOVE2");
         }
@@ -2287,7 +2593,7 @@ s32 BattleCommandDisplay_OperationMenuMain(BattleWork* wp) {
                 goto end;
             }
         } else {
-            if (BattlePadCheckTrigger(BTL_PAD_STICK_DOWN)) {
+            if (PADTRG_DIR(BTL_PAD_STICK_DOWN)) {
                 cursor->absPos = 0;
                 psndSFXOn("SFX_BTL_CURSOR_MOVE2");
                 goto end;
@@ -2300,7 +2606,7 @@ s32 BattleCommandDisplay_OperationMenuMain(BattleWork* wp) {
                 goto end;
             }
         } else {
-            if (BattlePadCheckTrigger(BTL_PAD_STICK_UP)) {
+            if (PADTRG_DIR(BTL_PAD_STICK_UP)) {
                 cursor->absPos = cursor->count - 1;
                 psndSFXOn("SFX_BTL_CURSOR_MOVE2");
                 goto end;
@@ -2359,7 +2665,15 @@ s32 BattleCommandDisplay_MultiItemMenuMain(BattleWork* wp) {
 
     if (BattleMenuKeyOKInACT(wp)) {
         _btlcmd_GetCursorPtr(cmd, 3, &cursor);
+#ifdef TARGET_PC
+        const BOOL portPress = BTL_MENU_A(1);
+        if (portPress || wp->commandMenu.attackAudience) {
+            if (!portPress && !cmd->multiItem[cursor->absPos].enabled && portReplayAtGrey(wp, "the Dip list")) {
+                goto end;
+            }
+#else
         if (BTL_MENU_A(1) || wp->commandMenu.attackAudience) {
+#endif
             if (cmd->multiItem[cursor->absPos].enabled) {
                 psndSFXOn((const char*)0x9d8);
                 cmd->dipMode = cmd->multiItem[cursor->absPos].dipCount;
@@ -2387,7 +2701,7 @@ s32 BattleCommandDisplay_MultiItemMenuMain(BattleWork* wp) {
                 goto end;
             }
         } else {
-            if (BattlePadCheckTrigger(BTL_PAD_STICK_DOWN)) {
+            if (PADTRG_DIR(BTL_PAD_STICK_DOWN)) {
                 cursor->absPos = 0;
                 psndSFXOn("SFX_BTL_CURSOR_MOVE2");
                 goto end;
@@ -2400,7 +2714,7 @@ s32 BattleCommandDisplay_MultiItemMenuMain(BattleWork* wp) {
                 goto end;
             }
         } else {
-            if (BattlePadCheckTrigger(BTL_PAD_STICK_UP)) {
+            if (PADTRG_DIR(BTL_PAD_STICK_UP)) {
                 cursor->absPos = cursor->count - 1;
                 psndSFXOn("SFX_BTL_CURSOR_MOVE2");
                 goto end;
@@ -2476,7 +2790,7 @@ s32 BattleCommandDisplay_ChangePartySelectMenuMain(BattleWork* wp) {
                 goto end;
             }
         } else {
-            if (BattlePadCheckTrigger(BTL_PAD_STICK_DOWN)) {
+            if (PADTRG_DIR(BTL_PAD_STICK_DOWN)) {
                 cursor->absPos = 0;
                 psndSFXOn("SFX_BTL_CURSOR_MOVE2");
                 goto end;
@@ -2489,7 +2803,7 @@ s32 BattleCommandDisplay_ChangePartySelectMenuMain(BattleWork* wp) {
                 goto end;
             }
         } else {
-            if (BattlePadCheckTrigger(BTL_PAD_STICK_UP)) {
+            if (PADTRG_DIR(BTL_PAD_STICK_UP)) {
                 cursor->absPos = cursor->count - 1;
                 psndSFXOn("SFX_BTL_CURSOR_MOVE2");
                 goto end;
@@ -2538,6 +2852,105 @@ void BattleCommandDisplay_TargetSelectMenuSetup(BattleWork* wp) {
 }
 #pragma dont_inline reset
 
+#ifdef TARGET_PC
+#include "port/remake_icons.h"
+/* the target's name window (the game's white one), or the remake's name plate with the remake set */
+static void portTargetPlate(BattleUnit* unit, f32 x, f32 y, f32 w) {
+    if (!portRemakeTargetNameDisp(unit->alliance == 0, x, y, w, 32.0f)) {
+        windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xCF}, x, y, w, 32.0f, 10.0f);
+    }
+}
+#else
+#define portTargetPlate(unit, x, y, w) windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xCF}, x, y, w, 32.0f, 10.0f)
+#endif
+
+#ifdef TARGET_PC
+#include <stdio.h>
+#include <string.h>
+#include "port/speech.h"
+#include "port/tr.h"
+/* Read text aloud's "Messages and menus" (port/include/port/speech.h): a target's name, and its HP where the
+ * game shows it (Mario's side, a tattled enemy, Paper Mario 64's Peekaboo) */
+static const char* portTargetName(BattleWork* wp, BattleWorkTarget* t) {
+    BattleUnit* unit = BattleGetUnitPtr(wp, t->unitIdx);
+    BattleUnitPart* part = unit != NULL ? BtlUnit_GetPartsPtr(unit, t->partIdx) : NULL;
+    if (unit == NULL || part == NULL) {
+        return NULL;
+    }
+    return unit->currentKind == UNIT_YOSHI ? pouchGetYoshiName() : msgSearch(part->partName);
+}
+
+/* its words; place: its number among the targets of the same name (two Goombas: 1 and 2), 0 when its name
+ * is its own (so the cursor's move between two alike is still said) */
+static void portTargetWords(BattleWork* wp, BattleWorkTarget* t, int place, char* out, size_t size) {
+    BattleUnit* unit = BattleGetUnitPtr(wp, t->unitIdx);
+    const char* name = portTargetName(wp, t);
+    out[0] = 0;
+    if (unit == NULL || name == NULL) {
+        return;
+    }
+    if (!(unit->attributeFlags & UNIT_ATTR_NO_HP_GAUGE) &&
+        (unit->alliance == 0 || battleCheckUnitMonosiriFlag(unit) || (unit->alliance == 1 && portPm64Peekaboo()))) {
+        if (place > 0) {
+            snprintf(out, size, portTrGame("%s %d: %d of %d HP"), name, place, (int)unit->currentHp,
+                     (int)unit->maxHp);
+        } else {
+            snprintf(out, size, portTrGame("%s: %d of %d HP"), name, (int)unit->currentHp, (int)unit->maxHp);
+        }
+    } else if (place > 0) {
+        snprintf(out, size, "%s %d", name, place);
+    } else {
+        snprintf(out, size, "%s", name);
+    }
+}
+
+/* the k-th target's number among those of its name, in the cursor's order (0: none other has it) */
+static int portTargetPlace(BattleWork* wp, s32 k) {
+    BattleWorkWeaponTargets* wt = &wp->weaponTargets;
+    const char* name = portTargetName(wp, &wt->targets[wt->targetIndices[k]]);
+    int before = 0, alike = 0;
+    s32 i;
+    if (name == NULL) {
+        return 0;
+    }
+    for (i = 0; i < wt->numTargets; i++) {
+        const char* other = portTargetName(wp, &wt->targets[wt->targetIndices[i]]);
+        if (other != NULL && strcmp(other, name) == 0) {
+            alike++;
+            if (i < k) {
+                before++;
+            }
+        }
+    }
+    return alike > 1 ? before + 1 : 0;
+}
+
+/* the target under the cursor as it moves, or every target of a move on several, read once each */
+static void portSpeakTargets(BattleWork* wp, int single) {
+    BattleWorkWeaponTargets* wt = &wp->weaponTargets;
+    char line[0x300], one[0x100];
+    size_t n = 0;
+    s32 i;
+    if (!portLabOn("read_aloud")) { /* (a Lab: port/include/port/labs.h) */
+        return;
+    }
+    line[0] = 0;
+    if (wt->numTargets <= 0) {
+        return;
+    }
+    if (single) {
+        portTargetWords(wp, &wt->targets[wt->targetIndices[wt->currentTarget]], portTargetPlace(wp, wt->currentTarget),
+                        line, sizeof(line));
+    } else {
+        for (i = 0; i < wt->numTargets && n < sizeof(line); i++) {
+            portTargetWords(wp, &wt->targets[wt->targetIndices[i]], portTargetPlace(wp, i), one, sizeof(one));
+            n += (size_t)snprintf(line + n, sizeof(line) - n, "%s%s", i > 0 ? ", " : "", one);
+        }
+    }
+    portSpeechMenu(line);
+}
+#endif
+
 /**
  * Draws target selection: the hand cursor on the current target with its name boxed at the top left,
  * or for multi-target moves a cursor on every target and their names stacked (flipped for ceiling units;
@@ -2564,6 +2977,9 @@ void BattleCommandDisplay_TargetSelectMenuDisp(CameraId camId, void* param) {
     BattleUnitPart* part2;
 
     _btlcmd_GetCursorPtr(cmd, wp->commandMenu.actType, &cursor);
+#ifdef TARGET_PC
+    portSpeakTargets(wp, (cmd->weapon[cursor->absPos].weapon->targetClassFlags & TARGET_CLASS_SINGLE) != 0);
+#endif
     if (cmd->weapon[cursor->absPos].weapon->targetClassFlags & TARGET_CLASS_SINGLE) {
         wt = &wp->weaponTargets;
         t = &wt->targets[wt->targetIndices[wt->currentTarget]];
@@ -2585,7 +3001,7 @@ void BattleCommandDisplay_TargetSelectMenuDisp(CameraId camId, void* param) {
             }
             {
                 f32 ww = FontGetMessageWidth(name);
-                windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xCF}, -240.0f, 86.0f, 16.0f + ww, 32.0f, 10.0f);
+                portTargetPlate(unit, -240.0f, 86.0f, 16.0f + ww);
             }
             FontDrawStart();
             FontDrawString(-232.0f, 83.0f, name);
@@ -2602,7 +3018,7 @@ void BattleCommandDisplay_TargetSelectMenuDisp(CameraId camId, void* param) {
             }
             {
                 f32 ww = FontGetMessageWidth(name);
-                windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xCF}, -240.0f, 86.0f, 16.0f + ww, 32.0f, 10.0f);
+                portTargetPlate(unit, -240.0f, 86.0f, 16.0f + ww);
             }
             FontDrawStart();
             FontDrawString(-232.0f, 83.0f, name);
@@ -2629,7 +3045,7 @@ void BattleCommandDisplay_TargetSelectMenuDisp(CameraId camId, void* param) {
                 }
                 {
                     f32 ww = FontGetMessageWidth(name);
-                    windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xCF}, -240.0f, 118.0f - (f32)(i * 32), 16.0f + ww, 32.0f, 10.0f);
+                    portTargetPlate(unit2, -240.0f, 118.0f - (f32)(i * 32), 16.0f + ww);
                 }
                 FontDrawStart();
                 FontDrawString(-232.0f, 115.0f - (f32)(i * 32), name);
@@ -2646,7 +3062,7 @@ void BattleCommandDisplay_TargetSelectMenuDisp(CameraId camId, void* param) {
                 }
                 {
                     f32 ww = FontGetMessageWidth(name);
-                    windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xCF}, -240.0f, 118.0f - (f32)(i * 32), 16.0f + ww, 32.0f, 10.0f);
+                    portTargetPlate(unit2, -240.0f, 118.0f - (f32)(i * 32), 16.0f + ww);
                 }
                 FontDrawStart();
                 FontDrawString(-232.0f, 115.0f - (f32)(i * 32), name);
@@ -2858,6 +3274,9 @@ static void _btlcmd_SetAttackEvent(BattleUnit* unit, BattleCommand* cmd) {
                     break;
             }
             break;
+#ifdef TARGET_PC
+        case PORT_BROS_ACT_TYPE: // a Bros. Attack (port/include/port/bros_attacks.h): its script, as a move's
+#endif
         case 0:
         case 1:
         case 2:
@@ -2989,6 +3408,15 @@ BattleWeapon* PORT_HOOKABLE(BattleGetSelectWeapon)(BattleWork* wp) {
     BattleCommand* cmd = &wp->commandMenu;
     BattleCursor* cursor;
 
+#ifdef TARGET_PC
+    {
+        /* a Pixl's first strike runs its move's script with no menu used: the field weapon (port/pixl.h) */
+        BattleWeapon* const first = pixlFirstActWeapon();
+        if (first != NULL) {
+            return first;
+        }
+    }
+#endif
     _btlcmd_GetCursorPtr(cmd, wp->commandMenu.actType, &cursor);
     return cmd->weapon[cursor->absPos].weapon;
 }
@@ -3441,11 +3869,21 @@ static USER_FUNC(_get_msg) {
         case PORT_DUO_REASON: // a duo move whose other half can't join now (port/include/port/duo.h)
             msg = "pc_duo_busy";
             break;
+        case PORT_BROS_REASON: // a Bros. Attack whose other brother can't join now (port/include/port/bros_attacks.h)
+            msg = "pc_bros_busy";
+            break;
 #endif
         default:
             msg = "btl_msg_cmderror_no_select_now";
             break;
     }
+#ifdef TARGET_PC
+    /* (tests: which greyed-out choice was taken, and from where: a message nobody asked for shows in the log) */
+    printf("[battle] command error %s (reason %d, menu state %d, act %d, A held %d, audience %d)\n", msg,
+           (int)wp->commandMenu.disableReason, (int)wp->commandMenu.state, (int)wp->commandMenu.actType,
+           (int)BattlePadCheckTrigger(PAD_BUTTON_A), (int)wp->commandMenu.attackAudience);
+    fflush(stdout);
+#endif
     evtSetValue(event, index, (EvtWord)msg);
     return 2;
 }

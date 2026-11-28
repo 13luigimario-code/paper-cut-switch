@@ -4,6 +4,7 @@
 #ifdef TARGET_PC
 #include "port/gameplay.h"
 #include "port/gameplus.h"
+#include "port/rules.h"
 #endif
 #include "driver/hitdrv.h"
 #include "pmario_sound.h"
@@ -145,10 +146,33 @@ f32 PORT_HOOKABLE(marioGetDashSpd)(void) {
     dashSpeed *= mario->playerGravity;
 #ifdef TARGET_PC
     dashSpeed *= gPortRunSpeed; /* PC port: the run speed setting */
+    portRuleTrace("run_speed", gPortRunSpeed != 1.0f, "Mario runs at %d%%", (int)(gPortRunSpeed * 100.0f + 0.5f));
     dashSpeed *= portWalkBoost(); /* Enhancements: the walk-speed boost, while held */
 #endif
     return dashSpeed;
 }
+
+#ifdef TARGET_PC
+/* Sprint pressed or let go mid-walk or mid-run: the walk and the run set baseSpeed only as they start, so the
+ * boost (in marioGetWalkSpd/marioGetDashSpd) took hold only from standing. Each frame, a change in the boost
+ * rescales the speed already set (by the new boost over the one it was set with), keeping whatever else shaped
+ * it (Paper Mode's short tilt, the spin's handoff); not during a forced or scripted move, and not on the frame
+ * the motion starts (it sets its speed with the boost as it is). Peach's walk and run set theirs every frame. */
+static f32 sSprintBoostSeen = 1.0f;
+
+static void portSprintRescale(MarioWork* mario, BOOL starting) {
+    const f32 boost = portWalkBoost();
+    if (!starting && boost != sSprintBoostSeen && sSprintBoostSeen > 0.0f && mario->forceMoveTimer == 0 &&
+        !(mario->flags & MARIO_FLAG_FORCED_MOVEMENT) && !marioKeyOffChk()) {
+        mario->baseSpeed *= boost / sSprintBoostSeen;
+        if (portRuleTracing()) {
+            portRuleTrace("walk_boost", 1, "sprint changed mid-move: speed %.2f (x%.2f)", mario->baseSpeed,
+                          boost / sSprintBoostSeen);
+        }
+    }
+    sSprintBoostSeen = boost;
+}
+#endif
 
 /**
  * Walking motion: moves Mario at marioGetWalkSpd with footstep sounds,
@@ -197,6 +221,9 @@ void PORT_HOOKABLE(mot_walk)(void) {
         }
     }
     trigFlags = mario->trigFlags;
+#ifdef TARGET_PC
+    portSprintRescale(mario, (trigFlags & MARIO_TRIG_FLAG_IS_STARTING_NEW_MOTION) != 0);
+#endif
     if (trigFlags & MARIO_TRIG_FLAG_IS_STARTING_NEW_MOTION) {
         mario->trigFlags = trigFlags & ~MARIO_TRIG_FLAG_IS_STARTING_NEW_MOTION;
         mario->flags = mario->flags & ~(MARIO_FLAG_HAS_INPUT_JUMP | MARIO_FLAG_IS_JUMPING | MARIO_FLAG_IS_FALLING |
@@ -321,6 +348,9 @@ void PORT_HOOKABLE(mot_dash)(void) {
         }
     }
     trigFlags = mario->trigFlags;
+#ifdef TARGET_PC
+    portSprintRescale(mario, (trigFlags & MARIO_TRIG_FLAG_IS_STARTING_NEW_MOTION) != 0);
+#endif
     if (trigFlags & MARIO_TRIG_FLAG_IS_STARTING_NEW_MOTION) {
         mario->trigFlags = trigFlags & ~MARIO_TRIG_FLAG_IS_STARTING_NEW_MOTION;
         mario->flags = mario->flags & ~(MARIO_FLAG_HAS_INPUT_JUMP | MARIO_FLAG_IS_JUMPING | MARIO_FLAG_IS_FALLING |

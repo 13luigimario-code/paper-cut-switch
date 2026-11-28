@@ -16,6 +16,9 @@
 #include "version.h"
 #ifdef TARGET_PC
 #include "port/companion_menu.h"
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
 #endif
 
 //.data
@@ -381,6 +384,9 @@ void effAutoRelease(BOOL inBattle) {
 
     for (i = 0; i < count; i++, entry++) {
         if (entry->flags & EFFECT_FLAG_IN_USE && (s32)entry->inBattle == inBattle && entry && entry->flags) {
+#ifdef TARGET_PC
+            portRemakeFxRelease(entry);
+#endif
             __memFree(HEAP_EFFECT, entry->userdata);
             entry->flags = 0;
         }
@@ -421,6 +427,9 @@ EffectEntry* effEntry(void) {
         }
         entry = &sSpare;
     }
+#endif
+#ifdef TARGET_PC
+    portRemakeFxRelease(entry); /* (an entry cleared by hand, taken again) */
 #endif
     entry->flags = EFFECT_FLAG_IN_USE;
     entry->inBattle = gp->inBattle != 0;
@@ -470,10 +479,20 @@ void effMain(void) {
         }
         if (entry->flags & EFFECT_FLAG_IN_USE) {
             if (entry->callback) {
+#ifdef TARGET_PC
+                /* drawn by the remake's particles: it runs, its draws are dropped */
+                gPortRemakeFxNoDisp = portRemakeFxHidden(entry);
+#endif
                 entry->callback(entry);
+#ifdef TARGET_PC
+                gPortRemakeFxNoDisp = 0;
+#endif
             }
         }
     }
+#ifdef TARGET_PC
+    portRemakeFxFrame();
+#endif
     if ((u32)wp->language != (u32)gp->language) {
         if (wp->handle) {
             fileFree(wp->handle);
@@ -498,6 +517,9 @@ void effDelete(EffectEntry* effect) {
     }
 #endif
     if (effect && effect->flags) {
+#ifdef TARGET_PC
+        portRemakeFxRelease(effect);
+#endif
         __memFree(HEAP_EFFECT, effect->userdata);
         effect->flags = 0;
     }

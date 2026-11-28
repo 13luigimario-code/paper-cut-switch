@@ -19,6 +19,7 @@ static const char* const kPortOnlineLocalKeys[] = {
     "controller_light", "discord_status", "tts", "captions", "colorblind", "rewind_key", "rewind_pad",
     "paper_shadows", "paper_physics", "paper_edges", "launcher_popup",
     "battery_saver", "keep_game_speed", "partner_wheel", "system_bars", "safe_graphics", "gfx_backend",
+    "lab_gpu_driver", /* (a GPU driver of this device's own: gpu_driver.cpp) */
     /* the controls (each player's keys and buttons: the pads' state crosses, not the mapping),
        the free camera's mouse, the controller's speaker, the HUD's look, this computer's
        updates and save library, the what's-new page, the bingo tracker over the picture */
@@ -27,7 +28,7 @@ static const char* const kPortOnlineLocalKeys[] = {
     /* the first-time tips, the launcher's what's-new card and Paper Mario 64 card (shown once, each device's own) */
     "tip_", "launcher_news", "launcher_pm64",
     /* the fun toggles that only change the drawing or the sound (moon gravity changes play: the host's) */
-    "fun_big_heads", "fun_paper_thin", "fun_spin", "fun_luigi_voice", "fun_cool",
+    "fun_big_heads", "fun_spin", "fun_cool",
     /* a player's comfort: flashes and screen shakes (only their size: the battle plays the same) */
     "less_flashing", "less_shake",
     /* 0.5.0's own look and sound, and this device's: the picture's bloom and ray-traced light, the sound's
@@ -37,15 +38,44 @@ static const char* const kPortOnlineLocalKeys[] = {
     "handheld_preset", "save_before_sleep",
     /* stereoscopic 3D: the picture for two eyes (this player's screen or glasses) */
     "stereo_",
+    /* 0.6.0's Remaster graphics (draw-only: shadows, ambient occlusion, depth of field, colours, rim light) */
+    "remaster_",
     /* 0.5.1: what a shared battle shows each player, never what it does (they took the host's in shared battles):
        the FP preview, Star Power greyed, the spring jump's cue, the immune cross, the page turn, the battle
        themes, the Japanese frog texts, the talk prompts, the lists' L/R scroll, the mail that doesn't stop the
        game, and the restorations that are only a look or a text (the X-Naut crowd changes a room: the host's) */
     "battle_fp_preview", "battle_sp_grey", "spring_jump_cue", "battle_immune_cross", "page_turn", "pg_battle_theme_",
     "pg_jp_hooktail_frogs", "talk_prompts", "list_lr_scroll", "mail_no_stop", "rs_chalk_outline", "rs_bunny_boo",
-    "rs_jp_flashes",
+    "rs_jp_flashes", "remake_vivian_lines",
+    /* 0.6.0's accessibility that is each player's own: the letters they read, the cue's shapes, and taps that hold
+       (done to their own controller before the exchange, as hold to mash) */
+    "readable_font", "shape_cues", "hold_toggle",
     /* online play's direct connection (port/online_ice.h): each player's own choice, never the host's */
     "online_direct",
+    /* 0.6.0: "Show my room on this network" (port/lan_find.h): each player's own */
+    "online_lan",
+    /* 0.6.0: the Switch remake's soundtrack, from this player's own files (port/remake_music.h) */
+    "remake_music",
+    /* 0.6.0: the remake's sound effects, from this player's own files (port/remake_sfx.h) */
+    "remake_sfx_on",
+    /* 0.6.0: the remake's look, from this player's own files (draw-only: port/remake_3d.h's models and rooms, the
+       remake 2D's icons, status bar, battle, tattles and windows): a guest keeps its own look in a shared battle */
+    "remake_look", "remake_rooms", "remake_models_on", "remake_maps_on", "texture_remake_", "remake_place_names",
+    /* (the remake look in three: its menus row, the rows' Custom pieces, Auto's choice for this machine) */
+    "remake_menus", "remake_c_", "remake_m_", "remake_r_", "remake_auto_",
+    /* 0.6.0: Super Paper Mario's soundtrack, from this player's own linked disc (port/spm.h) */
+    "spm_music",
+    /* 0.6.0: the Pixl following Mario, from this player's own linked disc (look only, spm_pixls_pc.c) */
+    "spm_pixl",
+    /* 0.6.0: the Pixl in a partner's place in battle (a look while its moves are the partner's own,
+       spm_pixl_party_pc.c; a Pixl's own move, once there is one, changes play: portSpmPixlMovesCustom) */
+    "spm_pixl_partner",
+    /* 0.6.0: the Pixl party, a Pixl in each partner's place in the field and in battle (looks only: the partner's
+       own abilities and moves run, spm_pixl_party_pc.c) */
+    "spm_pixl_on_1", "spm_pixl_on_2", "spm_pixl_on_3", "spm_pixl_on_4", "spm_pixl_on_5", "spm_pixl_on_6",
+    "spm_pixl_on_7",
+    /* 0.6.0: the Pixls' one switch (pixls.cpp: in the field, as the partners, in battle; looks only, as above) */
+    "pixls",
 };
 
 /* The session's field rules: the host's in every game for the whole session, not only in shared
@@ -55,11 +85,13 @@ static const char* const kPortOnlineLocalKeys[] = {
  * session is over (settings.txt keeps them meanwhile). */
 static const char* const kPortOnlineSessionKeys[] = {
     "bigger_bag", "coin_cap", "full_bag_use", "coin_multiplier", "exp_multiplier", "level_sync",
-    "levelup_heal_party", "heal_all_partners", "partner_revive", "difficulty", "remake_balance",
+    "levelup_heal_party", "heal_all_partners", "shared_partner_hp", "partner_revive", "difficulty", "remake_balance",
     "balanced_badges", "auto_win_weak", "enemy_variants", "master_quest", "chaos_mode", "pc_badges",
     "pc_recipes", "pm64_badges", "pm64_recipes", "pg_buy_tokens", "pg_crane_prizes", "pg_jp_recipes", "shop_plus",
     "coin_hints", "rules_boss_coins", "rules_flee_coins", "rules_trouble_coins", "rules_lottery",
     "rules_pit_shop", "rules_bandit_returns",
+    /* how high a level-up raises HP, FP and BP (and level sync's ceilings with them): the host's rule too */
+    "stat_caps",
     /* how high Luigi jumps (when he is the pick): a ledge he reaches is the host's rule too */
     "luigi_high_jump",
     /* how far the Paper Mario 64 partners' field abilities reach (pm64_field_pc.c): the host's rule too */
@@ -78,6 +110,8 @@ static const char* const kPortOnlineSessionKeys[] = {
     /* the scenes skipped and the fixed random numbers: every guest is pulled into the host's scenes and shared
        battles, so these match the host's (the daily specials' day is the host's too: its roster, statesync_pc.c) */
     "skip_scenes", "rng_fixed", "rng_seed",
+    /* which modes there are (port/include/port/labs.h's PortModeInfo): the host's Modes list and hosts in the world */
+    "mode_on_",
 };
 
 /* a key that is the session's field rule (prefixes, as above: "difficulty" takes its enemy HP and

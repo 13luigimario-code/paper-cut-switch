@@ -147,7 +147,7 @@ def play(kind: str, folder: Path, exe: Path, iso: Path, port: int, faults: str |
         tail = "\nwait %d" % end if frames else ""
         (user / "input.txt").write_text(script.replace(";", "\n") + tail + "\nend\n", encoding="utf-8")
         env = {key: v for key, v in os.environ.items() if not key.startswith("TTYD_")}
-        env.update({"TTYD_FAST": "1", "TTYD_USER_DIR": str(user), "TTYD_MAP": own_map or k["map"],
+        env.update({"TTYD_FAST": "1", "TTYD_PAD2": "1", "TTYD_USER_DIR": str(user), "TTYD_MAP": own_map or k["map"],
                     "TTYD_EXIT_FRAMES": str(end), "TTYD_WARP_LIMIT": "120", "TTYD_NO_LAUNCHER": "1",
                     "TTYD_INPUT": str(user / "input.txt"), "TTYD_ONLINE_MODE": "sync", "TTYD_SYNC_PACE": "300",
                     "TTYD_SYNC_LOG": "60", "TTYD_SYNC_NAME": "Soak %s" % role.capitalize(),

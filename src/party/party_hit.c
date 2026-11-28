@@ -25,6 +25,12 @@
 #ifdef PORT_MODS
 #include "port/hooks/src_party_party_hit.h"
 #endif
+#ifdef TARGET_PC
+/* PC port: the partner's floor read through the out Pixl's own attributes, as Mario's are (pixl.h pixlMarioAttr):
+ * Carrie in Yoshi's place keeps a floor over deep water and spikes while she carries Mario */
+int pixlMarioAttr(int attr, struct HitEntry* hit);
+#define hitGetAttr(hit) pixlMarioAttr(hitGetAttr(hit), (hit))
+#endif
 
 /**
  * Default collision filter for partner rays (hitCheckVecFilter: TRUE collides, FALSE skips):

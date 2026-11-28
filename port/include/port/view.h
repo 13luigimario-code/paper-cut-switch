@@ -58,6 +58,9 @@ void portPhotoSet(int active, float yaw, float pitch, float zoom, int hideHud);
 int portPhotoHideHud(void);
 /* where Mario's middle is in photo mode's picture (0-1 from the top left), for its depth of field */
 void portPhotoFocus(float* x, float* y);
+/* A turn's instant replay (port/include/port/turn_replay.h): in a battle, the view turned round the point the
+ * battle camera looks at (as photo mode's, set outright, draw only) while active. */
+void portViewReplaySet(int active, float yaw, float pitch, float zoom);
 /* The Start menu's row: photo mode asked for, then taken (once) when Mario
  * has the controls again, the menu closed. */
 void portPhotoRequest(void);
@@ -83,10 +86,14 @@ int portPhotoTouchButton(unsigned int button);
  * (origin and unit direction). The picture's place in the window (pixels:
  * left, top, width, height) for a window of w x h. */
 void portViewEditorSet(int active, const float eye[3], const float at[3]);
+/* the map editor's camera is in use now (its panel is up over the picture) */
+int portViewEditorActive(void);
 int portViewEditorGame(float eye[3], float at[3]);
 int portViewEditorProject(const float p[3], float* sx, float* sy);
 int portViewEditorRay(float sx, float sy, float origin[3], float dir[3]);
 void portViewEditorPicture(float w, float h, float rect[4]);
+/* A point through the game's own camera (as portViewEditorProject, the editor off): a level's goal shown. */
+int portViewGameProject(const float p[3], float* sx, float* sy);
 
 #ifdef __cplusplus
 }

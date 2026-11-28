@@ -101,7 +101,11 @@ typedef struct MsgWinData {
     s32 talkPoseSet;                  // 0x7A54
 #ifdef TARGET_PC
     s32 portText; // PC port: it shows Paper Cut's text, drawn with the game's random numbers put back (port/port_text.h)
+    f32 portLarge;      // PC port: Large text's scale the text was rewrapped for (0: as it is; port/large_text.h)
+    s16 portLargeLines; // PC port: ... the lines a page holds at it
+    s16 portLargeGrow;  // PC port: ... how much taller the window is for them
     s32 portFollow; // PC port, playing together: another game's text box shown here, read on there (no keys here)
+    s32 portJumpPages; // PC port: its pages turn at once, no slide (inn chats: each page heads with the speaker)
 #endif
 } MsgWinData;
 

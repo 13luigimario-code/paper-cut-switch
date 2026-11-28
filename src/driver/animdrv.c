@@ -31,10 +31,14 @@
 #include "port/anim_pc.h"
 #include "port/bedecode.h"
 #include "port/luigi.h"
+#include "port/flip3d.h"
 #include "port/costume.h"
+#include "port/emblem.h"
 #include "port/toggles.h"
 #include "port/paper.h"
 #include "port/paper_box.h"
+#include "port/remake_3d.h"
+#include "port/gxlog.h"
 int portPm64ShapeTex(const void* pose, int shapeId, int texCount, const void* boxTex); /* (port/pm64.h) */
 static void animBoxTexOf(AnimPoseShapeDraw* draw, PortBoxTex* t);
 /* PC port: a loaded model blob starts with a marker and the native root
@@ -3322,6 +3326,14 @@ static void portAnimNameMissing(const AnimationPoseData* data, const char* name)
     printf("[anim] pose name not found: '%s' in '%s' (its first animation instead)\n", name, data->fileName);
     fflush(stdout);
 }
+/* A pool of animPoseEntry's full (poses, files or textures): no pose (-1), said each time, instead of the
+ * GameCube's write through NULL (GitHub #83: the second screen's menu's own pool, leaked full, crashed
+ * winPartyInit). Every port caller already takes a negative id as "no model" (PORT_POSE_GUARD skips the rest). */
+static void portAnimPoolFull(const char* pool, const char* animName, const void* caller) {
+    char name[160];
+    printf("[anim] pool full: no %s for '%s' (from %s)\n", pool, animName, portSymbolName(caller, name, sizeof(name)));
+    fflush(stdout);
+}
 #else
 #define PORT_POSE_GUARD(poseId, ret)
 #endif
@@ -3452,6 +3464,23 @@ int printf(const char*, ...);
 #endif
 void _animPoseDrawMtx(AnimationPose* pose, Mtx matrix, s32 xluMode, f32 rotY, f32 scale);
 static void animPose_AllocBuffer(AnimationPose* pose);
+/* PC port: another player's character drawn beside this player's own (port/include/port/cosmetics.h): its
+ * textures are copies in that player's colours while one is worn; the texture's own texels otherwise. */
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+const void* portCosmeticsWornTex(const void* data);
+#define ANIM_TEX_DATA(p) ((void*)portCosmeticsWornTex(p))
+/* (and a map edit's blue pipe's texture: port/include/port/map_edits.h) */
+void portMapEditsTintPose(const void* pose);
+const void* portMapEditsTintTex(const void* data, int width, int height, int fmt);
+/* (and a guard's rating's letters: the guards' copies, port/include/port/remake_icons.h) */
+const void* portRemakeGuardTex(const void* data, int width, int height, int fmt);
+#define ANIM_TEX_TINT(h)                                                                                               \
+    ((void*)portRemakeGuardTex(portMapEditsTintTex(ANIM_TEX_DATA((h)->data), (h)->width, (h)->height, (h)->format),  \
+                               (h)->width, (h)->height, (h)->format))
+#else
+#define ANIM_TEX_DATA(p) (p)
+#define ANIM_TEX_TINT(h) ((h)->data)
+#endif
 static void animSetMaterial_Texture(s32 texCount, s32* texIdRemap, AnimPoseTexEntry* pTexEntries, AnimTexMtx* animEntries, s32 texBindsCapacity, AnimTexBind* texBinds, AnimationTextureFile* texFile);
 static void dispProc(s32 parentId, s32 groupId, s32 xluStage, s32 nextKeyframe, f32 blend);
 static void materialProc(s32 shapeId, s32 xluStage);
@@ -3715,6 +3744,12 @@ s32 animPoseEntry(const char* animName, s32 type) {
     pose = NULL;
     poseId[0] = -1;
 have_pose:
+#ifdef TARGET_PC
+    if (pose == NULL) {
+        portAnimPoolFull("pose", animName, __builtin_return_address(0));
+        return -1;
+    }
+#endif
     pose->flags |= ANIM_POSE_FLAG_USED;
 
     pose->references = pose->typeFlags = fileId[0] = 0;
@@ -3731,6 +3766,13 @@ have_pose:
     }
 
     file = apeFreeFile(fileId);
+#ifdef TARGET_PC
+    if (file == NULL) {
+        pose->flags = 0;
+        portAnimPoolFull("file", animName, __builtin_return_address(0));
+        return -1;
+    }
+#endif
     file->active = 1;
 
     file->references++;
@@ -3775,6 +3817,16 @@ have_pose:
             }
             tex[0] = NULL;
             pc[0] = -1;
+#ifdef TARGET_PC
+            if (tex[0] == NULL) { /* (the texture pool full: the file given back, no pose) */
+                portAnimPoolFull("texture", animName, __builtin_return_address(0));
+                fileFree(handle);
+                fileId[0] = -2;
+                file->active = 0;
+                file->references--;
+                goto have_file;
+            }
+#endif
         new_texture:
             tex[0]->active = 1;
 
@@ -4002,12 +4054,147 @@ inline s32 animPoseGetAnimIdx(AnimationPoseData* data, const char* name) {
  * Switches pose poseId to animation animName (e.g. "S_1", "W_1"), restarting it from the beginning;
  * with reset FALSE nothing happens if it already plays that animation.
  */
+#ifdef TARGET_PC
+/* Remake-only animation names: a pose the remake's own tables play that the GameCube model has no animation for
+ * (battle_unit.c BtlUnit_GetPoseNameFromType, remake models on: Flurrie's and Vivian's battle jump, the remake's
+ * N_JumpA1 / N_BoundA1, where the GameCube's tables leave them standing). The GameCube model plays the stand it had
+ * (its tables' pick), and the pose remembers the name for the remake's draw (portAnimPoseRemakeClip ->
+ * remake_3d_pc.c; the alias tables map it), until the pose's next animation change. */
+static const char* const kRemakeOnlyAnims[][2] = {
+    {"PWD_J_1A", "PWD_S_1"}, /* Flurrie: partyClauda_pose_table_clauda_stay 49 N_JumpA1 */
+    {"PTR_J_1A", "PTR_S_1"}, /* Vivian: partyVivian_pose_table_vivian_stay 49 N_BoundA1 */
+};
+/* and the ones known at run time (portAnimRemakeOnlyAdd: remake_battle_pose_pc.c, a remake battle pose table's
+   entry naming one of the remake's own clips, N_WaitB1 or the alias "*N_DamageF1"), by the name's own pointer: the
+   GameCube animation its table answers there, which the GameCube model plays meanwhile */
+#define REMAKE_ONLY_EXTRA 2048
+static struct {
+    const char* name;
+    const char* gcName;
+} sRemakeOnlyExtra[REMAKE_ONLY_EXTRA];
+static int sRemakeOnlyExtraCount;
+
+void portAnimRemakeOnlyAdd(const char* name, const char* gcName) {
+    int i;
+    if (name == NULL || gcName == NULL) {
+        return;
+    }
+    for (i = 0; i < sRemakeOnlyExtraCount; i++) {
+        if (sRemakeOnlyExtra[i].name == name) {
+            sRemakeOnlyExtra[i].gcName = gcName;
+            return;
+        }
+    }
+    if (sRemakeOnlyExtraCount < REMAKE_ONLY_EXTRA) {
+        sRemakeOnlyExtra[sRemakeOnlyExtraCount].name = name;
+        sRemakeOnlyExtra[sRemakeOnlyExtraCount].gcName = gcName;
+        sRemakeOnlyExtraCount++;
+    }
+}
+
+/* the GameCube stand-in of a remake-only name (the run-time ones, then the static table), or NULL; *name: the name
+   kept for the draw (one that lives on) */
+static const char* remakeOnlyStandIn(const char* animName, const char** name) {
+    int i;
+    for (i = 0; i < sRemakeOnlyExtraCount; i++) {
+        if (sRemakeOnlyExtra[i].name == animName) {
+            *name = sRemakeOnlyExtra[i].name;
+            return sRemakeOnlyExtra[i].gcName;
+        }
+    }
+    for (i = 0; i < (int)(sizeof(kRemakeOnlyAnims) / sizeof(kRemakeOnlyAnims[0])); i++) {
+        if (strcmp(animName, kRemakeOnlyAnims[i][0]) == 0) {
+            *name = kRemakeOnlyAnims[i][0];
+            return kRemakeOnlyAnims[i][1];
+        }
+    }
+    return NULL;
+}
+
+#define REMAKE_CLIP_SLOTS 16
+static struct {
+    const AnimationPose* pose;
+    const char* name;
+} sRemakeClip[REMAKE_CLIP_SLOTS];
+
+/* the GameCube name to play for animName on pose (its stand for a remake-only name the model lacks); sets or clears
+   the pose's remembered remake name, *changed when that differs from before */
+static const char* portAnimRemakeOnly(AnimationPose* pose, const char* animName, BOOL* changed) {
+    const char* gcName = animName;
+    const char* rmName = NULL;
+    int i, slot = -1, free = -1;
+    if (animName != NULL && ANIM_NAME_INDEX(animName) < 0) {
+        const char* kept = NULL;
+        const char* standIn = remakeOnlyStandIn(animName, &kept);
+        if (standIn != NULL) {
+            AnimationPoseData* data = animPoseGetBaseData(pose);
+            s32 j;
+            for (j = 0; j < data->animCount; j++) {
+                if (!strcmp(data->anims[j].name, animName)) {
+                    break;
+                }
+            }
+            if (j == data->animCount) { /* (a model that has it plays its own) */
+                gcName = standIn;
+                rmName = kept;
+            }
+        }
+    }
+    for (i = 0; i < REMAKE_CLIP_SLOTS; i++) {
+        if (sRemakeClip[i].pose == pose) {
+            slot = i;
+        } else if (sRemakeClip[i].pose == NULL && free < 0) {
+            free = i;
+        }
+    }
+    *changed = (slot >= 0 ? sRemakeClip[slot].name : NULL) != rmName;
+    if (rmName == NULL) {
+        if (slot >= 0) {
+            sRemakeClip[slot].pose = NULL;
+            sRemakeClip[slot].name = NULL;
+        }
+    } else {
+        if (slot < 0) {
+            slot = free >= 0 ? free : 0;
+        }
+        sRemakeClip[slot].pose = pose;
+        sRemakeClip[slot].name = rmName;
+    }
+    return gcName;
+}
+
+/* the remake-only animation name pose poseId plays (animPoseSetAnim above), or NULL */
+const char* portAnimPoseRemakeClip(int poseId) {
+    const AnimationPose* pose;
+    int i;
+    if (poseId < 0 || poseId >= wp->totalPoses) {
+        return NULL;
+    }
+    pose = &wp->poses[poseId];
+    for (i = 0; i < REMAKE_CLIP_SLOTS; i++) {
+        if (sRemakeClip[i].pose == pose) {
+            return sRemakeClip[i].name;
+        }
+    }
+    return NULL;
+}
+#endif
+
 void animPoseSetAnim(s32 poseId, const char* animName, BOOL reset) {
     PORT_POSE_GUARD(poseId, )
     AnimationPose* pose;
     s32 animId;
 
     pose = &wp->poses[poseId];
+#ifdef TARGET_PC
+    {
+        BOOL changed;
+        animName = portAnimRemakeOnly(pose, animName, &changed);
+        if (changed) {
+            reset = TRUE; /* (the jump starts from its first frame, though the GameCube's stand plays on) */
+        }
+    }
+#endif
     animId = animPoseGetAnimIdx(animPoseGetBaseData(pose), animName);
     if (reset || animId != pose->animId) {
         pose->animId = animId;
@@ -4728,6 +4915,9 @@ void PORT_HOOKABLE(animPoseMain)(s32 poseId) {
     if (pose->flags & ANIM_POSE_FLAG_PERA) {
         CameraEntry* cam = camGetPtr(CAMERA_3D);
         f = 57.29579f * (f32)atan2(-(cam->cameraAt.x - cam->cameraPos.x), -(cam->cameraAt.z - cam->cameraPos.z));
+#ifdef TARGET_PC
+        f -= portFlip3dPoseYaw(); /* Flip to 3D: an NPC keeps its 2D facing (port/flip3d.h) */
+#endif
         while (f < -360.0f)
             f += 360.0f;
         while (f >= 360.0f)
@@ -5151,6 +5341,9 @@ void PORT_HOOKABLE(animPoseMain)(s32 poseId) {
     if (pose->flags & ANIM_POSE_FLAG_PERA) {
         CameraEntry* cam = camGetPtr(CAMERA_3D);
         f = 57.29579f * (f32)atan2(-(cam->cameraAt.x - cam->cameraPos.x), -(cam->cameraAt.z - cam->cameraPos.z));
+#ifdef TARGET_PC
+        f -= portFlip3dPoseYaw(); /* Flip to 3D: an NPC keeps its 2D facing (port/flip3d.h) */
+#endif
         while (f < -360.0f)
             f += 360.0f;
         while (f >= 360.0f)
@@ -5604,7 +5797,7 @@ static void animSetMaterial_Texture(s32 texCount, s32* texIdRemap, AnimPoseTexEn
             }
             mipmap = hdr->minLOD != hdr->maxLOD;
             GXInitTlutObj(&tlut, desc->CLUTHeader->data, desc->CLUTHeader->format, desc->CLUTHeader->numEntries);
-            GXInitTexObjCI(&obj, desc->textureHeader->data, desc->textureHeader->width, desc->textureHeader->height, (GXCITexFmt)desc->textureHeader->format, wrapS, wrapT, mipmap, 0);
+            GXInitTexObjCI(&obj, ANIM_TEX_DATA(desc->textureHeader->data), desc->textureHeader->width, desc->textureHeader->height, (GXCITexFmt)desc->textureHeader->format, wrapS, wrapT, mipmap, 0);
             hdr = desc->textureHeader;
             GXInitTexObjLOD(&obj, hdr->minFilter, hdr->magFilter, hdr->minLOD, hdr->maxLOD, hdr->LODBias, (GXBool)0, hdr->edgeLODEnable, GX_ANISO_1);
             GXLoadTlut(&tlut, 0);
@@ -5628,7 +5821,7 @@ static void animSetMaterial_Texture(s32 texCount, s32* texIdRemap, AnimPoseTexEn
                     wrapT = (wrapFlags >> 1) & 1;
                 }
             }
-            GXInitTexObj(&obj, hdr->data, hdr->width, hdr->height, (GXTexFmt)hdr->format, wrapS, wrapT, hdr->minLOD != hdr->maxLOD);
+            GXInitTexObj(&obj, ANIM_TEX_TINT(hdr), hdr->width, hdr->height, (GXTexFmt)hdr->format, wrapS, wrapT, hdr->minLOD != hdr->maxLOD);
             hdr = desc->textureHeader;
             GXInitTexObjLOD(&obj, hdr->minFilter, hdr->magFilter, hdr->minLOD, hdr->maxLOD, hdr->LODBias, (GXBool)0, hdr->edgeLODEnable, GX_ANISO_1);
             GXLoadTexObj(&obj, (GXTexMapID)i);
@@ -5725,6 +5918,13 @@ static void animSetMaterial_Texture(s32 texCount_, s32* texIdRemap_, AnimPoseTex
     texCount = texCount_;
     texIdRemap = texIdRemap_;
     pTexEntries = pTexEntries_;
+#ifdef TARGET_PC
+    /* PC port: a letter on a character seen mirrored, drawn the right way round (port/include/port/emblem.h): each
+     * texture's s mirrored about this (the letter's middle), or -1 */
+    f32 emblemFlip[8];
+    Mtx emblemMv;
+    PSMTXConcat(camGetCurPtr()->view, *g_modeling_mtx, emblemMv);
+#endif
     for (i[0] = 0; i[0] < texCount; i[0]++) {
         s32 tex2;
         AnimPoseTexEntry* entry;
@@ -5732,6 +5932,9 @@ static void animSetMaterial_Texture(s32 texCount_, s32* texIdRemap_, AnimPoseTex
         id = texIdRemap[(u32)((texCount - i[0]) - 1)];
         entry = &pTexEntries[id];
 #ifdef TARGET_PC
+        if (i[0] < 8) {
+            emblemFlip[i[0]] = -1.0f;
+        }
         if (!ANIM_TEX_ID_OK(wp->curPoseData, id)) {
             entry = &sAnimNoTexEntry;
             bindId = 0;
@@ -5771,7 +5974,7 @@ static void animSetMaterial_Texture(s32 texCount_, s32* texIdRemap_, AnimPoseTex
             }
             mipmap = hdr->minLOD != hdr->maxLOD;
             GXInitTlutObj(&tlut, desc->CLUTHeader->data, desc->CLUTHeader->format, desc->CLUTHeader->numEntries);
-            GXInitTexObjCI(&obj, desc->textureHeader->data, desc->textureHeader->width, desc->textureHeader->height, (GXCITexFmt)desc->textureHeader->format, wrapS, wrapT, mipmap, 0);
+            GXInitTexObjCI(&obj, ANIM_TEX_DATA(desc->textureHeader->data), desc->textureHeader->width, desc->textureHeader->height, (GXCITexFmt)desc->textureHeader->format, wrapS, wrapT, mipmap, 0);
             hdr = desc->textureHeader;
             GXInitTexObjLOD(&obj, hdr->minFilter, hdr->magFilter, hdr->minLOD, hdr->maxLOD, hdr->LODBias, (GXBool)0, hdr->edgeLODEnable, GX_ANISO_1);
             GXLoadTlut(&tlut, 0);
@@ -5794,11 +5997,18 @@ static void animSetMaterial_Texture(s32 texCount_, s32* texIdRemap_, AnimPoseTex
                     wrapT = (wrapFlags >> 1) & 1;
                 }
             }
-            GXInitTexObj(&obj, hdr->data, hdr->width, hdr->height, (GXTexFmt)hdr->format, wrapS, wrapT, hdr->minLOD != hdr->maxLOD);
+            GXInitTexObj(&obj, ANIM_TEX_TINT(hdr), hdr->width, hdr->height, (GXTexFmt)hdr->format, wrapS, wrapT, hdr->minLOD != hdr->maxLOD);
             hdr = desc->textureHeader;
             GXInitTexObjLOD(&obj, hdr->minFilter, hdr->magFilter, hdr->minLOD, hdr->maxLOD, hdr->LODBias, (GXBool)0, hdr->edgeLODEnable, GX_ANISO_1);
             GXLoadTexObj(&obj, (GXTexMapID)i[0]);
         }
+#ifdef TARGET_PC
+        if (i[0] < 8) {
+            hdr = desc->textureHeader;
+            emblemFlip[i[0]] = portEmblemFlipCenter((const char*)&texBinds[bindId] + 0xC, hdr->data, hdr->width, hdr->height,
+                                                    hdr->format, (const float(*)[4])emblemMv);
+        }
+#endif
     }
 
     // FAKE: dead int guard (no code after RA) keeps the three copies from being propagated away
@@ -5839,6 +6049,13 @@ static void animSetMaterial_Texture(s32 texCount_, s32* texIdRemap_, AnimPoseTex
         }
         switch (flags) {
             case 0:
+#ifdef TARGET_PC
+                if (i[0] < 8 && emblemFlip[i[0]] >= 0.0f) {
+                    PSMTXIdentity(tmp); /* (the letter's own mirror, below) */
+                    m = tmp;
+                    break;
+                }
+#endif
                 GXSetTexCoordGen2((GXTexCoordID)i[0], GX_TG_MTX2x4, (GXTexGenSrc)(GX_TG_TEX0 + i[0]), GX_IDENTITY, (GXBool)0, GX_PTIDENTITY);
                 continue;
 
@@ -5878,6 +6095,20 @@ static void animSetMaterial_Texture(s32 texCount_, s32* texIdRemap_, AnimPoseTex
 
         j = (u32)i[0] * 3; // FAKE: unsigned multiply (i >= 0, same value) shifts loop-2 colouring toward target
         texMtx = GX_TEXMTX0 + j;
+#ifdef TARGET_PC
+        if (i[0] < 8 && emblemFlip[i[0]] >= 0.0f) {
+            /* s' = 2c - s after the animation's own matrix: the letter mirrored about its middle, in its circle */
+            Mtx flip;
+            Mtx flipped;
+            PSMTXIdentity(flip);
+            flip[0][0] = -1.0f;
+            flip[0][3] = 2.0f * emblemFlip[i[0]];
+            PSMTXConcat(flip, m, flipped);
+            GXSetTexCoordGen2((GXTexCoordID)i[0], GX_TG_MTX2x4, (GXTexGenSrc)(GX_TG_TEX0 + i[0]), texMtx, (GXBool)0, GX_PTIDENTITY);
+            GXLoadTexMtxImm(flipped, texMtx, GX_MTX2x4);
+            continue;
+        }
+#endif
         GXSetTexCoordGen2((GXTexCoordID)i[0], GX_TG_MTX2x4, (GXTexGenSrc)(GX_TG_TEX0 + i[0]), texMtx, (GXBool)0, GX_PTIDENTITY);
         GXLoadTexMtxImm(m, texMtx, GX_MTX2x4);
     }
@@ -6674,7 +6905,13 @@ static inline f32 _animClampAngle2(f32 a) {
 /** The 3D camera's yaw in degrees (0..360), from the direction it looks along. */
 static inline f32 _animCamAngle(void) {
     CameraEntry* cam = camGetPtr(CAMERA_3D);
+#ifdef TARGET_PC
+    /* Flip to 3D: an NPC turns to the camera as it was, edge-on to the flipped one (port/flip3d.h) */
+    return _animClampAngle(57.29579f * (f32)atan2(-(cam->cameraAt.x - cam->cameraPos.x), -(cam->cameraAt.z - cam->cameraPos.z)) -
+                           portFlip3dPoseYaw());
+#else
     return _animClampAngle(57.29579f * (f32)atan2(-(cam->cameraAt.x - cam->cameraPos.x), -(cam->cameraAt.z - cam->cameraPos.z)));
+#endif
 }
 
 /**
@@ -6697,6 +6934,9 @@ void _animPoseDrawMtx(AnimationPose* pose, Mtx matrix, s32 xluMode, f32 rotY, f3
     f32 diff;
     s32 mode;
 
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+    portMapEditsTintPose(pose); /* (a blue pipe's: its textures drawn blue, port/include/port/map_edits.h) */
+#endif
     data = animPoseGetBaseData(pose);
     keyframeIdx = pose->keyframeIdx;
     nextKeyframeIdx = pose->nextKeyframeIdx;
@@ -6911,6 +7151,14 @@ static inline void apdEval(AnimationPose* pose, Mtx matrix, f32 rotY, f32 scale)
  */
 void animPoseDrawMtx(s32 poseId, Mtx matrix, s32 xluMode, f32 rotY, f32 scale) {
     PORT_POSE_GUARD(poseId, )
+#ifdef TARGET_PC
+    /* tests: the draws that follow named by the pose's model file (the lighting log, port/gxlog.h) */
+    PORT_GXLOG_NAME(animPoseGetBaseDataId(poseId)->fileName);
+    /* Remake models: drawn as the remake's model (port/remake_3d.h) */
+    if (portRemakeModelDraw(poseId, matrix, xluMode, rotY, scale)) {
+        return;
+    }
+#endif
     Mtx m1;
     static Mtx mtx;
     Mtx m2;
@@ -7013,6 +7261,45 @@ void animPoseDrawMtx(s32 poseId, Mtx matrix, s32 xluMode, f32 rotY, f32 scale) {
 }
 #pragma pop
 
+#ifdef TARGET_PC
+/* port/anim_pc.h: the paper overlay stepped as animPoseDrawMtx above steps it (a shared overlay at the pose's own
+ * clock), for the remake's own model of a paper form drawn in its place; the game's timing stays */
+int portAnimPaperState(int poseId, const char** file, const char** anim, float* frame) {
+    AnimationPose* pose;
+    AnimationPose* paper;
+    AnimationPoseData* pd;
+    AnimTableEntry* cur;
+    if (poseId < 0 || poseId >= wp->totalPoses) {
+        return 0;
+    }
+    pose = &wp->poses[poseId];
+    if (pose->paperId == -1) {
+        return 0;
+    }
+    paper = &wp->poses[pose->paperId];
+    pd = animPoseGetBaseData(paper);
+    if (paper->typeFlags & ANIM_POSE_TYPE_SHARED_PAPER) {
+        const char* name = ANIM_INDEX_NAME(pose->paperAnimIdx);
+        apdScratchN(pd->bufferPosNum, pd->bufferNrmNum);
+        if (ANIM_NAME_INDEX(name) != -1) {
+            animPoseSetAnim(pose->paperId, ANIM_INDEX_NAME(animPosePaperAnimId(pose)), FALSE);
+        }
+        paper->lastFrameZero = -1;
+        paper->lastFrameTime = 0.0f;
+        paper->curKeyValue = 0;
+        paper->loopTime = 0.0f;
+        paper->localTime = pose->localTimeInit;
+        animPoseMain(pose->paperId);
+        wp->useFloatScratch = 0;
+    }
+    cur = animPoseGetCurrentAnim(pose->paperId);
+    *file = pd->fileName;
+    *anim = cur != NULL ? cur->name : NULL;
+    *frame = paper->localFrame;
+    return 1;
+}
+#endif
+
 u32 anim_ext_tex_size;
 
 /** Sets the textures (and their data) the next paper overlay draw substitutes, and the paper texture mode. */
@@ -7073,7 +7360,23 @@ void animPoseRelease(s32 poseId) {
         }
         animPoseFileRelease(pose->fileId);
         pose->flags = 0;
+#ifdef TARGET_PC
+        {
+            int i;
+            for (i = 0; i < REMAKE_CLIP_SLOTS; i++) { /* (its remake-only name goes with it) */
+                if (sRemakeClip[i].pose == pose) {
+                    sRemakeClip[i].pose = NULL;
+                    sRemakeClip[i].name = NULL;
+                }
+            }
+        }
+#endif
     }
+#ifdef TARGET_PC
+    if (!(pose->flags & ANIM_POSE_FLAG_USED)) {
+        portLuigiPoseGone(poseId); /* (Play as: an NPC stand-in made for this pose is forgotten, not left to its id's next user) */
+    }
+#endif
 }
 
 /** Drops a reference to the paper pose poseId and releases it with its file when no user is left. */
@@ -7181,6 +7484,9 @@ static void animPaperPoseDispSub(s32 unused, AnimationPose* arg) {
     }
 #ifdef TARGET_PC
     portPaperBoxBegin(); /* the box as the pixel engine counts it (port/paper_box.h) */
+    /* Remake models: the remake's character drawn into the capture, so the paper form (plane, boat, tube, side-step,
+     * pipe, spring, spin) wears it; the box is then the GX one (its vertices), and the sizes below stay the game's */
+    if (!portRemakePaperCapture((s32)(pose - wp->poses), m, scale))
 #endif
     _animPoseDrawMtx(pose, m, 2, 0.0f, scale);
     pose->flags = flags;
@@ -7906,6 +8212,7 @@ static int portAnimFileTextures(AnimationTextureFile* t, PortTexInfo* out, int m
         out[n].tlut = d->CLUTHeader != NULL ? d->CLUTHeader->data : NULL;
         out[n].tlutFormat = d->CLUTHeader != NULL ? (int)d->CLUTHeader->format : 0;
         out[n].tlutCount = d->CLUTHeader != NULL ? d->CLUTHeader->numEntries : 0;
+        out[n].mipmap = d->textureHeader->minLOD != d->textureHeader->maxLOD;
     }
     return n;
 }

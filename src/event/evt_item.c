@@ -7,6 +7,11 @@
 #include "mario/mariost.h"
 #include "system.h"
 #include <dolphin/os.h>
+#ifdef TARGET_PC
+#include "port/ap_native.h"
+#include "port/open_world.h" /* (a script's "10 Coins": portOpenTenCoinsWord) */
+#include "mario/mario_pouch.h" /* (ITEM_COIN) */
+#endif
 
 /** Polynomial sine for x in radians, 0 to 2*pi, folded into the first quadrant; used by evt_item_get_important_item. */
 static inline f32 item_sin(f32 x) {
@@ -95,7 +100,28 @@ USER_FUNC(evt_item_entry) {
     s32 type = evtGetValue(event, args[5]);
     s32 evtId = args[6];
     EvtWord a5 = evtGetValue(event, args[7]); /* the pickup script */
+#ifdef TARGET_PC
+    /* a seed's item where the game gives one anew (a bush's leaf every visit): its place's own
+       flag, once (GitHub #106); handed: made only to be given at once (off the map, or untouchable) */
+    itemId = portApOnceItem(&args[1], itemId,
+                            type == ITEM_ENTRY_FIXED_NO_TOUCH || type == ITEM_ENTRY_STAY_NO_TOUCH || y <= -1000, &evtId);
+    if (itemId == 0) {
+        return EVT_RETURN_DONE;
+    }
+#endif
+#ifdef TARGET_PC
+    {
+        ItemEntry* entry = itemEntry(x, y, z, name, itemId, type, evtId, (EvtWord*)a5);
+        /* Paper Cut's open world: the apworld's "10 Coins" written into this call's item (the game's coin, often
+           with no saved flag to find its place by): the coin is worth ten when it is got (itemdrv.c itemGetPouch;
+           the byte the game never uses, cleared with the entry) */
+        if (entry != NULL && itemId == ITEM_COIN && portOpenTenCoinsWord(&args[1])) {
+            entry->pad_34[0] = 10;
+        }
+    }
+#else
     itemEntry(x, y, z, name, itemId, type, evtId, (EvtWord*)a5);
+#endif
     return EVT_RETURN_DONE;
 }
 

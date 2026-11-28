@@ -1,5 +1,8 @@
 // Star-power special move Sweet Treat (sac_genki): the target game and its recovery effects.
 #include "version.h"
+#ifdef TARGET_PC
+#include "battle/battle_ac.h" /* portBattleAcHold */
+#endif
 #include "pc_call.h"
 #include "icon_ids.h"
 // this unit is size-optimised, as in the original (the object differs without it)
@@ -39,6 +42,7 @@
 #ifdef TARGET_PC
 #include "port/luigi.h"
 #include "port/rules.h"
+#include "port/remake_icons.h" /* the remake's Sweet Treat stickers */
 #endif
 
 static void weapon_entry(void);
@@ -48,6 +52,56 @@ typedef void (*Weapon_entryLocalFn)(void);
 typedef void (*IconDispGxColU16S32Fn)(Mtx, u16, s32, GXColor);
 // US battle texture ids are 0x16 higher for these entries.
 #define BTL_TEX(id) ((id) + VERSION_PICK(0, 0x16))
+
+#ifdef TARGET_PC
+/* the remake's sticker for a falling target (port/include/port/remake_icons.h PORT_REMAKE_SP_TREAT; -1 none): Mario
+ * 1, Goombella 2, Koops 3, Flurrie 4, Yoshi 5-11 by his colour, Vivian 12, Bobbery 13, Ms. Mowz 14, the FP flower 15
+ * (the poison mushroom is the remake's through the icon table) */
+static int genkiSticker(s32 kind, s32 partyKind) {
+    /* (pouchGetPartyColor's order: green, red, blue, orange, pink, black, white) */
+    static const s8 kYoshi[7] = {5, 10, 11, 7, 6, 8, 9};
+    int n = -1;
+    switch (kind) {
+        case 0:
+        case 1:
+            n = 1;
+            break;
+        case 2:
+        case 3:
+            switch (partyKind) {
+                case 0xE0:
+                    n = 2;
+                    break;
+                case 0xE1:
+                    n = 3;
+                    break;
+                case 0xE3:
+                    n = 4;
+                    break;
+                case 0xE2: {
+                    const int c = pouchGetPartyColor(4);
+                    n = c >= 0 && c < 7 ? kYoshi[c] : -1;
+                    break;
+                }
+                case 0xE4:
+                    n = 12;
+                    break;
+                case 0xE5:
+                    n = 13;
+                    break;
+                case 0xE6:
+                    n = 14;
+                    break;
+            }
+            break;
+        case 4:
+        case 5:
+            n = 15;
+            break;
+    }
+    return n > 0 ? PORT_REMAKE_SP_TREAT + n - 1 : -1;
+}
+#endif
 
 typedef struct GenkiRing {
     s32 timer;
@@ -1020,6 +1074,9 @@ static USER_FUNC(end_genki) {
 
 /** Empty 2D display callback, registered every frame by main_genki. */
 static void disp_2D(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
 }
 
 #define genki_blink(t) ((t) % 12 >= 0 && (t) % 12 <= 5)
@@ -1031,6 +1088,9 @@ static void disp_2D(CameraId cam, void* param) {
  * the partner icon picked per partner and Yoshi colour), and the spinning aim reticle in front of Mario.
  */
 static void disp_3D(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     GenkiWork* w;
     GenkiObject* o;
     BattleUnit* mario;
@@ -1216,7 +1276,14 @@ static void disp_3D(CameraId cam, void* param) {
             }
             PSMTXScale(m, s, s, 1.0f);
             PSMTXTransApply(m, m, o->pos.x, o->pos.y - 20.0f * s, o->pos.z);
+#ifdef TARGET_PC
+            /* (remake on: the remake's own sticker, not the HUD's face; a Play as face still the pick's) */
+            portRemakeSpIconNext(genkiSticker(o->kind, party != NULL ? party->currentKind : -1));
+#endif
             ((IconDispGxColU16S32Fn)iconDispGxCol)(m, flags, icon, (GXColor){255, 255, 255, 255});
+#ifdef TARGET_PC
+            portRemakeSpIconNext(-1);
+#endif
         }
     }
 #ifdef TARGET_PC
@@ -1242,6 +1309,9 @@ static void disp_3D(CameraId cam, void* param) {
 
 /** Empty translucent 3D display callback, registered every frame by main_genki. */
 static void disp_3D_alpha(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
 }
 
 static USER_FUNC(start_game);

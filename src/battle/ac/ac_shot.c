@@ -403,6 +403,9 @@ static void _disp_target_mark(CameraId cameraId, void* param) {
     ShotWork* sw = SH_WORK(&work->actionCommands);
     Vec in;
     Vec out;
+#ifdef TARGET_PC
+    portBattleAcHold(work); /* the reticle as the game frame shown has it (frame rates above 60) */
+#endif
     in.x = 60.0f * sinfd(sw->pos) + sw->unitPos.x;
     in.y = 60.0f * cosfd(sw->pos) + sw->unitPos.y;
     in.z = sw->unitPos.z;
@@ -419,6 +422,7 @@ static void _disp_target_mark_afterimage(CameraId cameraId, void* param) {
     ShotWork* sw = SH_WORK(&work->actionCommands);
     s32 i;
 #ifdef TARGET_PC
+    portBattleAcHold(work); /* the marks as the game frame shown has them (frame rates above 60) */
     /* the marks' lives run down in each draw: as they were after a frame drawn between the game's */
     portInterpKeep(sw, sizeof(*sw));
 #endif

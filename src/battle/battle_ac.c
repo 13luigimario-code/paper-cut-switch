@@ -1,6 +1,7 @@
 #include "port_hook.h"
 #ifdef TARGET_PC
 #include "port/field_remake.h"
+#include "port/remake_icons.h"
 #endif
 // Action command manager: sets up, runs, stops and scores action commands for the current attack or defense.
 #include "battle/battle_ac.h"
@@ -26,7 +27,9 @@
 static s32 BattleACPadCheckRecordTrigger(s32 chan, s32 mask);
 
 #ifdef TARGET_PC
+#include "port/story_test.h"
 #include "port/platform.h" /* portInterpKeep: the commands drawn between the game's frames */
+#include <stddef.h>        /* offsetof (portBattleAcHold) */
 void portAcCueUpdate(BattleWork* wp); /* port/src/common/ac_cue_pc.c */
 void portAcCueJudged(int kind, int result);
 BattleWorkPad* portSecondPlayerGuardPad(BattleUnit* unit); /* port/src/common/second_player_pc.c */
@@ -57,8 +60,26 @@ static void portAutoAttackOff(BattleWork* wp, u8 saved) {
         wp->actionCommands.acUnit->badgesEquipped.AutoCommand = saved;
     }
 }
+/* (port/include/port/gameplus.h) whether unit's attack commands are done for it: the Auto Command badge,
+ * the automatic assist, or a versus computer's roll; the same test as portAutoAttackOn's */
+int portAcAttackAuto(const void* p) {
+    const BattleUnit* unit = (const BattleUnit*)p;
+    int cpu;
+    if (unit == NULL) {
+        return 0;
+    }
+    if (unit->badgesEquipped.AutoCommand) {
+        return 1;
+    }
+    cpu = portVersusAutoCommand(unit);
+    if (!portVersusPlayerUnit(unit)) {
+        return 0;
+    }
+    return cpu < 0 ? portGameplus("ac_attack_assist") == 2 : cpu != 0;
+}
 /* tests ($TTYD_AC_LOG): each attack command's outcome, once, when it is judged */
 static s32 sLogId = -1; /* the command set up last (ac_table.c's id); -1 once logged */
+static int sHeldDraws, sLiveDraws; /* its draws in frames between the game's: as the frame shown, or live */
 static void portAcLog(BattleWork* wp) {
     static int on = -1;
     if (on < 0) {
@@ -72,6 +93,12 @@ static void portAcLog(BattleWork* wp) {
                (int)wp->actionCommands.outputParams[0], (int)wp->actionCommands.outputParams[1],
                (int)wp->actionCommands.outputParams[2], portGameplus("ac_attack_assist"),
                portSettingsFind("hold_to_mash") != NULL ? *portSettingsFind("hold_to_mash") : -1);
+        if (sHeldDraws + sLiveDraws > 0) {
+            /* frame rates above 60: how the frames between the game's drew it (portBattleAcHold); live only for
+             * a command's first frame */
+            printf("[ac] command %d drawn between frames: %d as the frame shown, %d live\n", (int)sLogId,
+                   sHeldDraws, sLiveDraws);
+        }
         fflush(stdout);
         sLogId = -1;
     }
@@ -110,8 +137,36 @@ void PORT_HOOKABLE(BattleActionCommandManagerInit)(BattleWork* wp) {
  * draws it too: the commands' state is put back after such a frame (one place for every ac_*.c). */
 static DispCallback sPortAcDisp;
 
+/* Such a frame draws the battle frame computed next, its units blended back toward the one shown: the command's
+ * gauge, arrow and reticle (and a Star Special's game, sac_*.c, whose work runs on past actionCommands into
+ * reserved_1F9C) were drawn as the next frame, early, so a press timed by them came early and they moved in
+ * uneven steps by the frame rate. They are drawn as the frame shown instead (portInterpHold): on the game's frames,
+ * as at 60 Hz. Not across a change of command (another one set up since: drawn as it is). */
+void portBattleAcHold(BattleWork* wp) {
+    BattleActions* ac;
+    const BattleActions* shown;
+    if (wp == NULL) {
+        return;
+    }
+    ac = &wp->actionCommands;
+    shown = (const BattleActions*)portInterpHeld(ac);
+    if (shown != NULL && (shown->dispcb != ac->dispcb || shown->acUnit != ac->acUnit)) {
+        sLiveDraws++;
+        return;
+    }
+    if (portInterpInBetween()) {
+        if (shown != NULL) {
+            sHeldDraws++;
+        } else {
+            sLiveDraws++;
+        }
+    }
+    portInterpHold(ac, (unsigned int)(offsetof(BattleWork, stylishCurFrame) - offsetof(BattleWork, actionCommands)));
+}
+
 static void portAcDispKept(CameraId camId, void* param) {
     BattleWork* wp = (BattleWork*)param;
+    portBattleAcHold(wp);
     portInterpKeep(&wp->actionCommands, sizeof(wp->actionCommands));
     sPortAcDisp(camId, param);
 }
@@ -226,6 +281,11 @@ void PORT_HOOKABLE(BattleActionCommandSetup)(BattleWork* work, s32 id, BattleUni
     work->actionCommands.doneFlags = 0;
 #ifdef TARGET_PC
     sLogId = id;
+    sHeldDraws = sLiveDraws = 0;
+    {
+        extern int gPortAcSetupId; /* (port/src/common/ac_help_check_pc.c) */
+        gPortAcSetupId = id;
+    }
 #endif
     for (; entry->id; entry++) {
         if (entry->id == id) {
@@ -275,6 +335,9 @@ s32 PORT_HOOKABLE(BattleActionCommandCheckDefence)(BattleUnit* unit, BattleWeapo
     const u8 normal_frames[7] = {10, 9, 8, 8, 7, 6, 5};
     const u8 super_frames[7] = {5, 4, 3, 3, 2, 1, 1};
 
+#if defined(TARGET_PC) && !defined(PORT_MODS) /* tests, builds without code mods (headless): the story test's hook (port/include/port/story_test.h) */
+    portStoryTestGuardPre((void**)&unit, (void**)&weapon);
+#endif
     done = 0;
     wp = _battleWorkPointer;
     pad = &wp->actionCommands.pad;
@@ -608,6 +671,12 @@ void PORT_HOOKABLE(BattleAcDrawGauge)(s32 x, s32 y, s32 width, f32 ratio, s32 le
     CameraEntry* cam;
     f32 r;
 
+#ifdef TARGET_PC
+    /* the remake's meter (remake_ui_table.inc): its frame, back, striped fills and band marks */
+    if (portRemakeAcGaugeDisp(x, y, width, ratio, level, a, b, c, flags, mod)) {
+        return;
+    }
+#endif
     cam = camGetPtr(CAMERA_2D);
     pos = (Vec){0.0f, 0.0f, 0.0f};
     pos.x = x - 200;

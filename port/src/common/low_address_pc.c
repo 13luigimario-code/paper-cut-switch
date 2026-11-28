@@ -95,6 +95,47 @@ int portLowAddressMapped(uintptr_t p) {
     return readHost(p, &b, 1) == 1;
 }
 
+size_t portHostReadableBytes(const void* p, size_t want) {
+    const uintptr_t a = (uintptr_t)p;
+    if (p == NULL || want == 0) {
+        return 0;
+    }
+#if defined(_WIN32)
+    {
+        uintptr_t at = a;
+        while (at - a < want) {
+            MEMORY_BASIC_INFORMATION mbi;
+            const DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
+                                   PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+            if (VirtualQuery((const void*)at, &mbi, sizeof(mbi)) != sizeof(mbi) || mbi.State != MEM_COMMIT ||
+                (mbi.Protect & readable) == 0 || (mbi.Protect & PAGE_GUARD) != 0) {
+                break;
+            }
+            at = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
+        }
+        return at - a < want ? (size_t)(at - a) : want;
+    }
+#elif defined(__EMSCRIPTEN__)
+    return want; /* (one linear memory: every address in it reads) */
+#else
+    {
+        /* a byte of each page: readHost says when one can't be read (PAGE_STEP is the smallest page) */
+        uintptr_t page = a & ~(uintptr_t)(PAGE_STEP - 1);
+        unsigned char b;
+        while (page < a + want) {
+            if (readHost(page < a ? a : page, &b, 1) != 1) {
+                break;
+            }
+            page += PAGE_STEP;
+        }
+        if (page <= a) {
+            return 0;
+        }
+        return page - a < want ? (size_t)(page - a) : want;
+    }
+#endif
+}
+
 /* --- $TTYD_LOW_ADDRESSES (tests) --- */
 static unsigned long long sReservedMiB;
 static int sAslrOff;

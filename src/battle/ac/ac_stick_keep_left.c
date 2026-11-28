@@ -10,6 +10,10 @@
 #include <string.h>
 #include "icon_ids.h"
 #include "pmario_sound.h"
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_actrack.h"
+#include "port/remake_acplate.h"
+#endif
 
 // this unit is size-optimised, as in the original (the object differs without it)
 #pragma optimize_for_size on
@@ -290,6 +294,42 @@ void battleAcDelete_StickKeepLeft(BattleWork* work) {
     work->actionCommands.acState = 0x3ED;
 }
 
+#ifdef TTYD_BACKEND_AURORA
+/* Remake menus and windows: the remake's Hammer plate (port/remake_acplate.h) for this many small lights, over where
+ * the game's bar stands (its left end, its middle): the stick in the plate's circle, each light lit so far in its hole,
+ * the star in its own once all are lit (the plate's dark holes and dim star are the unlit ones). 0: no plate for it */
+static int portPlateDisp(f32 x, f32 y, s32 count, s32 idx, u16 stick) {
+    const s32 m = count - 1;
+    const f32 left = -288.0f + x - 8.0f, mid = 25.0f + y + 12.0f;
+    float px, py, s;
+    s32 j;
+    if (m < 1 || !portRemakeAcPlateDisp(PORT_AC_PLATE_HAMMER, m, left, mid)) {
+        return 0;
+    }
+    if (portRemakeAcPlatePlace(PORT_AC_PLATE_HAMMER, m, -1, left, mid, &px, &py, &s)) {
+        Vec p = {0.0f, 0.0f, 0.0f};
+        p.x = px;
+        p.y = py;
+        iconDispGx(&p, ICON_DISP_2D, stick, s);
+    }
+    for (j = 0; j < m && j < idx; j++) {
+        if (portRemakeAcPlatePlace(PORT_AC_PLATE_HAMMER, m, j, left, mid, &px, &py, &s)) {
+            Vec p = {0.0f, 0.0f, 0.0f};
+            p.x = px;
+            p.y = py;
+            iconDispGx(&p, ICON_DISP_2D, j < 3 ? (u16)(ICON_092 + j) : ICON_094, s);
+        }
+    }
+    if (idx >= count && portRemakeAcPlatePlace(PORT_AC_PLATE_HAMMER, m, m, left, mid, &px, &py, &s)) {
+        Vec p = {0.0f, 0.0f, 0.0f};
+        p.x = px;
+        p.y = py;
+        iconDispGx(&p, ICON_DISP_2D, ICON_095, s);
+    }
+    return 1;
+}
+#endif
+
 /**
  * Draws the stick icon (flashing until it is tilted, released once the last light is on), the bar,
  * the numbered lights up to the current step and the final star;
@@ -316,6 +356,18 @@ static void actionCommandDisp(f32 x, f32 y, s32 unused) {
     camGetPtr(CAMERA_2D);
     count = ac->params[0];
     idx = ((SklWork*)ac->work)->idx - 1;
+#ifdef TTYD_BACKEND_AURORA
+    {
+        /* the stick's picture as the switch below picks it */
+        const u16 stick = (ac->acState == 0 || ac->acState == 0x63 || ac->acState == 0x64) ? ICON_079
+                          : ac->acState == 0x3E8 ? ((gp->retraceCount & 8) ? ICON_078 : ICON_079)
+                          : idx < count          ? ICON_078
+                                                 : ICON_079;
+        if (portPlateDisp(x, y, count, idx, stick)) {
+            return;
+        }
+    }
+#endif
     switch (ac->acState) {
         case 0:
         case 0x63:
@@ -365,6 +417,11 @@ static void actionCommandDisp(f32 x, f32 y, s32 unused) {
     if (ac->acFlags & 1) {
         spacing = 12.0f;
     }
+#ifdef TTYD_BACKEND_AURORA
+    /* the remake's gauge frame for the bar (port/remake_actrack.h); the game's pieces otherwise */
+    yy = 25.0f + y;
+    if (!portRemakeAcTrackDisp(-288.0f + x, x + (spacing * (f32)(n > 1 ? n : 1) + -288.0f), yy)) {
+#endif
     {
         Vec p = {0.0f, 0.0f, 0.0f};
         p.x = -288.0f + x;
@@ -384,6 +441,9 @@ static void actionCommandDisp(f32 x, f32 y, s32 unused) {
         p.y = yy;
         iconDispGx(&p, ICON_DISP_2D, ICON_090, 1.0f);
     }
+#ifdef TTYD_BACKEND_AURORA
+    }
+#endif
     stepX = 33.0f;
     if (ac->acFlags & 1) {
         stepX = 24.75f;

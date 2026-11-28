@@ -1014,14 +1014,31 @@ EVT_END()
  */
 EVT_BEGIN(evt_hashi)
     IF_INT_LESS(GSW(GSW_STORY_PROGRESS), STORY_STG1_14_PAPER_BRIDGE_RIGHT)
+#ifdef TARGET_PC
+    /* PC port (playtest 11-24): a bridge whose switch is already pressed stays unfolded. The story alone decided:
+     * the left bridge's switch first (49), then the right one's writes 48 back, and on the next visit the left
+     * bridge was hidden with no collision while its switch stayed down (pressed for good: the bridge gone); a file
+     * saved between a switch's press and the story's step (the unfold plays in between) the same. Unchanged
+     * whenever the story and the switches agree (every ordinary play). */
+    IF_INT_EQUAL(GSWF(GSWF_GON04_BRIDGE_SWITCH_A), 0)
+#endif
         CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("tuuro_02"), MAPOBJ_FLAG_HIDE)
         CALL(evt_hitobj_onoff, STRING("a_tuuro_02"), 0, 0)
         CALL(evt_mobj_switch_blue, 0, STRING("mobj_hashi0"), 400, 900, -100, PTR(evt_hashi_pera0), GSWF(GSWF_GON04_BRIDGE_SWITCH_A))
+#ifdef TARGET_PC
+    END_IF
+#endif
     END_IF
     IF_INT_LESS(GSW(GSW_STORY_PROGRESS), STORY_STG1_14_01_PAPER_BRIDGE_LEFT)
+#ifdef TARGET_PC
+    IF_INT_EQUAL(GSWF(GSWF_GON04_BRIDGE_SWITCH_B), 0)
+#endif
         CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("tuuro_01"), MAPOBJ_FLAG_HIDE)
         CALL(evt_hitobj_onoff, STRING("a_tuuro_01"), 0, 0)
         CALL(evt_mobj_switch_blue, 0, STRING("mobj_hashi1"), -80, 900, -100, PTR(evt_hashi_pera1), GSWF(GSWF_GON04_BRIDGE_SWITCH_B))
+#ifdef TARGET_PC
+    END_IF
+#endif
     END_IF
     RETURN
 EVT_END()

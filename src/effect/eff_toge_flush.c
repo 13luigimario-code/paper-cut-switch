@@ -47,6 +47,7 @@ EffectEntry* effTogeFlushEntry(s32 type, f32 x, f32 y, f32 z, s32 life) {
     EffTogeFlushWork* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "TogeFlush";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffTogeFlushWork));
@@ -234,3 +235,24 @@ static void effTogeFlushDisp(CameraId cameraId, EffectEntry* effect) {
         GXTexCoord2f32(0.0f, 2.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffTogeFlushWork[] = {
+    {offsetof(EffTogeFlushWork, position), PORT_EFF_WORDS(EffTogeFlushWork, position), 1, 0},
+    {offsetof(EffTogeFlushWork, rotZ), PORT_EFF_WORDS(EffTogeFlushWork, rotZ), 1, 0},
+    {offsetof(EffTogeFlushWork, rotZSpeed), PORT_EFF_WORDS(EffTogeFlushWork, rotZSpeed), 1, 0},
+    {offsetof(EffTogeFlushWork, scale), PORT_EFF_WORDS(EffTogeFlushWork, scale), 1, 0},
+    {offsetof(EffTogeFlushWork, scaleSpeed), PORT_EFF_WORDS(EffTogeFlushWork, scaleSpeed), 1, 0},
+    {offsetof(EffTogeFlushWork, scale2), PORT_EFF_WORDS(EffTogeFlushWork, scale2), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effTogeFlushMain, sizeof(EffTogeFlushWork), PORT_EFF_ELEMS_ONE, sEffRuns_EffTogeFlushWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -18,6 +18,12 @@
 #include <string.h>
 #include "version.h"
 #include "evt/evt_story.h"
+#ifdef TARGET_PC
+#include "port/place_names.h" /* portTelopShow (GitHub #84) */
+#endif
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_telop.h"
+#endif
 
 typedef struct TelopWork {
     s32 id;
@@ -49,6 +55,72 @@ static TelopWork work;
 static TelopWork* wp = &work;
 
 static void telop(CameraId cameraId, void* param);
+
+#ifdef TARGET_PC
+/* PC port (port/src/common/ui_kit_pc.c): where the banner was last drawn (2D units, y up: left, bottom, right,
+ * top) and the frame it was, so the port's low notices stand above it while it shows instead of under it (it is
+ * drawn after them: a sound's caption had its words hidden by "Petal Meadows") */
+static f32 sPortTelopRect[4];
+static u32 sPortTelopFrame;
+static int sPortTelopDrawn;
+
+/* A banner of Paper Cut's (port/include/port/place_names.h, GitHub #84: on every area entry): its text in the
+ * game's encoding, the frames it has been up (-1: none) and its alpha; drawn by telop() as the game's, its
+ * param 1. In 30 frames, held 150, out in 30. */
+static const char* sPortText;
+static s32 sPortFrame = -1;
+static s32 sPortAlpha;
+static u32 sPortStepped; /* the retrace it last stepped on (one step a game frame) */
+
+static void portTelopStep(void) {
+    s32 f;
+    if (sPortFrame < 0 || sPortText == NULL || gp == NULL || sPortStepped == gp->retraceCount) {
+        return;
+    }
+    sPortStepped = gp->retraceCount;
+    f = sPortFrame++;
+    if (f < 30) {
+        sPortAlpha = intplGetValue(11, -256.0f, 256.0f, f, 30);
+    } else if (f < 180) {
+        sPortAlpha = 256;
+    } else if (f < 210) {
+        sPortAlpha = intplGetValue(11, 256.0f, -256.0f, f - 180, 30);
+    } else {
+        sPortFrame = -1;
+        sPortText = NULL;
+        return;
+    }
+    dispEntry(CAMERA_2D, 300.0f, 0, telop, (void*)1);
+}
+
+void portTelopShow(const char* gameText) {
+    sPortText = gameText;
+    sPortFrame = gameText != NULL ? 0 : -1;
+    sPortAlpha = -256;
+    sPortStepped = 0;
+    portTelopStep();
+}
+
+/* called each game frame by the banner's hook (place_names_aurora.c), after its own show */
+void portTelopFrame(void) {
+    portTelopStep();
+}
+
+int portTelopUp(void) {
+    return sPortFrame >= 0 || (sPortTelopDrawn && gp != NULL && gp->retraceCount - sPortTelopFrame <= 2);
+}
+
+int portTelopRect(float out[4]) {
+    if (!sPortTelopDrawn || gp == NULL || gp->retraceCount - sPortTelopFrame > 2) {
+        return 0;
+    }
+    out[0] = sPortTelopRect[0];
+    out[1] = sPortTelopRect[1];
+    out[2] = sPortTelopRect[2];
+    out[3] = sPortTelopRect[3];
+    return 1;
+}
+#endif
 
 /**
  * Shows the name banner for area args[0] (an index into msg_tbl: Rogueport, Petal Meadows,
@@ -126,9 +198,43 @@ static void telop(CameraId cameraId, void* param) {
     u16 width;
 
     camera = camGetPtr(cameraId);
+#ifdef TTYD_BACKEND_AURORA
+    {
+        /* the remake's place banner (port/remake_telop.h): its scroll at the lower right, sliding in and out; the
+         * game's banner below otherwise */
+        f32 rect[4];
+#if VERSION >= VERSION_US
+        const char* def = (u32)gp->language != 0 ? "???" : "\x81H\x81H\x81H";
+#else
+        const char* def = "\x81H\x81H\x81H";
+#endif
+        const char* rmsg = (msg_tbl[wp->id] != NULL) ? msgSearch(msg_tbl[wp->id]) : def;
+        if (param == (void*)1 && sPortText != NULL) {
+            rmsg = sPortText;
+        }
+        if (portRemakeTelopDisp(param == (void*)1 ? 1 : 0, rmsg, param == (void*)1 ? sPortAlpha : wp->alpha, rect)) {
+            sPortTelopRect[0] = rect[0];
+            sPortTelopRect[1] = rect[1];
+            sPortTelopRect[2] = rect[2];
+            sPortTelopRect[3] = rect[3];
+            sPortTelopFrame = gp->retraceCount;
+            sPortTelopDrawn = 1;
+            return;
+        }
+    }
+#endif
     effGetTexObj(TELOP_TEX_A, &texObj);
     texW = GXGetTexObjWidth(&texObj);
     texH = GXGetTexObjHeight(&texObj);
+#ifdef TARGET_PC
+    /* (the banner and its shadow, 5 right and down of it: the quads below) */
+    sPortTelopRect[0] = -15.0f;
+    sPortTelopRect[1] = -110.0f - texH;
+    sPortTelopRect[2] = -10.0f + texW;
+    sPortTelopRect[3] = -105.0f;
+    sPortTelopFrame = gp->retraceCount;
+    sPortTelopDrawn = 1;
+#endif
 
     GXSetZCompLoc(GX_TRUE);
     GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
@@ -164,7 +270,11 @@ static void telop(CameraId cameraId, void* param) {
     GXSetTevColorIn(GX_TEVSTAGE2, GX_CC_ZERO, GX_CC_CPREV, GX_CC_C1, GX_CC_ZERO);
     GXSetTevAlphaIn(GX_TEVSTAGE2, GX_CA_ZERO, GX_CA_APREV, GX_CA_A1, GX_CA_ZERO);
 
+#ifdef TARGET_PC
+    GXSetTevColorS10(GX_TEVREG0, (GXColorS10){0, 0, 0, param == (void*)1 ? sPortAlpha : wp->alpha});
+#else
     GXSetTevColorS10(GX_TEVREG0, (GXColorS10){0, 0, 0, wp->alpha});
+#endif
 
     effGetTexObj(TELOP_TEX_A, &texObj);
     GXLoadTexObj(&texObj, GX_TEXMAP0);
@@ -219,7 +329,17 @@ static void telop(CameraId cameraId, void* param) {
             scale = (texW - 100.0f) / (f32)width;
         }
     }
+#ifdef TARGET_PC
+    if (param == (void*)1 && sPortText != NULL) {
+        /* (Paper Cut's banner: its own text, shrunk to fit in every language, and its own fade) */
+        msg = sPortText;
+        width = FontGetMessageWidth(msg);
+        scale = (f32)width > texW - 100.0f && width > 0 ? (texW - 100.0f) / (f32)width : 1.0f;
+    }
+    a = param == (void*)1 ? sPortAlpha : wp->alpha;
+#else
     a = wp->alpha;
+#endif
     alpha = (a < 0) ? 0 : ((a > 255) ? 255 : a);
     FontDrawStart();
     FontDrawColor((GXColor){0xFF, 0xFF, 0xFF, alpha});

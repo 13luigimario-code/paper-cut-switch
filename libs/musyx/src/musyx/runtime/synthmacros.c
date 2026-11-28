@@ -2054,6 +2054,7 @@ u32 macStart(u16 macid, u8 priority, u8 maxVoices,
 #if MUSY_TARGET == MUSY_TARGET_PC
       /* the mix category: a sequence's, or the one its effect started in */
       salPcVoiceCat[voice] = svoice->fxFlag ? salPcCategory(-1) : salPcSeqCat[midiSet];
+      salPcVoiceTag[voice] = svoice->fxFlag ? (u8)salPcTag(-1) : 0; /* (and its slot's, for the remake's check) */
 #endif
 
       svoice->macroId = macid;

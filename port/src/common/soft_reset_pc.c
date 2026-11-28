@@ -119,6 +119,7 @@ void portSoftResetCheck(void) {
     gp->mapFadeInDuration = 250;
     gp->areaFadeInType = FADE_OUT_BLACK;
     gp->areaFadeInDuration = 250;
+    marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
     seqSetSeq(SEQ_MAP_CHANGE, "title", NULL);
     sState = S_GOING;
     sFrames = 0;

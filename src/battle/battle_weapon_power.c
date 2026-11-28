@@ -7,6 +7,14 @@
 #ifdef PORT_MODS
 #include "port/hooks/src_battle_battle_weapon_power.h"
 #endif
+#ifdef TARGET_PC
+#include "port/brothers.h"
+/* the copies of a stacking badge an attacker's move counts: Mario's worn ones, or for Brothers mode's Luigi as
+ * the partner one of his own moves (port/brothers.h) */
+#define WEAPON_BADGE_COUNT(attacker, badge) portBrothersWeaponBadge(attacker, badge, pouchEquipCheckBadge(badge))
+#else
+#define WEAPON_BADGE_COUNT(attacker, badge) pouchEquipCheckBadge(badge)
+#endif
 
 /** Default hpDamageFn: a fixed HP damage taken from hpDamageWork[0]. */
 s32 PORT_HOOKABLE(weaponGetPowerDefault)(BattleUnit* attacker, BattleWeapon* weapon, BattleUnit* target, BattleUnitPart* part) {
@@ -71,7 +79,7 @@ s32 PORT_HOOKABLE(weaponGetPowerOverlapJump1)(BattleUnit* attacker, BattleWeapon
 
     jumpPower = weaponGetPowerFromMarioJumpLv(attacker, weapon, target, part);
     perBadge = weapon->hpDamageWork[7];
-    return jumpPower + perBadge * pouchEquipCheckBadge(weapon->hpDamageWork[6]);
+    return jumpPower + perBadge * WEAPON_BADGE_COUNT(attacker, weapon->hpDamageWork[6]);
 }
 
 /**
@@ -84,7 +92,7 @@ s32 PORT_HOOKABLE(weaponGetPowerOverlapHammer1)(BattleUnit* attacker, BattleWeap
 
     hammerPower = weaponGetPowerFromMarioHammerLv(attacker, weapon, target, part);
     perBadge = weapon->hpDamageWork[7];
-    return hammerPower + perBadge * pouchEquipCheckBadge(weapon->hpDamageWork[6]);
+    return hammerPower + perBadge * WEAPON_BADGE_COUNT(attacker, weapon->hpDamageWork[6]);
 }
 
 /**

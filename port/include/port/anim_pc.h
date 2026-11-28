@@ -46,6 +46,16 @@ void portAnimForgetRange(const void* lo, const void* hi);
 /* A pose the port draws as something else: its paper turn stepped as its own draw would (once a frame),
  * without drawing it; *flip -1 when it is drawn mirrored. The angle it faces (src/driver/animdrv.c). */
 float portAnimPoseStepTurn(int poseId, float rotY, float* flip);
+/* Pose poseId's paper overlay (a paper form: plane, boat, tube, spring...) stepped as animPoseDrawMtx steps it, for
+ * a model drawn in its place (remake_3d_pc.c): the overlay's file, its animation and frame. 0: no overlay. */
+int portAnimPaperState(int poseId, const char** file, const char** anim, float* frame);
+/* The remake-only animation name pose poseId plays (one its GameCube model lacks, the GameCube's stand standing in:
+ * animdrv.c animPoseSetAnim), for the remake's draw; NULL when it plays its own. */
+const char* portAnimPoseRemakeClip(int poseId);
+/* A remake-only name known at run time (a remake battle pose naming one of the remake's own clips): set to that very
+ * pointer, a pose whose GameCube model lacks it plays gcName and the remake's draw plays the name. The name must live
+ * on (it is kept, not copied). */
+void portAnimRemakeOnlyAdd(const char* name, const char* gcName);
 /* Native root of a decoded blob (NULL for NULL). */
 static inline struct AnimationPoseData* portAnimRoot(void* blob) {
     return blob ? ((PortAnimHeader*)blob)->root : (struct AnimationPoseData*)0;

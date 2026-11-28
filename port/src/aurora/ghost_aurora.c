@@ -5,12 +5,16 @@
  * but with the player in control; the replay's Mario is drawn translucent in
  * the same room at the same time from the start, and each room the player
  * enters says how far ahead or behind the ghost was there.
+ * A playback of a replay without a track (one from before them, a
+ * leaderboard run sent without one) keeps its Mario the same way as it
+ * plays, so it can be raced once it has been watched to its end.
  *
  * Recording only reads Mario; the race's ghost is a pose of the game's own
  * Mario animations (type 0: let go at each map change and made again), drawn
  * with the blur's translucent colour. Neither is in online co-op's
  * fingerprint, and nothing happens without a recording or a race. */
 #include "port/playmodes.h"
+#include "port/house_light.h"
 #include "port/replay.h"
 #include "driver/animdrv.h"
 #include "driver/camdrv.h"
@@ -66,6 +70,14 @@ static u32 sLastMatched; /* the ghost's sample the player's last room was matche
 static char sLastRoom[16];
 static float sDelta;     /* the player's time in the last room entered minus the ghost's, seconds */
 static int sDeltaShown;  /* a delta to show (a count that changes each room) */
+static int sFinished;    /* the player reached the ghost's last room: the race's finish */
+static u32 sFinishFrame; /* sFrame then */
+static float sFinishDelta;
+static int sFromPlayback; /* a playback without a ghost track: its Mario kept as it plays (replay.cpp) */
+/* a time trial (courses_aurora.c): its run kept as it plays, beside the ghost it races (if any) */
+static Track sCourse;
+static int sCourseOn;
+static int sTone = PORT_GHOST_INK; /* the silhouette's tone */
 
 static void trackClear(Track* t) {
     free(t->samples);
@@ -92,7 +104,7 @@ static int nameIndex(char (**names)[16], u32* count, const char* name, size_t wi
     return (int)(*count)++;
 }
 
-static void sample(void) {
+static void sampleInto(Track* t) {
     Sample s;
     const MarioWork* wp = marioGetPtr();
     memset(&s, 0, sizeof(s));
@@ -100,8 +112,8 @@ static void sample(void) {
     s.anim = -1;
     if (seqGetSeq() == SEQ_GAME && gp != NULL && !gp->inBattle && wp != NULL &&
         !(wp->dispFlags & MARIO_DISP_FLAG_HIDDEN)) {
-        int m = nameIndex(&sRec.maps, &sRec.mapCount, gp->currentMapName, 16);
-        int a = wp->animName != NULL ? nameIndex((char(**)[16])&sRec.anims, &sRec.animCount, wp->animName, 32) : -1;
+        int m = nameIndex(&t->maps, &t->mapCount, gp->currentMapName, 16);
+        int a = wp->animName != NULL ? nameIndex((char(**)[16])&t->anims, &t->animCount, wp->animName, 32) : -1;
         s.map = m >= 0 ? (u16)m : 0xFFFF;
         s.anim = (s16)a;
         s.group = (u8)marioAnimeId();
@@ -113,16 +125,16 @@ static void sample(void) {
         s.y = wp->position.y + wp->dispOfs.y;
         s.z = wp->position.z + wp->dispOfs.z;
     }
-    if (sRec.count == sRec.cap) {
-        const u32 cap = sRec.cap ? sRec.cap * 2 : 4096;
-        Sample* more = cap > GHOST_SAMPLES_MAX ? NULL : realloc(sRec.samples, (size_t)cap * sizeof(Sample));
+    if (t->count == t->cap) {
+        const u32 cap = t->cap ? t->cap * 2 : 4096;
+        Sample* more = cap > GHOST_SAMPLES_MAX ? NULL : realloc(t->samples, (size_t)cap * sizeof(Sample));
         if (more == NULL) {
             return; /* (out of memory: the ghost ends here) */
         }
-        sRec.samples = more;
-        sRec.cap = cap;
+        t->samples = more;
+        t->cap = cap;
     }
-    sRec.samples[sRec.count++] = s;
+    t->samples[t->count++] = s;
 }
 
 /* --- the file's section: "GHST", u32 every, u32 maps + 16 bytes each,
@@ -141,11 +153,11 @@ static u32 get32(const unsigned char* p) {
     return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
 }
 
-size_t portGhostBlob(unsigned char* out, size_t room) {
-    const size_t size = 4 + 4 + 4 + sRec.mapCount * 16 + 4 + sRec.animCount * 32 + 4 + (size_t)sRec.count * 20;
+static size_t blobOf(const Track* t, unsigned char* out, size_t room) {
+    const size_t size = 4 + 4 + 4 + t->mapCount * 16 + 4 + t->animCount * 32 + 4 + (size_t)t->count * 20;
     unsigned char* p = out;
     u32 i;
-    if (sRec.count == 0) {
+    if (t->count == 0) {
         return 0;
     }
     if (out == NULL || room < size) {
@@ -154,15 +166,15 @@ size_t portGhostBlob(unsigned char* out, size_t room) {
     memcpy(p, "GHST", 4);
     p += 4;
     put32(&p, GHOST_EVERY);
-    put32(&p, sRec.mapCount);
-    memcpy(p, sRec.maps, sRec.mapCount * 16);
-    p += sRec.mapCount * 16;
-    put32(&p, sRec.animCount);
-    memcpy(p, sRec.anims, sRec.animCount * 32);
-    p += sRec.animCount * 32;
-    put32(&p, sRec.count);
-    for (i = 0; i < sRec.count; i++) {
-        const Sample* s = &sRec.samples[i];
+    put32(&p, t->mapCount);
+    memcpy(p, t->maps, t->mapCount * 16);
+    p += t->mapCount * 16;
+    put32(&p, t->animCount);
+    memcpy(p, t->anims, t->animCount * 32);
+    p += t->animCount * 32;
+    put32(&p, t->count);
+    for (i = 0; i < t->count; i++) {
+        const Sample* s = &t->samples[i];
         u32 f;
         p[0] = (unsigned char)s->map;
         p[1] = (unsigned char)(s->map >> 8);
@@ -181,6 +193,10 @@ size_t portGhostBlob(unsigned char* out, size_t room) {
         put32(&p, f);
     }
     return size;
+}
+
+size_t portGhostBlob(unsigned char* out, size_t room) {
+    return blobOf(&sRec, out, room);
 }
 
 int portGhostHasTrack(const unsigned char* data, size_t size) {
@@ -281,16 +297,18 @@ int portGhostRaceBegin(const unsigned char* data, size_t size, const char* name)
     }
     snprintf(sRaceName, sizeof(sRaceName), "%s", name != NULL ? name : "");
     sRacing = 1;
+    sTone = PORT_GHOST_INK;
     sFrame = 0;
     sLastMatched = 0;
     sLastRoom[0] = '\0';
+    sFinished = 0;
     printf("[ghost] racing '%s': %u samples\n", sRaceName, (unsigned)sRace.count);
     fflush(stdout);
     return 1;
 }
 
 int portGhostRacing(void) {
-    return sRacing;
+    return sRacing && !sCourseOn; /* (a time trial's ghost is the trial's, not a replay race) */
 }
 
 const char* portGhostRaceName(void) {
@@ -304,6 +322,79 @@ double portGhostRaceSeconds(void) {
 int portGhostDelta(float* seconds) {
     *seconds = sDelta;
     return sDeltaShown;
+}
+
+int portGhostSplits(void) {
+    return sRacing ? sDeltaShown : 0;
+}
+
+int portGhostDone(double* seconds) {
+    if (!sRacing || sRace.count == 0 || sFrame / GHOST_EVERY < sRace.count) {
+        return 0;
+    }
+    *seconds = (double)sRace.count * GHOST_EVERY / 60.0;
+    return 1;
+}
+
+int portGhostFinished(double* seconds, float* delta) {
+    if (!sRacing || !sFinished) {
+        return 0;
+    }
+    *seconds = (double)sFinishFrame / 60.0;
+    *delta = sFinishDelta;
+    return 1;
+}
+
+/* the ghost's run has no room after sample k's (only it, or no room at all: a battle, a map change) */
+static int ghostLastRoomFrom(u32 k) {
+    const u16 map = sRace.samples[k].map;
+    u32 j;
+    for (j = k; j < sRace.count; j++) {
+        if (sRace.samples[j].map != 0xFFFF && sRace.samples[j].map != map) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+void portGhostMakeFromPlayback(int on) {
+    sFromPlayback = on != 0;
+}
+
+/* --- time trials (port/include/port/courses.h) --- */
+
+int portGhostCourseBegin(const unsigned char* race, size_t size, int tone) {
+    int i;
+    trackClear(&sCourse);
+    trackClear(&sRace);
+    sCourseOn = 1;
+    sRacing = race != NULL && size > 0 && parse(race, size, &sRace);
+    sRaceName[0] = '\0';
+    sTone = tone;
+    sFrame = 0;
+    sLastMatched = 0;
+    sLastRoom[0] = '\0';
+    sDeltaShown = 0;
+    sDelta = 0.0f;
+    sFinished = 0;
+    sPoseMap[0] = '\0';
+    for (i = 0; i < 3; i++) {
+        sPose[i] = -1;
+        sPoseAnim[i] = -1;
+    }
+    return sRacing;
+}
+
+void portGhostCourseEnd(void) {
+    sCourseOn = 0;
+    sRacing = 0;
+    sDrawOn = 0;
+    trackClear(&sRace);
+    sTone = PORT_GHOST_INK;
+}
+
+size_t portGhostCourseBlob(unsigned char* out, size_t room) {
+    return blobOf(&sCourse, out, room);
 }
 
 /* --- drawing --- */
@@ -336,7 +427,11 @@ static void ghostDisp(CameraId cam, void* param) {
     MTXTrans(r, sDraw.x, sDraw.y, sDraw.z);
     MTXConcat(r, m, m);
     animPoseSetMaterialFlagOn(pose, ANIM_MATERIAL_FLAG_EVT_COLOR);
-    animPoseSetMaterialEvtColor(pose, (GXColor){0xC0, 0xE0, 0xFF, 0x78});
+    /* a paper silhouette: the model multiplied down to one flat tone, a cut-out of Mario */
+    animPoseSetMaterialEvtColor(pose, sTone == PORT_GHOST_GOLD   ? (GXColor){0xB0, 0x88, 0x20, 0xB0}
+                                      : sTone == PORT_GHOST_PENCIL ? (GXColor){0x78, 0x78, 0x84, 0x98}
+                                                                   : (GXColor){0x30, 0x30, 0x44, 0xB0});
+    portPoseLitLikeMario(pose); /* (in a house with him: lit, not blended away) */
     animPoseDrawMtx(pose, m, 1, 0.0f, 1.0f);
     animPoseDrawMtx(pose, m, 2, 0.0f, 1.0f);
     animPoseDrawMtx(pose, m, 3, 0.0f, 1.0f);
@@ -372,6 +467,16 @@ static void raceFrame(void) {
                     sLastMatched = k;
                     sDelta = (float)((double)sFrame - (double)k * GHOST_EVERY) / 60.0f;
                     sDeltaShown++;
+                    printf("[ghost] split %d: %s, %+.2f s against the ghost\n", sDeltaShown, sLastRoom, (double)sDelta);
+                    if (!sFinished && !sCourseOn && sDeltaShown > 1 && ghostLastRoomFrom(k)) { /* (not the start's) */
+                        /* the ghost's last room: the finish (r62: the clock ran on after the last split, no end) */
+                        sFinished = 1;
+                        sFinishFrame = sFrame;
+                        sFinishDelta = sDelta;
+                        printf("[ghost] finished: %s, the ghost's last room, %+.2f s against the ghost\n", sLastRoom,
+                               (double)sDelta);
+                    }
+                    fflush(stdout);
                     break;
                 }
             }
@@ -415,19 +520,30 @@ static void raceFrame(void) {
 }
 
 void portGhostFrame(void) {
-    if (portReplayRecording()) {
+    /* (a playback's Mario is the recording's, frame for frame: kept the same way, from the same start) */
+    if (portReplayRecording() || (sFromPlayback && portReplayPlaying())) {
         if (!sRecording) {
             sRecording = 1;
             trackClear(&sRec);
             sFrame = 0;
         }
         if (sFrame % GHOST_EVERY == 0) {
-            sample();
+            sampleInto(&sRec);
         }
         sFrame++;
         return;
     }
     sRecording = 0;
+    if (sCourseOn) {
+        if (sFrame % GHOST_EVERY == 0) {
+            sampleInto(&sCourse);
+        }
+        if (sRacing) {
+            raceFrame();
+        }
+        sFrame++;
+        return;
+    }
     if (sRacing) {
         raceFrame();
         sFrame++;

@@ -382,6 +382,9 @@ USER_FUNC(evt_bero_get_now_number) {
  * Loads the map's entrance table from LW(0): fills BeroINFOARR, reports entries whose hit object is missing,
  * marks every exit unregistered (BeroSW -1), sets BeroNUM and clears BeroEXEC.
  */
+#ifdef TARGET_PC
+char portBeroInfoMap[0x10]; /* the room BeroINFOARR was filled for (Remake maps' door links: never a gone room's) */
+#endif
 USER_FUNC(PORT_HOOKABLE(evt_bero_get_info)) {
     BeroEntry** table;
     int i;
@@ -393,6 +396,7 @@ USER_FUNC(PORT_HOOKABLE(evt_bero_get_info)) {
     }
     table = BeroINFOARR;
 #ifdef TARGET_PC
+    strncpy(portBeroInfoMap, gp->currentMapName, sizeof(portBeroInfoMap) - 1);
     /* PC port: a map script that sets LW(0) only under a flag (rsh_05's
      * later rides read GSWF_RSH_REVISIT_VARIANT_A..C) passes NULL when no
      * branch ran: an empty table, not a read through address 0 */

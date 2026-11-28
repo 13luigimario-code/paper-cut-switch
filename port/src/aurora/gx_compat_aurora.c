@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "port/aurora_compat.h"
+#include "port/low_address.h"
 #include "port/platform.h"
 
 static void portNanArray(const void* data, unsigned int size, void* caller);
@@ -53,6 +54,28 @@ void portGXSetArraySized(int attr, const void* data, unsigned char stride, unsig
             char name[160];
             printf("[gxarray] unsized attr %d stride %u -> %u bytes from %s\n", attr, (unsigned)stride, size,
                    portSymbolName(__builtin_return_address(0), name, sizeof(name)));
+        }
+    }
+    if (size != 0 && data != NULL && !(mem1Lo != 0 && p >= mem1Lo && p < mem1Hi)) {
+        /* outside game memory (a table in the executable, a host buffer): a window never runs past the last
+         * readable page. Aurora copies [data, data + size) on its own thread, and the 64 KiB guess for the Great
+         * Tree's Puni crowd's texture coordinates (a static table 14 KiB before the end of a small data section)
+         * read into the unmapped page after it: an access violation there ~15 s into every mri room. The last
+         * few ranges found readable are kept, so the tables drawn every frame ask the system once */
+        static uintptr_t sOkLo[8], sOkHi[8];
+        static unsigned int sOkNext;
+        unsigned int k;
+        for (k = 0; k < 8 && !(p >= sOkLo[k] && p + size <= sOkHi[k]); k++) {
+        }
+        if (k == 8) {
+            const size_t ok = portHostReadableBytes(data, size);
+            if (ok >= size) {
+                sOkLo[sOkNext] = p;
+                sOkHi[sOkNext] = p + size;
+                sOkNext = (sOkNext + 1) % 8;
+            } else {
+                size = (unsigned int)ok;
+            }
         }
     }
     {

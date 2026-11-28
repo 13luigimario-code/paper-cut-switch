@@ -347,6 +347,14 @@ void battleAcDisp_GaugeTiming(CameraId cameraId, void* param) {
         case 1000:
         case 1001:
         case 1003:
+#ifdef TARGET_PC
+            if (ac->acState != 99) {
+                /* started before its slide-in was over (the Paper Mario 64 partners' moves start it a frame
+                   after the setup): in place, as the JP release's TimingA is, not where the slide stopped
+                   (Squirt's gauge was left off the screen's left side) */
+                disp->iconX = 30.0f;
+            }
+#endif
             actionCommandDisp(disp->iconX, disp->iconY);
             if (disp->slideTimer > 0) {
                 disp->slideTimer--;

@@ -6,6 +6,7 @@
 #include "version.h"
 #include "battle/battle_seq_end.h"
 #ifdef TARGET_PC
+#include "port/remake_icons.h"
 #include "port/brothers.h"
 #include "port/gameplus.h"
 #include "port/platform.h"
@@ -14,10 +15,15 @@
 #include "port/menu_tap.h"
 #include "port/rules.h"
 #include "port/directors_cut.h"
+#include "port/brothers.h" /* Luigi as the partner: the field's partner kept after a battle he fought in its place */
+#include "port/players.h"  /* portPartySwapPartner: a battle with no partner empties the partner's slot only */
 // Enhancements (port/include/port/gameplus.h): the level-up screen takes the D-pad as well as the stick
-#define LVUP_DIR(stick, dpad) (portGameplus("levelup_dpad") ? (stick) | (dpad) : (stick))
+#define LVUP_DIR(stick, dpad) portLvupDir((stick), (dpad))
+// Higher stat caps (port/include/port/gameplus.h): the level-up's ceilings on HP, FP and BP
+#define LVUP_CAP(stat) portStatCap(stat)
 #else
 #define LVUP_DIR(stick, dpad) (stick)
+#define LVUP_CAP(stat) ((stat) == 2 ? 99 : 200)
 #endif
 #include "pc_call.h"
 #include "battle/battle.h"
@@ -53,6 +59,9 @@
 #endif
 #include <stdio.h>
 #include <string.h>
+#ifdef TARGET_PC
+#include <stdlib.h> /* (getenv: the tests' log) */
+#endif
 #include "battle/battle_mario.h"
 #include "eff/eff_recovery.h"
 #include "battle/battle_actrecord.h"
@@ -81,6 +90,17 @@
 #include "unit/party/unit_party_nokotarou.h"
 #ifdef PORT_MODS
 #include "port/hooks/src_battle_battle_seq_end.h"
+#endif
+#ifdef TARGET_PC
+/* the level-up screen's direction: the stick, and the D-pad too with "levelup_dpad" on; a D-pad press there is
+ * the rule's decision ($TTYD_RULE_TRACE) */
+static s32 portLvupDir(s32 stick, s32 dpad) {
+    const int on = portGameplus("levelup_dpad");
+    if (portRuleTracing() && BattlePadCheckTrigger(dpad)) {
+        portRuleTrace("levelup_dpad", on, "the level-up screen: the D-pad %s", on ? "moves the pick" : "does nothing");
+    }
+    return on ? (stick) | (dpad) : (stick);
+}
 #endif
 // FAKE: battle_seq_end.c calls windowDispGX_Waku_col through this prototype (the types it was compiled with) instead of the one in driver/windowdrv.h; same registers, behaviour-identical.
 typedef void (*WindowDispWakuColFloatsFirstFn)(f32, f32, f32, f32, f32, u16, GXColor);
@@ -157,8 +177,103 @@ void L__LvupParamHelpMsgDisp(CameraId camId, void* param);
 static void _MarioExpDisp(CameraId camId, void* param);
 static void _GetExpIcon_Disp(CameraId camId, void* param);
 static void _lvup_select_object_disp(CameraId camId, void* param);
+#ifdef TARGET_PC
+/* the remake's boss bonus on the results screen (Result_Layout's BossBonus: the boss coins of "rules_boss_coins",
+ * which the game pays without a word): the coins paid for this battle, and the frames its frame has left */
+static s32 sBossBonus;
+static s32 sBossBonusTimer;
+#define BOSS_BONUS_FRAMES 120
+static void portBossBonusDisp(CameraId camId, void* param);
+#endif
 
 #define SEW(wp) ((SeqEndWork*)(wp)->seqEndWork)
+
+#ifdef TARGET_PC
+/* PC port: the level-up's blocks by the mouse and a finger (port/menu_tap.h): the block under the pointer this
+ * frame (-1 none), where each is on the screen (btlGetScreenPoint: the block hangs about 48 down from its pos);
+ * *click when it was a click or a tap */
+static int sLvupConfirm; /* this frame: a click on the level-up box's chosen row (A) */
+
+static s32 portLvupBlockAt(SeqEndWork* work, s32* click) {
+    f32 gx, gy, best = 0.0f;
+    s32 i, pick = -1;
+    int kind;
+    Vec screens[3];
+    for (i = 0; i < work->objCount && i < 3; i++) { /* (a finger's tap on a block is the block's, portMenuTapZone) */
+        Vec at = work->objs[i].pos;
+        at.y -= 24.0f;
+        btlGetScreenPoint(&at, &screens[i]);
+        portMenuTapZone(screens[i].x - 48.0f, screens[i].y - 64.0f, screens[i].x + 48.0f, screens[i].y + 64.0f);
+    }
+    kind = portMenuPoint(&gx, &gy);
+    *click = kind == 1;
+    if (kind == 0) {
+        return -1;
+    }
+    for (i = 0; i < work->objCount && i < 3; i++) {
+        const Vec screen = screens[i];
+        f32 dx, dy;
+        dx = gx > screen.x ? gx - screen.x : screen.x - gx;
+        dy = gy > screen.y ? gy - screen.y : screen.y - gy;
+        if (dx <= 48.0f && dy <= 64.0f && (pick < 0 || dx < best)) {
+            pick = i;
+            best = dx;
+        }
+    }
+    if (pick >= 0 && kind == 1 && getenv("TTYD_INPUT") != NULL) { /* scripted runs (tests) */
+        printf("[menu] level-up: tap on block %d (selected: %d)\n", (int)pick, (int)work->selected);
+        fflush(stdout);
+    }
+    return pick;
+}
+
+/* tests (flows_pc.c's "until lvup"): 1 the level-up's curtain (it waits for the stick), 2 its blocks' choice taking
+ * input, 3 the Director's Cut box over it, 0 none */
+int portLvupStage(void) {
+    if (_battleWorkPointer == NULL || _battleWorkPointer->seqEndWork == NULL) {
+        return 0;
+    }
+    switch (_battleWorkPointer->seqEndValue) {
+        case 0x7000011:
+            return 1;
+        case 0x7000012:
+            return _battleWorkPointer->seqEndWork != NULL && SEW(_battleWorkPointer)->evtId == 0 ? 2 : 1;
+        case 0x7000013:
+            return 3;
+        default:
+            return 0;
+    }
+}
+
+/* tests (flows_pc.c's "lvup:N"): where block k is on the screen, in the 2D units; 0 when the blocks aren't up */
+int portLvupBlockPlace(int k, float* gx, float* gy) {
+    SeqEndWork* work;
+    Vec at, screen;
+    if (_battleWorkPointer == NULL || (work = SEW(_battleWorkPointer)) == NULL || k < 0 || k >= work->objCount || k >= 3 ||
+        !(work->flags & SEQ_END_DISP_LVUP_OBJECTS)) {
+        return 0;
+    }
+    at = work->objs[k].pos;
+    at.y -= 24.0f;
+    btlGetScreenPoint(&at, &screen);
+    *gx = screen.x;
+    *gy = screen.y;
+    return 1;
+}
+
+/* tests (flows_pc.c's "lvbox:yes|no"): the level-up box's Yes (k 0) or No (k 1) while it asks, the middle of its
+   row in the 2D units the pointer reads (_LvupParamConfirmDisp: rows at y -25 and -50, the frame -70..60 across) */
+int portLvupConfirmRowAt(int k, float* gx, float* gy) {
+    SeqEndWork* work;
+    if (_battleWorkPointer == NULL || (work = SEW(_battleWorkPointer)) == NULL || k < 0 || k > 1 ||
+        !(work->flags & SEQ_END_DISP_LVUP_CONFIRM)) {
+        return 0;
+    }
+    *gx = -5.0f;
+    *gy = k == 0 ? -25.0f : -50.0f;
+    return 1;
+}
+#endif
 
 //.data
 static USER_FUNC(_check_guard_koura);
@@ -297,9 +412,12 @@ void PORT_HOOKABLE(btlseqEnd)(BattleWork* wp) {
             }
 #ifdef TARGET_PC
             /* battle grades, puzzles and enemy variants (port/include/port/battlex.h) */
+            sBossBonus = 0;
+            sBossBonusTimer = 0;
             if (BattleInformationGetResult(info) == 1) {
                 info->coins += portBattlexBattleWon(wp);
                 portRulesBattleWon(wp); /* remake rules: boss coins */
+                sBossBonus = portRulesBossCoinsPaid();
             }
             portBattlexBattleOver(wp, BattleInformationGetResult(info));
 #endif
@@ -461,6 +579,10 @@ void PORT_HOOKABLE(btlseqEnd)(BattleWork* wp) {
             if (work->exp > 100) {
                 work->exp = 100;
             }
+#ifdef TARGET_PC
+            printf("[battle] star points won: %d (Mario level %d)\n", (int)work->exp, (int)pouch->level);
+            fflush(stdout);
+#endif
             work->expDisp = work->exp;
             wp->dispFlags &= ~BATTLE_DISP_FLAG_STAR_POINTS;
             if (work->exp > 0) {
@@ -521,6 +643,12 @@ void PORT_HOOKABLE(btlseqEnd)(BattleWork* wp) {
                 SS(0x700000B);
                 break;
             }
+#ifdef TARGET_PC
+            /* (no Star Points: the boss bonus has the results to itself) */
+            if (sBossBonus > 0) {
+                sBossBonusTimer = BOSS_BONUS_FRAMES;
+            }
+#endif
             if (!(wp->flags & BATTLE_FLAG_MAJINAI_END)) {
                 SS(0x7000019);
                 break;
@@ -566,6 +694,12 @@ void PORT_HOOKABLE(btlseqEnd)(BattleWork* wp) {
                 break;
             work->timer = 0x3C;
             _GetExpIcon_End(work);
+#ifdef TARGET_PC
+            /* the remake shows its boss bonus after the Star Points, where the stars were */
+            if (sBossBonus > 0) {
+                sBossBonusTimer = BOSS_BONUS_FRAMES;
+            }
+#endif
             SS(0x700000D);
             effSoftDelete(work->expEffect);
             if (work->levelUp) {
@@ -634,11 +768,27 @@ void PORT_HOOKABLE(btlseqEnd)(BattleWork* wp) {
         case 0x7000012: {
             s32 sel = work->selected;
             EventEntry* e;
+#ifdef TARGET_PC
+            s32 lvupClick = 0;
+#endif
             if (work->evtId) {
                 if (evtCheckID(work->evtId))
                     break;
                 work->evtId = 0;
             }
+#ifdef TARGET_PC
+            {
+                /* the mouse and a finger: the pointer over a block goes to it (as the stick), a click or tap on the
+                 * block already chosen is A */
+                s32 click = 0;
+                const s32 block = portLvupBlockAt(work, &click);
+                if (block >= 0 && block != work->selected) {
+                    work->selected = block;
+                } else if (block >= 0 && click) {
+                    lvupClick = 1;
+                }
+            }
+#endif
             if (BattlePadCheckTrigger(LVUP_DIR(BTL_PAD_STICK_RIGHT, PAD_BUTTON_RIGHT))) {
                 if (work->selected < work->objCount - 1) {
                     work->selected = work->selected + 1;
@@ -670,22 +820,34 @@ void PORT_HOOKABLE(btlseqEnd)(BattleWork* wp) {
                     break;
                 }
             }
+#ifdef TARGET_PC
+            if (BattlePadCheckTrigger(PAD_BUTTON_A) || lvupClick) {
+#else
             if (BattlePadCheckTrigger(PAD_BUTTON_A)) {
+#endif
                 s32 ok = 0;
                 switch (work->selected) {
                     case 0:
-                        if (pouch->baseMaxHP < 200)
+                        if (pouch->baseMaxHP < LVUP_CAP(0))
                             ok = 1;
                         break;
                     case 1:
-                        if (pouch->baseMaxFP < 200)
+                        if (pouch->baseMaxFP < LVUP_CAP(1))
                             ok = 1;
                         break;
                     case 2:
-                        if (pouch->maximumBP < 99)
+                        if (pouch->maximumBP < LVUP_CAP(2))
                             ok = 1;
                         break;
                 }
+#ifdef TARGET_PC
+                if (getenv("TTYD_INPUT") != NULL) { /* scripted runs (tests): the choice taken, or refused at its cap */
+                    printf("[lvup] A on block %d: %s (HP %d, FP %d, BP %d; caps %d, %d, %d)\n", (int)work->selected,
+                           ok ? "taken" : "at its cap", pouch->baseMaxHP, pouch->baseMaxFP, pouch->maximumBP,
+                           LVUP_CAP(0), LVUP_CAP(1), LVUP_CAP(2));
+                    fflush(stdout);
+                }
+#endif
                 if (ok) {
                     work->cursor = 0;
                     work->prevCursor = 0;
@@ -695,6 +857,12 @@ void PORT_HOOKABLE(btlseqEnd)(BattleWork* wp) {
                     // Director's Cut (port/include/port/directors_cut.h): the confirmation box first
                     if (portDirectorsCutLevelUpConfirm()) {
                         work->flags |= SEQ_END_DISP_LVUP_CONFIRM;
+                        printf("[directors] level-up: \"Is this OK?\" asked (choice %d)\n", (int)work->selected);
+                        fflush(stdout);
+                        if (getenv("TTYD_DIRECTORS_CUT_SHOTS") != NULL) {
+                            portShotRequestIn("dc_levelup_confirm", 8); /* (the tests' still: the auto-battler's A
+                                                                           answers within 30 frames) */
+                        }
                         SS(0x7000013);
                         break;
                     }
@@ -722,11 +890,28 @@ void PORT_HOOKABLE(btlseqEnd)(BattleWork* wp) {
                     work->cursor = work->cursorCount - 1;
                 }
             }
+#ifdef TARGET_PC
+            {
+                /* the mouse and a finger on Yes and No (_LvupParamConfirmDisp: the rows from y -13 and -38, the
+                 * frame -70..60 across, -10..-70 down): the pointer moves the cursor, a click on the chosen one is A */
+                static const float kRows[2] = {-25.0f, -50.0f};
+                const s32 prevCursor = work->cursor;
+                const int row = portMenuPickRow(2, kRows, -70.0f, 60.0f, -72.0f, -8.0f, prevCursor, &sLvupConfirm,
+                                                "level-up box");
+                if (row >= 0) {
+                    work->cursor = row;
+                }
+            }
+#endif
             if (BattlePadCheckTrigger(PAD_BUTTON_B)) {
                 work->flags &= ~SEQ_END_DISP_LVUP_CONFIRM;
                 SS(0x7000012);
             }
+#ifdef TARGET_PC
+            if (BattlePadCheckTrigger(PAD_BUTTON_A) || sLvupConfirm) {
+#else
             if (BattlePadCheckTrigger(PAD_BUTTON_A)) {
+#endif
                 if (work->cursor == 0) {
 #ifdef TARGET_PC
                     // Director's Cut: Yes goes on as the choice without the box does, Mario's jump at the
@@ -772,7 +957,25 @@ void PORT_HOOKABLE(btlseqEnd)(BattleWork* wp) {
                     pouch->maximumBP = pouch->maximumBP + 3;
                     break;
             }
+#ifdef TARGET_PC
+            /* (a stat a trade left off the level-up's steps: held at its cap, not past it) */
+            if (pouch->baseMaxHP > LVUP_CAP(0) && pouch->baseMaxHP - 5 < LVUP_CAP(0)) {
+                pouch->baseMaxHP = (s16)LVUP_CAP(0);
+            }
+            if (pouch->baseMaxFP > LVUP_CAP(1) && pouch->baseMaxFP - 5 < LVUP_CAP(1)) {
+                pouch->baseMaxFP = (s16)LVUP_CAP(1);
+            }
+            if (pouch->maximumBP > LVUP_CAP(2) && pouch->maximumBP - 3 < LVUP_CAP(2)) {
+                pouch->maximumBP = (s16)LVUP_CAP(2);
+            }
+#endif
             pouchReviseMarioParam();
+#ifdef TARGET_PC
+            printf("[stat_caps] level %d: HP %d, FP %d, BP %d (caps %d, %d, %d); with badges HP %d, FP %d\n",
+                   pouch->level, pouch->baseMaxHP, pouch->baseMaxFP, pouch->maximumBP, LVUP_CAP(0), LVUP_CAP(1),
+                   LVUP_CAP(2), pouch->maximumHP, pouch->maximumFP);
+            fflush(stdout);
+#endif
             pouch->currentHP = pouch->maximumHP;
             pouch->currentFP = pouch->maximumFP;
             BtlUnit_SetParamFromPouch(BattleGetMarioPtr(wp));
@@ -945,8 +1148,25 @@ void PORT_HOOKABLE(btlseqEnd)(BattleWork* wp) {
             mw->dispFlags &= ~MARIO_DISP_FLAG_HIDDEN;
             if (kind)
                 marioPartyEntry((PartyId)id);
+#ifdef TARGET_PC
+            else if (portBrothersPartnerLeftOut()) {
+                // Brothers mode's Luigi fought in the partner's place: the field's partner stays (port/brothers.h)
+            }
+            else
+                // No partner fought: the partner's slot emptied, the story's follower kept. marioPartyKill() empties
+                // both, so a battle without a partner (an online battle of another player's who had none out)
+                // took ch2's Punio (an escort) away for good while the room's scripts still had him following
+                // (GitHub #59: the class of the 0.5.1 fix for the online partner swaps)
+            {
+                const PartyEntry* follower = partyGetPtr(marioGetExtraPartyId());
+                portPartySwapPartner(0);
+                printf("[battle] no partner fought: the partner's slot emptied, the follower (%d) kept\n",
+                       follower != NULL ? (int)follower->currentMemberId : 0);
+            }
+#else
             else
                 marioPartyKill();
+#endif
             pe = partyGetPtr(marioGetPartyId());
             if (pe)
                 ((PartyEntry*)pe)->flags2 &= ~PARTY_DISP_FLAG_HIDDEN;
@@ -1005,6 +1225,12 @@ static void btlseqEnd_DispMain(CameraId camId, void* param) {
         if (work->flags & SEQ_END_DISP_MARIO_EXP) {
             dispEntry(camId, 900.0f, 1, _MarioExpDisp, wp);
         }
+#ifdef TARGET_PC
+        if (sBossBonusTimer > 0) {
+            sBossBonusTimer--;
+            dispEntry(camId, 900.0f, 1, portBossBonusDisp, wp);
+        }
+#endif
         if (work->flags & SEQ_END_DISP_LVUP_OBJECTS) {
             Vec pos = {0.0f, 0.0f, 0.0f};
             dispEntry(CAMERA_3D, dispCalcZ(&pos), 2, _lvup_select_object_disp, wp);
@@ -1093,19 +1319,19 @@ void L__LvupParamHelpMsgDisp(CameraId camId, void* param) {
     switch (work->selected) {
         case 0:
             msg = msgSearch("help_btl_levelup_hp");
-            if (pouch->baseMaxHP >= 200) {
+            if (pouch->baseMaxHP >= LVUP_CAP(0)) {
                 msg = msgSearch("helperr_btl_levelup_hp");
             }
             break;
         case 1:
             msg = msgSearch("help_btl_levelup_fp");
-            if (pouch->baseMaxFP >= 200) {
+            if (pouch->baseMaxFP >= LVUP_CAP(1)) {
                 msg = msgSearch("helperr_btl_levelup_fp");
             }
             break;
         case 2:
             msg = msgSearch("help_btl_levelup_bp");
-            if (pouch->maximumBP >= 99) {
+            if (pouch->maximumBP >= LVUP_CAP(2)) {
                 msg = msgSearch("helperr_btl_levelup_bp");
             }
             break;
@@ -1207,9 +1433,64 @@ static void _GetExpIcon_Main(BattleWork* wp) {
 }
 
 /** Draws the translucent white window behind the Star Point icons. */
+#ifdef TARGET_PC
+static void portStarPointsBalloon(SeqEndWork* work);
+#endif
 static void _GetExpIcon_Disp(CameraId camId, void* param) {
+#ifdef TARGET_PC
+    /* the remake's results strip with the remake set, and its balloon with the points still to count */
+    if (portRemakeStarPointsStripDisp(-76.899994f, 21.0f, 165.79999f, 24.199999f)) {
+        portStarPointsBalloon(SEW((BattleWork*)param));
+        return;
+    }
+#endif
     windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0x80}, -76.899994f, 21.0f, 165.79999f, 24.199999f, 10.0f);
 }
+
+#ifdef TARGET_PC
+/* the remake's results pieces (Result_Layout), at a quarter of its units: its strip's middle is the game's strip's
+ * (6, 8.9). Its numbers are the HUD's digits (iconNumberDispGx: the remake set's), right-aligned at the matrix,
+ * 20 units a digit at scale 1, standing on it */
+#define RESULT_K 0.25f
+static void portResultNumber(f32 cx, f32 baseY, s32 number, f32 scale, u8 alpha) {
+    Mtx t, sc;
+    s32 digits = number >= 100 ? 3 : number >= 10 ? 2 : 1;
+    PSMTXScale(sc, scale, scale, 1.0f);
+    PSMTXTrans(t, cx + 0.5f * (digits - 1) * 20.0f * scale, baseY, 0.0f);
+    PSMTXConcat(t, sc, t);
+    iconNumberDispGx(t, number, FALSE, (GXColor){0xFF, 0xFF, 0xFF, alpha});
+}
+
+/* the Star Points still to count, in the remake's green balloon to the strip's right (SP_Num_Frame 440, -59.5 from
+ * the strip's middle; cut 261 x 152) */
+static void portStarPointsBalloon(SeqEndWork* work) {
+    const f32 x = 6.0f + 440.0f * RESULT_K, y = 8.9f - 59.5f * RESULT_K;
+    if (portRemakeResultFrameDisp(0, x, y, 261.0f * RESULT_K, 152.0f * RESULT_K, 0xFF)) {
+        portResultNumber(x + 1.0f, y - 8.0f, work->expDisp, 0.8f, 0xFF);
+    }
+}
+
+/* the boss bonus: the remake's frame where the big stars were (Coin_Num_Frame 80.5 above the strip's middle; cut
+ * 456 x 235), the coin left of the number (Coin_Icon -120, Txt_Coin_Num +30), fading in and out over 10 frames */
+static void portBossBonusDisp(CameraId camId, void* param) {
+    const f32 x = 6.0f, y = 8.9f + 80.5f * RESULT_K;
+    const s32 t = sBossBonusTimer, fade = t > BOSS_BONUS_FRAMES - 10 ? BOSS_BONUS_FRAMES - t : t < 10 ? t : 10;
+    const u8 alpha = (u8)(0xFF * fade / 10);
+    Vec pos;
+    (void)camId;
+    (void)param;
+    if (!portRemakeResultFrameDisp(1, x, y, 456.0f * RESULT_K, 235.0f * RESULT_K, alpha)) {
+        return;
+    }
+    pos.x = x - 120.0f * RESULT_K;
+    pos.y = y - 14.0f;
+    pos.z = 0.0f;
+    iconDispGxAlpha(&pos, ICON_DISP_2D, ICON_1B4, alpha, 1.0f);
+    portResultNumber(x + 30.0f * RESULT_K, y - 10.0f, sBossBonus, 1.0f, alpha);
+    /* its title above it, in the remake's lettering (Txt_BossBonus 170 above the frame) */
+    portRemakeOwnWordDisp(PORT_REMAKE_WORD_BOSS_BONUS, x, y + 170.0f * RESULT_K, 140.0f, 28.0f, alpha);
+}
+#endif
 
 /** Turns the Star Point icon display off and deletes the 19 icons. */
 static void _GetExpIcon_End(SeqEndWork* work) {
@@ -2210,7 +2491,7 @@ static USER_FUNC(_lvup_select_object_init) {
     work->objs[0].color = (GXColor){0xC8, 0xFF, 0xFF, 0xFF};
     work->objs[0].value = pouch->baseMaxHP;
     work->objs[0].rot = (Vec){0.0f, 0.0f, 0.0f};
-    if (work->objs[0].value >= 200) {
+    if (work->objs[0].value >= LVUP_CAP(0)) {
         work->objs[0].nextValue = work->objs[0].value;
     } else {
         work->objs[0].nextValue = work->objs[0].value + 5;
@@ -2220,7 +2501,7 @@ static USER_FUNC(_lvup_select_object_init) {
     work->objs[1].color = (GXColor){0xC8, 0xFF, 0xFF, 0xFF};
     work->objs[1].value = pouch->baseMaxFP;
     work->objs[1].rot = (Vec){0.0f, 0.0f, 0.0f};
-    if (work->objs[1].value >= 200) {
+    if (work->objs[1].value >= LVUP_CAP(1)) {
         work->objs[1].nextValue = work->objs[1].value;
     } else {
         work->objs[1].nextValue = work->objs[1].value + 5;
@@ -2230,7 +2511,7 @@ static USER_FUNC(_lvup_select_object_init) {
     work->objs[2].color = (GXColor){0xC8, 0xFF, 0xFF, 0xFF};
     work->objs[2].value = pouch->maximumBP;
     work->objs[2].rot = (Vec){0.0f, 0.0f, 0.0f};
-    if (work->objs[2].value >= 99) {
+    if (work->objs[2].value >= LVUP_CAP(2)) {
         work->objs[2].nextValue = work->objs[2].value;
     } else {
         work->objs[2].nextValue = work->objs[2].value + 3;
@@ -2277,6 +2558,58 @@ static s32 _keta_get(s32 n) {
         0x27 + n, (o)->color, 0, (o)->pos.x - 16.0f, 20.0f + (o)->pos.y, \
         2.0f + (o)->pos.z, (o)->scale.x, (o)->scale.y)
 #endif
+#ifdef TARGET_PC
+#include "port/remake_theatre.h"
+void btlDispGetTexSize(u32 id, u16* width, u16* height);
+/* Remake theatre (packet B1): the HP, FP and BP blocks as the remake's level-up plates (mobj/battle
+ * Mobj_StgLvUpPlateA/B/C: A HP, B FP, C BP by the remake's order, a guess), in place of the block's picture and its
+ * label, at the block's matrix: the plate as tall as the GameCube's picture, standing at its bottom edge (the
+ * plates stand on their origin: a guess). C1 waiting, C3 once picked (paramDisp 2, 4, 5: a guess; C2 unused); the
+ * block's colour (dimmed, lit) tints it. The numbers under it stay the game's (remake digits by the icons).
+ * Drawn unlit, as the GameCube's pictures are: the plates are signs that glow in the remake (their own added-light
+ * decals and bloom bone), and lit by the stage during the level-up (its stage dimmed for the spotlight) they came out
+ * black squares (rmlight audit 11-26, hei_01_levelup).
+ * 0: the GameCube's picture. $TTYD_REMAKE_THEATRE=0 off. */
+static int lvupPlateRemake(SeqEndObj* o, s32 n, Mtx m) {
+    static const char* const kPlates[3] = {"mobj/battle/Mobj_StgLvUpPlateA_btl", "mobj/battle/Mobj_StgLvUpPlateB_btl",
+                                           "mobj/battle/Mobj_StgLvUpPlateC_btl"};
+    u16 w, h;
+    f32 rh;
+    Mtx place, t;
+    unsigned char tint[4];
+    CameraEntry* cam = camGetCurPtr();
+    if (n < 0 || n > 2 || cam == NULL || !portRemake3dTheatreOn()) {
+        return 0;
+    }
+    rh = portRemake3dTheatreHeight(kPlates[n]);
+    if (rh <= 0.0f) {
+        return 0;
+    }
+    btlDispGetTexSize(VERSION_PICK(0x24, 0x31) + n, &w, &h);
+    (void)w;
+    PSMTXTrans(t, 0.0f, -0.5f * (f32)h, 0.0f);
+    PSMTXConcat(m, t, place);
+    tint[0] = o->color.r;
+    tint[1] = o->color.g;
+    tint[2] = o->color.b;
+    tint[3] = o->color.a;
+    return portRemake3dTheatreDraw(kPlates[n], (o->paramDisp == 2 || o->paramDisp >= 4) ? "C3" : "C1", 0.0f, place,
+                                   cam->view, (f32)h / rh, tint, REMAKE_THEATRE_HOLD);
+}
+/* the blocks' depth pass (dispdrv.h portDispDepthPassBegin): the GameCube's pictures again, into the depth alone,
+   where they were drawn (not a remake plate's) */
+static int sLvupDepth;
+static u8 sLvupPlated[3];
+#define LVOBJ_PLANE_DRAW(o, n, tbl)                                                       \
+    if (sLvupDepth ? !sLvupPlated[n] : !(sLvupPlated[n] = (u8)lvupPlateRemake(o, n, m))) { \
+        btlDispTexPlane2(m, VERSION_PICK(0x24, 0x31) + n, (o)->color, 0);                 \
+        LVOBJ_TEXPLANE(o, n, tbl);                                                        \
+    }
+#else
+#define LVOBJ_PLANE_DRAW(o, n, tbl)                                       \
+    btlDispTexPlane2(m, VERSION_PICK(0x24, 0x31) + n, (o)->color, 0);     \
+    LVOBJ_TEXPLANE(o, n, tbl);
+#endif
 #define LVOBJ_PLANE(o, n, tbl)                                            \
     if ((o)->blinkOn) {                                                   \
         PSMTXIdentity(m);                                                 \
@@ -2290,8 +2623,7 @@ static s32 _keta_get(s32 n) {
         PSMTXConcat(rotX, m, m);                                          \
         PSMTXConcat(rotY, m, m);                                          \
         PSMTXConcat(trans, m, m);                                         \
-        btlDispTexPlane2(m, VERSION_PICK(0x24, 0x31) + n, (o)->color, 0); \
-        LVOBJ_TEXPLANE(o, n, tbl);                                        \
+        LVOBJ_PLANE_DRAW(o, n, tbl)                                       \
     }
 
 /**
@@ -2380,6 +2712,19 @@ static void _lvup_select_object_disp(CameraId camId, void* param) {
             }
         }
     }
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+    /* PC port: the blocks are solid; drawn see-through (mode 2) they leave the depth behind them, and a pass that
+       reads it (Remaster's ambient occlusion and rim light) shaded them by the stage's shapes (a playtest report:
+       "the level-up's panels are see-through"). Their depth is written too; nothing on the screen changes */
+    if (portDispDepthPassBegin(camId)) {
+        sLvupDepth = 1;
+        LVOBJ_PLANE(&work->objs[0], 0, hp_tex_tbl)
+        LVOBJ_PLANE(&work->objs[1], 1, fp_tex_tbl)
+        LVOBJ_PLANE(&work->objs[2], 2, bp_tex_tbl)
+        sLvupDepth = 0;
+        portDispDepthPassEnd();
+    }
+#endif
 }
 #pragma auto_inline reset
 /**

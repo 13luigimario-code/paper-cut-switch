@@ -10,10 +10,13 @@
 #include "evt/evt_cmd.h"
 #ifdef TARGET_PC
 #include "port/brothers.h"
+#include "port/look_hp.h"
 #include "port/scene_skip.h"
 #include "port/menu_tap.h"
 #include "port/view.h"
 #include "port/platform.h"
+#include "port/legend_rank.h"
+#include "port/spm.h"
 #endif
 #include "driver/icondrv.h"
 #include "driver/camdrv.h"
@@ -210,6 +213,15 @@ static const char* party_name_table_rtn(s32 i) {
             name = msgSearch("name_party6");
             break;
     }
+#ifdef TARGET_PC
+    { /* a Super Paper Mario Pixl in the partner's place (the Pixl party, port/spm.h): its name in the lists */
+        static const s8 kHost[7] = {1, 2, 5, 4, 6, 3, 7}; /* (this list's order -> party.h's ids) */
+        const char* pixl = i >= 0 && i < 7 ? portSpmPixlMenuName(kHost[i]) : NULL;
+        if (pixl != NULL) {
+            name = pixl;
+        }
+    }
+#endif
     return name;
 }
 
@@ -293,6 +305,9 @@ USER_FUNC(evt_unitwin_selltable_setup) {
         if (wp->goods[i] != 0) {
             sprintf(name, "uwn%d", i);
             iconEntry(name, itemDataTable[wp->goods[i]].icon_id);
+#ifdef TARGET_PC
+            portIconItemPicture(name); /* (an item's own picture on the stall: Remake models may draw its model) */
+#endif
             iconSetPos(name, pos.x, pos.y + 6.0f, pos.z);
             iconFlagOn(name, ICON_FLAG_NO_MAP_BLEND);
         }
@@ -1126,6 +1141,9 @@ USER_FUNC(evt_unitwin_selltable_setup) {
         if (wp->goods[i] != 0) {
             sprintf(name, "uwn%d", i);
             iconEntry(name, itemDataTable[wp->goods[i]].icon_id);
+#ifdef TARGET_PC
+            portIconItemPicture(name); /* (an item's own picture on the stall: Remake models may draw its model) */
+#endif
             iconSetPos(name, pos.x, pos.y + 6.0f, pos.z);
             iconFlagOn(name, ICON_FLAG_NO_MAP_BLEND);
         } else {
@@ -1388,6 +1406,15 @@ static inline const char* party_name_table_rtn(s32 i) {
             name = msgSearch("name_party6");
             break;
     }
+#ifdef TARGET_PC
+    { /* a Super Paper Mario Pixl in the partner's place (the Pixl party, port/spm.h): its name in the lists */
+        static const s8 kHost[7] = {1, 2, 5, 4, 6, 3, 7}; /* (this list's order -> party.h's ids) */
+        const char* pixl = i >= 0 && i < 7 ? portSpmPixlMenuName(kHost[i]) : NULL;
+        if (pixl != NULL) {
+            name = pixl;
+        }
+    }
+#endif
     return name;
 }
 #endif
@@ -1888,6 +1915,9 @@ static void evt_unitwin_disp_func(CameraId cameraId, void* param) {
             s32 h;
             u32 sl, st, sw, sh;
             GXColor color;
+#ifdef TARGET_PC
+            s32 helpHost = 0; /* (the row the help is for: party.h's id) */
+#endif
 
             h = 8 - wp->count;
             h = (h > 0 ? h : 0) * 24;
@@ -1975,6 +2005,9 @@ static void evt_unitwin_disp_func(CameraId cameraId, void* param) {
                         sprintf(dir, "lankdown");
                     }
                     sprintf(msgName, "%s_%s_lank%d%s", help, dir, pouch->partyData[party_id_table[i]].techLevel + 1, party_labelname_table[i]);
+#ifdef TARGET_PC
+                    helpHost = party_id_table[i];
+#endif
                 }
                 row++;
             }
@@ -1982,7 +2015,12 @@ static void evt_unitwin_disp_func(CameraId cameraId, void* param) {
             if (*(s8*)msgName) {
                 windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xFF}, -240.0f, -130.0f, 480.0f, 70.0f, 20.0f);
                 FontDrawStart();
+#ifdef TARGET_PC
+                /* (a Pixl in the partner's place: its name where the line names the partner) */
+                FontDrawMessage(-220, -138, portSpmPixlMenuText(helpHost, msgSearch(msgName)));
+#else
                 FontDrawMessage(-220, -138, msgSearch(msgName));
+#endif
             }
             break;
         }
@@ -2376,7 +2414,12 @@ USER_FUNC(unitwin_getpartylank) {
     EvtWord* args = event->args;
     PouchData* pouch = pouchGetPtr();
     s32 idx = evtGetValue(event, args[0]);
+#ifdef TARGET_PC
+    /* Legend rank counts as 3 (port/include/port/legend_rank.h): Chet Rippo's trade takes it down to Ultra */
+    evtSetValue(event, args[1], pouch->partyData[idx].techLevel + portLegendRank(idx));
+#else
     evtSetValue(event, args[1], pouch->partyData[idx].techLevel);
+#endif
     return EVT_RETURN_DONE;
 }
 
@@ -2390,10 +2433,26 @@ USER_FUNC(unitwin_setpartylank) {
     EvtWord* args = event->args;
     PouchData* pouch = pouchGetPtr();
     s32 idx = evtGetValue(event, args[0]);
+#ifdef TARGET_PC
+    /* Legend rank (port/include/port/legend_rank.h): 3 is Ultra and the Legend flag; any lower rank clears it */
+    s32 lank = evtGetValue(event, args[1]);
+    portLegendSetRank(idx, lank);
+    pouch->partyData[idx].HPLevel = pouch->partyData[idx].attackLevel = pouch->partyData[idx].techLevel =
+        lank > 2 ? 2 : lank;
+#else
     pouch->partyData[idx].HPLevel = pouch->partyData[idx].attackLevel = pouch->partyData[idx].techLevel =
         evtGetValue(event, args[1]);
+#endif
     pouchRevisePartyParam();
     pouch->partyData[idx].currentHP = pouch->partyData[idx].maximumHP;
+#ifdef TARGET_PC
+    portLookHpHeal(idx); /* the rank is the place's: its other looks full too (port/look_hp.h) */
+    /* (tests: who was ranked, and the Pixl in that place, whose rank it is: port/spm.h portSpmPixlMenuText) */
+    printf("[party] rank: partner %d now rank %d, max HP %d, %d moves%s%s\n", (int)idx,
+           (int)pouch->partyData[idx].techLevel, (int)pouch->partyData[idx].maximumHP,
+           (int)pouch->partyData[idx].attackLevel + 2, idx >= 1 && idx <= 7 && portSpmPixlMenuName(idx) != NULL ? ", Pixl " : "",
+           idx >= 1 && idx <= 7 && portSpmPixlMenuName(idx) != NULL ? portSpmPixlMenuName(idx) : "");
+#endif
     return EVT_RETURN_DONE;
 }
 

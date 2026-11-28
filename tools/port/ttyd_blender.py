@@ -7,12 +7,15 @@ Two ways to bring a model in:
   plane each) whose location / rotation / scale are the game's node values,
   and one Action per animation (a slot per object) keyed so Blender's curves
   are the game's: Bezier keys with free handles at a third of each segment
-  are the game's cubic Hermite exactly. Needs plain transform nodes whose
-  rotation and scale pivots are one fixed point (Luigi's model is).
-  read_action() turns such an Action back into a ttyd_anim.Anim.
-- build_baked(...): any model (Mario's joints, skinning and vertex animation)
-  as one mesh whose vertices follow the game's evaluation frame by frame
-  (a Mesh Cache modifier on a .pc2 file per animation), for reference only.
+  are the game's cubic Hermite exactly. Joints (with their orients), pivots
+  that differ and pivot translations get a helper object where the game's
+  constant parts sit between the keyed ones (anim_rig.py), and the discs'
+  vertex morphs are the meshes' shape keys, their weights in the same Action
+  (a slot per mesh's shape keys). read_action() turns such an Action back
+  into a ttyd_anim.Anim.
+- build_baked(...): any model as one mesh whose vertices follow the game's
+  evaluation frame by frame (a Mesh Cache modifier on a .pc2 file per
+  animation), for reference only.
 
 Units are the game's (Y up in the game; the model root turns it to Blender's
 Z up), at 60 frames a second, frame 0 the animation's start.
@@ -25,6 +28,7 @@ import struct
 import bpy
 from mathutils import Matrix
 
+import anim_rig as R
 import ttyd_anim as T
 
 FPS = 60
@@ -239,26 +243,21 @@ def _materials_for(pose, prefix, root, images):
 # ---------------------------------------------------------- editable model ----
 
 def editable_problems(pose):
-    """why a model can't be the editable object tree (empty when it can)"""
-    probs = []
-    node = pose.node_values()
-    for g in pose.groups():
-        n = node[g.node:g.node + T.NODE_SIZE]
-        if g.ssc:
-            probs.append("%s is a joint (segment scale compensation)" % g.name)
-        if any(n[9:12]):
-            probs.append("%s has a joint orient" % g.name)
-        if n[12:15] != n[15:18]:
-            probs.append("%s: rotation and scale pivots differ" % g.name)
-        if any(n[18:24]):
-            probs.append("%s: pivot translations" % g.name)
-    for a in pose.anims:
-        for k in a.keys:
-            for i in k.node:
-                if field_channel(i % T.NODE_SIZE) is None:
-                    probs.append("%s animates %s" % (a.name, T.NODE_FIELDS[i % T.NODE_SIZE]))
-                    break
-    return sorted(set(probs))
+    """why a model can't be the editable object tree (empty when it can; anim_rig.problems)"""
+    return R.problems(pose)
+
+
+def _blender_matrix(m):
+    return Matrix([list(r) for r in m])
+
+
+def _empty(name, coll, size=0.6):
+    ob = bpy.data.objects.new(name, None)
+    ob.empty_display_type = "PLAIN_AXES"
+    ob.empty_display_size = size
+    coll.objects.link(ob)
+    ob.rotation_mode = "XYZ"
+    return ob
 
 
 def build_model(pose_path, tpl_path, cache_dir, prefix=None, collection=None, location=(0, 0, 0),
@@ -286,41 +285,102 @@ def build_model(pose_path, tpl_path, cache_dir, prefix=None, collection=None, lo
     groups = pose.groups()
     node = pose.node_values()
     vis = pose.vis_values()
+    parts = R.layout(pose)
     objs = [None] * len(groups)
+    owned = R.shape_owner(pose)
 
-    def make(gi, parent_obj, parent_pivot):
+    def make(gi, parent_end, parent_off):
         g = groups[gi]
+        p = parts[gi]
         n = node[g.node:g.node + T.NODE_SIZE]
-        pivot = n[12:15]
-        name = "%s:%s" % (prefix, g.name.lstrip("|"))
+        name = "%s:%s" % (prefix, p.name)
+        mesh_name = name if p.end == "main" else "%s:%s" % (prefix, p.helper_name)
+        me = None
         if g.shape >= 0:
-            me = _shape_mesh(name, geo, g.shape, pivot, mat_for)
-            ob = bpy.data.objects.new(name, me)
+            me = _shape_mesh(mesh_name, geo, g.shape, p.end_offset, mat_for)
+        first_inv = Matrix.Translation([-c for c in parent_off])
+        if p.helper == "j":
+            # "<group>~j": the location, and the parent joint's scale undone; the group under it, past its orient
+            h = _empty("%s:%s" % (prefix, p.helper_name), coll, 0.3)
+            h.parent = parent_end
+            h.matrix_parent_inverse = first_inv
+            ob = bpy.data.objects.new(name, me) if me is not None else None
+            if ob is None:
+                ob = _empty(name, coll)
+            else:
+                coll.objects.link(ob)
+                ob.rotation_mode = "XYZ"
+            ob.parent = h
+            ob.matrix_parent_inverse = _blender_matrix(T.rot_matrix(*p.orient))
+            if p.parent_joint:
+                src = bpy.data.objects[json.loads(objs[p.parent]["ttyd_parts"])["scale"]]
+                for i in range(3):
+                    fc = h.driver_add("scale", i)
+                    fc.driver.type = "SCRIPTED"
+                    v = fc.driver.variables.new()
+                    v.name = "s"
+                    v.targets[0].id_type = "OBJECT"
+                    v.targets[0].id = src
+                    v.targets[0].data_path = "scale[%d]" % i
+                    fc.driver.expression = "1.0 / s"
+            h["ttyd_helper_of"] = gi
+            objects = {"location": h.name, "rotation_euler": ob.name, "scale": ob.name, "end": ob.name}
+            helper = h
+        elif p.helper == "s":
+            # the group keys location and rotation; "<group>~s" (past the gap between the pivots) the scale
+            ob = _empty(name, coll)
+            ob.parent = parent_end
+            ob.matrix_parent_inverse = first_inv
+            hn = "%s:%s" % (prefix, p.helper_name)
+            if me is not None:
+                h = bpy.data.objects.new(hn, me)
+                coll.objects.link(h)
+                h.rotation_mode = "XYZ"
+            else:
+                h = _empty(hn, coll, 0.3)
+            h.parent = ob
+            h.matrix_parent_inverse = Matrix.Translation(list(p.scale_gap))
+            h["ttyd_helper_of"] = gi
+            objects = {"location": ob.name, "rotation_euler": ob.name, "scale": h.name, "end": h.name}
+            helper = h
         else:
-            ob = bpy.data.objects.new(name, None)
-            ob.empty_display_type = "PLAIN_AXES"
-            ob.empty_display_size = 0.6
-        coll.objects.link(ob)
-        ob.parent = parent_obj
-        ob.matrix_parent_inverse = Matrix.Translation([-c for c in parent_pivot])
-        ob.rotation_mode = "XYZ"
-        for f in range(9):
-            path, i, _k = field_channel(f)
-            getattr(ob, path)[i] = to_blender(f, n[f], pivot)
+            if me is not None:
+                ob = bpy.data.objects.new(name, me)
+                coll.objects.link(ob)
+                ob.rotation_mode = "XYZ"
+            else:
+                ob = _empty(name, coll)
+            ob.parent = parent_end
+            ob.matrix_parent_inverse = first_inv
+            objects = {"location": ob.name, "rotation_euler": ob.name, "scale": ob.name, "end": ob.name}
+            helper = None
         ob["ttyd_group"] = gi
         ob["ttyd_node"] = list(n)
         ob["ttyd_vis_index"] = g.vis
+        ob["ttyd_loc_offset"] = list(p.loc_offset)
+        ob["ttyd_parts"] = json.dumps(objects)
         ob["vis"] = vis[g.vis]
+        end = bpy.data.objects[objects["end"]]
+        end["ttyd_end_offset"] = list(p.end_offset)
+        if me is not None and owned.get(g.shape) == gi:
+            end["ttyd_shape"] = g.shape
         objs[gi] = ob
-        return ob, pivot
+        for f in range(R.KEYED_FIELDS):
+            path, i = R.FIELD_CHANNEL[f]
+            getattr(bpy.data.objects[objects[path]], path)[i] = R.to_blender(p, f, n[f])
+        return end, p.end_offset, helper
 
-    def walk(gi, parent_obj, parent_pivot):
+    helpers = {}
+
+    def walk(gi, parent_end, parent_off):
         while gi != -1:
-            ob, pivot = make(gi, parent_obj, parent_pivot)
-            walk(groups[gi].child, ob, pivot)
+            end, off, helper = make(gi, parent_end, parent_off)
+            if helper is not None:
+                helpers[gi] = helper
+            walk(groups[gi].child, end, off)
             gi = groups[gi].brother
     walk(len(groups) - 1, root, (0.0, 0.0, 0.0))
-    _vis_drivers(objs, groups)
+    _vis_drivers(objs, parts, helpers)
     root["ttyd_base_vis"] = vis
     if actions:
         for a in pose.anims:
@@ -332,30 +392,32 @@ def build_model(pose_path, tpl_path, cache_dir, prefix=None, collection=None, lo
     return root
 
 
-def _vis_drivers(objs, groups):
-    """a group the game hides hides its subtree: hide = not (own and every ancestor's ["vis"])"""
-    for ob in objs:
-        chain, p = [], ob
-        while p is not None and "ttyd_group" in p.keys():
-            chain.append(p)
-            p = p.parent
-        for prop in ("hide_viewport", "hide_render"):
-            ob.driver_remove(prop)
-            fc = ob.driver_add(prop)
-            fc.driver.type = "SCRIPTED"
-            names = []
-            for j, o in enumerate(chain):
-                v = fc.driver.variables.new()
-                v.name = "v%d" % j
-                v.targets[0].id_type = "OBJECT"
-                v.targets[0].id = o
-                v.targets[0].data_path = '["vis"]'
-                names.append(v.name)
-            fc.driver.expression = "not (%s)" % " and ".join(names)
+def _vis_drivers(objs, parts, helpers):
+    """a group the game hides hides its subtree: hide = not (own and every
+    ancestor's ["vis"]), on the group's object and its helper"""
+    for gi, ob in enumerate(objs):
+        chain, p = [], gi
+        while p != -1:
+            chain.append(objs[p])
+            p = parts[p].parent
+        for target in [ob] + ([helpers[gi]] if gi in helpers else []):
+            for prop in ("hide_viewport", "hide_render"):
+                target.driver_remove(prop)
+                fc = target.driver_add(prop)
+                fc.driver.type = "SCRIPTED"
+                names = []
+                for j, o in enumerate(chain):
+                    v = fc.driver.variables.new()
+                    v.name = "v%d" % j
+                    v.targets[0].id_type = "OBJECT"
+                    v.targets[0].id = o
+                    v.targets[0].data_path = '["vis"]'
+                    names.append(v.name)
+                fc.driver.expression = "not (%s)" % " and ".join(names)
 
 
 def model_objects(root):
-    """{group index: object} of a model root"""
+    """{group index: object} of a model root (the object named as the group)"""
     out = {}
     stack = list(root.children)
     while stack:
@@ -364,6 +426,38 @@ def model_objects(root):
             out[int(o["ttyd_group"])] = o
         stack.extend(o.children)
     return out
+
+
+def part_objects(ob):
+    """{"location", "rotation_euler", "scale", "end": object} of a group's object"""
+    if "ttyd_parts" not in ob.keys():
+        return {"location": ob, "rotation_euler": ob, "scale": ob, "end": ob}
+    return {k: bpy.data.objects[v] for k, v in json.loads(ob["ttyd_parts"]).items()}
+
+
+def channel_object(ob, path):
+    """the object that keys a group's channel ("location", "rotation_euler", "scale")"""
+    return part_objects(ob)[path]
+
+
+def loc_offset(ob):
+    if "ttyd_loc_offset" in ob.keys():
+        return list(ob["ttyd_loc_offset"])
+    return list(ob["ttyd_node"])[12:15]
+
+
+def rest_value(ob, path, index):
+    """a group's channel at rest, in Blender's units"""
+    n = list(ob["ttyd_node"])
+    f = R.CHANNEL_FIELDS[path][index]
+    return to_blender(f, n[f], loc_offset(ob))
+
+
+def _part(ob):
+    """an anim_rig.Part-like view of a group's object (offsets for to/from_blender)"""
+    p = R.Part(int(ob["ttyd_group"]), ob.name, -1)
+    p.loc_offset = tuple(loc_offset(ob))
+    return p
 
 
 def _fcurve(bag, path, index, keys, group=None):
@@ -398,8 +492,10 @@ def make_action(root, pose, anim):
     objs = model_objects(root)
     groups = pose.groups()
     base = pose.node_values()
-    times = [k.time for k in anim.keys]
-    raw = {"node": {}, "key0": {}, "tex": {}, "vis": {}, "pos": {}, "nrm": {}}
+    parts = R.layout(pose)
+    orig = [k.time for k in anim.keys]
+    times = display_times(orig)  # (Blender's: keys it would take for one moved apart)
+    raw = {"node": {}, "key0": {}, "tex": {}, "vis": {}, "pos": {}, "nrm": {}, "stray": {}}
 
     # node values, per float
     per_float = {}
@@ -411,25 +507,26 @@ def make_action(root, pose, anim):
                 # kept so an untouched delta writes back as the disc has it (the
                 # writer rounds angles, the game's converter truncated them)
                 eff = nk.effective() or (0.0, 0.0)
-                raw["node"]["%d@%d" % (i, ki)] = {"n": nk.n, "sa": eff[0], "sb": eff[1], "step": nk.step,
+                raw["node"]["%d@%d" % (i, ki)] = {"n": nk.n, "sa": eff[0], "sb": eff[1], "step": nk.jumps(),
                                                   "chunks": [list(c) for c in ch]}
     bags = {}
 
-    def bag_for(ob):
-        if ob.name not in bags:
-            slot = act.slots.new("OBJECT", ob.name)
-            bags[ob.name] = (slot, strip.channelbag(slot, ensure=True))
-        return bags[ob.name][1]
+    def bag_for(ob, id_type="OBJECT"):
+        key = (id_type, ob.name)
+        if key not in bags:
+            slot = act.slots.new(id_type, ob.name)
+            bags[key] = (slot, strip.channelbag(slot, ensure=True))
+        return bags[key][1]
 
     for gi, g in enumerate(groups):
-        ob = objs[gi]
-        pivot = base[g.node + 12:g.node + 15]
+        part_obs = part_objects(objs[gi])
         for f in range(9):
             i = g.node + f
             entries = per_float.get(i)
             if not entries:
                 continue
             path, index, k = field_channel(f)
+            ob = part_obs[path]
             q = 0  # sixteenths from the base value
             vals = []
             for ki, key in enumerate(anim.keys):
@@ -447,7 +544,7 @@ def make_action(root, pose, anim):
                 e = entries[ki]
                 pts.setdefault(ki - 1, [0.0, 0.0, "BEZIER"])
                 pts.setdefault(ki, [0.0, 0.0, "BEZIER"])
-                if e.step:
+                if e.jumps():
                     pts[ki - 1][2] = "CONSTANT"
                 else:
                     sa, sb = e.effective()
@@ -455,9 +552,20 @@ def make_action(root, pose, anim):
                     pts[ki][0] = sb
             if not pts:
                 pts[0] = [0.0, 0.0, "BEZIER"]
-            keys = [(times[ki], to_blender(f, vals[ki], pivot), p[0] * k, p[1] * k, p[2])
+            keys = [(times[ki], R.to_blender(parts[gi], f, vals[ki]), p[0] * k, p[1] * k, p[2])
                     for ki, p in sorted(pts.items())]
             _fcurve(bag_for(ob), path, index, keys)
+    # vertex morphs: each mesh's states as shape keys, their weights in the Key's slot
+    states, stray = R.morph_states(pose, anim)
+    for ob in _morph_meshes(root):
+        names, curves = R.weight_keys(anim, states, int(ob["ttyd_shape"]), times)
+        if not curves:
+            continue
+        _ensure_shape_keys(ob, pose, names)
+        key = ob.data.shape_keys
+        for kname, pts in curves.items():
+            _fcurve(bag_for(key, "KEY"), 'key_blocks["%s"].value' % kname, 0,
+                    [(t, w, 0.0, 0.0, "LINEAR") for t, w in pts])
     # visibility, per object: its value at every key where it changes
     ev = T.Evaluator(pose)
     vis_track = [ev.at_key(anim, ki)[1] for ki in range(len(anim.keys))]
@@ -492,20 +600,26 @@ def make_action(root, pose, anim):
         raw["tex"][str(ki)] = [list(t) for t in key.tex]
         if key.raw_vis is not None:
             raw["vis"][str(ki)] = [list(t) for t in key.raw_vis]
+        # the vertex deltas as the disc splits them (kept while the shape keys give the same deltas),
+        # the normals' (no channel of their own: kept by key time) and the moves of vertices no group draws
         for which in ("pos", "nrm"):
             d = getattr(key, which)
             if d:
-                raw[which][str(ki)] = {
+                raw[which]["%r" % key.time] = {
                     "delta": {str(i): list(v) for i, v in d.items()},
                     "raw": None if getattr(key, "raw_" + which) is None else
                     [[i, [list(c) for c in ch]] for i, ch in getattr(key, "raw_" + which)]}
+        if ki in stray:
+            raw["stray"]["%r" % key.time] = {str(v): list(d) for v, d in stray[ki].items()}
     act.use_frame_range = True
     act.frame_start, act.frame_end = anim.start, max(anim.end, anim.start + 1)
     act["ttyd_loop"] = int(anim.loop_info[0][0])
     act["ttyd_loop_info"] = json.dumps(anim.loop_info)
     act["ttyd_end"] = anim.end
     act["ttyd_range_end"] = act.frame_end
-    act["ttyd_keys"] = times
+    act["ttyd_keys"] = orig
+    if times != orig:
+        act["ttyd_display_times"] = times  # (where the keys are in Blender: read back at ttyd_keys' times)
     act["ttyd_bbox"] = list(anim.bbox)
     act["ttyd_value_keys"] = json.dumps(anim.value_keys)
     act["ttyd_raw"] = json.dumps(raw)
@@ -525,13 +639,19 @@ def set_anim(root, anim_name):
     act = bpy.data.actions.get("%s:%s" % (prefix, anim_name))
     objs = model_objects(root)
     for gi, ob in objs.items():
-        n = list(ob["ttyd_node"])
-        pivot = n[12:15]
-        for f in range(9):
-            path, i, _k = field_channel(f)
-            getattr(ob, path)[i] = to_blender(f, n[f], pivot)
+        parts = part_objects(ob)
+        for path in R.CHANNEL_FIELDS:
+            for i in range(3):
+                getattr(parts[path], path)[i] = rest_value(ob, path, i)
         ob["vis"] = list(root["ttyd_base_vis"])[int(ob["ttyd_vis_index"])]
-        _assign(ob, act)
+        for o in {p.name: p for p in parts.values()}.values():
+            _assign(o, act)
+    for ob in _morph_meshes(root):
+        key = ob.data.shape_keys
+        if key is not None:
+            for kb in key.key_blocks[1:]:
+                kb.value = 0.0
+            _assign(key, act, "KEY")
     for k in list(root.keys()):
         if k.startswith("tex"):
             root[k] = 0 if k[3:].isdigit() else 0.0
@@ -545,12 +665,17 @@ def set_anim(root, anim_name):
     return act
 
 
-def _assign(ob, act):
-    slot = None
-    if act is not None:
-        for s in act.slots:
-            if s.name_display == ob.name:
-                slot = s
+def _slot(act, idblock, id_type="OBJECT"):
+    if act is None:
+        return None
+    for s in act.slots:
+        if s.name_display == idblock.name and getattr(s, "target_id_type", id_type) == id_type:
+            return s
+    return None
+
+
+def _assign(ob, act, id_type="OBJECT"):
+    slot = _slot(act, ob, id_type)
     if slot is None:
         if ob.animation_data is not None:
             ob.animation_data.action = None
@@ -560,11 +685,105 @@ def _assign(ob, act):
     ad.action_slot = slot
 
 
+# ---------------------------------------------------------- vertex morphs ----
+
+def _morph_meshes(root):
+    """the model's mesh objects that draw a shape (the first group to draw it), by name"""
+    out = []
+    stack = list(root.children)
+    while stack:
+        o = stack.pop()
+        if o.type == "MESH" and "ttyd_shape" in o.keys():
+            out.append(o)
+        stack.extend(o.children)
+    return sorted(out, key=lambda o: o.name)
+
+
+def _ensure_shape_keys(ob, pose, names):
+    """a shape key per state (names: {state: name}) on ob's mesh, Basis the rest
+    pose; a state's vertices: the rest's plus its sixteenths"""
+    geo = T.Geometry(pose)
+    first, count = geo.shapes[int(ob["ttyd_shape"])]["pos"]
+    off = list(ob["ttyd_end_offset"])
+    if ob.data.shape_keys is None:
+        ob.shape_key_add(name="Basis", from_mix=False)
+        ob.data.shape_keys.name = ob.name
+    kbs = ob.data.shape_keys.key_blocks
+    for state, name in names.items():
+        kb = kbs.get(name)
+        if kb is None:
+            kb = ob.shape_key_add(name=name, from_mix=False)
+            kb.value = 0.0
+        for j in range(count):
+            p = geo.pos[first + j]
+            d = state[j]
+            kb.data[j].co = tuple(p[c] + d[c] / 16.0 - off[c] for c in range(3))
+
+
+def morph_positions(ob, act, times):
+    """{time: [(x, y, z) per vertex, model units at the shape's pivot]} of a mesh's
+    shape keys weighted as the Action's slot for them keys them (none: the
+    Basis); None when the Action doesn't key them"""
+    key = ob.data.shape_keys
+    if key is None:
+        return None
+    slot = _slot(act, key, "KEY")
+    if slot is None:
+        return None
+    curves = {}
+    for layer in act.layers:
+        for strip in layer.strips:
+            bag = strip.channelbag(slot)
+            if bag is None:
+                continue
+            for fc in bag.fcurves:
+                if fc.data_path.startswith('key_blocks["') and fc.data_path.endswith('"].value'):
+                    curves[fc.data_path[len('key_blocks["'):-len('"].value')]] = fc
+    if not curves:
+        return None
+    kbs = key.key_blocks
+    basis = [tuple(v.co) for v in kbs[0].data]
+    deltas = {}
+    for name in curves:
+        kb = kbs.get(name)
+        if kb is None or kb == kbs[0]:
+            continue
+        deltas[name] = [tuple(a - b for a, b in zip(v.co, basis[j])) for j, v in enumerate(kb.data)]
+    out = {}
+    for t in times:
+        pts = [list(b) for b in basis]
+        for name, d in deltas.items():
+            w = fc_value(curves[name], t)
+            if w:
+                for j, dv in enumerate(d):
+                    pts[j][0] += w * dv[0]
+                    pts[j][1] += w * dv[1]
+                    pts[j][2] += w * dv[2]
+        out[t] = pts
+    return out
+
+
+def morph_times(ob, act):
+    """the key times of the Action's shape key weights for ob's mesh"""
+    key = ob.data.shape_keys
+    slot = _slot(act, key, "KEY") if key is not None else None
+    out = set()
+    if slot is None:
+        return out
+    for layer in act.layers:
+        for strip in layer.strips:
+            bag = strip.channelbag(slot)
+            if bag is not None:
+                for fc in bag.fcurves:
+                    out.update(float(kp.co[0]) for kp in fc.keyframe_points)
+    return out
+
+
 # ------------------------------------------------------- Action -> Anim ----
 
 def _channel_fc(act, ob, path, index):
     for s in act.slots:
-        if s.name_display != ob.name:
+        if s.name_display != ob.name or getattr(s, "target_id_type", "OBJECT") != "OBJECT":
             continue
         for layer in act.layers:
             for strip in layer.strips:
@@ -584,6 +803,30 @@ def _interp_left(fc, t):
         if kp.co[0] <= t + 1e-6:
             best = kp
     return best.interpolation if best is not None else "BEZIER"
+
+
+# Blender takes keys closer than this for one key (it merges them): a disc's key a hundredth of a frame
+# after another (Koops's PNK_D_3, Flurrie's PWD_O_1) is put a little later in Blender (display_times) and
+# read back at its own time
+BLENDER_KEY_GAP = 0.01
+
+
+def display_times(times):
+    """the keys' times in Blender: each at least two gaps after the one before"""
+    out = []
+    for t in times:
+        if out and t - out[-1] < 2 * BLENDER_KEY_GAP:
+            t = T._f32(out[-1] + 2 * BLENDER_KEY_GAP)  # (as an F-curve key holds it)
+        out.append(t)
+    return out
+
+
+def fc_value(fc, t):
+    """the F-curve at t: a key's own value where there is a key at t, else Blender's evaluation"""
+    for kp in fc.keyframe_points:
+        if abs(kp.co[0] - t) < 1e-6:
+            return kp.co[1]
+    return fc.evaluate(t)
 
 
 def _slope(fc, t, side, h=1e-3):
@@ -621,27 +864,34 @@ def read_action(root, act, pose=None, tolerance=None, max_passes=4):
     Returns (anim, report)."""
     if pose is None:
         pose = T.PoseFile.parse(open(root["ttyd_model"], "rb").read())
-    tol = tolerance or {"location": 0.03, "rotation_euler": 0.25 * DEG, "scale": 0.004}
+    tol = tolerance or {"location": 0.03, "rotation_euler": 0.25 * DEG, "scale": 0.004, "morph": 0.03}
     objs = model_objects(root)
     groups = pose.groups()
     base = pose.node_values()
     raw = json.loads(act.get("ttyd_raw", "{}") or "{}")
-    for k in ("node", "key0", "tex", "vis", "pos", "nrm"):
+    for k in ("node", "key0", "tex", "vis", "pos", "nrm", "stray"):
         raw.setdefault(k, {})
-    orig_times = list(act.get("ttyd_keys", []))
-    times = set(float(t) for t in orig_times)
+    orig_times = [float(t) for t in act.get("ttyd_keys", [])]
+    disp = act.get("ttyd_display_times")
+    to_disp = dict(zip(orig_times, [float(t) for t in disp])) if disp else {}
+    orig_times = [to_disp.get(t, t) for t in orig_times]  # (from here on, Blender's times)
+    to_orig = {d: o for o, d in to_disp.items()}
+    times = set(orig_times)
     fcs = []  # (group, field, fcurve)
     for gi, g in enumerate(groups):
         ob = objs[gi]
+        parts = part_objects(ob)
         for f in range(9):
             path, index, _k = field_channel(f)
-            fc = _channel_fc(act, ob, path, index)
+            fc = _channel_fc(act, parts[path], path, index)
             if fc is not None:
                 fcs.append((gi, f, fc))
                 times.update(float(kp.co[0]) for kp in fc.keyframe_points)
         fc = _channel_fc(act, ob, '["vis"]', 0)
         if fc is not None:
             times.update(float(kp.co[0]) for kp in fc.keyframe_points)
+    for ob in _morph_meshes(root):
+        times.update(morph_times(ob, act))
     for kname in list(root.keys()):
         if kname.startswith("tex"):
             fc = _channel_fc(act, root, '["%s"]' % kname, 0)
@@ -657,7 +907,8 @@ def read_action(root, act, pose=None, tolerance=None, max_passes=4):
     times = sorted(t for t in times if start - 1e-6 <= t <= end + 1e-6)
     report = {"added_keys": [], "max_error": {}}
     for _pass in range(max_passes):
-        anim, worst = _build_anim(act, root, pose, groups, base, objs, fcs, times, raw, orig_times, end, tol)
+        anim, worst = _build_anim(act, root, pose, groups, base, objs, fcs, times, raw, orig_times, end, tol,
+                                  to_orig)
         report["max_error"] = worst["max"]
         if not worst["split"]:
             break
@@ -674,7 +925,7 @@ def _hermite(v0, v1, m0, m1, t):
     return (2 * t3 - 3 * t2 + 1) * v0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * v1 + (t3 - t2) * m1
 
 
-def _build_anim(act, root, pose, groups, base, objs, fcs, times, raw, orig_times, end, tol):
+def _build_anim(act, root, pose, groups, base, objs, fcs, times, raw, orig_times, end, tol, to_orig=None):
     anim = T.Anim(act.get("ttyd_anim", act.name.split(":")[-1]))
     anim.exact = False  # angles rounded to the nearest degree (see NodeKey.chunks)
     li = act.get("ttyd_loop_info")
@@ -688,12 +939,13 @@ def _build_anim(act, root, pose, groups, base, objs, fcs, times, raw, orig_times
     anim.keys = [T.Key(t) for t in times]
     same_times = [float(t) for t in orig_times] == list(times)
     worst = {"max": {}, "split": []}
+    parts = R.layout(pose)
     for gi, f, fc in fcs:
         g = groups[gi]
         i = g.node + f
-        pivot = base[g.node + 12:g.node + 15]
+        part = parts[gi]
         path, _index, k = field_channel(f)
-        q = [round((from_blender(f, fc.evaluate(t), pivot) - base[i]) * 16) for t in times]
+        q = [round((R.from_blender(part, f, fc_value(fc, t)) - base[i]) * 16) for t in times]
         prev = 0
         for ki, t in enumerate(times):
             n = q[ki] - prev
@@ -701,7 +953,11 @@ def _build_anim(act, root, pose, groups, base, objs, fcs, times, raw, orig_times
             if ki == 0:
                 if n:
                     k0 = raw["key0"].get(str(i), {})
-                    anim.keys[0].node[i] = T.NodeKey(n, k0.get("sa", 0.0), k0.get("sb", 0.0), k0.get("step", False))
+                    nk = T.NodeKey(n, k0.get("sa", 0.0), k0.get("sb", 0.0), k0.get("step", False))
+                    r = raw["node"].get("%d@0" % i) if same_times else None
+                    if r is not None and r["n"] == n:
+                        nk.raw = [tuple(c) for c in r["chunks"]]  # (the disc's chunks: the first key's never blend)
+                    anim.keys[0].node[i] = nk
                 continue
             t0 = times[ki - 1]
             dt = t - t0
@@ -728,8 +984,8 @@ def _build_anim(act, root, pose, groups, base, objs, fcs, times, raw, orig_times
                 pass
             anim.keys[ki].node[i] = nk
             # how far the game's curve is from Blender's
-            if step:
-                continue
+            if step or dt < 2 * BLENDER_KEY_GAP:
+                continue  # (between keys that close Blender's curve can't be read)
             ch = nk.chunks(exact=False)
             eff = (sum(T._tan(c[1]) for c in ch if -89 < c[2] < 89), sum(T._tan(c[2]) for c in ch if -89 < c[2] < 89))
             v0 = (q[ki - 1]) / 16.0
@@ -738,7 +994,7 @@ def _build_anim(act, root, pose, groups, base, objs, fcs, times, raw, orig_times
             for s in range(1, 8):
                 u = s / 8.0
                 game = _hermite(v0, v1, eff[0] * dt, eff[1] * dt, u)
-                want = from_blender(f, fc.evaluate(t0 + u * dt), pivot) - base[i]
+                want = R.from_blender(part, f, fc.evaluate(t0 + u * dt)) - base[i]
                 err = max(err, abs(game - want) * k)
             key = path
             worst["max"][key] = max(worst["max"].get(key, 0.0), err)
@@ -752,7 +1008,7 @@ def _build_anim(act, root, pose, groups, base, objs, fcs, times, raw, orig_times
             continue
         prev = base_vis[g.vis]
         for ki, t in enumerate(times):
-            v = int(round(fc.evaluate(t)))
+            v = int(round(fc_value(fc, t)))
             if v != prev:
                 anim.keys[ki].vis[g.vis] = anim.keys[ki].vis.get(g.vis, 0) + (v - prev)
                 prev = v
@@ -773,7 +1029,7 @@ def _build_anim(act, root, pose, groups, base, objs, fcs, times, raw, orig_times
             for c in range(3):
                 fc = tracks.get((slot, c))
                 if fc is not None:
-                    v = fc.evaluate(t)
+                    v = fc_value(fc, t)
                     cur[c] = int(round(v)) if c == 0 else v
             if cur != prev[slot]:
                 changes.append((slot, (cur[0] - prev[slot][0]) & 0xFF, cur[1] - prev[slot][1], cur[2] - prev[slot][2]))
@@ -797,13 +1053,9 @@ def _build_anim(act, root, pose, groups, base, objs, fcs, times, raw, orig_times
                     d[idx] = d.get(idx, 0) + v
                 if {a: b for a, b in d.items() if b} == {a: b for a, b in anim.keys[ki].vis.items() if b}:
                     anim.keys[ki].raw_vis = [tuple(x) for x in r]
-            for which in ("pos", "nrm"):
-                r = raw[which].get(str(ki))
-                if r is not None:
-                    setattr(anim.keys[ki], which, {int(a): tuple(b) for a, b in r["delta"].items()})
-                    if r["raw"] is not None:
-                        setattr(anim.keys[ki], "raw_" + which,
-                                [(i, [tuple(c) for c in ch]) for i, ch in r["raw"]])
+    _read_morphs(act, root, pose, anim, times, raw, tol, worst, to_orig or {})
+    for k in anim.keys:
+        k.time = (to_orig or {}).get(k.time, k.time)  # (a key Blender holds a little later: its own time)
     anim.bbox = tuple(act.get("ttyd_bbox", (0.0,) * 6))
     tail = act.get("ttyd_table_tail")
     if tail:
@@ -817,6 +1069,66 @@ def _build_anim(act, root, pose, groups, base, objs, fcs, times, raw, orig_times
     if act.get("ttyd_header_size") == T.ANIM_HEADER_OLD:
         anim.header_size = T.ANIM_HEADER_OLD
     return anim, worst
+
+
+MORPH_SAMPLES = (0.25, 0.5, 0.75)
+
+
+def _read_morphs(act, root, pose, anim, times, raw, tol, worst, to_orig):
+    """the shape keys' vertices at every key as the game's vertex deltas (it
+    blends them linearly between keys: where Blender's weights don't, a key in
+    the middle); the normals' deltas and moves of vertices no group draws as
+    kept, by key time; the disc's chunks where the deltas are the same"""
+    geo = T.Geometry(pose)
+    for ob in _morph_meshes(root):
+        s = int(ob["ttyd_shape"])
+        first, count = geo.shapes[s]["pos"]
+        off = list(ob["ttyd_end_offset"])
+        mids = [(ki, u, times[ki - 1] + u * (times[ki] - times[ki - 1]))
+                for ki in range(1, len(times)) for u in MORPH_SAMPLES
+                if times[ki] - times[ki - 1] >= 2 * BLENDER_KEY_GAP]
+        mp = morph_positions(ob, act, list(times) + [m[2] for m in mids])
+        if mp is None:
+            continue
+        rest = [geo.pos[first + j] for j in range(count)]
+
+        def sixteenths(pts):
+            return [tuple(int(round((pts[j][c] + off[c] - rest[j][c]) * 16)) for c in range(3)) for j in range(count)]
+        q = [sixteenths(mp[t]) for t in times]
+        prev = [(0, 0, 0)] * count
+        for ki in range(len(times)):
+            for j in range(count):
+                d = tuple(q[ki][j][c] - prev[j][c] for c in range(3))
+                if any(d):
+                    anim.keys[ki].pos[first + j] = d
+            prev = q[ki]
+        err_by_seg = {}
+        for ki, u, t in mids:
+            pts = mp[t]
+            e = 0.0
+            for j in range(count):
+                for c in range(3):
+                    game = (q[ki - 1][j][c] + u * (q[ki][j][c] - q[ki - 1][j][c])) / 16.0
+                    e = max(e, abs(game - (pts[j][c] + off[c] - rest[j][c])))
+            err_by_seg[ki] = max(err_by_seg.get(ki, 0.0), e)
+        for ki, e in err_by_seg.items():
+            worst["max"]["morph"] = max(worst["max"].get("morph", 0.0), e)
+            if e > tol["morph"] and times[ki] - times[ki - 1] >= 2:
+                worst["split"].append(float(round((times[ki - 1] + times[ki]) / 2)))
+    for ki, t in enumerate(times):
+        tk = "%r" % to_orig.get(t, t)
+        key = anim.keys[ki]
+        for v, d in raw["stray"].get(tk, {}).items():
+            key.pos[int(v)] = tuple(d)
+        r = raw["nrm"].get(tk)
+        if r is not None:
+            key.nrm = {int(a): tuple(b) for a, b in r["delta"].items()}
+            if r["raw"] is not None:
+                key.raw_nrm = [(i, [tuple(c) for c in ch]) for i, ch in r["raw"]]
+        r = raw["pos"].get(tk)
+        if r is not None and r["raw"] is not None and \
+                {int(a): tuple(b) for a, b in r["delta"].items() if any(b)} == {a: b for a, b in key.pos.items() if any(b)}:
+            key.raw_pos = [(i, [tuple(c) for c in ch]) for i, ch in r["raw"]]
 
 
 def _tex_same(raw, changes):
@@ -936,21 +1248,32 @@ def roundtrip_check(root, names=None, step=0.5, tol=1e-3):
     "bytes_equal", "added_keys"}}."""
     pose = T.PoseFile.parse(open(root["ttyd_model"], "rb").read())
     ev = T.Evaluator(pose)
+    geo = T.Geometry(pose)
     objs = model_objects(root)
+    ends = {gi: part_objects(ob)["end"] for gi, ob in objs.items()}
     groups = pose.groups()
-    base = pose.node_values()
+    meshes = _morph_meshes(root)
     sc = bpy.context.scene
+    bpy.context.view_layer.update()  # (a scene just built: its matrices aren't worked out until then)
     r0_inv = root.matrix_world.inverted()
     out = {}
     for anim in pose.anims:
         if names and anim.name not in names:
             continue
+        if not anim.keys:
+            continue
         act = set_anim(root, anim.name)
-        worst, hid, frames = 0.0, 0, 0
-        f = anim.start
-        while f <= anim.end + 1e-9:
+        worst, vworst, hid, frames, blind = 0.0, 0.0, 0, 0, 0
+        # (frames at keys closer than Blender tells apart: it shows them a little later than the game)
+        close = [(a.time, b.time) for a, b in zip(anim.keys, anim.keys[1:]) if b.time - a.time < 2 * BLENDER_KEY_GAP]
+        f = anim.start - step
+        while f + step <= anim.end + 1e-9:
+            f += step
+            if any(t0 - 3 * BLENDER_KEY_GAP <= f <= t1 + 5 * BLENDER_KEY_GAP for t0, t1 in close):
+                blind += 1
+                continue
             sc.frame_set(int(math.floor(f)), subframe=f - math.floor(f))
-            node, vis, _pos, _tex = ev.at_frame(anim, f)
+            node, vis, pos, _tex = ev.at_frame(anim, f)
             mats = ev.world_matrices(node, vis)
             for gi, g in enumerate(groups):
                 ob = objs[gi]
@@ -959,33 +1282,60 @@ def roundtrip_check(root, names=None, step=0.5, tol=1e-3):
                     hid += 1
                 if hidden:
                     continue
-                p = base[g.node + 12:g.node + 15]
-                G = r0_inv @ ob.matrix_world @ Matrix.Translation([-c for c in p])
+                end = ends[gi]
+                p = list(end.get("ttyd_end_offset", (0.0, 0.0, 0.0)))
+                G = r0_inv @ end.matrix_world @ Matrix.Translation([-c for c in p])
                 m = mats[gi]
                 for r in range(3):
                     for c in range(4):
                         worst = max(worst, abs(G[r][c] - m[r][c]))
+            # the shape keys' vertices against the game's (the morphs)
+            dg = bpy.context.evaluated_depsgraph_get()
+            for ob in meshes:
+                if ob.data.shape_keys is None or ob.hide_viewport:
+                    continue  # (a hidden object's mesh isn't worked out)
+                first, count = geo.shapes[int(ob["ttyd_shape"])]["pos"]
+                off = list(ob["ttyd_end_offset"])
+                me = ob.evaluated_get(dg).data
+                for j in range(count):
+                    co = me.vertices[j].co
+                    vworst = max(vworst, max(abs(co[c] + off[c] - pos[first + j][c]) for c in range(3)))
             frames += 1
-            f += step
         new, rep = read_action(root, act, pose)
         blob = new.build()
         orig = anim.build()
-        out[anim.name] = {"frames": frames, "max_matrix_error": worst, "hidden_mismatch": hid,
-                          "bytes_equal": blob == orig, "added_keys": rep["added_keys"]}
+        out[anim.name] = {"frames": frames, "max_matrix_error": worst, "max_vertex_error": vworst,
+                          "hidden_mismatch": hid, "bytes_equal": blob == orig, "added_keys": rep["added_keys"],
+                          "blind_frames": blind, "half_blended": half_blended(anim)}
     return out
+
+
+def half_blended(anim):
+    """deltas the game blends only in part (some of their chunks' end angles 89 or past, which it adds
+    at the key; a few disc animations: Koops's PNK_D_3, Flurrie's PWD_D_3): one F-curve segment can't
+    be that, so Blender shows the whole delta blended (they write back as they were)"""
+    n = 0
+    for k in anim.keys[1:]:
+        for nk in k.node.values():
+            live = [-89 < c[2] < 89 for c in nk.chunks()]
+            n += any(live) and not all(live)
+    return n
 
 
 def fresh_check(root, names=None, step=0.5):
     """The writer as a new animation meets it: each Action copied without
     what was kept from the disc (key times, chunks), read back and written,
     then the game's pose of the result against the original's. Returns
-    {anim: (max node-matrix error, visibility mismatches, keys before, after)}."""
+    {anim: (max node-matrix error, visibility mismatches, keys before, after,
+    max vertex error)}."""
     pose = T.PoseFile.parse(open(root["ttyd_model"], "rb").read())
     ev = T.Evaluator(pose)
     prefix = root["ttyd_prefix"]
     out = {}
     for anim in pose.anims:
         if names and anim.name not in names:
+            continue
+        if not anim.keys:
             continue
         act = bpy.data.actions["%s:%s" % (prefix, anim.name)].copy()
         try:
@@ -996,7 +1346,7 @@ def fresh_check(root, names=None, step=0.5):
         finally:
             bpy.data.actions.remove(act)
         new = T.Anim.parse(new.name, new.build())  # through the bytes
-        worst, vis_bad = 0.0, 0
+        worst, vis_bad, vworst = 0.0, 0, 0.0
         f = anim.start
         while f <= anim.end + 1e-9:
             a = ev.at_frame(anim, f)
@@ -1009,8 +1359,10 @@ def fresh_check(root, names=None, step=0.5):
                     worst = max(worst, max(abs(x[r][c] - y[r][c]) for r in range(3) for c in range(4)))
             if a[3] != b[3]:
                 vis_bad += 1
+            for p, q in zip(a[2], b[2]):
+                vworst = max(vworst, max(abs(p[c] - q[c]) for c in range(3)))
             f += step
-        out[anim.name] = (worst, vis_bad, len(anim.keys), len(new.keys))
+        out[anim.name] = (worst, vis_bad, len(anim.keys), len(new.keys), vworst)
     return out
 
 

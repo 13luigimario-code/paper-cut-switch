@@ -30,6 +30,10 @@ void nameWinGX(f32 x, f32 y, f32 w, f32 h, TEXPalette* tpl, s32 type);
 #include "port/qol.h"
 #include "port/menu_tap.h"
 #endif
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_nameent.h" /* the name entry in the remake's keyboard (Remake menus and windows) */
+#include "port/tr.h"
+#endif
 
 static s32 nameMain(void);
 static void nameEntDisp(CameraId cameraId, void* param);
@@ -351,6 +355,9 @@ void PORT_HOOKABLE(nameEntMain)(void) {
             break;
     }
     if (wp->loadState > 1) {
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+        portDispAfterPost(nameEntDisp); /* PC port: the 2D camera's projection, no depth: over the depth passes (dispdrv.h) */
+#endif
         dispEntry(CAMERA_3D, 0.0f, 7, nameEntDisp, NULL);
     }
 }
@@ -526,11 +533,247 @@ static s32 nameMain(void) {
  * and for Yoshi becomes his default name. Confirming sets state 0x65.
  * Also eases the cursor and the caret and fades the background mask.
  */
-#if defined(TARGET_PC) && VERSION >= VERSION_US
+#ifdef TARGET_PC
 /* The keyboard types into the latin name entry (a file's name, Yoshi's; port/include/port/qol.h):
- * letters and Backspace here, Enter and Esc as Start and B */
+ * letters and Backspace here, Enter and Esc as Start and B; and the pointer's A (nameEntPointer) */
 static u32 sNameTypedTrg;
 #define keyGetButtonTrg(pad) (keyGetButtonTrg(pad) | sNameTypedTrg)
+
+/* The mouse and a finger on the name entry (port/menu_tap.h), each frame it takes input: the pointer over a letter
+ * or a side button moves the cursor there (as the stick), a click or tap on the one the cursor is on is A; on the
+ * End question, the same with Yes and No. Where nameEntDisp draws them (2D units): letter (n, j) from x
+ * n * 24 - 190 + (n / 5) * 30, 24 wide, its line's top at 112 - j * 28; the side buttons (rows 4 to 7 from column
+ * 10; the latin grid's back and end only, rows 6 and 7) about x 104 to 216, 34 apart from y -14; Yes and No about
+ * y -32 and -72 in the box from -80 to 80. A right click is B already (the menu layer, portMenuMark). */
+#ifdef TTYD_BACKEND_AURORA
+/* Remake menus and windows (port/include/port/remake_nameent.h): the same where the remake's keyboard draws them */
+static int nameSideRow0(void) {
+#if VERSION >= VERSION_US
+    return (u32)gp->language == 0 ? 4 : 6;
+#else
+    return 4;
+#endif
+}
+
+/* the key or side button under (gx, gy): 1 with its cell */
+static int nameRemakeHit(float gx, float gy, int* cx, int* cy) {
+    const int s0 = nameSideRow0();
+    float x, y, hw, hh;
+    int j, n;
+    for (j = s0; j < 8; j++) {
+        if (portRemakeNameEntCell(10, j, 1, &x, &y, &hw, &hh) && gx >= x - hw && gx <= x + hw && gy >= y - hh &&
+            gy <= y + hh) {
+            *cx = 10;
+            *cy = j;
+            return 1;
+        }
+    }
+    for (j = 0; j < 9; j++) {
+        for (n = 0; n < NAMEENT_COLS; n++) {
+            const char* c = wp->charTable[j * NAMEENT_COLS + n];
+            if ((n >= 10 && j >= s0) || c == NULL || c[0] == '\0') {
+                continue;
+            }
+            if (portRemakeNameEntCell(n, j, 0, &x, &y, &hw, &hh) && gx >= x - hw && gx <= x + hw && gy >= y - hh &&
+                gy <= y + hh) {
+                *cx = n;
+                *cy = j;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static u32 nameEntPointerRemake(void) {
+    float gx, gy, x0, y0, x1, y1;
+    int kind, cx = -1, cy = -1;
+    if (wp->state == 100) {
+        float rows[2], ax, hw, hh;
+        int confirm = 0, row;
+        if (!portRemakeNameEntAnswer(0, &ax, &rows[0], &hw, &hh) || !portRemakeNameEntAnswer(1, &ax, &rows[1], &hw, &hh)) {
+            return 0;
+        }
+        row = portMenuPickRow(2, rows, ax - hw, ax + hw, rows[1] - hh, rows[0] + hh, wp->confirmSel, &confirm,
+                              "name entry's question");
+        if (row >= 0 && row != wp->confirmSel) {
+            wp->confirmSel = row;
+            psndSFXOn((const char*)5);
+        }
+        return confirm ? PAD_BUTTON_A : 0u;
+    }
+    if (wp->state != 0 || !(wp->flags & NAMEENT_FLAG_INPUT_ON) || gp->debugFlag != 0) {
+        return 0;
+    }
+    if (portRemakeNameEntBounds(&x0, &y0, &x1, &y1)) {
+        portMenuTapZone(x0, y0, x1, y1); /* (the keys and buttons: a finger's tap there is theirs) */
+    }
+    kind = portMenuPoint(&gx, &gy);
+    if (kind == 0 || !nameRemakeHit(gx, gy, &cx, &cy)) {
+        return 0;
+    }
+    if (cx != wp->cursorX || cy != wp->cursorY) {
+        wp->cursorX = cx;
+        wp->cursorY = cy;
+        psndSFXOn((const char*)5);
+        return 0; /* (a tap on another: there first, as the lists) */
+    }
+    if (kind == 1 && getenv("TTYD_INPUT") != NULL) { /* scripted runs (tests) */
+        printf("[menu] name entry: tap on %d, %d (chosen)\n", cx, cy);
+        fflush(stdout);
+    }
+    return kind == 1 ? PAD_BUTTON_A : 0u;
+}
+#endif
+static u32 nameEntPointer(void) {
+    float gx, gy;
+    int kind, j, n, cx = -1, cy = -1;
+#ifdef TTYD_BACKEND_AURORA
+    if (portRemakeNameEntOn()) {
+        return nameEntPointerRemake();
+    }
+#endif
+    if (wp->state == 100) {
+        static const float kRows[2] = {-32.0f, -72.0f};
+        int confirm = 0;
+        const int row = portMenuPickRow(2, kRows, -80.0f, 80.0f, -112.0f, 12.0f, wp->confirmSel, &confirm, "name entry's question");
+        if (row >= 0 && row != wp->confirmSel) {
+            wp->confirmSel = row;
+            psndSFXOn((const char*)5);
+        }
+        return confirm ? PAD_BUTTON_A : 0u;
+    }
+    if (wp->state != 0 || !(wp->flags & NAMEENT_FLAG_INPUT_ON) || gp->debugFlag != 0) {
+        return 0;
+    }
+    portMenuTapZone(-190.0f, -140.0f, 216.0f, 116.0f); /* (the letters and buttons: a finger's tap there is theirs) */
+    kind = portMenuPoint(&gx, &gy);
+    if (kind == 0) {
+        return 0;
+    }
+#if VERSION >= VERSION_US
+    j = (u32)gp->language == 0 ? 4 : 6;
+#else
+    j = 4;
+#endif
+    if (gx >= 104.0f && gx <= 216.0f) { /* a side button */
+        for (; j < 8; j++) {
+            const float mid = -14.0f - (float)(j - 4) * 34.0f;
+            if (gy <= mid + 17.0f && gy > mid - 17.0f) {
+                cx = 10;
+                cy = j;
+            }
+        }
+    }
+    for (j = 0; j < 9 && cx < 0; j++) { /* a letter */
+        const float top = (float)(112 - j * 28) + 2.0f;
+        if (gy > top || gy <= top - 28.0f) {
+            continue;
+        }
+        for (n = 0; n < NAMEENT_COLS; n++) {
+            const float left = (float)(n * 24 - 190 + (n / 5) * 30);
+            if (gx >= left && gx < left + 24.0f && !(n >= 10 && j >= 4) && wp->charTable[j * NAMEENT_COLS + n] != NULL &&
+                wp->charTable[j * NAMEENT_COLS + n][0] != '\0') {
+                cx = n;
+                cy = j;
+            }
+        }
+    }
+    if (cx < 0) {
+        return 0;
+    }
+    if (cx != wp->cursorX || cy != wp->cursorY) {
+        wp->cursorX = cx;
+        wp->cursorY = cy;
+        psndSFXOn((const char*)5);
+        return 0; /* (a tap on another: there first, as the lists) */
+    }
+    if (kind == 1 && getenv("TTYD_INPUT") != NULL) { /* scripted runs (tests) */
+        printf("[menu] name entry: tap on %d, %d (chosen)\n", cx, cy);
+        fflush(stdout);
+    }
+    return kind == 1 ? PAD_BUTTON_A : 0u;
+}
+
+/* tests (flows_pc.c's "name:K"): the middle of the name entry's letter K (a letter or digit as the grid has it),
+ * or of its side button "back" or "end" (Japanese: also "hira" and "kata", the kana's two), or of the grid's
+ * cell "cell:N,J" (column N, row J from 0: a kana by place, the script being ASCII), or its question's "yes" or
+ * "no", in the 2D units; 0 if not up */
+int portNameEntPlace(const char* what, float* gx, float* gy) {
+    int j, n;
+    int side = -1; /* (a side button's row: hira 4, kata 5, back 6, end 7) */
+    int cn = -1, cj = -1;
+#if VERSION >= VERSION_US
+    const int side0 = (u32)gp->language == 0 ? 4 : 6; /* (the side buttons' first row: kana's two) */
+#else
+    const int side0 = 4;
+#endif
+    if (wp == NULL || wp->loadState < 2 || wp->charTable == NULL) {
+        return 0;
+    }
+    if (strcmp(what, "back") == 0 || strcmp(what, "end") == 0) {
+        side = what[0] == 'b' ? 6 : 7;
+    } else if (strcmp(what, "hira") == 0 || strcmp(what, "kata") == 0) {
+        if (side0 > 4) {
+            return 0; /* (no kana buttons: the US and PAL letters' grid) */
+        }
+        side = what[0] == 'h' ? 4 : 5;
+    } else if (strncmp(what, "cell:", 5) == 0) {
+        if (sscanf(what + 5, "%d,%d", &cn, &cj) != 2 || cn < 0 || cn >= NAMEENT_COLS || cj < 0 || cj >= 9 ||
+            (cn >= 10 && cj >= side0) || wp->charTable[cj * NAMEENT_COLS + cn] == NULL) {
+            return 0;
+        }
+    }
+#ifdef TTYD_BACKEND_AURORA
+    if (portRemakeNameEntOn()) { /* (the remake's keyboard: its keys' and buttons' middles) */
+        const int s0 = nameSideRow0();
+        if (strcmp(what, "yes") == 0 || strcmp(what, "no") == 0) {
+            return portRemakeNameEntAnswer(what[0] == 'y' ? 0 : 1, gx, gy, NULL, NULL) && wp->state == 100;
+        }
+        if (side >= 0) {
+            return portRemakeNameEntCell(10, side, 1, gx, gy, NULL, NULL) && wp->state == 0;
+        }
+        if (cn >= 0) {
+            return portRemakeNameEntCell(cn, cj, 0, gx, gy, NULL, NULL) && wp->state == 0;
+        }
+        for (j = 0; j < 9; j++) {
+            for (n = 0; n < NAMEENT_COLS; n++) {
+                const char* c = wp->charTable[j * NAMEENT_COLS + n];
+                if (!(n >= 10 && j >= s0) && c != NULL && strcmp(c, what) == 0) {
+                    return portRemakeNameEntCell(n, j, 0, gx, gy, NULL, NULL) && wp->state == 0;
+                }
+            }
+        }
+        return 0;
+    }
+#endif
+    if (strcmp(what, "yes") == 0 || strcmp(what, "no") == 0) {
+        *gx = 0.0f;
+        *gy = what[0] == 'y' ? -32.0f : -72.0f;
+        return wp->state == 100;
+    }
+    if (side >= 0) {
+        *gx = 160.0f;
+        *gy = -14.0f - (float)(side - 4) * 34.0f;
+        return wp->state == 0;
+    }
+    if (cn >= 0) {
+        *gx = (float)(cn * 24 - 190 + (cn / 5) * 30) + 12.0f;
+        *gy = (float)(112 - cj * 28) - 12.0f;
+        return wp->state == 0;
+    }
+    for (j = 0; j < 9; j++) {
+        for (n = 0; n < NAMEENT_COLS; n++) {
+            const char* c = wp->charTable[j * NAMEENT_COLS + n];
+            if (!(n >= 10 && j >= 4) && c != NULL && strcmp(c, what) == 0) {
+                *gx = (float)(n * 24 - 190 + (n / 5) * 30) + 12.0f;
+                *gy = (float)(112 - j * 28) - 12.0f;
+                return wp->state == 0;
+            }
+        }
+    }
+    return 0;
+}
 #endif
 static s32 nameMain(void) {
     s32 len;
@@ -545,8 +788,10 @@ static s32 nameMain(void) {
         portMenuMark(1); /* B deletes, and backs out, on every controller (port/include/port/menu_buttons.h) */
     }
 #endif
-#if defined(TARGET_PC) && VERSION >= VERSION_US
+#ifdef TARGET_PC
     sNameTypedTrg = 0;
+#endif
+#if defined(TARGET_PC) && VERSION >= VERSION_US
     if (wp->state == 0 && (wp->flags & NAMEENT_FLAG_INPUT_ON) && (u32)gp->language != 0) {
         s32 typedLen = wp->nameLen;
         sNameTypedTrg = portNameEntTyped(wp->name, &typedLen);
@@ -559,12 +804,19 @@ static s32 nameMain(void) {
         }
     }
 #endif
+#ifdef TARGET_PC
+    sNameTypedTrg |= nameEntPointer();
+#endif
     dist = distABf(wp->x2, wp->y2, wp->x1, wp->y1);
     switch (wp->state) {
         case 0:
             if ((wp->flags & NAMEENT_FLAG_INPUT_ON) && gp->debugFlag == 0) {
                 if (keyGetButtonTrg(0) & PAD_BUTTON_A) {
                     off = wp->cursorX;
+#ifdef TTYD_BACKEND_AURORA
+                    portRemakeNameEntPress(off >= 10 && wp->cursorY >= nameSideRow0() ? 10 : off, wp->cursorY,
+                                           off >= 10 && wp->cursorY >= nameSideRow0());
+#endif
 #if VERSION >= VERSION_US
                     if (off >= 10 && wp->cursorY >= (s32)((u32)gp->language == 0 ? 4 : 6)) {
 #else
@@ -893,6 +1145,16 @@ static s32 nameMain(void) {
                 wp->x2 -= 16.0f;
                 wp->y2 -= 12.0f;
             }
+#ifdef TTYD_BACKEND_AURORA
+            { /* the remake's keyboard: the hand just left of the key or button */
+                const int side = idx >= 10 && wp->cursorY >= nameSideRow0();
+                float kx, ky, hw;
+                if (portRemakeNameEntCell(side ? 10 : idx, wp->cursorY, side, &kx, &ky, &hw, NULL)) {
+                    wp->x2 = kx - hw - 12.0f;
+                    wp->y2 = ky;
+                }
+            }
+#endif
             wp->maskAlpha -= 0.05f;
             if (wp->maskAlpha <= 0.0f) {
                 wp->maskAlpha = 0.0f;
@@ -900,6 +1162,9 @@ static s32 nameMain(void) {
             break;
         case 100:
             if (keyGetButtonTrg(0) & PAD_BUTTON_A) {
+#ifdef TTYD_BACKEND_AURORA
+                portRemakeNameEntPress(wp->confirmSel, 100, 1);
+#endif
                 if (wp->confirmSel == 0) {
                     wp->state++;
                     psndSFXOn((const char*)0x12);
@@ -916,6 +1181,15 @@ static s32 nameMain(void) {
             }
             wp->x2 = -60.0f;
             wp->y2 = -30.0f - 40.0f * (f32)wp->confirmSel;
+#ifdef TTYD_BACKEND_AURORA
+            { /* the remake's keyboard: the hand just left of Yes or No */
+                float ax, ay, hw;
+                if (portRemakeNameEntAnswer(wp->confirmSel, &ax, &ay, &hw, NULL)) {
+                    wp->x2 = ax - hw - 12.0f;
+                    wp->y2 = ay;
+                }
+            }
+#endif
             wp->maskAlpha += 0.05f;
             if (wp->maskAlpha >= 1.0f) {
                 wp->maskAlpha = 1.0f;
@@ -933,7 +1207,7 @@ static s32 nameMain(void) {
     wp->caretY += __fabs(2.0f * (f32)sin(gp->retraceCount / 8.0f));
     return 0;
 }
-#if defined(TARGET_PC) && VERSION >= VERSION_US
+#ifdef TARGET_PC
 #undef keyGetButtonTrg
 #endif
 
@@ -974,6 +1248,54 @@ static void nameEntDisp(CameraId cameraId, void* param) {
     cam = camGetPtr(CAMERA_2D);
     GXSetProjection(camGetPtr(CAMERA_2D)->projection, cam->projType);
     nameBG();
+#if defined(TTYD_BACKEND_AURORA) && VERSION > VERSION_DEMO_JP
+    if (portRemakeNameEntOn()) {
+        /* Remake menus and windows: the remake's keyboard (port/include/port/remake_nameent.h) over the game's
+         * background, the game's hand over it; the side buttons' words as the game's pictures have them (the kana's
+         * two, Back and Done; the remake's own Japanese for Done) */
+        static const char* const kKanaWords[4] = {"\x82\xD0\x82\xE7\x82\xAA\x82\xC8", "\x83\x4A\x83\x5E\x83\x4A\x83\x69",
+                                                  "\x82\xE0\x82\xC7\x82\xE9", "\x82\xAF\x82\xC1\x82\xC4\x82\xA2"};
+        const char* latinWords[4];
+        PortRemakeNameEnt d;
+        memset(&d, 0, sizeof(d));
+        d.table = wp->charTable;
+        d.cols = NAMEENT_COLS;
+        d.sideRow0 = nameSideRow0();
+        d.wide = 1;
+        d.sideWords = kKanaWords;
+#if VERSION >= VERSION_US
+        if ((u32)gp->language != 0) {
+            latinWords[0] = NULL;
+            latinWords[1] = NULL;
+            latinWords[2] = portTrGame("Back");
+            latinWords[3] = portTrGame("Done");
+            d.sideWords = latinWords;
+            d.wide = 0;
+        }
+#else
+        (void)latinWords;
+#endif
+        d.name = wp->name;
+        d.nameLen = wp->nameLen;
+        d.cursorX = wp->cursorX;
+        d.cursorY = wp->cursorY;
+        d.state = wp->state == 100 ? 100 : 0;
+        d.confirmSel = wp->confirmSel;
+        d.mask = wp->maskAlpha;
+        d.prompt = msgSearch(msg_tbl[wp->type]);
+        d.question = msgSearch(wp->type == 4 ? "msg_nameent_ok_01" : "msg_nameent_ok");
+        d.yes = msgSearch("msg_nameent_yes");
+        d.no = msgSearch("msg_nameent_no");
+        portRemakeNameEntDisp(&d);
+        winTexInit(*wp->tplFile->data);
+        winTexSet(0, (Vec){2.0f + wp->x1, wp->y1 - 2.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, (GXColor){0, 0, 0, 0x80});
+        winTexSet(0, (Vec){wp->x1, wp->y1, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white);
+        *camGetCurPtr() = saved;
+        GXSetProjectionv(proj);
+        GXSetViewport(vp[0], vp[1], vp[2], vp[3], vp[4], vp[5]);
+        return;
+    }
+#endif
     winTexInit(*wp->tplFile->data);
     winTexSet(0x2a, (Vec){-130.0f, 160.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white);
     for (i = 0; i < 8; i++) {

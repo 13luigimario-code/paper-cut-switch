@@ -70,6 +70,7 @@ EffectEntry* effMugiKemuriEntry(f32 x, f32 y, f32 z, f32 angle) {
     f32 rad;
 
     effect = effEntry();
+    PORT_REMAKE_FX(-1, x, y, z, 1.0f, effect);
     effect->type = "MugiKemuri";
     effect->count = 5;
     data = __memAlloc(HEAP_EFFECT, sizeof(effMugiKemuriData) * 5);
@@ -118,6 +119,7 @@ EffectEntry* effMugiKemuri2Entry(s32 type, f32 x, f32 y, f32 z, f32 angle, f32 d
 
     __fabs(x * 0.005);
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
 
     effect->type = "MugiKemuri2";
     effect->count = 5;
@@ -394,3 +396,33 @@ static void effMugiKemuri2Disp(CameraId camId, void* param) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_effMugiKemuriData[] = {
+    {offsetof(effMugiKemuriData, pos), PORT_EFF_WORDS(effMugiKemuriData, pos), 1, 0},
+    {offsetof(effMugiKemuriData, rot), PORT_EFF_WORDS(effMugiKemuriData, rot), 1, 0},
+    {offsetof(effMugiKemuriData, scale), PORT_EFF_WORDS(effMugiKemuriData, scale), 1, 0},
+    {offsetof(effMugiKemuriData, speed), PORT_EFF_WORDS(effMugiKemuriData, speed), 1, 0},
+    {offsetof(effMugiKemuriData, driftScale), PORT_EFF_WORDS(effMugiKemuriData, driftScale), 1, 0},
+    {offsetof(effMugiKemuriData, rising), PORT_EFF_WORDS(effMugiKemuriData, rising), 1, 0},
+    {offsetof(effMugiKemuriData, reserved_38), PORT_EFF_WORDS(effMugiKemuriData, reserved_38), 1, 0},
+    {offsetof(effMugiKemuriData, vy), PORT_EFF_WORDS(effMugiKemuriData, vy), 1, 0},
+    {offsetof(effMugiKemuriData, ay), PORT_EFF_WORDS(effMugiKemuriData, ay), 1, 0},
+    {offsetof(effMugiKemuriData, jy), PORT_EFF_WORDS(effMugiKemuriData, jy), 1, 0},
+    {offsetof(effMugiKemuriData, ky), PORT_EFF_WORDS(effMugiKemuriData, ky), 1, 0},
+    {offsetof(effMugiKemuriData, dirX), PORT_EFF_WORDS(effMugiKemuriData, dirX), 1, 0},
+    {offsetof(effMugiKemuriData, dirZ), PORT_EFF_WORDS(effMugiKemuriData, dirZ), 1, 0},
+    {offsetof(effMugiKemuriData, flip), PORT_EFF_WORDS(effMugiKemuriData, flip), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effMugiKemuri2Main, sizeof(effMugiKemuriData), PORT_EFF_ELEMS_BLOCK, sEffRuns_effMugiKemuriData},
+    {effMugiKemuriMain, sizeof(effMugiKemuriData), PORT_EFF_ELEMS_BLOCK, sEffRuns_effMugiKemuriData},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

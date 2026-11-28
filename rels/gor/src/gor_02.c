@@ -21,6 +21,8 @@
 #ifdef TARGET_PC
 #include "port/gameplus.h"
 #include "port/party.h"
+#include "port/legend_rank.h"
+#include "port/world_entrances.h"
 #endif
 #include "stdio.h"
 #include "driver/bgdrv.h"
@@ -882,6 +884,20 @@ EVT_BEGIN(powerupya_table_talk)
     CALL(evt_mario_key_onoff, 0)
     CALL(evt_party_stop, 0)
     CALL(evt_set_dir_to_target, STRING("me"), STRING("mario"))
+#ifdef TARGET_PC
+    // Paper Cut's Legend rank (port/include/port/legend_rank.h): once nobody can go to Super or Ultra, Merlon's
+    // offer of the rank after Ultra; a partner made Legend gets the game's ceremony
+    CALL_CHILD(portLegendMerlon)
+    IF_INT_NOT_EQUAL(LW(0), 0)
+        IF_INT_EQUAL(LW(0), 2)
+            CALL_CHILD(powerupya_party_lank_rtn)
+            CALL(evt_msg_print, 0, STRING("pc_legend_done"), 0, STRING("me"))
+        END_IF
+        CALL(evt_party_run, 0)
+        CALL(evt_mario_key_onoff, 1)
+        RETURN
+    END_IF
+#endif
 #if VERSION >= VERSION_JP
     CALL(evt_win_party_lankup_chk, LW(0))
     IF_INT_EQUAL(LW(0), 0)
@@ -910,6 +926,17 @@ EVT_BEGIN(powerupya_table_talk)
     END_IF
 #if VERSION >= VERSION_JP
     LABEL(0)
+#endif
+#ifdef TARGET_PC
+    // Modes in the world (port/include/port/world_entrances.h): Merlon's battle school, offered after his own
+    // talk (none before he has told the Up Arrow's portent: that scene is the story's)
+    IF_INT_EQUAL(GSWF(GSWF_GOR02_MERLON_PORTENT_PENDING), 1)
+        IF_INT_EQUAL(GSWF(GSWF_GOR02_MERLON_PORTENT_TOLD), 0)
+            GOTO(1)
+        END_IF
+    END_IF
+    CALL_CHILD(portWorldHostMerlon)
+    LABEL(1)
 #endif
     CALL(evt_party_run, 0)
     CALL(evt_mario_key_onoff, 1)
@@ -1579,6 +1606,11 @@ static EVT_BEGIN(kurihakase_talk)
             CALL(evt_msg_print, 0, STRING("gor_02_029_03"), 0, STRING("me"))
         END_IF
     END_SWITCH
+#ifdef TARGET_PC
+    // Modes in the world (port/include/port/world_entrances.h): his notes and records, offered after his own line
+    // (not at the story's steps: portWorldHostFrankly checks)
+    CALL_CHILD(portWorldHostFrankly)
+#endif
     RETURN
 EVT_END()
 
@@ -2467,8 +2499,8 @@ EVT_BEGIN(kuribo4_talk)
         CASE_DEFAULT
         CALL(evt_msg_print, 0, STRING("gor_02_030_08"), 0, STRING("me"))
     END_SWITCH
-#ifdef TARGET_PC /* Tattle cards: the Westside's regular (port/include/port/party.h) */
-    CALL(portEvtCardsTalk, PORT_DUEL_REGULAR)
+#ifdef TARGET_PC /* Tattle cards, asked first: the Westside's regular (port/include/port/party.h) */
+    PORT_CARDS_TALK_ASK(PORT_DUEL_REGULAR)
 #endif
     RETURN
 EVT_END()
@@ -2500,8 +2532,8 @@ EVT_BEGIN(chusan3_talk)
         CASE_DEFAULT
         CALL(evt_msg_print, 0, STRING("gor_02_031_08"), 0, STRING("me"))
     END_SWITCH
-#ifdef TARGET_PC /* Tattle cards: the Westside's rookie (port/include/port/party.h) */
-    CALL(portEvtCardsTalk, PORT_DUEL_ROOKIE)
+#ifdef TARGET_PC /* Tattle cards, asked first: the Westside's rookie (port/include/port/party.h) */
+    PORT_CARDS_TALK_ASK(PORT_DUEL_ROOKIE)
 #endif
     RETURN
 EVT_END()
@@ -2629,8 +2661,8 @@ EVT_BEGIN(borodo1_talk)
         CASE_DEFAULT
         CALL(evt_msg_print, 0, STRING("gor_02_033_08"), 0, STRING("me"))
     END_SWITCH
-#ifdef TARGET_PC /* Tattle cards: the Westside's champion (port/include/port/party.h) */
-    CALL(portEvtCardsTalk, PORT_DUEL_CHAMPION)
+#ifdef TARGET_PC /* Tattle cards, asked first: the Westside's champion (port/include/port/party.h) */
+    PORT_CARDS_TALK_ASK(PORT_DUEL_CHAMPION)
 #endif
     RETURN
 EVT_END()

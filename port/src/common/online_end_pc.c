@@ -14,6 +14,8 @@
  * the host's: portStateSyncCopyHeld). Drawn as the file menu's own window (coop_copy_pc.c's look).
  * Nothing is chosen without the player's press or click. Tests: $TTYD_SYNC_END_PICK=own|title|retry|back,
  * taken 60 frames after it's up; the headless build (no window, no player) takes it, else the last choice. */
+#include "port/ui_kit.h"
+#include "driver/camdrv.h"
 #include "driver/seqdrv.h"
 #include "mario/mario.h"
 #include "mario/mariost.h"
@@ -41,6 +43,7 @@
 #include "port/menu_tap.h"
 #include "port/party.h"
 #include "port/text_fit.h"
+#include "port/text_scale.h"
 #include "sdk/texPalette.h"
 #include <math.h>
 void* portLoadMenuTpl(void); /* seq_load.c: the file menu's pictures */
@@ -152,7 +155,7 @@ static void waitLine(char* out, size_t cap, int game) {
     const char* name = W.host[0] != '\0' ? W.host : "the host";
     char shown[96];
     if (game) {
-        portTextForGame(W.host[0] != '\0' ? W.host : portTrGame("the host"), shown, sizeof(shown));
+        portTextForGame(W.host[0] != '\0' ? W.host : portTr("the host"), shown, sizeof(shown)); /* (UTF-8 in) */
     } else {
         snprintf(shown, sizeof(shown), "%s", name);
     }
@@ -163,6 +166,10 @@ static void waitLine(char* out, size_t cap, int game) {
             return;
         case PORT_WAIT_RECONNECTING:
             snprintf(out, cap, "%s", game ? portTrGame("Connection lost: reconnecting...") : "Connection lost: reconnecting...");
+            return;
+        case PORT_WAIT_HANDOFF:
+            /* (the host hand-off: the room's new host taking its place, statesync_handoff_pc.inc) */
+            snprintf(out, cap, game ? portTrGame("The room is moving to %s...") : "The room is moving to %s...", shown);
             return;
         default:
             snprintf(out, cap, game ? portTrGame("Waiting for %s to come back...") : "Waiting for %s to come back...",
@@ -241,9 +248,27 @@ int portOnlineEndWhy(void) {
     return E.why;
 }
 
+/* the window's own: the field's letterbox held out while it is up (its keys off for it would bring the event
+   bars in over a dialog that isn't a scene, r37 online_leave_settings) */
+static int sLetterHeld;
+
+static void letterHold(int on) {
+    CameraEntry* cam = camGetPtr(CAMERA_2D);
+    if (cam == NULL || on == sLetterHeld || (on && (cam->flags & CAM_FLAG_LETTER_BOX_DISABLE))) {
+        return; /* (already held by another: theirs to let go) */
+    }
+    sLetterHeld = on;
+    if (on) {
+        cam->flags |= CAM_FLAG_LETTER_BOX_DISABLE;
+    } else {
+        cam->flags &= ~CAM_FLAG_LETTER_BOX_DISABLE;
+    }
+}
+
 static void close_(void) {
     E.why = PORT_END_NONE;
     E.shown = 0;
+    letterHold(0);
     if (gp != NULL && seqGetSeq() == SEQ_GAME && !gp->inBattle && !marioChkKey()) {
         marioKeyOn();
     }
@@ -306,23 +331,36 @@ static void choose(int r) {
     }
 }
 
-/* a calm moment to ask: the field (no battle, no Start menu, no map change) or the title */
+#ifdef TTYD_BACKEND_AURORA
+int portSettingsIsOpen(void); /* port/settings/settings_ui.cpp */
+#endif
+
+/* a calm moment to ask: the field (no battle, no Start menu, no map change) or the title, the settings page closed
+   (a Leave from its Online room: the window came up under the page, its dim behind it) */
 static int calm(void) {
     const int seq = seqGetSeq();
     if (gp == NULL) {
         return 0;
     }
+#ifdef TTYD_BACKEND_AURORA
+    if (portSettingsIsOpen()) {
+        return 0;
+    }
+#endif
     return (seq == SEQ_GAME && !gp->inBattle && !seqCheckSeq() && !winCheck()) || seq == SEQ_TITLE;
 }
 
 #ifdef TTYD_BACKEND_AURORA
-#define WIN_W 460.0f
+/* (Large text and a phone's floor, port/include/port/text_scale.h: letters, rows and the window grow together;
+   the window is as tall as its words, so it only widens a little) */
+#define GROW portUiGameScaleK(0.75f, 1.1f)
+#define WIN_W (460.0f * (GROW < 1.25f ? GROW : 1.25f))
 #define WIN_X (-WIN_W / 2.0f)
 #define WIN_Y 120.0f
 #define WIN_H 230.0f
 #define ROW_X (WIN_X + 110.0f)
 #define ROW_Y (WIN_Y - 120.0f)
-#define ROW_STEP 28.0f
+#define ROW_STEP (28.0f * GROW)
 
 static void textFit(float x, float y, float w, float scale, GXColor c, const char* text, int centre) {
     const float full = (float)FontGetMessageWidth(text) * scale;
@@ -338,36 +376,65 @@ static void textFit(float x, float y, float w, float scale, GXColor c, const cha
     winFontSet((Vec){x, y, 0.0f}, (Vec){sx, portTextFitHeight(sx, scale), 1.0f}, c, "%s", text);
 }
 
+static float sRowTop = ROW_Y; /* the first row's y as last drawn (the window fits its words: disp) */
+static PortUiOpen sUi; /* the window opening and closing as the game's, its contents with it (port/ui_kit.h) */
+
 static void disp(CameraId camId, void* param) {
+    /* closed: it fades out with its words as last shown (close_ clears the reason they come from) */
+    static char sLine[256];
+    static int sKeeps;
     const u32 seed = portRandState();
-    const GXColor black = {0x20, 0x20, 0x20, 0xFF};
+    GXColor black;
     TEXPalette* tpl = (TEXPalette*)portLoadMenuTpl();
-    char line[256];
+    u8 a;
     int i;
+    float rowTop;
     (void)camId;
     (void)param;
-    if (!E.shown) {
-        return;
+    if (E.shown) {
+        mainLine(sLine, sizeof(sLine), 1);
+        sKeeps = keeps();
     }
-    windowDispGX_Waku_col(0, (GXColor){0, 0, 0, 0x70}, -400.0f, 260.0f, 800.0f, 520.0f, 4.0f);
-    windowDispGX_Waku_col(0, (GXColor){0, 0, 0, 0x50}, WIN_X + 5.0f, WIN_Y - 5.0f, WIN_W, WIN_H, 20.0f);
-    windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xFF}, WIN_X, WIN_Y, WIN_W, WIN_H, 20.0f);
-    mainLine(line, sizeof(line), 1);
-    portPartyText(WIN_X + 28.0f, WIN_Y - 18.0f, 0.75f, 0x202020FFu, WIN_W - 56.0f, line);
-    if (keeps()) {
-        portPartyText(WIN_X + 28.0f, WIN_Y - 70.0f, 0.55f, 0x505050FFu, WIN_W - 56.0f,
-                      portTrGame("Your copy of the adventure is kept."));
+    /* the window as tall as its words and rows (at a fixed 230 a lone "Title screen" sat over a third of it
+       empty), the note at the help lines' 0.6 */
+    {
+        const char* note = portTrGame(E.ownSlot >= 0 ? "Your copy of the adventure is kept."
+                                                     : "Your copy of the adventure is kept: the launcher offers to put "
+                                                       "it in a file of your own.");
+        const float g = GROW;
+        const float noteY =
+            WIN_Y - 18.0f - (float)portPartyTextLines(0.75f * g, WIN_W - 56.0f, sLine) * 24.0f * 0.75f * g - 12.0f * g;
+        const float rowsY = (sKeeps ? noteY - (float)portPartyTextLines(0.6f * g, WIN_W - 56.0f, note) * 24.0f * 0.6f * g
+                                    : noteY) - 34.0f * g;
+        const float h = WIN_Y - (rowsY - (float)(E.count > 0 ? E.count - 1 : 0) * ROW_STEP) + 30.0f;
+        a = (u8)(255.0f * portUiDialogFade(&sUi, E.shown, WIN_X, WIN_Y, WIN_W, h, 0x70));
+        if (a == 0) {
+            portRandSetState(seed);
+            return;
+        }
+        black = (GXColor){0x20, 0x20, 0x20, a};
+        portPartyText(WIN_X + 28.0f, WIN_Y - 18.0f, 0.75f * g, 0x20202000u | a, WIN_W - 56.0f, sLine);
+        if (sKeeps) {
+            /* (with no file of the player's own, Title screen alone under it: where the copy is and what becomes of
+               it, the launcher's "Keep your co-op save" offer; "kept" alone read as "kept where?") */
+            portPartyText(WIN_X + 28.0f, noteY, 0.6f * g, 0x50505000u | a, WIN_W - 56.0f, note);
+        }
+        rowTop = rowsY;
+        sRowTop = rowsY; /* (the pointer's rows: pointer) */
     }
     for (i = 0; i < E.count; i++) {
-        const float y = ROW_Y - (float)i * ROW_STEP;
-        textFit(ROW_X, y, WIN_W - 150.0f, 0.65f, black, portTrGame(rowLabel(E.rows[i])), 0);
+        const float y = rowTop - (float)i * ROW_STEP;
+        textFit(ROW_X, y, WIN_W - 150.0f, 0.65f * GROW, black, portTrGame(rowLabel(E.rows[i])), 0);
+        if (!E.shown) {
+            continue; /* (no hand while it closes) */
+        }
         if (i == E.row && tpl != NULL) {
             const float bob = 2.0f * sinf((float)gp->retraceCount * 0.25f);
             winTexInit(tpl);
             winTexSet(0, (Vec){ROW_X - 24.0f + bob + 2.0f, y - 12.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f},
-                      (GXColor){0, 0, 0, 0x80});
+                      (GXColor){0, 0, 0, (u8)(a / 2)});
             winTexSet(0, (Vec){ROW_X - 24.0f + bob, y - 10.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f},
-                      (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
+                      (GXColor){0xFF, 0xFF, 0xFF, a});
         } else if (i == E.row) {
             /* (the file menu's hand only while its pictures are loaded: else the game's own list hand) */
             portPartyCursor(ROW_X - 22.0f, y - 10.0f, 0.8f);
@@ -395,7 +462,7 @@ static int pointer(void) {
         return 0;
     }
     for (i = 0; i < E.count; i++) {
-        const float y = ROW_Y - i * ROW_STEP;
+        const float y = sRowTop - i * ROW_STEP;
         if (gy <= y + 4.0f && gy > y - ROW_STEP + 4.0f) {
             if (E.row != i) {
                 E.row = i;
@@ -476,6 +543,12 @@ static int waitFrame(void) {
 
 void portOnlineEndFrame(void) {
     unsigned trg, dir;
+#ifdef TTYD_BACKEND_AURORA
+    const int closing = !E.shown && (sUi.live || sUi.closing);
+    if (closing) {
+        dispEntry(CAMERA_2D, 60.0f, 1, disp, NULL); /* (closing: its words fade out with it) */
+    }
+#endif
     {
         /* the wait for the host (portOnlineWait, said last frame): the room's end, when it comes, first */
         const int asked = W.asked;
@@ -515,10 +588,15 @@ void portOnlineEndFrame(void) {
     }
     E.at++;
     if (seqGetSeq() == SEQ_GAME && marioChkKey()) {
+        letterHold(1);
         marioKeyOff(); /* (nothing goes on in the world meanwhile) */
     }
 #ifdef TTYD_BACKEND_AURORA
-    dispEntry(CAMERA_2D, 960.0f, 1, disp, NULL);
+    if (!closing) { /* (drawn once a frame: a new one asked as the last closes reopens it) */
+        /* (a lower order is drawn later: 60 is in front of the HUD and the players' tags and HP rows, 500 and
+           900-905; behind player 1's lost-controller bar, 50) */
+        dispEntry(CAMERA_2D, 60.0f, 1, disp, NULL);
+    }
     portMenuMark(1); /* B backs out on every controller (port/include/port/menu_buttons.h) */
     trg = keyGetButtonTrg(0);
     dir = keyGetDirRep(0);

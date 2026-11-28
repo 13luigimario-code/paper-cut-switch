@@ -25,6 +25,7 @@
 #include "port/luigi.h"
 #include "port/music.h"
 #include "port/pm64_sfx.h"
+#include "port/remake_sfx.h"
 #include "port/play_as_voice.h"
 #include "port/companion_menu.h"
 #include "port/captions.h"
@@ -9949,6 +9950,9 @@ BOOL _psndPushGroup_trg = 0;
 
 // local definitions
 static void psndBGMMain(void);
+#ifdef TARGET_PC
+static int sPortBgmRestarting; /* portPsndBgmRestart is running (port/music.h) */
+#endif
 static void psndENVMain(void);
 static void psndSFXMain(void);
 static s32 __psndSFXOn(const char* name, u8 vol, u8 pan, u16 pitch, Vec* pos, u32 posOnly, u16 dist, s32 ignoreSfxOff);
@@ -10263,6 +10267,7 @@ void PORT_HOOKABLE(psndMain)(void) {
         psndSFXMain();
 #ifdef TARGET_PC
         portSfxCuts(); /* the pick's clipped voices fade out (port/include/port/play_as_voice.h) */
+        portMusicFollowSettings(); /* a soundtrack setting changed: the music playing follows it (port/music.h) */
 #endif
         SoundMain();
     }
@@ -10587,6 +10592,19 @@ static void psndBGMMain(void) {
             tmpp2 = &psbgm[i & 0xF];
             if (tmpp2->listId != 0xFFFFFFFF) {
                 if (psbgmlist[psbgm[i & 0xF].listId].flags & SFX_FLAG_STREAM) {
+#ifdef TARGET_PC
+                    if (portMusicLogOn()) { /* (tests: $TTYD_MUSIC_LOG, port/music.h) */
+                        static char who[200];
+                        snprintf(who, sizeof(who),
+                                 "BGM %d %s: its volume %d, fade state %d (%d of %d), dip state %d (%d of %d, to %d%%), "
+                                 "master %d",
+                                 (int)i, psbgmlist[tmpp2->listId].name, (int)tmpp2->volume, (int)tmpp2->fade.state,
+                                 (int)tmpp2->fade.timeMax, (int)tmpp2->fade.time, (int)tmpp2->fade.dipState,
+                                 (int)tmpp2->fade.dipTime, (int)tmpp2->fade.dipTimeMax, (int)tmpp2->fade.dipPercent,
+                                 (int)vol);
+                        portMusicLogWho(who);
+                    }
+#endif
                     SoundSSSetVolCh((*tmpp2).streamId, (u8)(a * vol / 100));
                 } else {
                     SoundSongSetVolCh(psbgm[i & 0xF].streamId, (u8)(a * vol / 100));
@@ -11001,7 +11019,7 @@ BOOL PORT_HOOKABLE(psndBGMOn_f_d)(u32 flags, char* bgm_name, u32 fadetime, u32 f
     ft = fadetime;
     fl = flags;
 #ifdef TARGET_PC
-    if (bgm_name != NULL) { /* Enhancements: the jukebox's list (port/include/port/gameplus.h) */
+    if (bgm_name != NULL && !sPortBgmRestarting) { /* Enhancements: the jukebox's list (port/include/port/gameplus.h) */
         psndBGMSearchP(bgm_name, &id);
         portJukeboxHeard(id, (s32)(flags & 0xF));
     }
@@ -11018,7 +11036,9 @@ BOOL PORT_HOOKABLE(psndBGMOn_f_d)(u32 flags, char* bgm_name, u32 fadetime, u32 f
     }
     psndBGMSearchP(bgm_name, &i);
 #ifdef TARGET_PC
-    i = portSoundRemapBgm(i); /* the music shuffle and the sound editor (port/include/port/sound_shuffle.h) */
+    if (!sPortBgmRestarting) { /* (a restart names the track playing: remapped already) */
+        i = portSoundRemapBgm(i); /* the music shuffle and the sound editor (port/include/port/sound_shuffle.h) */
+    }
 #endif
     idx = fl & 0xF;
     id = i;
@@ -11094,6 +11114,14 @@ BOOL PORT_HOOKABLE(psndBGMOn_f_d)(u32 flags, char* bgm_name, u32 fadetime, u32 f
     }
     SoundSetFadeTime(ft, ft);
     old = bgm->listId;
+#ifdef TARGET_PC
+    if (portMusicLogOn()) { /* (tests: $TTYD_MUSIC_LOG, port/music.h): every request, the one playing beside it */
+        printf("[music log] BGM on: channel %d asks %s (flags 0x%X), it plays %s (fade state %d)\n", idx,
+               portBgmName((int)id), (unsigned)fl, old != 0xFFFFFFFF ? portBgmName((int)old) : "nothing",
+               (int)fade2->state);
+        fflush(stdout);
+    }
+#endif
     if (old != 0xFFFFFFFF) {
         fadetime = fl & PSND_FADE_RESTART;
         if (!fadetime) {
@@ -11525,9 +11553,13 @@ static void psndSFXMain(void) {
             }
             f = e->fxId;
 #ifdef TARGET_PC
-            /* (a sound Paper Mario 64's plays in place of runs silently: port/include/port/pm64_sfx.h) */
-            salPcCategory(portPm64SfxCategory(i, sfx[0]->serial,
-                                              (sfx[0]->flags & PSND_SFX_ENV) ? PORT_MIX_AMBIENCE : PORT_MIX_SFX));
+            /* (a sound Paper Mario 64's or the remake's plays in place of runs silently: port/include/port/pm64_sfx.h,
+               port/include/port/remake_sfx.h; Paper Mario 64's first) */
+            salPcTag(i + 1); /* (the slot its voices are: port/src/common/remake_sfx_pc.c checks the remake's by it) */
+            salPcCategory(portRemakeSfxCategory(
+                i, sfx[0]->serial,
+                portPm64SfxCategory(i, sfx[0]->serial,
+                                    (sfx[0]->flags & PSND_SFX_ENV) ? PORT_MIX_AMBIENCE : PORT_MIX_SFX)));
 #endif
             if (f & SFX_FLAG_STREAM) {
                 for (j = 0; j < 3; j++) {
@@ -11590,6 +11622,7 @@ static void psndSFXMain(void) {
             }
 #ifdef TARGET_PC
             salPcCategory(PORT_MIX_SFX);
+            salPcTag(0);
 #endif
             if (sfx[0]->channel == 0xFFFFFFFF) {
                 sfx[0]->listId = none;
@@ -11598,6 +11631,14 @@ static void psndSFXMain(void) {
             }
             sfx[0]->flags &= ~PSND_SFX_PENDING;
         }
+#ifdef TARGET_PC
+        if ((e->fxId & SFX_FLAG_STREAM) && portMusicLogOn()) { /* (tests: $TTYD_MUSIC_LOG, port/music.h) */
+            static char who[160];
+            snprintf(who, sizeof(who), "SFX %d %s on stream channel %d%s", (int)i, e->name, (int)sfx[0]->channel,
+                     (sfx[0]->flags & PSND_SFX_3D) ? " (3D)" : "");
+            portMusicLogWho(who);
+        }
+#endif
         if (sfx[0]->flags & PSND_SFX_3D) {
             *((u32*)b) = calc3D(sfx[0]->listId, &sfx[0]->position, SFX_VOL(sfx[0]), sfx[0]->dist);
             f = e->fxId;
@@ -11691,18 +11732,21 @@ static void psndSFXMain(void) {
             }
         }
 #ifdef TARGET_PC
-        if (sfx[0]->listId != 0xFFFFFFFF) { /* its Paper Mario 64 sound, if any, at its volume and pan */
+        if (sfx[0]->listId != 0xFFFFFFFF) { /* its Paper Mario 64 or remake sound, if any, at its volume and pan */
+            s32 pv, pp;
             f = e->fxId;
-            portPm64SfxSlot(i, sfx[0]->serial,
-                            (f & SFX_FLAG_STREAM) ? (s32)(u8)SoundSSGetVolCh(sfx[0]->channel)
-                            : (f & SFX_FLAG_SONG) ? (s32)(u8)SoundSongGetVolCh(sfx[0]->channel)
-                                                  : (s32)SoundEfxGetVolume(sfx[0]->channel),
-                            (sfx[0]->flags & PSND_SFX_3D) ? b[1] : sfx[0]->pan);
+            pv = (f & SFX_FLAG_STREAM) ? (s32)(u8)SoundSSGetVolCh(sfx[0]->channel)
+                 : (f & SFX_FLAG_SONG) ? (s32)(u8)SoundSongGetVolCh(sfx[0]->channel)
+                                       : (s32)SoundEfxGetVolume(sfx[0]->channel);
+            pp = (sfx[0]->flags & PSND_SFX_3D) ? b[1] : sfx[0]->pan;
+            portPm64SfxSlot(i, sfx[0]->serial, pv, pp);
+            portRemakeSfxSlot(i, sfx[0]->serial, pv, pp);
         }
 #endif
     }
 #ifdef TARGET_PC
     portPm64SfxFrame();
+    portRemakeSfxFrame();
 #endif
     // FAKE: a copy w of the walker plus two dead guards (gz is always 0). The second definition of w keeps the copy alive
     // until register allocation and the division gives it neighbours (e, cnt), which sets the target's register order;
@@ -11773,6 +11817,9 @@ static s32 __psndSFXOn(const char* name, u8 vol, u8 pan, u16 pitch, Vec* pos, u3
     }
 #ifdef TARGET_PC
     portCaptionSfx(entry->name, pos != NULL ? &pos->x : NULL); /* Captions for sounds (port/include/port/captions.h): shown only */
+    if (portPlayAsVoiceSpm(id, vol, pan)) {
+        return -1; /* (Luigi's own Super Paper Mario clip plays instead: port/include/port/play_as_voice.h) */
+    }
 #endif
 #if VERSION >= VERSION_JP
     if ((((sid == 0x5B) || (sid == 0x8CA)) || (((u32)(sid - 0x1BE)) <= 1)) || (sid == 0x205)) {
@@ -11889,6 +11936,7 @@ static s32 __psndSFXOn(const char* name, u8 vol, u8 pan, u16 pitch, Vec* pos, u3
     sfx->serial = ++psnd.sfxSerial;
 #ifdef TARGET_PC
     portPm64SfxArm(idx, sfx->serial, entry->name, sid); /* Paper Mario 64's sound for it, if any (port/include/port/pm64_sfx.h) */
+    portRemakeSfxArm(idx, sfx->serial, entry->name, sid); /* the Switch remake's, if any (port/include/port/remake_sfx.h) */
 #endif
     idx |= psnd.sfxSerial << 8;
     return idx;
@@ -12005,6 +12053,7 @@ void PORT_HOOKABLE(psndSFXOff)(s32 id) {
     }
 #ifdef TARGET_PC
     portPm64SfxOff(id & 0xFF); /* its Paper Mario 64 sound stops with it (port/include/port/pm64_sfx.h) */
+    portRemakeSfxOff(id & 0xFF); /* and its remake one (port/include/port/remake_sfx.h) */
 #endif
     if (sfx->flags & PSND_SFX_PENDING) {
         sfx->listId = -1;
@@ -12043,6 +12092,45 @@ s32 psndSFXChk(s32 id) {
     }
     return 0;
 }
+
+#ifdef TARGET_PC
+/* tests (input_pc.c's `where sfx`): the sound effects playing now, their names (pssfxlist's) in out, space apart;
+ * returns how many */
+int portSfxPlaying(char* out, int size) {
+    int i, n = 0, at = 0;
+    if (size > 0) {
+        out[0] = '\0';
+    }
+    for (i = 0; i < (int)(sizeof(pssfx) / sizeof(pssfx[0])); i++) {
+        const u32 lid = pssfx[i].listId;
+        if (lid == 0xFFFFFFFF) {
+            continue;
+        }
+        n++;
+        if (at < size) {
+            at += snprintf(out + at, (size_t)(size - at), "%s%s", n > 1 ? " " : "", pssfxlist[lid & 0x1FFF].name);
+        }
+    }
+    return n;
+}
+
+/* tests (the move sweep's sound watch, story_test_aurora.c): the effects playing now, each as its id (slot | serial
+ * << 8, as psndSFXOn gives it: psndSFXChk takes it) in ids and its name (pssfxlist's) in names; returns how many (at
+ * most max) */
+int portSfxLive(s32* ids, const char** names, int max) {
+    int i, n = 0;
+    for (i = 0; i < (int)(sizeof(pssfx) / sizeof(pssfx[0])) && n < max; i++) {
+        const u32 lid = pssfx[i].listId;
+        if (lid == 0xFFFFFFFF) {
+            continue;
+        }
+        ids[n] = (s32)(((pssfx[i].serial & 0xFFFFu) << 8) | (u32)i);
+        names[n] = pssfxlist[lid & 0x1FFF].name;
+        n++;
+    }
+    return n;
+}
+#endif
 
 /** Returns the volume of playing effect id, 0 when it is gone. */
 u8 PORT_HOOKABLE(psndSFX_get_vol)(s32 id) {
@@ -12658,6 +12746,52 @@ int portBgmCount(void) {
 
 const char* portBgmName(int id) {
     return id >= 0 && id < 0x106 && psbgmlist[id].name != NULL ? psbgmlist[id].name : "";
+}
+
+/* port/music.h: BGM channel idx's track started again, the music settings' source picked anew (psndBGMOn's own
+   path, as the jukebox restarts one), over a short fade. Only what is heard changes: the channel keeps its
+   track, volume, pan, dip and start time (psndBGMPlayTime), so nothing a script reads moves. */
+int portPsndBgmRestart(int idx) {
+    PaperSoundBGM keep;
+    PaperSoundBGM* b;
+    u32 id;
+    BOOL ok;
+    if (idx < 0 || idx > 1 || !init_f) {
+        return 0;
+    }
+    b = &psbgm[idx];
+    id = b->listId;
+    if (id == 0 || id >= 0x106 || !(psbgmlist[id].flags & SFX_FLAG_STREAM) || psbgmlist[id].name == NULL) {
+        return 0;
+    }
+    keep = *b;
+    sPortBgmRestarting = 1;
+#if VERSION <= VERSION_DEMO_JP
+    ok = psndBGMOn_f_d((u32)idx | PSND_FADE_RESTART | PSND_FADE_IN, (char*)psbgmlist[id].name, 300, 0);
+#else
+    ok = psndBGMOn_f_d((u32)idx | PSND_FADE_RESTART | PSND_FADE_IN, (char*)psbgmlist[id].name, 300, 100, 0);
+#endif
+    sPortBgmRestarting = 0;
+    if (!ok || b->listId != id) {
+        return 0;
+    }
+    {
+        const s32 stream = b->streamId;
+        const PaperSoundFade fade = b->fade;
+        *b = keep;
+        b->streamId = stream;
+        b->fade.state = fade.state;
+        b->fade.time = fade.time;
+        b->fade.timeMax = fade.timeMax;
+    }
+    return 1;
+}
+
+const char* portBgmStream(int id) {
+    return id >= 0 && id < 0x106 && psbgmlist[id].name != NULL && psbgmlist[id].name[0] != 0 &&
+                   (psbgmlist[id].flags & SFX_FLAG_STREAM) && psbgmlist[id].path != NULL
+               ? psbgmlist[id].path
+               : "";
 }
 #endif
 

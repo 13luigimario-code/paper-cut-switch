@@ -17,6 +17,7 @@
 #ifdef TARGET_PC
 #include <math.h>
 #include "port/map_pc.h"
+#include "port/remake_collision.h"
 #endif
 
 #ifdef TARGET_PC
@@ -304,6 +305,11 @@ inline void hitPreCheck(void) {
                 hit->flags &= ~HIT_FLAG_NO_GEOMETRY;
             }
 #else
+#ifdef TARGET_PC
+            if (hit->flags & HIT_FLAG_PORT_REMAKE_OFF) { /* replaced by the remake's surfaces (port/remake_collision.h) */
+                continue;
+            }
+#endif
             if (hit->joint->partCount != 0 && !(hit->flags & (HIT_FLAG_OFF | HIT_FLAG_DELETED))) {
                 if (prev == NULL) {
                     hitActiveListTop = hit;
@@ -317,6 +323,9 @@ inline void hitPreCheck(void) {
         }
     }
 #if VERSION >= VERSION_JP
+#ifdef TARGET_PC
+    prev = portRemakeColLink(wp, prev); /* the remake's surfaces in a hybrid-collision room (port/remake_collision.h) */
+#endif
     if (prev != NULL) {
         prev->nextActive = NULL;
     }
@@ -1607,6 +1616,11 @@ const char* hitGetName(HitEntry* hit) { // 1:1
         }
     }
     if (i >= count) {
+#ifdef TARGET_PC
+        if (portRemakeColOwns(hit)) { /* the remake's surfaces in a hybrid-collision room (port/remake_collision.h) */
+            return hit->joint->name;
+        }
+#endif
         return NULL;
     }
     return hit->joint->name;

@@ -9,6 +9,9 @@
 #include <dolphin/mtx.h>
 #include "eff/n64/eff_vapor_n64.h"
 #include "libc_decls.h"
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
 
 static void effIbukiMain(EffectEntry* effect);
 static void effIbukiDisp(CameraId cameraId, EffectEntry* effect);
@@ -60,6 +63,10 @@ EffectEntry* effIbukiEntry(s32 type, s32 life, f32 x, f32 y, f32 z) {
     f32 a;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
+    /* the remake ice breath (+x as authored) as the disp draws the puffs: they drift +x, mirrored in x for every
+     * type but 0 (Marilyn's units pick 0 or 1 by side) */
+    PORT_REMAKE_FX_ORIENT(effect, -camGetPtr(CAMERA_3D)->viewYaw, 0.0f, 0.0f, type != 0, 0, 0, 1);
     effect->type = "Ibuki";
     effect->count = 33;
     work = __memAlloc(HEAP_EFFECT, 33 * sizeof(EffIbukiWork));
@@ -337,3 +344,26 @@ static void effIbukiDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffIbukiWork[] = {
+    {offsetof(EffIbukiWork, position), PORT_EFF_WORDS(EffIbukiWork, position), 1, 0},
+    {offsetof(EffIbukiWork, velocity), PORT_EFF_WORDS(EffIbukiWork, velocity), 1, 0},
+    {offsetof(EffIbukiWork, x2), PORT_EFF_WORDS(EffIbukiWork, x2), 1, 0},
+    {offsetof(EffIbukiWork, y2), PORT_EFF_WORDS(EffIbukiWork, y2), 1, 0},
+    {offsetof(EffIbukiWork, vx2), PORT_EFF_WORDS(EffIbukiWork, vx2), 1, 0},
+    {offsetof(EffIbukiWork, vy2), PORT_EFF_WORDS(EffIbukiWork, vy2), 1, 0},
+    {offsetof(EffIbukiWork, scale), PORT_EFF_WORDS(EffIbukiWork, scale), 1, 0},
+    {offsetof(EffIbukiWork, tex), PORT_EFF_WORDS(EffIbukiWork, tex), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effIbukiMain, sizeof(EffIbukiWork), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffIbukiWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

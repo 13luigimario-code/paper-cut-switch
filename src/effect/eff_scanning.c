@@ -19,6 +19,7 @@ EffectEntry* effScanningEntry(s32 int2, f32 float3, f32 float4, f32 float5) {
     effScanningData* data;
 
     entry = effEntry();
+    PORT_REMAKE_FX(int2, float3, float4, float5, 1.0f, entry);
     entry->type = "Scanning";
     entry->count = 1;
     data = __memAlloc(HEAP_EFFECT, sizeof(effScanningData) * entry->count);
@@ -95,3 +96,20 @@ static void effScanningDisp(CameraId camId, void* param) {
         animPoseDrawMtx(data->animId, mtx, 3, 0.0f, 10.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_effScanningData[] = {
+    {offsetof(effScanningData, position), PORT_EFF_WORDS(effScanningData, position), 1, 0},
+    {offsetof(effScanningData, scale), PORT_EFF_WORDS(effScanningData, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effScanningMain, sizeof(effScanningData), PORT_EFF_ELEMS_COUNT, sEffRuns_effScanningData},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

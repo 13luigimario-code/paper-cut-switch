@@ -1,6 +1,10 @@
 // Star-power special move Earth Tremor (sac_deka): the timed-press game and its damage to every enemy.
 #pragma optimize_for_size on
 #include "port_hook.h"
+#ifdef TARGET_PC
+#include "battle/battle_ac.h" /* portBattleAcHold */
+#include "port/remake_icons.h" /* portRemakeSpBarDisp */
+#endif
 #include <dolphin/pad.h>
 #include "battle/battle.h"
 #include "battle/battle_audience.h"
@@ -880,6 +884,9 @@ static USER_FUNC(end_deka) {
  * and the hit or miss mark under each marker.
  */
 static void disp_2D(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     Mtx m;
     Mtx sc;
     Mtx tr;
@@ -891,9 +898,23 @@ static void disp_2D(CameraId cam, void* param) {
     f32 x;
     DekaTiming* t;
     s32 i;
+#ifdef TARGET_PC
+    s32 remakeBar = 0;
+#endif
 
     left = w->gaugePos.x - 0.5f * w->gaugeW - 8.0f;
     right = 8.0f + (w->gaugePos.x + 0.5f * w->gaugeW);
+#ifdef TARGET_PC
+    /* the remake's bar (remake_ui_table.inc sp2_*): its frame, navy back and white stripes in the game's red, on the
+     * game's fill box; the markers and marks over it as the game draws them */
+    if (w->gaugeState >= 2 && w->gaugeState <= 5) {
+        static const unsigned char kRed[4] = {0xFF, 0x00, 0x00, 0xFF};
+        ratio = w->cursor / w->gaugeLen;
+        remakeBar = portRemakeSpBarDisp(0, left, 8.0f + w->gaugePos.y, right, w->gaugePos.y - 8.0f,
+                                        ratio >= 0.0f && ratio <= 1.0f ? ratio : 0.0f, kRed, w->alpha);
+    }
+    if (!remakeBar)
+#endif
     if (w->gaugeState >= 2 && w->gaugeState <= 5) {
         col = (GXColor){0xFF, 0xFF, 0xFF, w->alpha};
         PSMTXTrans(m, w->gaugePos.x - 0.5f * w->gaugeW - 8.0f, w->gaugePos.y, w->gaugePos.z);
@@ -907,6 +928,9 @@ static void disp_2D(CameraId cam, void* param) {
         PSMTXConcat(tr, sc, m);
         btlDispTexPlane2(m, BTL_TEX(0x43), col, 0);
     }
+#ifdef TARGET_PC
+    if (!remakeBar)
+#endif
     if (w->gaugeState >= 2 && w->gaugeState <= 5) {
         ratio = w->cursor / w->gaugeLen;
         if (ratio >= 0.0f && ratio <= 1.0f) {
@@ -983,10 +1007,16 @@ static void disp_2D(CameraId cam, void* param) {
 
 /** Empty 3D display callback, queued every frame by main_deka. */
 static void disp_3D(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
 }
 
 /** Empty translucent 3D display callback, queued every frame by main_deka. */
 static void disp_3D_alpha(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
 }
 
 /**
@@ -1254,6 +1284,9 @@ EVT_END()
  * The retail releases skip it once the buffers are freed.
  */
 static void yuka_disp(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     DekaWork* w;
     CameraEntry* camera;
     YukaMesh* m;

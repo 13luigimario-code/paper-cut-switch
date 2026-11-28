@@ -21,6 +21,8 @@
 #include "libc_decls.h"
 #ifdef TARGET_PC
 #include "port/view.h"
+#include "port/vfx_trace.h"
+#include "wide_x.h" /* widescreen: the reel's window where the 2D camera draws it */
 #endif
 
 typedef struct EffNanigaWork {
@@ -72,6 +74,7 @@ EffectEntry* effNanigaEntry(s32 type, f32 x, f32 y, f32 z, s32* list, s32 item) 
     Vec pos;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     inBattle = gp->inBattle != 0;
     effect->type = "Naniga";
     effect->count = 1;
@@ -319,10 +322,29 @@ static void effNanigaDisp(CameraId cameraId, EffectEntry* effect) {
     PSMTXConcat(mT, mR, mT);
     PSMTXConcat(mT, mS, mC);
     GXGetScissor(&left, &top, &width, &height);
+#ifdef TARGET_PC
+    {
+        /* the window's x as the 2D camera draws the reel: a scissor is in the frame, but the camera squeezes the
+         * game's 4:3 x into a wide frame (wide_x.h); unsqueezed, the window over Mario on the left sat about a
+         * picture's width further out than the reel, showing a cut-off slice of it (playtest1, 16:9) */
+        const f32 x0 = (f32)(u32)((f32)gp->fbWidth / 2.0f + work->screen.x) - 20.0f * work->scale;
+        f32 a = portGameEfbX(x0), b = portGameEfbX(x0 + 40.0f * work->scale), t;
+        if (a > b) { /* (a flipped camera: wide_x.h) */
+            t = a;
+            a = b;
+            b = t;
+        }
+        GXSetScissor((u32)(a < 0.0f ? 0.0f : a + 0.5f),
+                     (u32)((f32)(u32)((f32)gp->efbHeight / 2.0f - work->screen.y) - 20.0f * work->scale),
+                     (u32)(b - a + 0.5f), (u32)(40.0f * work->scale));
+        portVfxDrawn(effect, work, "Naniga", work->type, 1); /* (tests: wait_vfx Naniga, the reel up) */
+    }
+#else
     GXSetScissor(
         (u32)((f32)(u32)((f32)gp->fbWidth / 2.0f + work->screen.x) - 20.0f * work->scale),
         (u32)((f32)(u32)((f32)gp->efbHeight / 2.0f - work->screen.y) - 20.0f * work->scale),
         (u32)(40.0f * work->scale), (u32)(40.0f * work->scale));
+#endif
     effGetTexObj(0x57, &texObj);
     GXLoadTexObj(&texObj, GX_TEXMAP0);
     GXSetNumTexGens(1);
@@ -421,3 +443,24 @@ static void effNanigaDisp3(CameraId cameraId, EffectEntry* effect) {
         iconDispGxCol(mC, 0, item->icon_id, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffNanigaWork[] = {
+    {offsetof(EffNanigaWork, position), PORT_EFF_WORDS(EffNanigaWork, position), 1, 0},
+    {offsetof(EffNanigaWork, screen), PORT_EFF_WORDS(EffNanigaWork, screen), 1, 0},
+    {offsetof(EffNanigaWork, scale), PORT_EFF_WORDS(EffNanigaWork, scale), 1, 0},
+    {offsetof(EffNanigaWork, offset), PORT_EFF_WORDS(EffNanigaWork, offset), 1, 0},
+    {offsetof(EffNanigaWork, minOffset), PORT_EFF_WORDS(EffNanigaWork, minOffset), 1, 0},
+    {offsetof(EffNanigaWork, maxOffset), PORT_EFF_WORDS(EffNanigaWork, maxOffset), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effNanigaMain, sizeof(EffNanigaWork), PORT_EFF_ELEMS_ONE, sEffRuns_EffNanigaWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

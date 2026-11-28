@@ -1,7 +1,9 @@
 // Battle damage: computes damage, defense, status effects, counterattacks and the resulting hit events.
+#include "port/pixl.h"
 #include "port_hook.h"
 #ifdef TARGET_PC
 #include "port/story_test.h"
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
 #endif
 #ifdef TARGET_PC
 #include "port/gameplus.h"
@@ -10,7 +12,11 @@
 #include "port/toggles.h"
 #include "port/battlex.h"
 #include "port/enemy_variant.h"
+#include "port/ap_enemies.h"
 #include "port/rules.h"
+#include "port/bros_attacks.h"
+#include "port/duo.h"
+#include "port/pm64.h"
 #endif
 #include "eff/eff_nice.h"
 #include "pc_call.h"
@@ -57,6 +63,20 @@ static s32 _checkDamageCode_EmergencyRevival(BattleUnit* unit, u32* flags);
 static void __declare(s32 unitIdx, s32 partIdx, s32* outUnit, s32* outPart);
 
 void BtlActRec_AddCount(u8* count);
+
+#ifdef TARGET_PC
+#include <stdio.h>
+#include <stdlib.h>
+/* tests ($TTYD_AC_LOG): each hit a guard took, and whose (an ally's move on Mario must never be: SPECIAL_UNGUARDABLE) */
+static void portGuardHitLog(BattleUnit* attacker, BattleUnit* target, s32 super) {
+    if (getenv("TTYD_AC_LOG") != NULL) {
+        printf("[ac] hit %s: attacker kind %d (alliance %d) on kind %d\n", super ? "Superguarded" : "Guarded",
+               attacker != NULL ? (int)attacker->currentKind : -1, attacker != NULL ? (int)attacker->alliance : -1,
+               target != NULL ? (int)target->currentKind : -1);
+        fflush(stdout);
+    }
+}
+#endif
 
 /**
  * Applies a finished hit to target: clamps damage to +-99, credits the attacker's totals,
@@ -136,6 +156,21 @@ void PORT_HOOKABLE(BattleDamageDirect)(s32 unitId, BattleUnit* target, BattleUni
                     }
                 }
             } else {
+#ifdef TARGET_PC
+                x += portDuoStarNudge(target->unitId); // a duo move's second half's star beside the first (0 otherwise)
+                // (a Bros. Attack's stars are kept clear of the brothers, each other and the ratings as they show,
+                // portBrosAttacksStarPlaced)
+                if (damage != 0 && !(target->attributeFlags & UNIT_ATTR_NO_DAMAGE_NUMBER)) {
+                    portBrosAttacksStarPlaced(effDamageStarEntry(0, damage, x, 10.0f + y, z, 10.0f, -30.0f));
+                }
+                if (fpDamage != 0) {
+                    if (damage != 0) {
+                        portBrosAttacksStarPlaced(effDamageStarEntry(1, fpDamage, x, 10.0f + y, z, 10.0f, -60.0f));
+                    } else {
+                        portBrosAttacksStarPlaced(effDamageStarEntry(1, fpDamage, x, 10.0f + y, z, 10.0f, -30.0f));
+                    }
+                }
+#else
                 if (damage != 0 && !(target->attributeFlags & UNIT_ATTR_NO_DAMAGE_NUMBER)) {
                     effDamageStarEntry(0, damage, x, 10.0f + y, z, 10.0f, -30.0f);
                 }
@@ -146,6 +181,7 @@ void PORT_HOOKABLE(BattleDamageDirect)(s32 unitId, BattleUnit* target, BattleUni
                         effDamageStarEntry(1, fpDamage, x, 10.0f + y, z, 10.0f, -30.0f);
                     }
                 }
+#endif
             }
             if (unitId != -5 && attacker && attacker->badgesEquipped.MegaRush &&
                 attacker->currentHp <= attacker->kindParams->perilHP) {
@@ -487,6 +523,9 @@ static s32 PORT_HOOKABLE(BattleCalculateDamage)(BattleUnit* attacker, BattleUnit
     if (fn) {
         damage = fn(attacker, weapon, target, part);
     }
+#ifdef TARGET_PC
+    damage = portApEnemiesAttack(attacker, weapon, damage); /* an Archipelago seed's stat scaling (port/include/port/ap_enemies.h) */
+#endif
     if (wp->majinaiState == 1 && (weapon->special & SPECIAL_STATUS_BUFFABLE)) {
         damage += 3;
     }
@@ -630,6 +669,9 @@ skip:
                 defense = 0;
             }
         }
+#ifdef TARGET_PC
+        defense = portApEnemiesDefense(target, defense); /* an Archipelago seed's stat scaling (port/include/port/ap_enemies.h) */
+#endif
         if ((weapon->special & SPECIAL_PIERCES_DEFENSE) && defense > 0) {
             defense = 0;
         }
@@ -1261,6 +1303,14 @@ static s32 BattleSetStatusDamage(u32* result, BattleUnit* unit, BattleUnitPart* 
     if (irand(100) >= chance) {
 #ifdef TARGET_PC
         portPopupResisted(unit, type); // Enhancements battle pop-ups
+        /* Remake effects: the status's Condition _Miss set where its landing burst would be (nothing on GameCube) */
+        BtlUnit_GetPos(unit, &x, &y, &z);
+        if (unit->attributeFlags & UNIT_ATTR_CEILING) {
+            y -= BtlUnit_GetHeight(unit) / 2;
+        } else {
+            y += BtlUnit_GetHeight(unit) / 2;
+        }
+        PORT_REMAKE_FX_STATUS_MISS(type, x, y, 10.0f + z);
 #endif
         return 0;
     }
@@ -1310,6 +1360,7 @@ static s32 BattleSetStatusDamage(u32* result, BattleUnit* unit, BattleUnitPart* 
         } else {
             y += BtlUnit_GetHeight(unit) / 2;
         }
+        PORT_REMAKE_FX_STATUS(type); /* (the stamp below is this status's Condition set in the remake) */
 #if VERSION <= VERSION_DEMO_JP
         switch (type) {
             case 1:
@@ -1453,6 +1504,7 @@ static s32 BattleSetStatusDamage(u32* result, BattleUnit* unit, BattleUnitPart* 
                 break;
         }
 #endif
+        PORT_REMAKE_FX_STATUS(-1);
         switch (type) {
             case 0xe:
             case 0xf:
@@ -1803,6 +1855,9 @@ s32 PORT_HOOKABLE(BattleCheckDamage)(BattleUnit* attacker, BattleUnit* target, B
     s32 code;
     s32 code2;
     u32 r1;
+#ifdef TARGET_PC
+    pixlBtlDamage(attacker, target, weapon); /* (a Pixl fighting hears of contact on Mario's side: pixl.h) */
+#endif
     u32 r2;
     u32 r3;
     u32 r4;
@@ -1826,7 +1881,9 @@ s32 PORT_HOOKABLE(BattleCheckDamage)(BattleUnit* attacker, BattleUnit* target, B
         eff = effNiceEntry(2, hit.x - 60.0f, 45.0f + hit.y, hit.z - 10.0f);
         ((NiceEffectWork*)eff->userdata)->overallScale = 0.75f;
 #ifdef TARGET_PC
+        NICE_WORK_GUARD((NiceEffectWork*)eff->userdata) = 1; /* (a Superguard's: the remake's guard colours) */
         portPopupGuard(target, part, 1); // Enhancements battle pop-ups
+        portGuardHitLog(attacker, target, 1);
 #endif
         flags |= DAMAGE_FLAG_SUPERGUARDED;
         psndSFXOn("SFX_SYSTEM_GREAT1");
@@ -1890,7 +1947,9 @@ s32 PORT_HOOKABLE(BattleCheckDamage)(BattleUnit* attacker, BattleUnit* target, B
                 eff = effNiceEntry(0, hit2.x - 60.0f, 45.0f + hit2.y, hit2.z - 10.0f);
                 ((NiceEffectWork*)eff->userdata)->overallScale = 0.75f;
 #ifdef TARGET_PC
+                NICE_WORK_GUARD((NiceEffectWork*)eff->userdata) = 1; /* (a guard's: the remake's guard colours) */
                 portPopupGuard(target, part, 0); // Enhancements battle pop-ups
+                portGuardHitLog(attacker, target, 0);
                 portBattlexGuard(); /* the recap */
 #endif
                 flags |= DAMAGE_FLAG_GUARDED;
@@ -2289,7 +2348,11 @@ s32 PORT_HOOKABLE(BattleCheckCounter)(CounterWork* work, BattleUnit* attacker, B
             work->count++;
             *flags |= DAMAGE_FLAG_LAST_HIT;
         }
-        if ((BtlUnit_CheckStatus(target, STATUS_ELECTRIC) || (part->counterAttributes & COUNTER_ATTR_ELECTRIC) || (part->counterAttributes & COUNTER_ATTR_ELECTRIC_STATUS)) &&
+        if ((BtlUnit_CheckStatus(target, STATUS_ELECTRIC) || (part->counterAttributes & COUNTER_ATTR_ELECTRIC) || (part->counterAttributes & COUNTER_ATTR_ELECTRIC_STATUS)
+#ifdef TARGET_PC
+             || portPm64ShockingBody(attacker, target, weapon) /* Watt's electrified body: the hit lands, the toucher takes 1 */
+#endif
+             ) &&
             !(weapon->counterResistFlags & COUNTER_RESIST_ELECTRIC) && !BtlUnit_CheckStatus(attacker, STATUS_ELECTRIC)) {
             work->type = DAMAGE_HIT_COUNTER_ELECTRIFIED;
             work->msg = (DAMAGE_FLAG_LAST_HIT | DAMAGE_HIT_COUNTER_ELECTRIFIED);

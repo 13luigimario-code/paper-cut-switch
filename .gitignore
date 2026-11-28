@@ -71,5 +71,9 @@ build-pc*/
 # Release packages (tools/port/release.py)
 /dist/
 /dist-linux/
+/dist-linux-arm64/
 *.apk
 *.ipa
+
+# made at build time (tools/port/gen_lang.py --out <build>/generated/inc/lang_tables_gen.inc)
+port/settings/lang_tables.inc

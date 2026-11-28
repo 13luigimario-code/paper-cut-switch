@@ -81,9 +81,14 @@ void portTraceCard(const char* step, s32 result);
 void portShotRequest(const char* name);
 /* Tests: a named capture that many frames from now, queued (none dropped while another is written). */
 void portShotRequestIn(const char* name, int frames);
+/* Tests: 1 while the named capture is asked for and its frame not copied yet (the input script's `shot` waits on
+ * it: the next step's change never in the still); 0 once copied (its readback may still be on its way) */
+int portShotQueued(const char* name);
 /* The player's screenshot (to Photos on iOS, Pictures/Paper Cut on the Mac), and
  * the last result for a few seconds (or NULL). */
 void portShotRequestUser(void);
+/* 1 while the player's picture is asked for or being taken (what must not be in it, photo mode's help, hides) */
+int portShotUserPending(void);
 const char* portShotStatus(void);
 BOOL portShotPending(void);
 void portShotFrame(void);
@@ -100,6 +105,13 @@ BOOL portInterpStepsHere(void);
  * the frame is drawn. For draw code that also steps the game's state (a menu
  * ring, a blur trail, a fade), one call at the top of its draw function. */
 void portInterpKeep(void* p, unsigned int n);
+/* Timed play (action commands, Star Specials, the slot reels): n bytes at p drawn in such a frame as the game
+ * frame shown had them, not as the frame computed next (which in-between frames draw, its positions blended
+ * back): the cues a press is timed by move on the game's frames, as at 60 Hz. One call at the top of each draw
+ * function that draws from them, before anything it steps (portInterpKeep's after it). interp_aurora.c. */
+void portInterpHold(void* p, unsigned int n);
+/* In such a frame: the bytes held for p (the frame shown's), else NULL (to hold only what is still the same). */
+const void* portInterpHeld(const void* p);
 /* In such a frame: a frame-temporary smart heap block (smartAlloc type 3)
  * from a scratch arena, so the game's heap is as without these frames
  * (a smartEntry*; NULL if the arena is full). */
@@ -145,8 +157,22 @@ void portInputTakePort(int from, int to);
 int portInputHomePort(void); /* the keyboard's and the touch controls' port */
 int portInputVirtualAt(int port); /* 1: an input with no device index is there (the keyboard, touch, a script) */
 int portInputHasAny(int port); /* 1: a controller or such an input is there */
+unsigned portInputFrameNow(void); /* the input script's frame counter (its "[input] frame N" lines) */
 unsigned portInputSwaps(void); /* how many swaps so far (a port's contents changed hands) */
 void portInputApplyPresses(PADStatus* pad); /* the scripted controllers' presses alone (a hold's frames) */
+/* `where punies` (tests): the Great Tree's Puni crowd, reported by mri.rel (mri_puni.c registers its report as it
+   sets its tables up; input_pc.c calls it only while that REL is the one linked): one line into out, counting the
+   Punies within r of x, z at heights y +- band; returns how many follow Mario (on the map, not strays): `wait_punies` */
+typedef int (*PortPuniReport)(char* out, int size, float x, float z, float r, float y, float band);
+void portInputSetPuniReport(PortPuniReport report);
+/* the input script's `save` in the Great Tree: the Punies' places written first, as a Save Block's save does there
+   (mri.c's mri_puni_save), else a load brings back only the ones the last map change saved */
+void portInputSetPuniSave(void (*save)(void));
+/* `dance` (tests): Peach's waltz (aji_17) says which buttons its prompt wants as it comes up */
+void portInputDanceCue(unsigned buttons);
+/* the waltz is on (buttons 0: it starts; else a prompt): 1 while the story test's idle A must stay off (an A in a
+   prompt's window is a wrong step when it wants B or X) */
+int portInputDanceQuiet(void);
 /* run completed ARQ transfers' callbacks (port/src/common/arq_defer_pc.c) */
 void portARQPoll(void);
 /* $TTYD_FAST: advance the virtual game clock by one frame (headless os_pc.c) */

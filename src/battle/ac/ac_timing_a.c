@@ -106,7 +106,9 @@ void battleAcDisp_TimingA(CameraId cameraId, void* param) {
         case 99:
             disp->iconX = intplGetValue(4, -300.0f, 30.0f, 20 - disp->slideTimer, 20);
         case 100:
-#if VERSION >= VERSION_JP
+#if VERSION >= VERSION_JP || defined(TARGET_PC)
+            /* (PC: the US release too; a move that starts the command a frame after its setup, a Paper Mario 64
+               partner's Water Block, Sky Dive or Headbonk, left the A where its slide-in stopped) */
             disp->iconX = 30.0f;
 #endif
             actionCommandDisp(disp->iconX, disp->iconY);

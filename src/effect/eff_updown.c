@@ -10,6 +10,9 @@
 #include <dolphin/mtx.h>
 #include <stdlib.h>
 #include "libc_decls.h"
+#ifdef TARGET_PC
+#include "port/remake_fx_updown.h" /* the remake's motion for the numbers */
+#endif
 
 typedef struct EffUpdownWork {
     s32 type;     // 0x0
@@ -103,6 +106,15 @@ static void effUpdownMain(EffectEntry* effect) {
             work->scaleY = 1.0f - 0.1f * sv;
         }
     }
+#ifdef TARGET_PC
+    /* remake menus: unfolded and folded as the remake's condition balloons (remake_fx_updown.h) */
+    {
+        int a = work->alpha;
+        if (portRemakeFxUpdown(work->frame, work->timer, &work->scaleX, &work->scaleY, &a)) {
+            work->alpha = (u8)a;
+        }
+    }
+#endif
     work->frame++;
     mode = 1;
     {
@@ -250,3 +262,21 @@ static void effUpdownDisp(CameraId cameraId, EffectEntry* effect) {
     GXLoadPosMtxImm(m2, GX_PNMTX0);
     polygon(0, alpha, -8.0f, 16.0f, 16.0f, 16.0f, 1.0f, 1.0f);
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffUpdownWork[] = {
+    {offsetof(EffUpdownWork, position), PORT_EFF_WORDS(EffUpdownWork, position), 1, 0},
+    {offsetof(EffUpdownWork, scaleX), PORT_EFF_WORDS(EffUpdownWork, scaleX), 1, 0},
+    {offsetof(EffUpdownWork, scaleY), PORT_EFF_WORDS(EffUpdownWork, scaleY), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effUpdownMain, sizeof(EffUpdownWork), PORT_EFF_ELEMS_ONE, sEffRuns_EffUpdownWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

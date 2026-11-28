@@ -25,6 +25,9 @@
 #endif
 #ifdef TTYD_BACKEND_AURORA
 #include "port/title_menu.h"
+/* Remake menus and windows: the remake's title scene in place of the picture (port/settings/hd/remake_title.cpp) */
+int portRemakeTitleBgDraw(float (*view)[4], float halfW, float halfH, float frame);
+#include "port/remake_fileselect.h" /* Press Start as the remake's Txt_Access: it fades in once and stays */
 #endif
 
 TitleWork work2;
@@ -308,6 +311,15 @@ static void PORT_HOOKABLE(titleMain)(SequenceWork* work) {
 #endif
             break;
         case 10:
+#ifdef TTYD_BACKEND_AURORA
+            if (portRemakeTitleOn()) {
+                /* the remake's way into the file select: the logo goes up, then the centre curtain closes over
+                   the title (case 13), and the file select raises it again (seq_load.c) */
+                portRemakeTitleCurtainSet(1);
+                wp2->state = 13;
+                break;
+            }
+#endif
             fadeEntry(FADE_CURTAIN_SIDES_A1_TOP, 0, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
             wp2->state++;
         case 11:
@@ -322,6 +334,21 @@ static void PORT_HOOKABLE(titleMain)(SequenceWork* work) {
                 seqSetSeq(SEQ_LOAD, NULL, NULL);
             }
             break;
+#ifdef TTYD_BACKEND_AURORA
+        case 13:
+            /* the remake's (case 10): once the logo is out, the curtain's own close (port/remake_fileselect.h) */
+            if (portRemakeTitleOutDone()) {
+                fadeEntry(FADE_CURTAIN_CENTER_A2, 0, (GXColor){0x00, 0x00, 0x00, 0xFF});
+                wp2->state = 14;
+            }
+            break;
+        case 14:
+            /* the title stays drawn behind the curtain until it has closed */
+            if (fadeIsFinish()) {
+                seqSetSeq(SEQ_LOAD, NULL, NULL);
+            }
+            break;
+#endif
         case 20:
             fadeEntry(FADE_CURTAIN_LEAVE_3D, 0, (GXColor){0x00, 0x00, 0x00, 0xFF});
 #if VERSION <= VERSION_DEMO_JP
@@ -359,6 +386,9 @@ static void PORT_HOOKABLE(titleMain)(SequenceWork* work) {
             }
             break;
     }
+#ifdef TTYD_BACKEND_AURORA
+    portRemakeTitleTick(wp2->state); /* (the remake's title: its logo's and credit's motion, port/remake_fileselect.h) */
+#endif
     if (wp2->state != 12 && work->state < 14) {
         dispEntry(CAMERA_3D, 0.0f, 0, disp1, NULL);
         dispEntry(CAMERA_3D_EFFECTB, 0.0f, 0, disp2, NULL);
@@ -475,6 +505,24 @@ static void titleWideSides(u32 id) {
 }
 #endif
 
+#if defined(TTYD_BACKEND_AURORA) && VERSION >= VERSION_US
+/* the remake's title's logo and credit line in place of the game's (creditId: mariost.tpl's credit piece, drawn
+ * where the game has it when the remake's words were not made): 1 drawn so, 0 the game's (the remake's title off, or
+ * its logo not made) */
+static int titleRemakeTop(u32 creditId) {
+    if (!portRemakeTitleLogoDisp(WIDE_X(320.0f))) {
+        return 0;
+    }
+    if (!portRemakeTitleDevelopedDisp(WIDE_X(320.0f))) {
+        /* (the remake's words not made: the game's own credit, where the game has it) */
+        winTexInit(*wp2->texture->data);
+        winTexSet(creditId, (Vec){wp2->bottomPosX, wp2->bottomPosY, 0.0f}, (Vec){1.0f, 1.0f, 1.0f},
+                  (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
+    }
+    return 1;
+}
+#endif
+
 /** 3D-camera draw callback: draws the title background image from mariost.tpl through the 2D camera. */
 static void disp1(CameraId cameraId, void* param) {
     CameraEntry* cam = camGetPtr(CAMERA_2D);
@@ -489,6 +537,14 @@ static void disp1(CameraId cameraId, void* param) {
     GXSetProjection(cam->projection, cam->projType);
     GXSetViewport(cam->viewport[0], cam->viewport[1], cam->viewport[2],
                   cam->viewport[3], cam->viewport[4], cam->viewport[5]);
+#ifdef TTYD_BACKEND_AURORA
+    if (portRemakeTitleBgDraw(cam->view, WIDE_X(304.0f), 240.0f, (f32)wp2->frame)) {
+        *camGetPtr(cameraId) = saved;
+        GXSetProjectionv(proj);
+        GXSetViewport(vp[0], vp[1], vp[2], vp[3], vp[4], vp[5]);
+        return;
+    }
+#endif
 #ifdef TARGET_PC
 #if VERSION >= VERSION_US
     titleWideSides(5);
@@ -534,12 +590,21 @@ static void disp2(CameraId cameraId, void* param) {
                   cam->viewport[3], cam->viewport[4], cam->viewport[5]);
     winTexInit(*wp2->texture->data);
 #if VERSION >= VERSION_US
+#ifdef TTYD_BACKEND_AURORA
+#if VERSION >= VERSION_DEMO_EU
+    if (!titleRemakeTop(gp->language + 7))
+#else
+    if (!titleRemakeTop(gp->language + 9))
+#endif
+#endif
+    {
     winTexSetNearest(tbl[gp->language], (Vec){wp2->topPosX, wp2->topPosY - 20.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
 #if VERSION >= VERSION_DEMO_EU
     winTexSet(gp->language + 7, (Vec){wp2->bottomPosX, wp2->bottomPosY, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
 #else
     winTexSet(gp->language + 9, (Vec){wp2->bottomPosX, wp2->bottomPosY, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
 #endif
+    }
 #elif VERSION <= VERSION_DEMO_JP
     winTexSet(5, (Vec){wp2->topPosX, wp2->topPosY, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
     winTexSet(6, (Vec){wp2->bottomPosX, wp2->bottomPosY, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
@@ -563,8 +628,19 @@ static void disp2(CameraId cameraId, void* param) {
     if (alpha > 255) {
         alpha = 255;
     }
+#ifdef TTYD_BACKEND_AURORA
+    alpha = portRemakeTitlePressAlpha(alpha, wp2->fadeAlpha);
+#endif
 #if VERSION >= VERSION_US
+#ifdef TTYD_BACKEND_AURORA
+    {
+        f32 pressY = -122.0f;
+        portRemakeTitlePressY(&pressY); /* (the remake's title: on its Txt_Access) */
+        pressStartGX(alpha, 0.0f, pressY);
+    }
+#else
     pressStartGX(alpha, 0.0f, -122.0f);
+#endif
 #else
     pressStartGX(alpha, 0.0f, -110.0f);
 #endif

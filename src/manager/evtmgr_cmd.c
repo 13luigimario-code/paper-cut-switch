@@ -6,7 +6,11 @@
 #include "manager/evtmgr_cmd.h"
 #ifdef TARGET_PC
 #include "port/platform.h"
+#include "port/ap_native.h"
 #include "port/dungeon_master.h"
+#include "port/scrapbook.h"
+int gPortStoryScriptWrites;
+int gPortStoryScriptValue;
 #endif
 #include "evt/evt_cmd.h"
 #include "memory.h"
@@ -1395,7 +1399,14 @@ s32 evt_alloc_user_wrk(EventEntry* entry) { // 76
 
     count = evtGetValue(entry, args[0]);
     index = args[1];
+#ifdef TARGET_PC
+    /* PC port: a UW(n) is an EvtWord (8 bytes), not the GameCube's 4; sized as s32s, the upper half of the array
+     * ran past its block into the next map heap header (chapter 8's Shadow Sirens with Doopliss: Beldam's
+     * UW(5..9) broke the map heap and the game crashed in the fight's middle) */
+    entry->uwBase = _mapAlloc(count * sizeof(*entry->uwBase));
+#else
     entry->uwBase = _mapAlloc(count * sizeof(s32));
+#endif
     evtSetValue(entry, index, (EvtWord)entry->uwBase);
 
     return EVT_RETURN_DONE;
@@ -2153,6 +2164,7 @@ s32 evtmgrCmd(EventEntry* entry) {
                 entry->blocked = 0;
 #ifdef TARGET_PC
                 portTraceCmd(entry); /* $TTYD_TRACE=3: each command the map's scripts run */
+                portApEvtCommand(entry, entry->args, (int)argCount); /* Archipelago: a place's word read (ap_native.h) */
 #endif
                 status = EVT_RETURN_REPEAT;
                 break;
@@ -2713,6 +2725,12 @@ EvtWord evtSetValue(EventEntry* entry, EvtWord index, EvtWord value) {
         index += EVTDAT_GSW_BASE;
         result = swByteGet(index);
         swByteSet(index, value);
+#ifdef TARGET_PC
+        if (index == 0) { /* the story, by a script (port/scrapbook.h) */
+            gPortStoryScriptValue = (int)value;
+            gPortStoryScriptWrites++;
+        }
+#endif
         return result;
     }
     if (index <= EVTDAT_LSW_MAX) {

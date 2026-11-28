@@ -38,6 +38,9 @@ static inline int portLogoSkip(void) {
 #ifdef PORT_MODS
 #include "port/hooks/src_sequence_seq_logo.h"
 #endif
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_icons.h"
+#endif
 
 #if VERSION >= VERSION_US
 static inline s32 logoStoryAlpha(void);
@@ -826,6 +829,13 @@ static void logoDisp(CameraId camId, void* param) {
                 GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
                 GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_C0, GX_CC_C1, GX_CC_TEXC, GX_CC_ZERO);
                 GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_TEXA, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO);
+#ifdef TTYD_BACKEND_AURORA
+                /* the remake's logo (port/settings/hd/remake_ui_table.inc) is drawn as it is: the game's is an
+                   intensity coloured red (or blue) here */
+                if (portRemakeUiHasTex(*wp->texture->data, 0)) {
+                    GXSetTevOp(GX_TEVSTAGE0, GX_REPLACE);
+                }
+#endif
                 GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
                 GXSetZCompLoc(GX_TRUE);
                 GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);

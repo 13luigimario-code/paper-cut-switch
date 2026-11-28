@@ -287,6 +287,9 @@ typedef struct PuniTexInfo {
 } PuniTexInfo;
 
 USER_FUNC(evt_puni_mem_init);
+#ifdef TARGET_PC
+USER_FUNC(evt_puni_mem_off); /* no Puni system on this map: Punigp, Punidat, Punitex NULL (not the last map's) */
+#endif
 
 USER_FUNC(evt_puni_set_yuka);
 USER_FUNC(evt_puni_set_hamari);

@@ -10,10 +10,17 @@
 #include "version.h"
 #ifdef TARGET_PC
 #include "port/hud.h"
+#include "port/remake_fx.h"
 #include "port/toggles.h"
 #endif
 #if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
 #include "port/interp_replay.h"
+#include "port/remaster.h"
+#include "port/split_screen.h"
+#include "port/stereo.h"
+#include "port/widescreen.h"
+#include <dolphin/gx.h>
+static void portDispPassesBefore(DispEntry* entry);
 #endif
 
 #define DISP_MAX_ENTRIES 1024
@@ -62,6 +69,11 @@ void dispEntry(CameraId camId, f32 order, s32 renderMode, DispCallback callback,
 
     if (order != order)
         return;
+#ifdef TARGET_PC
+    if (gPortRemakeFxNoDisp) {
+        return; /* an effect the remake's particles draw in place of */
+    }
+#endif
     entry->cameraId = camId;
     entry->renderMode = (u8)renderMode;
     entry->callback = callback;
@@ -121,6 +133,14 @@ void dispDraw(CameraId camId) {
 
     for (i = 0; i < entry_n; i++) {
         DispEntry* entry = pSortWork[i];
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+        if (entry->cameraId == camId && portDispDefer(entry)) {
+            continue; /* (drawn over the 3D scene's passes: portDispDrawAfterPost) */
+        }
+        if (entry->cameraId == camId) {
+            portDispPassesBefore(entry); /* (a fade on the 3D camera: the scene's passes run under it) */
+        }
+#endif
         if (entry->cameraId == camId) {
             GXSetColorUpdate(GX_TRUE);
             switch (camId) {
@@ -218,3 +238,170 @@ f32 dispCalcZ(Vec* input) {
 DispEntry* dispGetCurWork(void) {
     return currentWorkPtr;
 }
+
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+/* (include/driver/dispdrv.h) the depth alone: no colour, no alpha, no blend; the texels of alpha 0x80 and up (the
+   alpha-tested mode 1's test) write their depth */
+int portDispDepthPassBegin(CameraId cameraId) {
+    if (cameraId != CAMERA_3D || currentWorkPtr == NULL ||
+        (currentWorkPtr->renderMode != 2 && currentWorkPtr->renderMode != 5) || !portScenePostReadsDepth()) {
+        return 0;
+    }
+    GXSetColorUpdate(GX_FALSE);
+    GXSetAlphaUpdate(GX_FALSE);
+    GXSetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
+    GXSetZCompLoc(GX_FALSE);
+    GXSetAlphaCompare(GX_GEQUAL, 0x80, GX_AOP_OR, GX_NEVER, 0);
+    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+    return 1;
+}
+
+/* (include/driver/dispdrv.h) the 3D scene's passes, at the 2D camera or before a listed fade's entry */
+void portRtLightingApply(void);      /* port/src/aurora/rt_lighting_aurora.c */
+void portRoomLightApply(void);       /* port/src/aurora/room_light_aurora.c: the remake rooms' light */
+void portBloomApply(void);           /* port/src/aurora/bloom_aurora.c */
+#define BEFORE_PASSES_MAX 4
+static DispCallback sBeforePasses[BEFORE_PASSES_MAX];
+static int sPassesEarly; /* (this view's depth passes already ran, before a fade's entry) */
+
+void portDispBeforePasses(DispCallback callback) {
+    int i;
+    for (i = 0; i < BEFORE_PASSES_MAX; i++) {
+        if (sBeforePasses[i] == callback) {
+            return;
+        }
+        if (sBeforePasses[i] == NULL) {
+            sBeforePasses[i] = callback;
+            return;
+        }
+    }
+}
+
+void portSceneDepthPasses(void) {
+    portRoomLightApply();
+    portRtLightingApply();
+    portRemasterApply();
+    sPassesEarly = 1;
+}
+
+void portScenePasses(void) {
+    if (!sPassesEarly) {
+        portRoomLightApply();
+        portRtLightingApply();
+        portRemasterApply();
+    }
+    sPassesEarly = 0;
+    portBloomApply();
+}
+
+static void portDispPassesBefore(DispEntry* entry) {
+    int i, listed = 0;
+    CameraEntry* camera;
+    if (sPassesEarly || entry->cameraId != CAMERA_3D) {
+        return;
+    }
+    for (i = 0; i < BEFORE_PASSES_MAX && sBeforePasses[i] != NULL; i++) {
+        listed |= sBeforePasses[i] == entry->callback;
+    }
+    /* (split screen and stereoscopic 3D: the passes at the 2D camera, as each view or eye draws its cameras) */
+    if (!listed || !portScenePostReadsDepth() || portSplitScreenShown() || portStereoMode() != PORT_STEREO_OFF) {
+        return;
+    }
+    portInterpHookBegin(); /* (a port pass inside the game's frame: run again at its place in each replay) */
+    portSceneDepthPasses();
+    portInterpHookEnd(PORT_INTERP_HOOK_DEPTH_PASSES);
+    /* the 3D camera's state again, as camDraw set it for dispDraw */
+    camera = camGetPtr(CAMERA_3D);
+    GXSetViewport(camera->viewport[0], camera->viewport[1], camera->viewport[2], camera->viewport[3],
+                  camera->viewport[4], camera->viewport[5]);
+    GXSetScissor(camera->scissor[0], camera->scissor[1], camera->scissor[2], camera->scissor[3]);
+    portWidescreenCamera(CAMERA_3D);
+    GXSetProjection(camera->projection, camera->projType);
+}
+
+/* (include/driver/dispdrv.h) the overlays drawn after the 3D scene's passes: the callbacks, and this frame's entries */
+#define AFTER_POST_MAX 4
+#define DEFERRED_MAX 16
+static DispCallback sAfterPost[AFTER_POST_MAX];
+static DispEntry* sDeferred[DEFERRED_MAX];
+static int sDeferredCount;
+
+void portDispAfterPost(DispCallback callback) {
+    int i;
+    for (i = 0; i < AFTER_POST_MAX; i++) {
+        if (sAfterPost[i] == callback) {
+            return;
+        }
+        if (sAfterPost[i] == NULL) {
+            sAfterPost[i] = callback;
+            return;
+        }
+    }
+}
+
+int portDispDefer(DispEntry* entry) {
+    int i, listed = 0;
+    if (entry->cameraId < CAMERA_3D || entry->cameraId > CAMERA_3D_EFFECTB) {
+        return 0;
+    }
+    for (i = 0; i < AFTER_POST_MAX && sAfterPost[i] != NULL; i++) {
+        listed |= sAfterPost[i] == entry->callback;
+    }
+    /* (split screen and stereoscopic 3D: drawn in place, as each view or eye draws its cameras) */
+    if (!listed || sDeferredCount >= DEFERRED_MAX || !portScenePostReadsDepth() || portSplitScreenShown() ||
+        portStereoMode() != PORT_STEREO_OFF) {
+        return 0;
+    }
+    sDeferred[sDeferredCount++] = entry;
+    return 1;
+}
+
+void portDispDrawAfterPost(void) {
+    const CameraId curNo = camGetCurNo(); /* (the entries' own camera is current while they draw, as in dispDraw) */
+    int i;
+    for (i = 0; i < sDeferredCount; i++) {
+        DispEntry* entry = sDeferred[i];
+        const CameraId camId = (CameraId)entry->cameraId;
+        CameraEntry* camera = camGetPtr(camId);
+        if (camera == NULL || (camera->flags & CAM_FLAG_HIDDEN)) {
+            continue;
+        }
+        GXSetViewport(camera->viewport[0], camera->viewport[1], camera->viewport[2], camera->viewport[3],
+                      camera->viewport[4], camera->viewport[5]);
+        GXSetScissor(camera->scissor[0], camera->scissor[1], camera->scissor[2], camera->scissor[3]);
+        portWidescreenCamera(camId);
+        GXSetProjection(camera->projection, camera->projType);
+        /* (dispDraw's state for the entry's camera and a see-through mode; other modes set their own) */
+        GXSetColorUpdate(GX_TRUE);
+        GXSetAlphaUpdate(camId == CAMERA_3D_IMAGE ? GX_TRUE : GX_FALSE);
+        GXSetZScaleOffset(1.0f, 0.0f);
+        if (entry->renderMode == 2 || entry->renderMode == 5) {
+            GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+            GXSetZCompLoc(GX_TRUE);
+            GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+            GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
+        }
+        currentWorkPtr = entry;
+        camSetCurNo(camId);
+        portHudDraw(camId, entry->callback, entry->param);
+        portInterpEntry(camId, entry, (void*)entry->callback, entry->param);
+        entry->callback(camId, entry->param);
+        portHudDraw(camId, NULL, NULL);
+    }
+    if (sDeferredCount > 0) {
+        camSetCurNo(curNo);
+    }
+    sDeferredCount = 0;
+    portWidescreenCameraDone();
+}
+
+/* (dispDraw's state for a see-through entry on the 3D camera, as before Begin) */
+void portDispDepthPassEnd(void) {
+    GXSetColorUpdate(GX_TRUE);
+    GXSetAlphaUpdate(GX_FALSE);
+    GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+    GXSetZCompLoc(GX_TRUE);
+    GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
+}
+#endif

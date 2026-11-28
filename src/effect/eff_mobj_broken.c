@@ -117,6 +117,7 @@ EffectEntry* effMObjBrokenEntry(s32 type, f32 x, f32 y, f32 z) {
     f32 s;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     count = 1;
     switch (type) {
         case 0:
@@ -430,3 +431,25 @@ static void effMObjBrokenDisp2(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffMObjBrokenWork[] = {
+    {offsetof(EffMObjBrokenWork, position), PORT_EFF_WORDS(EffMObjBrokenWork, position), 1, 0},
+    {offsetof(EffMObjBrokenWork, scale), PORT_EFF_WORDS(EffMObjBrokenWork, scale), 1, 0},
+    {offsetof(EffMObjBrokenWork, rotation), PORT_EFF_WORDS(EffMObjBrokenWork, rotation), 1, 0},
+    {offsetof(EffMObjBrokenWork, angle), PORT_EFF_WORDS(EffMObjBrokenWork, angle), 1, 0},
+    {offsetof(EffMObjBrokenWork, speed), PORT_EFF_WORDS(EffMObjBrokenWork, speed), 1, 0},
+    {offsetof(EffMObjBrokenWork, velY), PORT_EFF_WORDS(EffMObjBrokenWork, velY), 1, 0},
+    {offsetof(EffMObjBrokenWork, gravity), PORT_EFF_WORDS(EffMObjBrokenWork, gravity), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effMObjBrokenMain, sizeof(EffMObjBrokenWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffMObjBrokenWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

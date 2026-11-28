@@ -61,6 +61,22 @@ void salPcSetCategoryGain(int cat, float gain);
 extern u8 salPcVoiceCat[SYNTH_MAX_VOICES];
 extern u8 salPcSeqCat[256];    /* by sequence instance */
 extern u8 salPcStreamCat[64];  /* by stream slot */
+/* The sound effect slot (pmario_sound.c's, 1..63; 0 none) the voices starting now belong to, as the category
+ * (returns the one before; -1 only reads it); and, per slot, the loudest the slot's voices were on the main mix
+ * before their category's gain (0..32767): what the game's own sound gives, heard or not. The remake's sounds
+ * check theirs against it (port/src/common/remake_sfx_pc.c). Read and cleared by the game thread. */
+#define SAL_PC_TAGS 64
+int salPcTag(int tag);
+extern u8 salPcVoiceTag[SYNTH_MAX_VOICES];
+extern volatile s32 salPcTagPeak[SAL_PC_TAGS];
+int salPcTagPeakTake(int tag); /* (and clears it) */
+/* the slot's loudness: its voices' mean square on the main mix over the first SAL_PC_TAG_MS ms after they're first
+   heard (0..32767 as an RMS level, 0 never heard), and starts it again */
+#define SAL_PC_TAG_MS 250
+int salPcTagRmsTake(int tag);
+/* the same so far, without starting it again (over the time since it was first heard, at most the window) */
+int salPcTagRmsPeek(int tag);
+void salPcQuantumTick(void); /* (hw_pc.c, each quantum: the loudness window's clock) */
 /* Port hook, before each quantum: sets the categories' gains (salPcSetCategoryGain). */
 void portAudioMixUpdate(void);
 

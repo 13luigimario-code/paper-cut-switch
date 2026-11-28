@@ -3,11 +3,13 @@
  * stops it, reads its instruction pointer and lets it go on; the file gets
  * "address count" lines (addresses at the executable's preferred base, for
  * llvm-symbolizer --obj=ttyd-<region>.exe), rewritten every two seconds, as
- * the game leaves with _Exit (no exit handlers). Off: nothing runs. */
+ * the game leaves with _Exit (no exit handlers). Off: nothing runs.
+ * $TTYD_PROFILE_FRAMES=FROM-TO: samples only while the retrace count is in [FROM, TO) (one screen of a run, the
+ * Start menu's page held still: its own cost, not the start's). */
 #include "port/file_pc.h"
 #include "port/platform.h"
 #include <dolphin/vi.h>
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(_M_ARM64) /* (x64 thread contexts; ARM64: off) */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>
@@ -221,20 +223,25 @@ static void dumpChains(void) {
 
 static DWORD WINAPI sampler(LPVOID unused) {
     DWORD last = GetTickCount();
+    unsigned from = 0, to = 0xFFFFFFFFu;
+    const char* frames = getenv("TTYD_PROFILE_FRAMES");
     (void)unused;
+    if (frames != NULL && sscanf(frames, "%u-%u", &from, &to) < 1) {
+        from = 0;
+    }
     timeBeginPeriod(1);
     for (;;) {
         _Alignas(16) CONTEXT c; /* (x64: GetThreadContext wants it aligned) */
+        const unsigned now = (unsigned)VIGetRetraceCount();
         Sleep(1);
-        if (SuspendThread(sGame) == (DWORD)-1) {
-            continue;
+        if (now >= from && now < to && SuspendThread(sGame) != (DWORD)-1) {
+            c.ContextFlags = CONTEXT_FULL;
+            if (GetThreadContext(sGame, &c)) {
+                add(c.Rip);
+                chain(&c);
+            }
+            ResumeThread(sGame);
         }
-        c.ContextFlags = CONTEXT_FULL;
-        if (GetThreadContext(sGame, &c)) {
-            add(c.Rip);
-            chain(&c);
-        }
-        ResumeThread(sGame);
         if (GetTickCount() - last >= 2000) {
             last = GetTickCount();
             dump();

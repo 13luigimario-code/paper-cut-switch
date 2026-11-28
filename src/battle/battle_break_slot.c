@@ -30,6 +30,13 @@
 #include "battle/battle_message.h"
 #include "evt/evt_eff.h"
 #include "libc_decls.h"
+#ifdef TARGET_PC
+#include "port/gameplus.h" /* portGameplus: the Automatic assist stops the reels */
+#include <stdio.h>
+#endif
+#ifdef TARGET_PC
+#include "port/remake_icons.h" /* portRemakeSlotBaseDisp, portRemakeSlotGlowDisp, portRemakeMiniSlotGlowDisp */
+#endif
 #include "wide_x.h"
 #ifdef PORT_MODS
 #include "port/hooks/src_battle_battle_break_slot.h"
@@ -46,6 +53,38 @@ typedef struct {
 
 BreakSlotReel* BattleBreakSlotReelGetPtr(s32 no);
 void BattleBreakSlot_Start(void);
+#ifdef TARGET_PC
+/* Tests only: TTYD_TEST_BINGO_MATCH=<icon> makes every card land on that icon (the small row's cards and the big
+ * reels' stops), so each bingo is a full match and its BINGO (the remake's glow) shows in every capture. The icon
+ * by number (0-4) or name: mushroom, flower, star, shine, poison. A stop the battle forbids (poison where it can't
+ * land) still spins on to an allowed one first, then shows the icon. -1 when unset */
+static s32 portTestBingoMatch(void) {
+    static s32 sItem = -2;
+    if (sItem == -2) {
+        static const char* const names[5] = {"mushroom", "flower", "star", "shine", "poison"};
+        const char* e = getenv("TTYD_TEST_BINGO_MATCH");
+        s32 k;
+        sItem = -1;
+        if (e != NULL && e[0] >= '0' && e[0] <= '4' && e[1] == 0) {
+            sItem = e[0] - '0';
+        }
+        for (k = 0; e != NULL && k < 5; k++) {
+            if (strcmp(e, names[k]) == 0) {
+                sItem = k;
+            }
+        }
+    }
+    return sItem;
+}
+/* the card at the reel's index made the test's icon (its list too, so the next turn agrees) */
+static void portTestBingoCard(BreakSlotReel* rr) {
+    const s32 item = portTestBingoMatch();
+    if (item >= 0 && rr->cards != NULL && rr->index >= 0 && rr->index < rr->numCards) {
+        rr->cards[rr->index] = item;
+        rr->item = item;
+    }
+}
+#endif
 static void BattleBreakSlotDispReel(CameraId camId, void* param);
 static void item_appear_force(BreakSlotReel* reel, s32 item);
 
@@ -338,7 +377,15 @@ void PORT_HOOKABLE(BattleBreakSlot_Main)(void) {
 #if VERSION >= VERSION_DEMO_EU
     BOOL isBreakFrame;
 #endif
+#ifdef TARGET_PC
+    /* PC port: the reel's ending tests k == 200 ("no audience member still busy") at phaseTimer count + 100, but
+       only the count + 90 frame's loop sets it, on an earlier call: the GameCube read whatever its register held,
+       the PC's zeroed locals never matched and the camera kept the reels' close-up. Count + 90 holds its frame
+       (phaseTimer--) until that loop ends at 200, so 200 is what the later frame means. */
+    s32 k = 200;
+#else
     s32 k;
+#endif
     s32 i;
     f32 y;
 
@@ -428,7 +475,21 @@ void PORT_HOOKABLE(BattleBreakSlot_Main)(void) {
                 slot->phaseTimer = 0;
                 psndSFXOff(slot->startSfxId);
             }
+#ifdef TARGET_PC
+            /* the Automatic attack assist (port/include/port/gameplus.h; story mode's and one-switch play's battles
+               too) means no presses at all: the reels, which wait for A, are stopped as a player would, one every
+               40 frames from the 45th, wherever they are spinning (the result left to the reels). Without it the
+               battle waited for an A that never came (playfin2_1126) */
+            if (((keyGetButtonTrg(0) & PAD_BUTTON_A) ||
+                 (portGameplus("ac_attack_assist") == 2 && slot->phaseTimer >= 45 && (slot->phaseTimer - 45) % 40 == 0)) &&
+                slot->phaseTimer >= 15) {
+                if (!(keyGetButtonTrg(0) & PAD_BUTTON_A) && getenv("TTYD_AC_LOG") != NULL) {
+                    printf("[bingo] Automatic stops a reel at frame %d\n", (int)slot->phaseTimer);
+                    fflush(stdout);
+                }
+#else
             if ((keyGetButtonTrg(0) & PAD_BUTTON_A) && slot->phaseTimer >= 15) {
+#endif
                 reel = BattleBreakSlotReelGetPtr(0);
                 for (i = 0; i < 3; i++, reel++) {
                     if (reel->state == 8) {
@@ -691,6 +752,9 @@ void PORT_HOOKABLE(BattleBreakSlot_Main)(void) {
                         rr->index -= rr->numCards;
                     }
                     rr->item = rr->cards[rr->index];
+#ifdef TARGET_PC
+                    portTestBingoCard(rr);
+#endif
                     rr->pos = (Vec){42.0f * i + 226.0f, 142.0f, 0.0f};
                 }
                 break;
@@ -821,6 +885,9 @@ void PORT_HOOKABLE(BattleBreakSlot_Main)(void) {
                     if (((u32)dbg2->flags & BATTLE_DEBUG_FORCE_SLOT_ITEM) && rr->item != dbg2->slotItem) {
                         break;
                     }
+#ifdef TARGET_PC
+                    portTestBingoCard(rr);
+#endif
                     rr->pos.y = 0.0f;
                     rr->state = 10;
                     rr->counter = 0;
@@ -894,6 +961,7 @@ static void BattleBreakSlotDispReel(CameraId camId, void* param) {
     /* PC port, widescreen HUD: the Star Power gauge spread to the right group lies over the small cards' row,
      * which then goes down under it (include/wide_x.h; 0 at 4:3) */
     const f32 cardDy = WIDE_HUD_BINGO_DY();
+    Mtx panel;
 #endif
 
     i = 0;
@@ -954,8 +1022,25 @@ static void BattleBreakSlotDispReel(CameraId camId, void* param) {
         PSMTXConcat(negPivot, m, m);
         PSMTXConcat(scale, m, m);
         PSMTXConcat(trans, m, m);
+#ifdef TARGET_PC
+        /* the remake's panel behind a big reel (remake_ui_table.inc slot_base), still while the card turns: the
+         * reel's place and size, a little wider and taller than its card (the scissor keeps it to the window) */
+        if (!(reel->state >= 1 && reel->state <= 4)) {
+            PSMTXConcat(trans, scale, panel);
+            if (portRemakeSlotBaseDisp(panel, 144.0f, 160.0f, reel->alpha)) {
+                GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
+            }
+        }
+#endif
         next = tex[reel->item];
         btlDispTexPlane2(m, next, (GXColor){0xFF, 0xFF, 0xFF, reel->alpha}, 0);
+#ifdef TARGET_PC
+        /* a BINGO (state 11: the card grows and fades): the remake's glow round it, growing and fading with it
+         * (the panel's matrix, the glow's cut at the panel's scale) */
+        if (reel->state == 11) {
+            portRemakeSlotGlowDisp(panel, 160.0f, 176.0f, reel->alpha);
+        }
+#endif
         if (reel->state <= 10 && reel->state != 3 && reel->state != 4) {
             idx = reel->index + 1;
             if (idx >= reel->numCards) {
@@ -972,6 +1057,44 @@ static void BattleBreakSlotDispReel(CameraId camId, void* param) {
         }
     }
     GXSetScissor(0, 0, gp->fbWidth, gp->efbHeight);
+#ifdef TARGET_PC
+    /* the small cards' glow (the remake's mini slot glow), outside the row's window: a flash on a card as it stops
+     * (state 2 reached), steady on two stopped cards that match (a BINGO is one card away). The card's box is 40
+     * units, the glow's cut 136 / 96 of the remake's frame: 57 units */
+    {
+        static u8 sPrevState[3];
+        static s32 sFlash[3];
+        BreakSlotReel* reels = BattleBreakSlotReelGetPtr(0);
+        s32 j;
+        for (i = 0; i < 3; i++) {
+            BreakSlotReel* r = &reels[i];
+            s32 glow = 0;
+            if (r->state == 2 && sPrevState[i] != 2) {
+                sFlash[i] = 30;
+            }
+            sPrevState[i] = (u8)r->state;
+            if (r->state != 2 || !(r->flags & 1)) {
+                sFlash[i] = 0;
+                continue;
+            }
+            for (j = 0; j < 3; j++) {
+                if (j != i && reels[j].state == 2 && (reels[j].flags & 1) && reels[j].item == r->item) {
+                    glow = 0xC0;
+                }
+            }
+            if (sFlash[i] > 0) {
+                const s32 f = 0xFF * sFlash[i] / 30;
+                if (f > glow) {
+                    glow = f;
+                }
+                sFlash[i]--;
+            }
+            if (glow > 0) {
+                portRemakeMiniSlotGlowDisp(42.0f * i + 226.0f, 142.0f - cardDy, 57.0f, glow);
+            }
+        }
+    }
+#endif
 }
 
 /** Frees the reels' card lists at battle end; empty in JP and the demos, which leak them with the battle heap. */

@@ -4,12 +4,14 @@
 #include "eff/eff_starstone.h"
 #ifdef TARGET_PC
 #include "port/gameplus.h"
+#include "port/remake_music.h"
 #include "port/qol.h"
 #include "port/battlex.h"
 #include "port/pm64_media.h"
 #include "port/open_world.h"
 #include "port/settings.h"
 #include "port/pm64.h"
+#include "port/remake_subparams.h"
 #endif
 #include "eff/eff_mahojin.h"
 #include "version.h"
@@ -1480,7 +1482,15 @@ EVT_BEGIN(master_talk)
                 CALL(evt_mario_set_pose, STRING("M_S_1"))
                 CALL(evt_cam3d_evt_set, 320, 99, -12, 322, 43, -271, 1000, 11)
                 WAIT_MS(1000)
+#ifdef TARGET_PC
+                /* the remake's bar music (gor_01::master_talk_core): its stem C to 0.5 while Podley mutters, back
+                   to 1 after (the remake changes it between the lines of this message; the game's has no break) */
+                CALL(portEvtRemakeTown, PORT_TOWN_STEM_C, FLOAT(0.5f), 500)
+#endif
                 CALL(evt_msg_print, 0, STRING("irai_20_028"), 0, STRING("me"))
+#ifdef TARGET_PC
+                CALL(portEvtRemakeTown, PORT_TOWN_STEM_C, FLOAT(1.0f), 1650)
+#endif
                 CALL(evt_mario_set_pose, STRING("M_N_5B"))
                 WAIT_MS(500)
                 CALL(evt_cam3d_evt_off, 1000, 11)
@@ -3863,6 +3873,10 @@ EVT_BEGIN(house03_f1f2_fade)
             SET_VALUE(GW(14), -1)
             SET_VALUE(GW(15), 1)
         END_IF
+#ifdef TARGET_PC
+        /* remake look: the bar's or the inn's own light (port/remake_subparams.h) */
+        CALL(portEvtRemakeSubHotel, GW(10))
+#endif
         WAIT_FRAMES(1)
     END_LOOP
     RETURN
@@ -4076,6 +4090,9 @@ EVT_BEGIN(house_03_f1_close)
     CALL(evt_snd_envon, PSND_FADE_RESUME | PSND_FADE_UNDIP, 0)
     CALL(evt_snd_env_lpf, 0, 0)
     SET_VALUE(GW(10), 0)
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubHotel, 0) /* (remake look: the town's light back) */
+#endif
     DELETE_EVENT(GW(0))
     CALL(evt_msg_close, STRING("mac_4_004"))
     DELETE_EVENT(GW(7))
@@ -4196,6 +4213,9 @@ EVT_BEGIN(house_03_f2_close)
     CALL(evt_snd_envon, PSND_FADE_RESUME | PSND_FADE_UNDIP, 0)
     CALL(evt_snd_env_lpf, 0, 0)
     SET_VALUE(GW(10), 0)
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubHotel, 0) /* (remake look: the town's light back) */
+#endif
     DELETE_EVENT(GW(0))
     CALL(evt_msg_close, STRING("mac_4_004"))
     DELETE_EVENT(GW(7))

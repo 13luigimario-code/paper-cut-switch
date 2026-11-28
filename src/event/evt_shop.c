@@ -5,6 +5,9 @@
 #include "port/scene_skip.h"
 #include "port/menu_tap.h"
 #include "port/view.h"
+#include "port/ap_native.h"
+#include "port/remake_shop.h" /* remake menus: the shop's price plates, name banner, points plate and prize list */
+#include <math.h>
 #endif
 #include "evt/evt_shop.h"
 #include "evt/evt_cmd.h"
@@ -40,6 +43,7 @@
 #include "win/win_mario.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #ifdef PORT_MODS
 #include "port/hooks/src_event_evt_shop.h"
 #endif
@@ -1159,6 +1163,27 @@ static void name_disp(WinMgrEntry* entry) {
     char buf[64];
 
     name = msgSearch(itemDataTable[wp->items[wp->cur].id].name);
+#ifdef TARGET_PC
+    if (portApWordRemoteName(&wp->items[wp->cur].id) != NULL) {
+        name = portApWordRemoteName(&wp->items[wp->cur].id); /* Archipelago: another world's item, by name and whose */
+    }
+    /* remake menus: the window is Shop_Normal's name banner on the window's middle (winMgrDisp leaves the game's frame
+     * out), running Shop_Normal_Name_In while the window opens and _Out while it closes; the prices grow and shrink
+     * with it (Unit_Price_In, backwards on closing) */
+    f32 priceFrame = (f32)portRemakeShopPriceFrames();
+    {
+        const f32 span = (f32)FPS_FRAMES(8) > 0.0f ? (f32)FPS_FRAMES(8) : 1.0f;
+        f32 t = (f32)entry->timer / span;
+        const s32 phase = entry->state == 1 || entry->state == 2 ? entry->state : 0;
+        t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+        if (phase == 1) {
+            priceFrame *= t;
+        } else if (phase == 2) {
+            priceFrame *= 1.0f - t;
+        }
+        portRemakeShopNameDisp(entry->x + entry->width / 2.0f, entry->y - entry->height / 2.0f, phase, t, entry->alpha);
+    }
+#endif
     if (!winMgrAction(wp->win[0])) {
         FontDrawStart();
         FontDrawEdge();
@@ -1192,6 +1217,10 @@ static void name_disp(WinMgrEntry* entry) {
         if (portViewMirrored()) {
             pos.x = -pos.x; /* mirror mode: over the item as the flipped 3D shows it */
         }
+        /* remake menus: the price on the remake's Unit_Price plate, its coin and its digits, centred over the item */
+        if (portRemakeShopPriceDisp(pos.x, pos.y, wp->items[i].price, priceFrame)) {
+            continue;
+        }
 #endif
         sprintf(buf, "%d", wp->items[i].price);
         PSMTXTrans(m, 12.0f * (strlen(buf) - 1) + pos.x, pos.y, pos.z);
@@ -1212,6 +1241,11 @@ static void help_disp(WinMgrEntry* entry) {
 
     if (!winMgrAction(wp->win[1])) {
         entry->msg = msgSearch(itemDataTable[((ShopItem*)((u8*)items + off))->id].description);
+#ifdef TARGET_PC
+        if (portApWordRemoteHelp(&((ShopItem*)((u8*)items + off))->id) != NULL) {
+            entry->msg = portApWordRemoteHelp(&((ShopItem*)((u8*)items + off))->id); /* Archipelago: whose world */
+        }
+#endif
         winMgrHelpDraw(entry);
     }
 }
@@ -1236,6 +1270,14 @@ static void point_disp(WinMgrEntry* entry) {
     if (entry->flags & 4) {
         return;
     }
+#ifdef TARGET_PC
+    /* remake menus: Info_Shop's points plate on the window's middle (winMgrDisp leaves the game's frame out), its
+     * "Pts." title in the game's language and the rolling count in its digits */
+    if (portRemakeShopPointsDisp(entry->x + entry->width / 2.0f, entry->y - entry->height / 2.0f, wp->points,
+                                 entry->description == &list_desc[2])) {
+        goto roll;
+    }
+#endif
     PSMTXTrans(m, 10.0f + (30.0f + entry->x), entry->y - 36.0f, 0.0f);
 #if VERSION >= VERSION_US
     PSMTXScale(s, gp->language != 0U ? 0.8f : 1.1f, 1.1f, 1.1f);
@@ -1254,6 +1296,9 @@ static void point_disp(WinMgrEntry* entry) {
 #endif
     PSMTXTrans(m, 124.0f + entry->x, entry->y - 38.0f, 0.0f);
     iconNumberDispGx(m, wp->points, FALSE, shop_point_num_color);
+#ifdef TARGET_PC
+roll:
+#endif
     diff = SHOP_PTS(pouch) - wp->points;
     if (diff) {
         diff /= 10;
@@ -1263,6 +1308,84 @@ static void point_disp(WinMgrEntry* entry) {
         wp->points += diff;
     }
 }
+
+#ifdef TARGET_PC
+/* remake menus (winMgrDisp): the item name window and the points windows draw the remake's banner and plate in their
+ * disp functions, so the game's frame is left out */
+int portShopRemakeFrame(struct WinMgrEntry* entry) {
+    if (entry == NULL) {
+        return 0;
+    }
+    if (entry->description == &window_desc[0]) {
+        return portRemakeShopOwns(0);
+    }
+    if (entry->description == &window_desc[2] || entry->description == &list_desc[2]) {
+        return portRemakeShopOwns(1);
+    }
+    if (entry->description == &list_desc[0] || entry->description == &list_desc[1]) {
+        return portRemakeShopOwns(2);
+    }
+    return 0;
+}
+
+/* (the remake's prize list: the text's colour on its parchment, Wdw_ShopPoint's title's material colour, Paper
+ * Cut's pick for the rows too; prizes already given in the game's red) */
+static const GXColor shop_list_remake_color = {0x46, 0x32, 0x22, 0xFF};
+
+/* one line of the prize list's text in the game's font, its height h (the font's line taken as 24) and squeezed into
+ * w: align -1 its left at x, 0 its middle, 1 its right; y the line's middle */
+static void portShopListLine(const char* msg, f32 x, f32 y, f32 w, f32 h, s32 align, GXColor c) {
+    Mtx m;
+    Mtx s;
+    f32 k = h / 24.0f;
+    f32 sx = k;
+    f32 width = FontGetMessageWidth(msg);
+    if (width * sx > w && width > 0.0f) {
+        sx = w / width;
+    }
+    FontDrawStart();
+    FontDrawColor(c);
+    PSMTXTrans(m, align < 0 ? x : align > 0 ? x - width * sx : x - 0.5f * width * sx, y + 0.5f * h, 0.0f);
+    PSMTXScale(s, sx, k, k);
+    PSMTXConcat(m, s, m);
+    FontDrawMessageMtx(m, msg);
+}
+
+/* remake menus: the prize list as the remake's Wdw_ShopPoint (the list window draws it; the title window draws
+ * nothing): the parchment on the list window's middle, the title in its arch and each prize on its row, the points
+ * right-aligned and the item's name after them. 1 when the remake's list took the draw */
+static BOOL portShopListRemake(WinMgrEntry* entry) {
+    PouchData* pouch = pouchGetPtr();
+    const f32 span = (f32)FPS_FRAMES(8) > 0.0f ? (f32)FPS_FRAMES(8) : 1.0f;
+    const s32 phase = entry->state == 1 || entry->state == 2 ? entry->state : 0;
+    f32 t = (f32)entry->timer / span;
+    f32 x, y, w, h;
+    s32 i;
+    char buf[64];
+    f32 k = portRemakeShopListDisp(entry->x + entry->width / 2.0f, entry->y - entry->height / 2.0f, phase, t,
+                                   entry->alpha);
+    if (k == 0.0f) {
+        return FALSE;
+    }
+    if (k < 0.0f) {
+        return TRUE;
+    }
+    if (portRemakeShopListAt(0, 0, &x, &y, &w, &h)) {
+        portShopListLine(msgSearch("msg_shop_point_list4"), x, y, w * 0.9f, 24.0f, 0, shop_list_remake_color);
+    }
+    for (i = 0; shopPointList[i].pts != -1 && i < 10; i++) {
+        const GXColor c = (pouch->shopPointRewardFlags & (1 << i)) ? shop_list_item_got_color : shop_list_remake_color;
+        if (portRemakeShopListAt(1, i, &x, &y, &w, &h)) {
+            snprintf(buf, sizeof(buf), "%d %s", shopPointList[i].pts, msgSearch("msg_shop_point_list5"));
+            portShopListLine(buf, x, y, w, h, 1, c);
+        }
+        if (portRemakeShopListAt(2, i, &x, &y, &w, &h)) {
+            portShopListLine(msgSearch(itemDataTable[shopPointList[i].item].name), x, y, w, h, -1, c);
+        }
+    }
+    return TRUE;
+}
+#endif
 
 /** Draws the title of the shop point prize list window (msg_shop_point_list4), centred; retail squeezes it to fit. */
 static void title_disp(WinMgrEntry* entry) {
@@ -1276,6 +1399,11 @@ static void title_disp(WinMgrEntry* entry) {
     if (entry->flags & 4) {
         return;
     }
+#ifdef TARGET_PC
+    if (portRemakeShopOwns(2)) {
+        return; /* remake menus: the title is in the prize list's parchment (portShopListRemake) */
+    }
+#endif
 #if VERSION >= VERSION_US
     msg = msgSearch("msg_shop_point_list4");
     w = FontGetMessageWidth(msg);
@@ -1321,6 +1449,11 @@ static void list_disp(WinMgrEntry* entry) {
     if (entry->flags & 4) {
         return;
     }
+#ifdef TARGET_PC
+    if (portShopListRemake(entry)) {
+        return;
+    }
+#endif
     pouch = pouchGetPtr();
     i = 0;
     msg = msgSearch("msg_shop_point_list5");
@@ -1416,6 +1549,11 @@ static void list_disp(WinMgrEntry* entry) {
     if (entry->flags & 4) {
         return;
     }
+#ifdef TARGET_PC
+    if (portShopListRemake(entry)) {
+        return;
+    }
+#endif
     pouch = pouchGetPtr();
     i = 0;
     msg = msgSearch("msg_shop_point_list5");
@@ -1525,6 +1663,9 @@ USER_FUNC(PORT_HOOKABLE(evt_shop_setup)) {
         mapObjFlagOn(wp->objs[i].mobj, MAPOBJ_FLAG_DISABLE);
         sprintf(buf, "shp%d", i);
         iconEntry(buf, itemDataTable[wp->items[i].id].icon_id);
+#ifdef TARGET_PC
+        portIconItemPicture(buf); /* (an item's own picture on the shelf: Remake models may draw its model) */
+#endif
         iconSetPos(buf, pos.x, pos.y + 6.0f, pos.z);
         iconFlagOn(buf, ICON_FLAG_NO_MAP_BLEND);
         wp->itemFlags[i] = 0;
@@ -1546,6 +1687,18 @@ USER_FUNC(PORT_HOOKABLE(evt_shop_setup)) {
         if (wp->items[i].id == ITEM_SUPER_LUIGI5 && pouchCheckItem(ITEM_SUPER_LUIGI5)) {
             wp->itemFlags[i] |= SHOP_ITEM_FLAG_SOLD_OUT;
         }
+#ifdef TARGET_PC
+        /* an Archipelago seed's one-off item on this shelf, bought already (GitHub #106) */
+        if (portApOnceSoldOut(&wp->items[i].id, wp->items[i].id)) {
+            wp->itemFlags[i] |= SHOP_ITEM_FLAG_SOLD_OUT;
+        }
+        /* tests ($TTYD_SHOP_LOG): each shelf's item and price as the shop sets up (GitHub #111) */
+        if (getenv("TTYD_SHOP_LOG") != NULL) {
+            printf("[shop] %s shelf %d: item %d, %d coins\n", mapname, (int)i, (int)wp->items[i].id,
+                   (int)wp->items[i].price);
+            fflush(stdout);
+        }
+#endif
     }
     {
         NpcEntry* npc = npcNameToPtr(shopper->name);
@@ -1744,6 +1897,13 @@ static USER_FUNC(disp_off) {
 static USER_FUNC(get_value) {
     EvtWord* args = event->args;
     ShopWork* wp = (ShopWork*)evtGetValue(event, args[0]);
+#ifdef TARGET_PC
+    /* Archipelago: the event buying it gives this shelf's place; another world's item by its name */
+    portApEvtTaint(event, &wp->items[wp->cur].id);
+    if (portApWordRemoteName(&wp->items[wp->cur].id) != NULL) {
+        evtSetValue(event, args[1], (EvtWord)portApWordRemoteName(&wp->items[wp->cur].id));
+    } else
+#endif
     evtSetValue(event, args[1], (EvtWord)msgSearch(itemDataTable[wp->items[wp->cur].id].name));
     evtSetValue(event, args[2], wp->items[wp->cur].id);
     evtSetValue(event, args[3], wp->items[wp->cur].price);
@@ -1962,6 +2122,12 @@ static USER_FUNC(evt_shop_main_func) {
         if (wp->buyItem == ITEM_SUPER_LUIGI5) {
             wp->itemFlags[wp->cur] |= SHOP_ITEM_FLAG_SOLD_OUT;
         }
+#ifdef TARGET_PC
+        /* an Archipelago seed's one-off item, bought now (GitHub #106) */
+        if (portApOnceSoldOut(&wp->items[wp->cur].id, wp->items[wp->cur].id)) {
+            wp->itemFlags[wp->cur] |= SHOP_ITEM_FLAG_SOLD_OUT;
+        }
+#endif
     }
     for (i = 0; i < wp->count; i++) {
         mobj = mapGetMapObj(wp->objs[i].mobj);

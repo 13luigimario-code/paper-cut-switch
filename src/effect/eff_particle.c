@@ -195,6 +195,7 @@ EffectEntry* effParticleEntry(s32 type, f32 x, f32 y, f32 z, f32 dx, f32 dy, f32
     Mtx mx, mz;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "Particle";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, effect->count * sizeof(ParticleWork) + (count + 2) * sizeof(ParticleItem));
@@ -368,3 +369,33 @@ static void effParticleDisp(CameraId cameraId, EffectEntry* effect) {
         GXTexCoord2f32(0.0f, 1.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_ParticleWork[] = {
+    {offsetof(ParticleWork, pos), PORT_EFF_WORDS(ParticleWork, pos), 1, 0},
+    {offsetof(ParticleWork, dir), PORT_EFF_WORDS(ParticleWork, dir), 1, 0},
+    {offsetof(ParticleWork, angX), PORT_EFF_WORDS(ParticleWork, angX), 1, 0},
+    {offsetof(ParticleWork, angY), PORT_EFF_WORDS(ParticleWork, angY), 1, 0},
+    {offsetof(ParticleWork, scale), PORT_EFF_WORDS(ParticleWork, scale), 1, 0},
+    {offsetof(ParticleWork, emit.mtx), PORT_EFF_WORDS(ParticleWork, emit.mtx), 1, 0},
+    {offsetof(ParticleWork, emit.pos), PORT_EFF_WORDS(ParticleWork, emit.pos), 1, 0},
+    {offsetof(ParticleWork, emit.vecA), PORT_EFF_WORDS(ParticleWork, emit.vecA), 1, 0},
+    {offsetof(ParticleWork, emit.vecB), PORT_EFF_WORDS(ParticleWork, emit.vecB), 1, 0},
+    {offsetof(ParticleWork, emit.accum), PORT_EFF_WORDS(ParticleWork, emit.accum), 1, 0},
+    {offsetof(ParticleWork, emit.rate), PORT_EFF_WORDS(ParticleWork, emit.rate), 1, 0},
+    {offsetof(ParticleWork, emit.lifeMean), PORT_EFF_WORDS(ParticleWork, emit.lifeMean), 1, 0},
+    {offsetof(ParticleWork, emit.lifeStd), PORT_EFF_WORDS(ParticleWork, emit.lifeStd), 1, 0},
+    {offsetof(ParticleWork, emit.pad), PORT_EFF_WORDS(ParticleWork, emit.pad), 1, 0},
+    {offsetof(ParticleWork, speed), PORT_EFF_WORDS(ParticleWork, speed), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effParticleMain, sizeof(ParticleWork), PORT_EFF_ELEMS_COUNT, sEffRuns_ParticleWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

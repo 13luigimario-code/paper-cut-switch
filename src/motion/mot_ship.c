@@ -161,8 +161,24 @@ s32 PORT_HOOKABLE(marioShipChanging)(void) {
  * Pushes the boat for msec milliseconds with strength a toward angle b (degrees), added to its drift each frame;
  * the Pianta Parlor boat minigame (yuu_01) uses it for its random currents.
  */
+#ifdef TARGET_PC
+/* PC port: the boat's work only while Mario is the boat. A room's script that drives the boat (dou_10's waves,
+   yuu_01's currents) also runs when Mario came in on foot (a Practice warp, fast travel, a test's start), and
+   motShip, unset (a write to 0x14: marioShipForceStop from namiyoke_fail_stop) or another mode's work in the
+   same union, was written through. Left alone then: there is no boat to stop or push. */
+static BOOL shipWorkUp(void) {
+    MarioWork* mario = marioGetPtr();
+    return mario->currMotionId == MARIO_MOTION_SHIP && mario->motShip != NULL;
+}
+#endif
+
 void PORT_HOOKABLE(marioSetSwirlPower)(s32 msec, f32 a, f32 b) {
     s32 t;
+#ifdef TARGET_PC
+    if (!shipWorkUp()) {
+        return;
+    }
+#endif
     marioGetPtr();
     t = sysMsec2Frame(msec);
     marioGetPtr()->motShip->swirlTime = t;
@@ -172,6 +188,11 @@ void PORT_HOOKABLE(marioSetSwirlPower)(s32 msec, f32 a, f32 b) {
 
 /** TRUE while a push set by marioSetSwirlPower is still running. */
 BOOL PORT_HOOKABLE(marioChkSwirlPower)(void) {
+#ifdef TARGET_PC
+    if (!shipWorkUp()) {
+        return FALSE;
+    }
+#endif
     marioGetPtr();
     return marioGetPtr()->motShip->swirlTime != 0;
 }
@@ -180,6 +201,11 @@ BOOL PORT_HOOKABLE(marioChkSwirlPower)(void) {
 void PORT_HOOKABLE(marioShipForceStop)(void) {
     f32 a = 0.0f;
     f32 b;
+#ifdef TARGET_PC
+    if (!shipWorkUp()) {
+        return;
+    }
+#endif
     marioGetPtr();
     b = 0.0f;
     marioGetPtr()->motShip->dispX = a;
@@ -193,6 +219,11 @@ void PORT_HOOKABLE(marioShipForceStop)(void) {
 void PORT_HOOKABLE(marioShipSetDispDir)(void) {
     f32 a = 0.0f;
     f32 b;
+#ifdef TARGET_PC
+    if (!shipWorkUp()) {
+        return;
+    }
+#endif
     marioGetPtr();
     b = 0.0f;
     marioGetPtr()->motShip->dispX = a;

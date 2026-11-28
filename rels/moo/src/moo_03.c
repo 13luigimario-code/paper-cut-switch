@@ -12,6 +12,7 @@
 #include "evt/evt_party.h"
 #include "evt/evt_snd.h"
 #include "evt/evt_sub.h"
+#include "evt/evt_story.h"
 #include "moo.h"
 #include "math.h"
 #include "party.h"
@@ -114,6 +115,14 @@ static EVT_BEGIN(mario_fly)
         WAIT_MS(500)
         CALL(evt_snd_sfxoff, LW(10))
     END_INLINE_EVENT
+#ifdef TARGET_PC
+    // Paper Cut: a flight after the ending (Fahr Outpost's cannon again, GitHub #77) lands on the Moon's first
+    // crater by its west road, not in the story's crash (moo_04 then would play the X-Naut hideout's scene)
+    IF_INT_GREATER(GSW(GSW_STORY_PROGRESS), STORY_STG8_END_AFTER_THE_BATTLE)
+        CALL(evt_bero_mapchange, STRING("moo_00"), STRING("w_bero"))
+        RETURN
+    END_IF
+#endif
     CALL(evt_bero_mapchange, STRING("moo_04"), 0)
     RETURN
 EVT_END()

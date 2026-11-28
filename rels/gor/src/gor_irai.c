@@ -7,6 +7,7 @@
 #ifdef TARGET_PC
 #include "port/scene_skip.h"
 #include "port/menu_tap.h"
+#include "port/world_entrances.h"
 #endif
 
 #include "driver/camdrv.h"
@@ -89,6 +90,9 @@ EvtWord* irai_start_event[30];
 EvtWord* irai_end_event[30];
 extern EvtWord gor_irai_main[];
 extern EvtWord gor_irai_tenshu_main[];
+#ifdef TARGET_PC
+extern EvtWord portPlayerTroubleBoard[]; /* Player Troubles (port/include/port/player_trouble.h) */
+#endif
 
 /** Message keys of the client names, one for each Trouble Center job. */
 const char* irai_msg_client[] = {
@@ -384,6 +388,13 @@ EVT_BEGIN(gor_irai_main)
         CALL_CHILD(gor_irai_lecture)
         RETURN
     END_IF
+#ifdef TARGET_PC
+    // Paper Cut: the Player Troubles posted beside the game's requests, picked first (LW(0) 1: they took the visit)
+    CALL_CHILD(portPlayerTroubleBoard)
+    IF_INT_EQUAL(LW(0), 1)
+        RETURN
+    END_IF
+#endif
     CALL(evt_mario_key_onoff, 0)
     CALL(irai_init_func)
     LABEL(10)
@@ -465,6 +476,9 @@ EVT_BEGIN(gor_irai_tenshu_main)
         CALL(evt_mario_key_onoff, 0)
         CALL(evt_msg_toge, 2, 150, 12, -156)
         CALL(evt_msg_print, 0, STRING("irai_74"), 0, 0)
+#ifdef TARGET_PC
+        CALL_CHILD(portWorldHostClerk) /* Modes in the world: his offer after his own talk (world_entrances.h) */
+#endif
         CALL(evt_mario_key_onoff, 1)
         RETURN
     END_IF
@@ -532,6 +546,11 @@ EVT_BEGIN(gor_irai_tenshu_main)
             CALL(evt_msg_print_add, 0, STRING("irai_04"))
         END_IF
     END_IF
+#ifdef TARGET_PC
+    // Modes in the world (port/include/port/world_entrances.h): Your Troubles, the ghost races and the time trials,
+    // offered after his own talk (not after his first lecture, which returns above)
+    CALL_CHILD(portWorldHostClerk)
+#endif
     CALL(evt_mario_key_onoff, 1)
     RETURN
 EVT_END()

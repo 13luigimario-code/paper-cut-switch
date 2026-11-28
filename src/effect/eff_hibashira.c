@@ -37,6 +37,7 @@ EffectEntry* effHibashiraEntry(s32 type, s32 count, s32 duration, f32 x, f32 y, 
     f32 dx, dy, dz;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     num = 1;
     switch (type) {
         case 0:
@@ -212,3 +213,20 @@ static void effHibashiraDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffHibashiraWork[] = {
+    {offsetof(EffHibashiraWork, position), PORT_EFF_WORDS(EffHibashiraWork, position), 1, 0},
+    {offsetof(EffHibashiraWork, scale), PORT_EFF_WORDS(EffHibashiraWork, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effHibashiraMain, sizeof(EffHibashiraWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffHibashiraWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

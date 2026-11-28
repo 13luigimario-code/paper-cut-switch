@@ -5,6 +5,7 @@
 #include "battle/battle_unit.h"
 #ifdef TARGET_PC
 #include "port/gameplus.h"
+#include "port/legend_rank.h"
 #include "port/statesync.h"
 #include "wide_x.h"
 #endif
@@ -1165,6 +1166,9 @@ NpcSetupInfo npcEnt_zonbaba[] = {
 EVT_BEGIN(enemy_setup)
     // No enemy on a floor where the mover is, nor on the rest-room floors (every tenth floor except floor
     // 100).
+#ifdef TARGET_PC
+    CALL_CHILD(portLegendPitFloor) /* (a floor below 100: a new trip, Bonetail's hoard to take again) */
+#endif
     CALL(evt_npc_check, STRING("移動屋"), LW(0))
     IF_INT_EQUAL(LW(0), 1)
         RETURN
@@ -3205,6 +3209,9 @@ EVT_BEGIN(zonbaba_first_event)
         CALL(evt_npc_flag_onoff, 0, STRING("敵"), NPC_FLAG_JUMPING | NPC_FLAG_LAND_ON_FLOOR | NPC_FLAG_ENEMY)
         CALL(evt_mobj_itembox, STRING("box"), 270, 0, 200, 1, 0, PTR(evt_open_box), GSWF(GSWF_JON_FLOOR100_CHEST_OPENED))
         CALL(evt_hitobj_onoff, STRING("baba"), 1, 0)
+#ifdef TARGET_PC
+        SPAWN_EVENT(portLegendHoard) /* (a later trip to floor 100: Bonetail's hoard again, port/legend_rank.h) */
+#endif
         RETURN
     END_IF
     // Fog closes in and control is taken from Mario while Bonetail is placed in front of him, asleep.
@@ -3388,6 +3395,9 @@ EVT_BEGIN(zonbaba_first_event)
         END_IF
     END_IF
     CALL(evt_mario_key_onoff, 1)
+#ifdef TARGET_PC
+    SPAWN_EVENT(portLegendHoard) /* (Bonetail's first fall: his hoard, port/legend_rank.h) */
+#endif
     RETURN
 EVT_END()
 

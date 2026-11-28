@@ -24,6 +24,10 @@ typedef SOCKET Socket;
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
+/* the host's select() here and in every file that includes this (onlineReadable): port_prefix.h renames it for
+   the game's tik_05.c, so a C file including this without its own #undef (hub_pc.c) called ttyd_select, undeclared
+   (Android, Linux and Apple builds) */
+#undef select
 typedef int Socket;
 #define BAD_SOCKET (-1)
 #define closeSocket close

@@ -42,6 +42,7 @@ EffectEntry* effSheepEntry(s32 type, f32 x, f32 y, f32 z) {
     s32 i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     if (gp->inBattle != 0) {
         y = BattleGetFloorHeight(_battleWorkPointer, x, y, z);
     }
@@ -229,3 +230,23 @@ static void effSheepDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffSheepWork[] = {
+    {offsetof(EffSheepWork, position), PORT_EFF_WORDS(EffSheepWork, position), 1, 0},
+    {offsetof(EffSheepWork, scale), PORT_EFF_WORDS(EffSheepWork, scale), 1, 0},
+    {offsetof(EffSheepWork, hopVelY), PORT_EFF_WORDS(EffSheepWork, hopVelY), 1, 0},
+    {offsetof(EffSheepWork, gravity), PORT_EFF_WORDS(EffSheepWork, gravity), 1, 0},
+    {offsetof(EffSheepWork, speed), PORT_EFF_WORDS(EffSheepWork, speed), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effSheepMain, sizeof(EffSheepWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffSheepWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

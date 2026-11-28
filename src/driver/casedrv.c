@@ -345,6 +345,14 @@ CaseEntry* PORT_HOOKABLE(caseIdToPtr)(s32 caseId) {
     return entry;
 }
 
+#ifdef TARGET_PC
+/* PC port: the table's slots (caseIdToPtr takes 0 to this - 1), for Modes in the world's blocks-nothing check */
+int portCaseCount(void);
+int portCaseCount(void) {
+    return wp->entries != NULL ? wp->count : 0;
+}
+#endif
+
 #ifdef PORT_MODS
 #include "port/hooks/src_driver_casedrv.inc"
 #endif

@@ -2,6 +2,7 @@
 #include "port_hook.h"
 #ifdef TARGET_PC
 #include "port/platform.h"
+#include "port/remake_shop.h" /* remake menus: the token counter as the remake's Info_Token */
 #endif
 #include "icon_ids.h"
 #include "evt/evt_yuugijou.h"
@@ -455,6 +456,12 @@ void PORT_HOOKABLE(monteCountDisp)(void) {
     if (!(flags & PARLOR_FLAG_COUNTER_SHOWN) || !(flags & PARLOR_FLAG_TOKENS_OUT))
         return;
     {
+#ifdef TARGET_PC
+        /* remake menus: the remake's Info_Token plate, token and count on the window's middle */
+        if (portRemakeTokenDisp(-188.0f, (f32)(y + 22), yuwp->dispTokens)) {
+            goto count;
+        }
+#endif
         {
             c1 = (GXColor){255, 255, 255, 153};
             windowDispGX_Waku_col(0, c1, -288.0f, (f32)(y + 0x2C), 200.0f, 44.0f, 16.0f);
@@ -468,6 +475,7 @@ void PORT_HOOKABLE(monteCountDisp)(void) {
             c4 = (GXColor){255, 255, 255, 255};
             iconNumberDispGx(mtx, yuwp->dispTokens, 0, c4);
 #ifdef TARGET_PC
+        count:
             /* the shown tokens count toward the real ones in each draw: as it was after a frame drawn between the game's (Frame rate above 60, stereo 3D),
              * and the count's sound left to the game's own frame */
             portInterpKeep(&yuwp->dispTick, sizeof(yuwp->dispTick));

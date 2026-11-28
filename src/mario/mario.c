@@ -52,6 +52,7 @@ static void marioDisp(CameraId camId, void* param);
 #define animPoseDrawMtx portLuigiDrawMtx
 #include "port/toggles.h"
 #include "port/pm64_spin.h"
+#include "port/dev_view.h"
 #endif
 
 static void marioCtrlOff2Main(void);
@@ -494,6 +495,21 @@ static inline BOOL marioChkYoshiKey(void) {
     return FALSE;
 }
 
+#ifdef TARGET_PC
+/* why marioCheckMenuDisable said no last (portMarioMenuNoWhy: the log of a Start the menu didn't take) */
+static const char* sMenuNoWhy = "";
+const char* portMarioMenuNoWhy(void) {
+    return sMenuNoWhy;
+}
+#define MENU_NO(why) \
+    do {                \
+        sMenuNoWhy = why; \
+        return TRUE;    \
+    } while (0)
+#else
+#define MENU_NO(why) return TRUE
+#endif
+
 /**
  * TRUE when the pause menu may not open now: control off, playing Peach or Bowser in the side view, mid-hammer,
  * accordion, plane or boat changing form, taking damage, in the air, Bobbery busy,
@@ -506,40 +522,40 @@ BOOL PORT_HOOKABLE(marioCheckMenuDisable)(void) {
     MarioWork* wp = mp;
 
     if (marioCtrlDisable()) {
-        return TRUE;
+        MENU_NO("control off");
     }
     if (!strncmp(gp->currentMapName, "yuu_", 4)) {
         if (marioCtrlDisable() || marioKeyDisable()) {
-            return TRUE;
+            MENU_NO("control or keys off (yuu_)");
         }
         return FALSE;
     }
     if (wp->characterId == 1) {
-        return TRUE;
+        MENU_NO("playing Peach");
     }
     if (wp->characterId == 2 && kpaGetStageViewType()) {
-        return TRUE;
+        MENU_NO("Bowser in the side view");
     }
     if (wp->currMotionId == MARIO_MOTION_HAMMER || wp->currMotionId == MARIO_MOTION_HAMMER_2) {
-        return TRUE;
+        MENU_NO("mid-hammer");
     }
     if (wp->currMotionId == MARIO_MOTION_JABARA) {
-        return TRUE;
+        MENU_NO("accordion");
     }
     if (marioGetPlaneStatus() == 1) {
-        return TRUE;
+        MENU_NO("plane changing");
     }
     if (marioShipChanging() == 1 || marioShipChanging() == 2) {
-        return TRUE;
+        MENU_NO("boat changing");
     }
     if (wp->currMotionId == MARIO_MOTION_DAMAGE || wp->currMotionId == MARIO_MOTION_DAMAGE_TOGE) {
-        return TRUE;
+        MENU_NO("taking damage");
     }
     if ((s32)(u8)wp->characterId != 2 && !marioGetPlaneStatus() && !wp->hitobjStandOn) {
-        return TRUE;
+        MENU_NO("not standing on anything (in the air)");
     }
     if (!mario_bomhei_keychk()) {
-        return TRUE;
+        MENU_NO("Bobbery busy");
     }
 #if VERSION >= VERSION_US
     if (vivianGetStatus()) {
@@ -548,7 +564,7 @@ BOOL PORT_HOOKABLE(marioCheckMenuDisable)(void) {
                 return FALSE;
             }
         } else {
-            return TRUE;
+            MENU_NO("Vivian in use");
         }
     }
 #else
@@ -560,7 +576,7 @@ BOOL PORT_HOOKABLE(marioCheckMenuDisable)(void) {
         return FALSE;
     }
     if (marioKeyDisable()) {
-        return TRUE;
+        MENU_NO("keys off");
     }
     return FALSE;
 }
@@ -1234,6 +1250,16 @@ void PORT_HOOKABLE(marioMain)(void) {
     if (!(wp->flags & MARIO_FLAG_ACTIVE)) {
         return;
     }
+#ifdef TARGET_PC
+    /* PC port: Mario's motions strcmp his pose name (mot_stay: "M_S_3"), and so do marioRearAnime's
+       toRearPose/toFrontPose from marioPreDisp in every branch below (the pipe's, a cutscene's control-off one,
+       the noclip one). marioReInit leaves it NULL until the room's entry gives him a pose; on the GameCube a NULL
+       read is address 0 (the disc ID, never a pose name), here a crash: a fight begun before that first pose
+       came back to mot_stay with none. "" compares as the GameCube's did: no pose, no match. */
+    if (wp->animName == NULL) {
+        wp->animName = "";
+    }
+#endif
 #if VERSION <= VERSION_DEMO_JP
     // The demo has no badge 0x143 check here.
     marioColorChk();
@@ -1297,6 +1323,17 @@ void PORT_HOOKABLE(marioMain)(void) {
             wp->dispFlags &= ~MARIO_DISP_FLAG_CAM_ZOOMED;
         }
     }
+#ifdef TARGET_PC
+    if (portNoclipStep(wp)) {
+        /* the Practice tab's noclip room explorer (port/include/port/dev_view.h): Mario moved by the stick and
+         * A/B through everything, no motion, no collision; drawn, his partner following, the camera with him */
+        marioPreDisp();
+        partyMain();
+        marioCamMain();
+        marioMainEnd(wp);
+        return;
+    }
+#endif
 #ifdef TARGET_PC
     /* Paper Mario 64's Spin Dash: started, steered, ended (port/include/port/pm64_spin.h); before a pipe's motion
        too, which a spin over a pipe can turn into: there it ends, as anywhere */

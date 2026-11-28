@@ -649,6 +649,25 @@ void PORT_HOOKABLE(chuchu_use)(PartyEntry* party) {
     partyChkGnd(party);
 }
 
+#ifdef TARGET_PC
+#include "manager/evtmgr.h"
+
+/* Ms. Mowz's find for a Pixl in her place (pixl_mario_pc.c pixlEmitSniff, Dottie): her own set_msg and
+ * search_result and the party's near / far / nothing line, without post_msg (whose step belongs to chuchu_use) */
+static EVT_BEGIN(port_sniff_evt)
+    CALL(set_msg)
+    CALL(search_result)
+    IF_INT_NOT_EQUAL(LW(0), 0)
+        CALL(evt_msg_print, 0, LW(0), 0, STRING("party"))
+    END_IF
+    RETURN
+EVT_END()
+
+void portChuchuSniff(void) {
+    evtEntry(port_sniff_evt, 0, 0);
+}
+#endif
+
 #ifdef PORT_MODS
 #include "port/hooks/src_party_party_chuchu.inc"
 #endif

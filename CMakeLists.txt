@@ -7,6 +7,29 @@ if(CMAKE_HOST_APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET AND NOT DEFINED 
    AND NOT DEFINED CMAKE_SYSTEM_NAME AND NOT DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
     set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "Minimum macOS version")
 endif()
+# The shared dependency cache (tools/port/deps_cache/papercut-deps.cmake, installed by its populate.py
+# --install in $PAPERCUT_DEPS or ~/.papercut-deps): a plain `cmake -S . -B dir` uses it, so no build folder
+# downloads Dawn, SDL3 and the rest again. Without it configure stops, unless downloads are asked for:
+# -DPAPERCUT_ALLOW_DEP_DOWNLOAD=ON, $PAPERCUT_ALLOW_DEP_DOWNLOAD=1, or a CI machine ($CI).
+# PAPERCUT_NODEPCACHE=1 still turns the cache off.
+if(NOT DEFINED CMAKE_PROJECT_TOP_LEVEL_INCLUDES AND NOT "$ENV{PAPERCUT_NODEPCACHE}" STREQUAL "1")
+    if(DEFINED ENV{PAPERCUT_DEPS})
+        set(_pc_deps_dir "$ENV{PAPERCUT_DEPS}")
+    elseif(DEFINED ENV{USERPROFILE})
+        set(_pc_deps_dir "$ENV{USERPROFILE}/.papercut-deps")
+    else()
+        set(_pc_deps_dir "$ENV{HOME}/.papercut-deps")
+    endif()
+    file(TO_CMAKE_PATH "${_pc_deps_dir}/papercut-deps.cmake" _pc_deps_file)
+    if(EXISTS "${_pc_deps_file}")
+        set(CMAKE_PROJECT_TOP_LEVEL_INCLUDES "${_pc_deps_file}")
+    elseif(NOT PAPERCUT_ALLOW_DEP_DOWNLOAD AND NOT "$ENV{PAPERCUT_ALLOW_DEP_DOWNLOAD}" STREQUAL "1"
+           AND NOT DEFINED ENV{CI})
+        message(FATAL_ERROR "No dependency cache at ${_pc_deps_file}: configuring would download Dawn, "
+                "SDL3 and the rest. Fill it once (python tools/port/deps_cache/populate.py --install), point "
+                "PAPERCUT_DEPS at it, or pass -DPAPERCUT_ALLOW_DEP_DOWNLOAD=ON to download.")
+    endif()
+endif()
 project(ttyd_pc C CXX)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # tools/port/gen_statics.py reads it
 
@@ -43,6 +66,28 @@ option(TTYD_FORTIFY "Keep the C library's _FORTIFY_SOURCE checks in game code (a
 # zero (default), pattern (an audit build: 0xAA.. bytes make a read of an unset local show) or off
 set(TTYD_AUTO_VAR_INIT zero CACHE STRING "Locals the code never set start as: zero, pattern or off")
 set_property(CACHE TTYD_AUTO_VAR_INIT PROPERTY STRINGS zero pattern off)
+# The memory-checker build (docs/TESTING.md, "Sanitizer builds"; the headless-asan presets in
+# CMakePresets.json, tools/port/asan_soak.py): "address" compiles everything this configure builds with
+# AddressSanitizer and the part of UBSan the game's code is clean under (no alignment or overflow checks:
+# the decomp's big-endian data and its wrapping arithmetic are meant). Clang only; the runtime is the
+# dynamic one, so the headless build's link-time optimization is off (TTYD_HEADLESS_LTO's default).
+set(TTYD_SANITIZE "" CACHE STRING "Sanitizer build: empty (none) or address (ASan + part of UBSan)")
+set_property(CACHE TTYD_SANITIZE PROPERTY STRINGS "" address)
+if(TTYD_SANITIZE)
+    if(NOT TTYD_SANITIZE STREQUAL "address")
+        message(FATAL_ERROR "TTYD_SANITIZE must be empty or address, not ${TTYD_SANITIZE}")
+    endif()
+    if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "TTYD_SANITIZE=address needs clang")
+    endif()
+    set(_ttyd_san "-fsanitize=address -fsanitize=bounds,vla-bound,bool,builtin,unreachable -fno-sanitize-recover=unreachable -fno-omit-frame-pointer")
+    string(APPEND CMAKE_C_FLAGS " ${_ttyd_san}")
+    string(APPEND CMAKE_CXX_FLAGS " ${_ttyd_san}")
+    foreach(_kind EXE SHARED MODULE)
+        string(APPEND CMAKE_${_kind}_LINKER_FLAGS " -fsanitize=address -fsanitize=undefined")
+    endforeach()
+    message(STATUS "Sanitizer build: ${_ttyd_san}")
+endif()
 
 # --- iOS (cmake/toolchains/ios.cmake; docs/TECHNICAL.md, "iOS") ---
 # Aurora only. An iOS app may only run code signed into its bundle (no
@@ -179,6 +224,14 @@ if(WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang")
         message(STATUS "clang ${CMAKE_C_COMPILER_VERSION} drops '#pragma clang section' names for COFF: "
             "the Microsoft section pragmas instead (port/coff_section.h; the bss is written out in the executable)")
         add_compile_definitions(TTYD_COFF_MS_SECTIONS=1)
+        # Under them a variable the optimizer finds never written gives its section read-only flags, and the
+        # writable ones the pragma put beside it fault on their first write (the ship's wake in Rogueport's
+        # harbour, eff_funemizu.c's water tint): every output .data writable again.
+        if(CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+            add_link_options(/SECTION:.data,RW)
+        else()
+            add_link_options("SHELL:-Xlinker /SECTION:.data,RW")
+        endif()
     endif()
 endif()
 # The version's own macros for Paper Cut's C++ libraries built apart from the game's code
@@ -260,6 +313,15 @@ if(TTYD_BACKEND STREQUAL "aurora" OR EXISTS ${CMAKE_SOURCE_DIR}/extern/aurora/li
     endif()
 endif()
 if(_aurora_patching)
+    # One configure at a time patches Aurora: build folders (JP, US, EU, headless; other worktrees on a shared
+    # Aurora) configure again together when a patch changes, and each would check, apply and stamp the same
+    # tree at once: one applies a patch the other just found missing, which then no longer applies, and the
+    # stamp is written by both. A lock in Aurora's git directory (process-wide, waited for) keeps them in turn;
+    # the second then finds the first's stamp and applies nothing.
+    file(LOCK ${_aurora_git_dir}/ttyd-port-patches.lock GUARD PROCESS TIMEOUT 900 RESULT_VARIABLE _lock_result)
+    if(NOT _lock_result EQUAL 0)
+        message(FATAL_ERROR "Aurora's patch lock (${_aurora_git_dir}/ttyd-port-patches.lock): ${_lock_result}")
+    endif()
     execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
         WORKING_DIRECTORY ${_aurora_dir} OUTPUT_VARIABLE _aurora_head OUTPUT_STRIP_TRAILING_WHITESPACE)
     execute_process(COMMAND ${GIT_EXECUTABLE} diff --quiet HEAD
@@ -293,6 +355,7 @@ if(_aurora_patching)
         string(APPEND _stamp_out "${_name} ${_hash}\n")
         file(WRITE ${_stamp} "${_stamp_out}") # as each lands, so a failure keeps the ones before it
     endforeach()
+    file(LOCK ${_aurora_git_dir}/ttyd-port-patches.lock RELEASE)
 endif()
 
 if(TTYD_BACKEND STREQUAL "aurora")
@@ -325,7 +388,14 @@ if(TTYD_BACKEND STREQUAL "aurora")
     if(NOT MSVC)
         add_compile_options(-ffp-contract=off)
     endif()
+    # nod (Aurora's disc reader) as a copy without the Wii common keys: no console keys in any build
+    # (cmake/NodNoKeys.cmake, port/patches/nod; tools/port/release.py checks the packages)
+    if(NOT DEFINED AURORA_ENABLE_DVD OR AURORA_ENABLE_DVD)
+        include(${CMAKE_SOURCE_DIR}/cmake/NodNoKeys.cmake)
+    endif()
     add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
+    # Dear ImGui's word wrap with line breaks between Hanzi/kana (cmake/ImguiCjkWrap.cmake)
+    include(${CMAKE_SOURCE_DIR}/cmake/ImguiCjkWrap.cmake)
     # The matrix functions' trigonometry the game's (MSL's fdlibm,
     # port/include/port/fdlibm_pc.h), the same on every computer for online
     # co-op (port/patches/aurora/0019).
@@ -374,6 +444,9 @@ if(TTYD_BACKEND STREQUAL "aurora")
     list(APPEND TTYD_DEFINES TTYD_BACKEND_AURORA=1 PORT_MODS=1)
 else()
     set(TTYD_SDK_INCLUDE ${CMAKE_SOURCE_DIR}/libs/dolsdk2004/include)
+    # PORT_AP_HEADLESS: Archipelago's client in the headless build too (ttyd_ap_headless, below), driven by the
+    # game's frame and REL links instead of the mods' hooks, so its test rows run headless
+    list(APPEND TTYD_DEFINES PORT_AP_HEADLESS=1)
     # the vector functions Aurora has as the GameCube's paired-single ones (its
     # PSVECNormalize & co.), called as on Aurora: the same arithmetic on both
     # backends (headless_mtx, below)
@@ -965,6 +1038,47 @@ if(TTYD_BACKEND STREQUAL "aurora")
     set_target_properties(lua PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
 endif()
 
+# Opus: the decoder only, from RFC 6716's reference implementation (libs/opus_rfc6716, BSD licence in its
+# COPYING; docs/THIRD_PARTY.md), floating point: the Switch remake's music from a folder the player picked
+# (port/src/common/nx_opus_pc.c, docs/REMAKE_MUSIC.md). Its warnings are its own (-w).
+file(GLOB TTYD_OPUS_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/libs/opus_rfc6716/celt/*.c
+    ${CMAKE_SOURCE_DIR}/libs/opus_rfc6716/silk/*.c)
+list(APPEND TTYD_OPUS_SOURCES ${CMAKE_SOURCE_DIR}/libs/opus_rfc6716/src/opus.c
+    ${CMAKE_SOURCE_DIR}/libs/opus_rfc6716/src/opus_decoder.c)
+add_library(ttyd_opus STATIC ${TTYD_OPUS_SOURCES})
+target_include_directories(ttyd_opus PRIVATE ${CMAKE_SOURCE_DIR}/libs/opus_rfc6716/include
+    ${CMAKE_SOURCE_DIR}/libs/opus_rfc6716/celt ${CMAKE_SOURCE_DIR}/libs/opus_rfc6716/silk)
+if(MSVC)
+    target_compile_definitions(ttyd_opus PRIVATE OPUS_BUILD USE_ALLOCA WIN32 _CRT_SECURE_NO_WARNINGS=1)
+    target_compile_options(ttyd_opus PRIVATE /w)
+else()
+    target_compile_definitions(ttyd_opus PRIVATE OPUS_BUILD VAR_ARRAYS)
+    target_compile_options(ttyd_opus PRIVATE -w)
+endif()
+set_target_properties(ttyd_opus PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
+
+# libvpx 1.15.2's VP9 decoder (libs/libvpx, BSD licence in its LICENSE, with its PATENTS grant; docs/THIRD_PARTY.md):
+# the remake's movies from the player's own dump (port/src/aurora/remake_movie_aurora.c, port/remake_movie.h).
+# Plain C (libvpx's "generic" target: no assembly, no intrinsics, the same on every target) with its own threads;
+# libs/libvpx/vpx_config.h is its configuration, written for every target, so nothing is configured or fetched.
+# About 400 KB. Aurora only (headless plays the GameCube scenes). Its warnings are its own.
+if(TTYD_BACKEND STREQUAL "aurora")
+    file(GLOB_RECURSE TTYD_VPX_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/libs/libvpx/*.c)
+    add_library(ttyd_vpx STATIC ${TTYD_VPX_SOURCES})
+    target_include_directories(ttyd_vpx PRIVATE ${CMAKE_SOURCE_DIR}/libs/libvpx)
+    if(MSVC)
+        target_compile_definitions(ttyd_vpx PRIVATE _CRT_SECURE_NO_WARNINGS=1)
+        target_compile_options(ttyd_vpx PRIVATE /w)
+    else()
+        target_compile_options(ttyd_vpx PRIVATE -w)
+    endif()
+    if(NOT WIN32)
+        find_package(Threads REQUIRED)
+        target_link_libraries(ttyd_vpx PRIVATE Threads::Threads)
+    endif()
+    set_target_properties(ttyd_vpx PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
+endif()
+
 # Save states (port/src/aurora/savestate_aurora.c; Aurora with static RELs):
 # the game's data and bss go to their own sections (port_prefix.h), copied as
 # a whole with MEM1, ARAM, the RELs' sections and the save-state heap
@@ -990,13 +1104,25 @@ if(TTYD_BACKEND STREQUAL "aurora" AND TTYD_RELS_STATIC)
     # (0.4.0: page_turn_pc, a room change's page flip; chaos_pc, its effect and timer; open_world_pc, the
     # room the hub last saw; 0.4.1: heap_overflow_pc, the blocks past the game's full heaps; second_player_pc,
     # the co-op helpers, a talk one started (its event, the NPC), the notices queued in the draw list; 0.5.0:
-    # coop_camera_pc, the co-op camera's springs and the players' fall watch)
+    # coop_camera_pc, the co-op camera's springs and the players' fall watch; 0.6.0: legend_rank_pc, the Legend
+    # rank moves a battle's menu and scripts point at; inn_chats_pc, the chat a message window shows;
+    # spm_pixl_party_pc, the Pixl stand-ins' poses in the game's pool; special_places_pc, a visit's phase and the
+    # file kept for home, so a state taken or loaded on a visit carries it)
     foreach(_f anim_pc tpl_pc map_pc camroad_pc gx_arrays_pc snapshot_bounds_pc luigi_pc luigi_jump_pc costume_pc skin_pc battlex_pc enemy_variant_pc duo_pc
                brothers_pc page_turn_pc chaos_pc open_world_pc heap_overflow_pc second_player_pc crowd_seats_pc
-               coop_camera_pc pm64_models_pc)
+               coop_camera_pc bros_attacks_pc legend_rank_pc inn_chats_pc pm64_models_pc spm_pixl_party_pc
+               special_places_pc)
         set_property(SOURCE ${CMAKE_SOURCE_DIR}/port/src/common/${_f}.c APPEND PROPERTY
             COMPILE_DEFINITIONS TTYD_SNAPSHOT_SECTION=1)
         set_property(SOURCE ${CMAKE_SOURCE_DIR}/port/src/common/${_f}.c APPEND PROPERTY COMPILE_OPTIONS -fno-common)
+    endforeach()
+    # (0.6.0 Pixls v2: the framework's and each Pixl's own state, its field ability and battle moves mid-way)
+    # (and the duo moves' choreography: its scripts, which a battle's events point at mid-move)
+    file(GLOB _pixl_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/port/src/common/pixl_*_pc.c
+         ${CMAKE_SOURCE_DIR}/port/src/common/duo_team*_pc.c)
+    foreach(_f ${_pixl_sources})
+        set_property(SOURCE ${_f} APPEND PROPERTY COMPILE_DEFINITIONS TTYD_SNAPSHOT_SECTION=1)
+        set_property(SOURCE ${_f} APPEND PROPERTY COMPILE_OPTIONS -fno-common)
     endforeach()
     # (port/src/aurora: Master Quest's formations and copied moves, which the game's NPCs and units
     # point at, and its fight's state; Director's Cut's "applied", kept with the badge table it
@@ -1047,6 +1173,29 @@ if(TTYD_BACKEND STREQUAL "headless")
     target_compile_features(ttyd_open_world PRIVATE cxx_std_20)
     target_compile_definitions(ttyd_open_world PRIVATE PORT_AP_NO_SDL=1 _CRT_SECURE_NO_WARNINGS=1 ${TTYD_VERSION_DEFINES})
     target_link_libraries(ttyd PRIVATE ttyd_open_world)
+    # Archipelago's client (on Aurora in ttyd_mods): the connection, the session, the game's side built in and the
+    # enemy shuffle, so the AP rows run headless against the stand-in server. Its few SDL calls are the C library's
+    # (port/src/headless/ap_sdl); the WebSocket is WinHTTP's on Windows (no Mbed TLS headless: a test's
+    # TTYD_AP_SOCKET=mbedtls falls back to it, and the stand-in is plain ws://)
+    add_library(ttyd_ap_headless STATIC ${CMAKE_SOURCE_DIR}/port/archipelago/ap_client.cpp
+        ${CMAKE_SOURCE_DIR}/port/archipelago/websocket.cpp ${CMAKE_SOURCE_DIR}/port/archipelago/ttyd_ap.cpp
+        ${CMAKE_SOURCE_DIR}/port/archipelago/ap_native.cpp ${CMAKE_SOURCE_DIR}/port/archipelago/ap_tls_socket.cpp
+        ${CMAKE_SOURCE_DIR}/port/archipelago/ap_enemies.cpp ${CMAKE_SOURCE_DIR}/port/archipelago/ttyd_rando.cpp
+        ${CMAKE_SOURCE_DIR}/port/archipelago/rando_tracker.cpp ${CMAKE_SOURCE_DIR}/port/src/headless/ap_headless.cpp)
+    target_include_directories(ttyd_ap_headless PRIVATE ${CMAKE_SOURCE_DIR}/port/src/headless/ap_sdl
+        ${CMAKE_SOURCE_DIR}/port/include)
+    target_compile_features(ttyd_ap_headless PRIVATE cxx_std_20)
+    target_compile_definitions(ttyd_ap_headless PRIVATE _CRT_SECURE_NO_WARNINGS=1 ${TTYD_VERSION_DEFINES}
+        PORT_AP_HEADLESS=1)
+    if(WIN32)
+        target_link_libraries(ttyd_ap_headless PRIVATE winhttp)
+    endif()
+    target_link_libraries(ttyd PRIVATE ttyd_ap_headless ttyd_open_world)
+    # the settings' layout, for Labs (port/include/port/labs.h: portLabOn, which the game's code asks too)
+    add_library(ttyd_layout OBJECT ${CMAKE_SOURCE_DIR}/port/settings/settings_layout.cpp)
+    target_include_directories(ttyd_layout PRIVATE ${CMAKE_SOURCE_DIR}/port/include)
+    target_compile_features(ttyd_layout PRIVATE cxx_std_17)
+    target_sources(ttyd PRIVATE $<TARGET_OBJECTS:ttyd_layout>) # (objects: the mods library asks for it too)
 endif()
 if(TTYD_HEADLESS_AURORA_MTX)
     # Aurora's matrix library, built as the Aurora build builds it (no fused
@@ -1069,7 +1218,8 @@ endif()
 # multiply-add, no fast math), so the same fingerprints; test runs take 40%
 # less CPU. On by default for headless with clang; -DTTYD_HEADLESS_LTO=OFF for
 # quicker links while working on it.
-if(TTYD_BACKEND STREQUAL "headless" AND CMAKE_C_COMPILER_ID MATCHES "Clang" AND NOT EMSCRIPTEN AND NOT ANDROID)
+if(TTYD_BACKEND STREQUAL "headless" AND CMAKE_C_COMPILER_ID MATCHES "Clang" AND NOT EMSCRIPTEN AND NOT ANDROID
+   AND NOT TTYD_SANITIZE)
     set(_lto_default ON)
 else()
     set(_lto_default OFF)
@@ -1083,6 +1233,13 @@ if(TTYD_HEADLESS_LTO AND TTYD_BACKEND STREQUAL "headless" AND CMAKE_C_COMPILER_I
         target_compile_options(headless_mtx PRIVATE -flto=thin)
     endif()
     target_link_options(ttyd PRIVATE -flto=thin)
+    # ThinLTO's cache in the build dir: a relink after a merge recompiles only the changed modules' code
+    # (unchanged ones come from the cache; the same exe either way). Pruned at 2 GB and after a week unused.
+    # Windows only: clang links there with lld-link; Linux may link with ld.bfd or gold, which spell it otherwise.
+    if(WIN32)
+        target_link_options(ttyd PRIVATE "LINKER:/lldltocache:${CMAKE_BINARY_DIR}/thinlto-cache"
+                            "LINKER:/lldltocachepolicy:cache_size_bytes=2g:prune_after=168h")
+    endif()
 endif()
 if(TTYD_BACKEND STREQUAL "headless" AND WIN32 AND TTYD_RELS_STATIC)
     # The game's functions and scripts exported by name, as on Aurora (its
@@ -1128,6 +1285,36 @@ if(ANDROID)
     # liblog: logcat output and crash reports (port/android/native).
     target_link_options(ttyd PRIVATE "LINKER:--undefined=SDL_main")
     target_link_libraries(ttyd PRIVATE log android)
+    # mediandk: a replay saved as a video, the system's MediaCodec encoders (video_encoder_android.cpp)
+    target_link_libraries(ttyd PRIVATE mediandk)
+    # A GPU driver of the player's own (port/include/port/gpu_driver.h, GitHub #107), arm64 only (as
+    # libadrenotools): libadrenotools (BSD-2-Clause, docs/THIRD_PARTY.md) loads the package's driver in a linker
+    # namespace of its own; every dlopen in libmain.so goes through port/android/native/gpu_driver_android.c
+    # first, which hands Dawn's dlopen("libvulkan.so") that driver's loader. Its four hook libraries are packaged
+    # beside libmain.so (port/android/app/build.gradle's targets). Sources from the dependency cache
+    # (tools/port/deps_cache: src/libadrenotools-8fae8ce2, with liblinkernsbypass in it), else fetched once.
+    if("${CMAKE_ANDROID_ARCH_ABI}${ANDROID_ABI}" MATCHES "arm64-v8a")
+        include(FetchContent)
+        FetchContent_Declare(adrenotools
+            GIT_REPOSITORY https://github.com/bylaws/libadrenotools.git
+            GIT_TAG 8fae8ce254dfc1344527e05301e43f37dea2df80
+            GIT_SUBMODULES lib/linkernsbypass
+            SOURCE_SUBDIR papercut-sources-only)
+        FetchContent_MakeAvailable(adrenotools)
+        if(NOT CMAKE_ANDROID_ARCH_ABI) # (its CMakeLists checks it; the NDK's own toolchain file sets ANDROID_ABI)
+            set(CMAKE_ANDROID_ARCH_ABI arm64-v8a)
+        endif()
+        # libadrenotools.so of its own, not linked into libmain.so: liblinkernsbypass finds the linker's internal
+        # loader by walking dlopen's own code (&dlopen), which libmain.so's --wrap=dlopen would point at the wrapper;
+        # and it is only loaded (gpu_driver_android.c, by dlopen) on a start that uses a custom driver, so its
+        # linker tricks never run otherwise.
+        set(_ttyd_shared ${BUILD_SHARED_LIBS})
+        set(BUILD_SHARED_LIBS ON)
+        add_subdirectory(${adrenotools_SOURCE_DIR} ${adrenotools_BINARY_DIR} EXCLUDE_FROM_ALL)
+        set(BUILD_SHARED_LIBS ${_ttyd_shared})
+        target_include_directories(ttyd PRIVATE ${adrenotools_SOURCE_DIR}/include)
+        target_link_options(ttyd PRIVATE "LINKER:--wrap=dlopen" "LINKER:--wrap=dlclose")
+    endif()
 else()
     set_target_properties(ttyd PROPERTIES OUTPUT_NAME ${TTYD_EXE_NAME})
 endif()
@@ -1164,7 +1351,80 @@ if(TTYD_SAVE_STATES)
 endif()
 target_include_directories(ttyd PRIVATE ${TTYD_INCLUDES} ${CMAKE_BINARY_DIR}/generated)
 target_compile_options(ttyd PRIVATE ${TTYD_CFLAGS})
-target_link_libraries(ttyd PRIVATE ${TTYD_LIBM} ${CMAKE_DL_LIBS})
+target_link_libraries(ttyd PRIVATE ttyd_opus ${TTYD_LIBM} ${CMAKE_DL_LIBS})
+if(TARGET ttyd_vpx)
+    target_link_libraries(ttyd PRIVATE ttyd_vpx) # the remake's movies (above)
+endif()
+# A build without Aurora (headless) has no zstd::libzstd: its decoder alone, from the same dependency-cache sources
+# (FETCHCONTENT_SOURCE_DIR_ZSTD; nothing downloaded), so the remake-table readers and their tests work there too.
+# Without an Aurora checkout the cache names no ZSTD dir: the cache's own zstd sources then.
+if(NOT TARGET zstd::libzstd AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_ZSTD AND DEFINED _pc_deps_dir)
+    file(TO_CMAKE_PATH "${_pc_deps_dir}" _ttyd_deps_dir)
+    file(GLOB _ttyd_zstd_src LIST_DIRECTORIES true "${_ttyd_deps_dir}/src/zstd-*")
+    foreach(_d IN LISTS _ttyd_zstd_src)
+        if(EXISTS "${_d}/lib/zstd.h")
+            set(FETCHCONTENT_SOURCE_DIR_ZSTD "${_d}")
+        endif()
+    endforeach()
+endif()
+if(NOT TARGET zstd::libzstd AND DEFINED FETCHCONTENT_SOURCE_DIR_ZSTD
+   AND EXISTS "${FETCHCONTENT_SOURCE_DIR_ZSTD}/lib/zstd.h")
+    file(GLOB _ttyd_zstd_dec ${FETCHCONTENT_SOURCE_DIR_ZSTD}/lib/common/*.c
+        ${FETCHCONTENT_SOURCE_DIR_ZSTD}/lib/decompress/*.c)
+    add_library(ttyd_zstd_dec STATIC ${_ttyd_zstd_dec})
+    target_include_directories(ttyd_zstd_dec PUBLIC ${FETCHCONTENT_SOURCE_DIR_ZSTD}/lib)
+    # (no assembly: huf_decompress_amd64.S is not compiled; no legacy formats)
+    target_compile_definitions(ttyd_zstd_dec PRIVATE ZSTD_DISABLE_ASM=1 ZSTD_LEGACY_SUPPORT=0)
+    add_library(zstd::libzstd ALIAS ttyd_zstd_dec)
+endif()
+# Super Paper Mario's RVZ files (port/src/common/wii_disc_pc.c): Zstandard, Aurora's own (zstd::libzstd, from
+# Paper Cut's dependency cache), or the decoder above.
+if(TARGET zstd::libzstd)
+    target_link_libraries(ttyd PRIVATE zstd::libzstd)
+    # (and the remake's camera roads, port/src/common/remake_cam_pc.c: map/field/<room>.cam.zst, read from the
+    # player's files)
+    set_property(SOURCE ${CMAKE_SOURCE_DIR}/port/src/common/wii_disc_pc.c
+        ${CMAKE_SOURCE_DIR}/port/src/common/remake_cam_pc.c TARGET_DIRECTORY ttyd APPEND PROPERTY
+        COMPILE_DEFINITIONS PORT_HAVE_ZSTD=1)
+    # the remake's data tables (port/remake_elf.h: every run-time reader of the player's remake files goes through it)
+    set_property(SOURCE ${CMAKE_SOURCE_DIR}/port/src/common/remake_elf_pc.c TARGET_DIRECTORY ttyd APPEND PROPERTY
+        COMPILE_DEFINITIONS PORT_HAVE_ZSTD=1)
+endif()
+# the remake's room scripts (port/remake_script.h: its AngelScript modules read into statements at run time, on
+# remake_elf's file reader; C++, outside the game's C flags)
+add_library(ttyd_remake_script STATIC ${CMAKE_SOURCE_DIR}/port/src/common/remake_script_pc.cpp
+    # (its one prep thread, port/remake_script_prep.h, and the remake maps' load-time states made from it)
+    ${CMAKE_SOURCE_DIR}/port/src/common/remake_script_prep_pc.cpp
+    ${CMAKE_SOURCE_DIR}/port/src/common/remake_states_pc.cpp
+    # (and the GameCube flowers' colours from the disc's map files, port/remake_flowers.h: C++ beside them)
+    ${CMAKE_SOURCE_DIR}/port/src/common/remake_flowers_pc.cpp
+    # (and the light's sub-params switches as the remake's scripts make them, port/remake_subparams.h)
+    ${CMAKE_SOURCE_DIR}/port/src/common/remake_subswitch_pc.cpp)
+target_include_directories(ttyd_remake_script PRIVATE ${CMAKE_SOURCE_DIR}/port/include)
+target_compile_features(ttyd_remake_script PRIVATE cxx_std_17)
+target_compile_definitions(ttyd_remake_script PRIVATE _CRT_SECURE_NO_WARNINGS=1)
+if(NOT WIN32)
+    find_package(Threads REQUIRED)
+    target_link_libraries(ttyd_remake_script PRIVATE Threads::Threads)
+endif()
+target_link_libraries(ttyd PRIVATE ttyd_remake_script)
+# the PM64 partners' poses, made on the device from our poses files and the player's linked ROM (port/pm64_poses.h;
+# C++, outside the game's C flags): the files built in as they are in the repository
+set(_pm64_poses_sources ${CMAKE_SOURCE_DIR}/port/src/common/pm64_poses_pc.cpp)
+foreach(_p goombario:Goombario kooper:Kooper bombette:Bombette parakarry:Parakarry watt:Watt sushie:Sushie
+        lakilester:Lakilester bow:Bow)
+    string(REPLACE ":" ";" _p "${_p}")
+    list(GET _p 0 _n)
+    list(GET _p 1 _c)
+    ttyd_embed_file(${CMAKE_SOURCE_DIR}/port/assets/luigi/pm64_${_n}_poses.json portPm64PosesJson${_c}
+        ${CMAKE_BINARY_DIR}/generated/pm64_poses_${_n}.c)
+    list(APPEND _pm64_poses_sources ${CMAKE_BINARY_DIR}/generated/pm64_poses_${_n}.c)
+endforeach()
+add_library(ttyd_pm64_poses STATIC ${_pm64_poses_sources})
+target_include_directories(ttyd_pm64_poses PRIVATE ${CMAKE_SOURCE_DIR}/port/include)
+target_compile_features(ttyd_pm64_poses PRIVATE cxx_std_17)
+target_compile_definitions(ttyd_pm64_poses PRIVATE _CRT_SECURE_NO_WARNINGS=1)
+target_link_libraries(ttyd PRIVATE ttyd_pm64_poses)
 if(APPLE)
     # the JP release's Shift-JIS text as UTF-8 for the second screen (port/src/common/companion_pc.c)
     target_link_libraries(ttyd PRIVATE iconv)
@@ -1188,6 +1448,13 @@ elseif(TTYD_WEB)
 endif()
 if(WIN32)
     target_link_libraries(ttyd PRIVATE dbghelp ws2_32) # ws2_32: LiveSplit (port/src/common/livesplit_pc.c)
+endif()
+# The headless test build on Linux and macOS: the game's symbols in the dynamic symbol table, so the story
+# tests' kicks (TTYD_STORY_KICK, port/src/aurora/story_test_aurora.c's dlsym) find a script by name as the
+# Aurora build's do (its mods' exports, below). Without it every kick there was "no script ... in this
+# executable", and a scenario that starts with one (Zess T.'s cook_*) never played on Linux.
+if(TTYD_BACKEND STREQUAL "headless" AND NOT WIN32)
+    set_target_properties(ttyd PROPERTIES ENABLE_EXPORTS ON)
 endif()
 # libjuice (MPL-2.0, a fixed release, fetched by hash; the dependency cache has it): online play's direct
 # connection between two players' games, ICE over UDP (port/src/common/online_ice_pc.c). Its sources
@@ -1291,6 +1558,21 @@ if(TTYD_BACKEND STREQUAL "aurora")
         ${CMAKE_BINARY_DIR}/generated/font_bold.c)
     ttyd_embed_file(${CMAKE_SOURCE_DIR}/port/assets/fonts/Fredoka-Medium.ttf portFontMedium
         ${CMAKE_BINARY_DIR}/generated/font_medium.c)
+    # Readable text's typeface (Accessibility; Atkinson Hyperlegible, SIL OFL: docs/THIRD_PARTY.md)
+    ttyd_embed_file(${CMAKE_SOURCE_DIR}/port/assets/fonts/AtkinsonHyperlegible-Regular.ttf portFontReadable
+        ${CMAKE_BINARY_DIR}/generated/font_readable.c)
+    ttyd_embed_file(${CMAKE_SOURCE_DIR}/port/assets/fonts/AtkinsonHyperlegible-Bold.ttf portFontReadableBold
+        ${CMAKE_BINARY_DIR}/generated/font_readable_bold.c)
+    # Paper Cut's own menus in the languages Fredoka and the disc's font can't write (Russian, Polish, Korean,
+    # Chinese...): Noto Sans and Noto Sans CJK SC/KR, cut down to the letters used (tools/port/subset_fonts.py;
+    # SIL OFL: docs/THIRD_PARTY.md). The settings page's fonts (port/settings/tr.cpp) and the game's windows
+    # (port/settings/font_ext.cpp)
+    ttyd_embed_file(${CMAKE_SOURCE_DIR}/port/assets/fonts/NotoSans-Medium-pc.ttf portFontNoto
+        ${CMAKE_BINARY_DIR}/generated/font_noto.c)
+    ttyd_embed_file(${CMAKE_SOURCE_DIR}/port/assets/fonts/NotoSansKR-Medium-pc.otf portFontNotoKr
+        ${CMAKE_BINARY_DIR}/generated/font_noto_kr.c)
+    ttyd_embed_file(${CMAKE_SOURCE_DIR}/port/assets/fonts/NotoSansSC-Medium-pc.otf portFontNotoSc
+        ${CMAKE_BINARY_DIR}/generated/font_noto_sc.c)
     # an object library: a feature's settings file registers its controls from a
     # static initializer, which a static library would leave out unreferenced
     # Features' settings files (port/settings/features/*.cpp): each declares its
@@ -1317,27 +1599,63 @@ if(TTYD_BACKEND STREQUAL "aurora")
     # and the recipe of his back view's drawings, made with that model (luigi_model_pc.c)
     ttyd_embed_file(${CMAKE_SOURCE_DIR}/port/assets/luigi/art/recipes/bowser_back.recipe portBowserBackRecipe
         ${CMAKE_BINARY_DIR}/generated/bowser_back_recipe.c)
+    # HD textures (port/settings/features/hd_textures.cpp, docs/HD_TEXTURES.md): the upscaling network's weights,
+    # realesr-animevideov3 (Real-ESRGAN, BSD-3-Clause) in our own format (tools/port/esr_convert.py)
+    ttyd_embed_file(${CMAKE_SOURCE_DIR}/port/assets/hd/realesr-animevideov3.pcsr portHdWeights
+        ${CMAKE_BINARY_DIR}/generated/hd_weights.c)
     # the community controller mappings (port/settings/features/controllers.cpp, docs/THIRD_PARTY.md)
     ttyd_embed_file(${CMAKE_SOURCE_DIR}/port/assets/controllers/gamecontrollerdb.txt portControllerDb
         ${CMAKE_BINARY_DIR}/generated/controller_db.c)
+    # The menus' translations (port/settings/tr.cpp): the table is made here from port/assets/lang (tools/port/
+    # gen_lang.py), never committed, so branches that add texts (each feature its own port/assets/lang/<code>/
+    # <feature>.txt) never touch the same file
+    file(GLOB _lang_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/port/assets/lang/*.txt
+        ${CMAKE_SOURCE_DIR}/port/assets/lang/*/*.txt)
+    add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/generated/inc/lang_tables_gen.inc
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/port/gen_lang.py
+            --out ${CMAKE_BINARY_DIR}/generated/inc/lang_tables_gen.inc
+        DEPENDS ${CMAKE_SOURCE_DIR}/tools/port/gen_lang.py ${_lang_sources}
+        COMMENT "Menu translations: lang_tables_gen.inc" VERBATIM)
+    # Fragment lists (hot files split for parallel work): every <pattern> file of <dir>, by file name, #included by
+    # one generated file, so features that add to the same place each add a file of their own
+    function(ttyd_fragment_list out dir pattern)
+        file(GLOB _frags CONFIGURE_DEPENDS ${dir}/${pattern})
+        list(SORT _frags)
+        set(_text "// GENERATED by CMakeLists.txt (ttyd_fragment_list) from ${dir}/${pattern}, by name. Do not edit.\n")
+        foreach(f ${_frags})
+            string(APPEND _text "#include \"${f}\"\n")
+        endforeach()
+        file(CONFIGURE OUTPUT ${out} CONTENT "${_text}" @ONLY)
+    endfunction()
+    # remake_3d.cpp's C entry points, one feature per file (port/settings/hd/remake_3d_api/00_about.inc)
+    ttyd_fragment_list(${CMAKE_BINARY_DIR}/generated/inc/remake_3d_api.inc
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_3d_api "*.inc")
     add_library(ttyd_settings OBJECT ${CMAKE_SOURCE_DIR}/port/settings/settings_ui.cpp
         ${CMAKE_SOURCE_DIR}/port/settings/launcher_ui.cpp ${CMAKE_SOURCE_DIR}/port/settings/launcher_style.cpp
         ${CMAKE_SOURCE_DIR}/port/settings/launcher_popup.cpp ${CMAKE_SOURCE_DIR}/port/settings/launcher_stage.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/launcher_pixls.cpp
         ${CMAKE_SOURCE_DIR}/port/settings/settings_layout.cpp
         ${CMAKE_SOURCE_DIR}/port/settings/launcher_shot.cpp
         ${CMAKE_SOURCE_DIR}/port/settings/launcher_look.cpp ${CMAKE_SOURCE_DIR}/port/settings/launcher_brand.cpp
-        ${CMAKE_SOURCE_DIR}/port/settings/button_glyphs.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/button_glyphs.cpp ${CMAKE_SOURCE_DIR}/port/settings/text_scale.cpp
         ${CMAKE_SOURCE_DIR}/port/settings/http.cpp ${CMAKE_SOURCE_DIR}/port/settings/tr.cpp
         # plain HTTP on the local network (save transfer); the QR code (libs/qrcodegen, docs/THIRD_PARTY.md)
         ${CMAKE_SOURCE_DIR}/port/settings/lan_http.cpp ${CMAKE_SOURCE_DIR}/libs/qrcodegen/qrcodegen.c
         ${CMAKE_BINARY_DIR}/generated/font_bold.c ${CMAKE_BINARY_DIR}/generated/font_medium.c
+        ${CMAKE_BINARY_DIR}/generated/font_readable.c ${CMAKE_BINARY_DIR}/generated/font_readable_bold.c
+        ${CMAKE_BINARY_DIR}/generated/font_noto.c ${CMAKE_BINARY_DIR}/generated/font_noto_kr.c
+        ${CMAKE_BINARY_DIR}/generated/font_noto_sc.c ${CMAKE_SOURCE_DIR}/port/settings/font_ext.cpp
         ${CMAKE_BINARY_DIR}/generated/icon64.c ${CMAKE_BINARY_DIR}/generated/luigi_pack.c
         ${CMAKE_BINARY_DIR}/generated/peach_pack.c ${CMAKE_BINARY_DIR}/generated/peach_r_pack.c
         ${CMAKE_BINARY_DIR}/generated/bowser_pack.c ${CMAKE_BINARY_DIR}/generated/bowser_r_pack.c
         ${CMAKE_BINARY_DIR}/generated/bowser_back_recipe.c
         ${CMAKE_BINARY_DIR}/generated/controller_db.c ${CMAKE_BINARY_DIR}/generated/logo512.c
-        ${TTYD_SETTINGS_FEATURES})
-    target_include_directories(ttyd_settings PRIVATE ${CMAKE_SOURCE_DIR}/port/include)
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/hd_core.cpp ${CMAKE_SOURCE_DIR}/port/settings/hd/hd_gpu.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/pack_compress.cpp
+        ${CMAKE_BINARY_DIR}/generated/hd_weights.c
+        ${TTYD_SETTINGS_FEATURES}
+        ${CMAKE_BINARY_DIR}/generated/inc/lang_tables_gen.inc)
+    target_include_directories(ttyd_settings PRIVATE ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_BINARY_DIR}/generated/inc)
     target_compile_features(ttyd_settings PRIVATE cxx_std_20)
     if(EMSCRIPTEN) # (the browser: work for a thread of its own runs between frames, port/include/port/detach.h)
         target_sources(ttyd_settings PRIVATE ${CMAKE_SOURCE_DIR}/port/src/web/web_later.cpp)
@@ -1360,6 +1678,102 @@ if(TTYD_BACKEND STREQUAL "aurora")
     target_compile_definitions(ttyd_settings PRIVATE PORT_DISCORD_APP_ID="${TTYD_DISCORD_APP_ID}")
     # zlib: unpacking an update's zip (port/settings/features/update_install.cpp)
     target_link_libraries(ttyd_settings PRIVATE aurora::core aurora::pad ZLIB::ZLIB ${AURORA_SDL3_TARGET})
+    # HD textures: the texture-pack keys (XXH64, as Aurora's), the disc's files (port/settings/hd)
+    target_link_libraries(ttyd_settings PRIVATE xxHash::xxhash aurora::dvd)
+    # libarchive (BSD-2-Clause, a fixed release, fetched by hash; the dependency cache has it): .rar mods
+    # (port/settings/features/mods_archive.cpp; .7z has a reader of our own). Only its reader core and the
+    # RAR 4 and RAR 5 formats, built here as a static library with our own configuration
+    # (port/mods/libarchive_config.h): SOURCE_SUBDIR names no CMakeLists.txt, so FetchContent only fetches,
+    # and libarchive's own configure (every format, compression and crypto library it finds) never runs.
+    option(TTYD_RAR "Mods: read .rar archives (libarchive)" ON)
+    if(TTYD_RAR)
+        include(FetchContent)
+        FetchContent_Declare(libarchive
+            URL https://github.com/libarchive/libarchive/releases/download/v3.8.1/libarchive-3.8.1.tar.gz
+            URL_HASH SHA256=bde832a5e3344dc723cfe9cc37f8e54bde04565bfe6f136bc1bd31ab352e9fab
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            SOURCE_SUBDIR papercut-sources-only)
+        FetchContent_MakeAvailable(libarchive)
+        set(TTYD_RAR_SOURCES)
+        foreach(_f archive_read archive_read_support_format_rar archive_read_support_format_rar5 archive_entry
+                   archive_string archive_string_sprintf archive_util archive_ppmd7 archive_blake2s_ref
+                   archive_blake2sp_ref archive_virtual archive_check_magic archive_read_set_options
+                   archive_options archive_time archive_entry_sparse archive_entry_xattr archive_acl archive_rb)
+            list(APPEND TTYD_RAR_SOURCES ${libarchive_SOURCE_DIR}/libarchive/${_f}.c)
+        endforeach()
+        if(WIN32)
+            list(APPEND TTYD_RAR_SOURCES ${libarchive_SOURCE_DIR}/libarchive/archive_windows.c)
+        endif()
+        add_library(ttyd_rar STATIC ${TTYD_RAR_SOURCES})
+        target_include_directories(ttyd_rar PUBLIC ${libarchive_SOURCE_DIR}/libarchive)
+        target_compile_definitions(ttyd_rar PUBLIC LIBARCHIVE_STATIC
+            PRIVATE PLATFORM_CONFIG_H="${CMAKE_SOURCE_DIR}/port/mods/libarchive_config.h")
+        if(WIN32)
+            target_compile_definitions(ttyd_rar PRIVATE WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+            target_link_libraries(ttyd_rar PUBLIC bcrypt)
+        elseif(ANDROID)
+            # (its archive.h includes android_lf.h on Android: libarchive keeps it in contrib/android/include)
+            target_include_directories(ttyd_rar PUBLIC ${libarchive_SOURCE_DIR}/contrib/android/include)
+        endif()
+        if(MSVC)
+            target_compile_options(ttyd_rar PRIVATE /w)
+        else()
+            target_compile_options(ttyd_rar PRIVATE -w)
+        endif()
+        set_target_properties(ttyd_rar PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
+        target_link_libraries(ttyd_settings PRIVATE ttyd_rar)
+        target_compile_definitions(ttyd_settings PRIVATE PORT_RAR=1)
+    endif()
+    # hd_tool: HD textures' test tool, no window and no game (tests/port/hd_tool.cpp, tests/port/hd_check.py)
+    add_executable(hd_tool EXCLUDE_FROM_ALL ${CMAKE_SOURCE_DIR}/tests/port/hd_tool.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/hd_core.cpp ${CMAKE_SOURCE_DIR}/port/settings/hd/hd_gpu.cpp)
+    target_compile_features(hd_tool PRIVATE cxx_std_20)
+    target_link_libraries(hd_tool PRIVATE dawn::webgpu_dawn xxHash::xxhash ZLIB::ZLIB)
+    if(TARGET dawn::dawncpp_headers)
+        target_link_libraries(hd_tool PRIVATE dawn::dawncpp_headers)
+    endif()
+    # Remake icons (docs/REMAKE_ICONS.md): the reader of the player's extracted remake folder (port/settings/hd/
+    # remake_tex.cpp: Zstandard, BNTX, Tegra block-linear, BC1-BC7) and the icon set's table, fit and writer; in
+    # the settings (the launcher's job) and in remake_tool, its test tool (no window, no game)
+    # Remake models and maps (port/include/port/remake_3d.h): the remake's BFRES models drawn in the game
+    target_sources(ttyd_settings PRIVATE ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_3d.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/room_set.cpp ${CMAKE_SOURCE_DIR}/port/settings/hd/room_lamps.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_material.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_matclass.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_retarget.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_tint.cpp ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_perf.cpp)
+    # Remake effects (port/include/port/remake_fx.h): the remake's particle sets run on the CPU, drawn through GX
+    target_sources(ttyd_settings PRIVATE ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_fx.cpp)
+    # Remake title: the remake's title scene behind the logo (seq_title.c), drawn by remake_3d.cpp's model drawer
+    target_sources(ttyd_settings PRIVATE ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_title.cpp)
+    # Remake file select slots: the remake's slot cards (seq_load.c), read with remake_tex.cpp
+    target_sources(ttyd_settings PRIVATE ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_slots.cpp)
+    # Remake credits: the remake's credits pictures, logos and THE END on its credits stage (rels/end end_00.c)
+    target_sources(ttyd_settings PRIVATE ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_credits.cpp)
+    target_sources(ttyd_settings PRIVATE ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_tex.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_icons.cpp ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_ui.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_font.cpp ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_layout.cpp)
+    add_executable(remake_tool EXCLUDE_FROM_ALL ${CMAKE_SOURCE_DIR}/tests/port/remake_tool.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_tex.cpp ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_icons.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_ui.cpp ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_font.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/hd_core.cpp
+        ${CMAKE_SOURCE_DIR}/port/src/common/remake_names_pc.c)
+    target_compile_features(remake_tool PRIVATE cxx_std_20)
+    target_link_libraries(remake_tool PRIVATE xxHash::xxhash ZLIB::ZLIB)
+    # pack_tool: the texture pack list's compression checked (ASTC 4x4 and BC7 against the decoders), no game
+    # (tests/port/pack_tool.cpp, port/settings/hd/pack_compress.cpp)
+    add_executable(pack_tool EXCLUDE_FROM_ALL ${CMAKE_SOURCE_DIR}/tests/port/pack_tool.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/pack_compress.cpp ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_tex.cpp
+        ${CMAKE_SOURCE_DIR}/port/settings/hd/hd_core.cpp)
+    target_compile_features(pack_tool PRIVATE cxx_std_20)
+    target_link_libraries(pack_tool PRIVATE xxHash::xxhash ZLIB::ZLIB)
+    if(TARGET zstd::libzstd)
+        target_link_libraries(ttyd_settings PRIVATE zstd::libzstd)
+        target_link_libraries(remake_tool PRIVATE zstd::libzstd)
+        target_link_libraries(pack_tool PRIVATE zstd::libzstd)
+        set_property(SOURCE ${CMAKE_SOURCE_DIR}/port/settings/hd/remake_tex.cpp TARGET_DIRECTORY ttyd_settings
+            remake_tool pack_tool APPEND PROPERTY COMPILE_DEFINITIONS PORT_HAVE_ZSTD=1)
+    endif()
     # aurora/gfx.hpp's WebGPU (custom draws: port/settings/features/rt_lighting.cpp)
     target_link_libraries(ttyd_settings PRIVATE aurora::gx)
     # Luigi's faces for Play as Luigi: the art recipes, run on the player's disc at the start
@@ -1402,6 +1816,8 @@ if(TTYD_BACKEND STREQUAL "aurora")
     if(WIN32)
         # HTTPS for the update check (port/settings/http.cpp)
         target_link_libraries(ttyd_settings PRIVATE winhttp ws2_32 bcrypt) # (+ the save transfer's sockets, its token)
+        # a replay saved as a video: Windows' own Media Foundation encoders (video_encoder_mf.cpp, docs/VIDEO_EXPORT.md)
+        target_link_libraries(ttyd_settings PRIVATE mfplat mfreadwrite mfuuid ole32)
     endif()
     # Mods (port/include/port/mods.h): C++, built without the game's prefix header.
     # A code mod's library for this build is in its lib/<platform>/.
@@ -1429,8 +1845,13 @@ if(TTYD_BACKEND STREQUAL "aurora")
         ${CMAKE_SOURCE_DIR}/port/archipelago/rando_gen.cpp ${CMAKE_SOURCE_DIR}/port/archipelago/open_world.cpp
         ${CMAKE_SOURCE_DIR}/port/archipelago/open_world_trips.cpp ${CMAKE_SOURCE_DIR}/port/archipelago/game_names.cpp
         ${CMAKE_SOURCE_DIR}/port/archipelago/ap_verify.cpp ${CMAKE_SOURCE_DIR}/port/archipelago/rando_tracker.cpp
-        ${CMAKE_SOURCE_DIR}/port/archipelago/ap_tls_socket.cpp)
+        ${CMAKE_SOURCE_DIR}/port/archipelago/ap_native.cpp ${CMAKE_SOURCE_DIR}/port/archipelago/ap_tls_socket.cpp
+        ${CMAKE_SOURCE_DIR}/port/archipelago/ap_enemies.cpp)
     target_include_directories(ttyd_mods PRIVATE ${CMAKE_SOURCE_DIR}/port/include)
+    # the stable mod API's header (tools/mod_sdk: the host's tables, and its game side,
+    # port/src/aurora/mod_sdk_game_aurora.c)
+    target_include_directories(ttyd_mods PRIVATE ${CMAKE_SOURCE_DIR}/tools/mod_sdk/include)
+    target_include_directories(ttyd PRIVATE ${CMAKE_SOURCE_DIR}/tools/mod_sdk/include)
     # Archipelago's own WebSocket over Mbed TLS (port/archipelago/ap_tls_socket.cpp): wss:// on Linux,
     # macOS and phones, wherever Mbed TLS is built
     if(TARGET mbedtls AND NOT EMSCRIPTEN)
@@ -1464,14 +1885,30 @@ if(TTYD_BACKEND STREQUAL "aurora")
         string(MAKE_C_IDENTIFIER ${_id} _cid)
         file(GLOB_RECURSE _srcs CONFIGURE_DEPENDS ${_dir}/src/*.c)
         target_sources(ttyd PRIVATE ${_srcs})
-        set_source_files_properties(${_srcs} TARGET_DIRECTORY ttyd PROPERTIES COMPILE_DEFINITIONS TTYD_MOD_BUILTIN=${_cid})
-        string(APPEND _builtin_decls "int ttyd_mod_init_${_cid}(const void* api);\n")
+        # the stable API (papercut_mod_api.h's PCMOD_ENTRY: a source names it) or the old one (ttyd_mod.h)
+        set(_stable OFF)
+        foreach(_src ${_srcs})
+            file(STRINGS ${_src} _entry REGEX "PCMOD_ENTRY\\(")
+            if(_entry)
+                set(_stable ON)
+            endif()
+        endforeach()
+        set_source_files_properties(${_srcs} TARGET_DIRECTORY ttyd PROPERTIES
+            COMPILE_DEFINITIONS "TTYD_MOD_BUILTIN=${_cid};PCMOD_BUILTIN=${_cid}")
         # its mod.json too (name, options) for when it has no folder
         string(REPLACE "\\" "\\\\" _json "${_json}")
         string(REPLACE "\"" "\\\"" _json "${_json}")
         string(REPLACE "\r" "" _json "${_json}")
         string(REPLACE "\n" "\\n\"\n        \"" _json "${_json}")
-        string(APPEND _builtin_rows "    {\"${_id}\", ttyd_mod_init_${_cid},\n        \"${_json}\"},\n")
+        if(_stable)
+            string(APPEND _builtin_decls "int papercut_mod_init_${_cid}(const void* host);\n"
+                "unsigned papercut_mod_api_version_${_cid}(void);\n")
+            string(APPEND _builtin_rows "    {\"${_id}\", NULL,\n        \"${_json}\",\n"
+                "        papercut_mod_init_${_cid}, papercut_mod_api_version_${_cid}},\n")
+        else()
+            string(APPEND _builtin_decls "int ttyd_mod_init_${_cid}(const void* api);\n")
+            string(APPEND _builtin_rows "    {\"${_id}\", ttyd_mod_init_${_cid},\n        \"${_json}\", NULL, NULL},\n")
+        endif()
         math(EXPR _builtin_count "${_builtin_count} + 1")
     endforeach()
     file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/builtin_mods.c CONTENT
@@ -1481,9 +1918,11 @@ typedef struct PortBuiltinMod {
     const char* id;
     int (*init)(const void* api);
     const char* json; /* its mod.json */
+    int (*pcInit)(const void* host);  /* the stable API's (papercut_mod_api.h), or NULL */
+    unsigned (*pcVersion)(void);
 } PortBuiltinMod;
 @_builtin_decls@const PortBuiltinMod portBuiltinMods[] = {
-@_builtin_rows@    {NULL, NULL, NULL},
+@_builtin_rows@    {NULL, NULL, NULL, NULL, NULL},
 };
 const int portBuiltinModCount = @_builtin_count@;
 " @ONLY)
@@ -1531,18 +1970,33 @@ const int portBuiltinModCount = @_builtin_count@;
             RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mods)
     endfunction()
     # TTYD_LIBRARY_MODS: mod folders (each with src/*.c) to build as
-    # libraries, <build>/mods/<folder>.<ext>; the example is always built.
+    # libraries, <build>/mods/<folder>.<ext>. Always built: the example, the
+    # mod SDK's template (my_mod) and the test mods the testpass scenarios load
+    # (tests/port/mods; tools/port/stage_mod_lib.py puts them in a user folder).
     set(TTYD_LIBRARY_MODS "" CACHE STRING "Code mods to build as libraries: folders, ';'-separated")
     if(NOT ANDROID AND NOT TTYD_IOS)
-        foreach(_dir ${CMAKE_SOURCE_DIR}/examples/mods/hello-native ${TTYD_LIBRARY_MODS})
+        include(${CMAKE_SOURCE_DIR}/tools/mod_sdk/cmake/PaperCutMod.cmake) # papercut_add_mod: the stable API's
+        foreach(_dir ${CMAKE_SOURCE_DIR}/examples/mods/hello-native ${CMAKE_SOURCE_DIR}/tools/mod_sdk/template
+                     ${CMAKE_SOURCE_DIR}/tests/port/mods/api-future ${TTYD_LIBRARY_MODS})
             get_filename_component(_dir ${_dir} ABSOLUTE BASE_DIR ${CMAKE_SOURCE_DIR})
             get_filename_component(_name ${_dir} NAME)
             if(EXISTS ${_dir}/CMakeLists.txt)
-                # a mod with its own build: it calls ttyd_add_mod itself
+                # a mod with its own build: it calls papercut_add_mod (or the old ttyd_add_mod) itself
                 add_subdirectory(${_dir} ${CMAKE_BINARY_DIR}/mod_builds/${_name})
             else()
                 file(GLOB_RECURSE _srcs CONFIGURE_DEPENDS ${_dir}/src/*.c ${_dir}/src/*.cpp)
-                if(NOT TARGET ${_name})
+                # the stable API (a source names PCMOD_ENTRY): nothing of the game's; else the old API's build
+                set(_stable OFF)
+                foreach(_src ${_srcs})
+                    file(STRINGS ${_src} _entry REGEX "PCMOD_ENTRY\\(")
+                    if(_entry)
+                        set(_stable ON)
+                    endif()
+                endforeach()
+                if(TARGET ${_name})
+                elseif(_stable)
+                    papercut_add_mod(${_name} SOURCES ${_srcs} MOD_DIR ${_dir})
+                else()
                     ttyd_add_mod(${_name} ${_srcs})
                 endif()
             endif()
@@ -1571,13 +2025,14 @@ const int portBuiltinModCount = @_builtin_count@;
         enable_language(OBJC)
         # And text to speech (port/apple/speech_apple.m, AVSpeechSynthesizer), and online play's news of
         # the network's changes (port/apple/netpath_apple.m, Network.framework's path monitor).
+        # And a replay saved as a video (port/apple/video_apple.m: AVAssetWriter, the system's H.264 and AAC).
         add_library(ttyd_cloud STATIC ${CMAKE_SOURCE_DIR}/port/apple/cloud_apple.m
             ${CMAKE_SOURCE_DIR}/port/apple/http_apple.m ${CMAKE_SOURCE_DIR}/port/apple/speech_apple.m
-            ${CMAKE_SOURCE_DIR}/port/apple/netpath_apple.m)
+            ${CMAKE_SOURCE_DIR}/port/apple/netpath_apple.m ${CMAKE_SOURCE_DIR}/port/apple/video_apple.m)
         target_include_directories(ttyd_cloud PRIVATE ${CMAKE_SOURCE_DIR}/port/include)
         target_compile_options(ttyd_cloud PRIVATE -fobjc-arc)
         target_link_libraries(ttyd PRIVATE ttyd_cloud "-framework Foundation" "-framework AVFoundation"
-            "-framework Network")
+            "-framework Network" "-framework CoreMedia" "-framework CoreVideo")
     endif()
     if(NOT ANDROID)
         # Save sync: iCloud Drive on Apple devices (above), any folder on Windows and Linux
@@ -1764,6 +2219,77 @@ target_compile_definitions(anim_test PRIVATE ${TTYD_DEFINES} PORT_BEDECODE_STAND
 target_include_directories(anim_test PRIVATE ${TTYD_INCLUDES})
 target_compile_options(anim_test PRIVATE ${TTYD_CFLAGS})
 add_test(NAME anim_test COMMAND anim_test)
+# anim_check_test: the check of a model the port made, or a player's, before it plays (anim_check_pc.c);
+# tests/port/anim_check_check.py compares it with tools/port/ttyd_anim.py check_model (add --disc ISO for
+# every model of a disc).
+add_executable(anim_check_test EXCLUDE_FROM_ALL
+    ${CMAKE_SOURCE_DIR}/tests/port/anim_check_test.c
+    ${CMAKE_SOURCE_DIR}/port/src/common/anim_check_pc.c)
+target_compile_definitions(anim_check_test PRIVATE ${TTYD_DEFINES})
+target_include_directories(anim_check_test PRIVATE ${TTYD_INCLUDES})
+target_compile_options(anim_check_test PRIVATE ${TTYD_CFLAGS})
+add_test(NAME anim_check COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/port/anim_check_check.py
+    $<TARGET_FILE:anim_check_test>)
+# anim_recipe_test: Play as's recipe-made models (Goombella's), as the game makes them at startup
+# (anim_recipe_pc.c); tests/port/anim_recipe_check.py compares them with tools/port/anim_recipe.py make_pick byte
+# for byte, from the disc in orig/ (none there: it says so and passes).
+add_executable(anim_recipe_test EXCLUDE_FROM_ALL
+    ${CMAKE_SOURCE_DIR}/tests/port/anim_recipe_test.c
+    ${CMAKE_SOURCE_DIR}/port/src/common/anim_recipe_pc.c
+    ${CMAKE_SOURCE_DIR}/port/src/common/anim_check_pc.c)
+target_compile_definitions(anim_recipe_test PRIVATE ${TTYD_DEFINES})
+target_include_directories(anim_recipe_test PRIVATE ${TTYD_INCLUDES})
+target_compile_options(anim_recipe_test PRIVATE ${TTYD_CFLAGS})
+add_test(NAME anim_recipe COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/port/anim_recipe_check.py
+    $<TARGET_FILE:anim_recipe_test>)
+# pm64_rom_id_test: a Paper Mario 64 ROM's release (every region, every byte order) and a PM64 save, from
+# made-up headers and saves (no ROM).
+add_executable(pm64_rom_id_test EXCLUDE_FROM_ALL
+    ${CMAKE_SOURCE_DIR}/tests/port/pm64_rom_id_test.c
+    ${CMAKE_SOURCE_DIR}/port/src/common/pm64_rom_id.c)
+target_compile_definitions(pm64_rom_id_test PRIVATE ${TTYD_DEFINES})
+target_include_directories(pm64_rom_id_test PRIVATE ${TTYD_INCLUDES})
+target_compile_options(pm64_rom_id_test PRIVATE ${TTYD_CFLAGS})
+add_test(NAME pm64_rom_id_test COMMAND pm64_rom_id_test)
+# gpu_driver_test: a GPU driver package's meta.json, the state file and the start's fallback
+# (port/include/port/gpu_driver.h), from texts made up in the test (no driver, no device); and Get drivers...'s
+# release files (port/include/port/gpu_driver_feed.h), from saved copies of the projects' GitHub release lists
+# (tests/port/gpu_driver_fixture/; no network).
+add_executable(gpu_driver_test EXCLUDE_FROM_ALL
+    ${CMAKE_SOURCE_DIR}/tests/port/gpu_driver_test.c
+    ${CMAKE_SOURCE_DIR}/tests/port/gpu_driver_feed_test.cpp
+    ${CMAKE_SOURCE_DIR}/port/settings/features/gpu_driver_feed.cpp
+    ${CMAKE_SOURCE_DIR}/port/src/common/gpu_driver_pc.c)
+target_include_directories(gpu_driver_test PRIVATE ${CMAKE_SOURCE_DIR}/port/include)
+target_compile_definitions(gpu_driver_test PRIVATE
+    GPU_DRIVER_FIXTURES="${CMAKE_SOURCE_DIR}/tests/port/gpu_driver_fixture")
+add_test(NAME gpu_driver_test COMMAND gpu_driver_test)
+# patch_apply_test: translation patches (VCDIFF with its LZMA secondary compression, BPS, IPS, PPF), a tiny made-up
+# GameCube image's changed files, and the translations' core (port/include/port/translations.h), from patches made
+# in the test itself (no game data, no real translation).
+add_executable(patch_apply_test EXCLUDE_FROM_ALL
+    ${CMAKE_SOURCE_DIR}/tests/port/patch_apply_test.c
+    ${CMAKE_SOURCE_DIR}/port/src/common/patch_apply_pc.c
+    ${CMAKE_SOURCE_DIR}/port/src/common/translation_pc.c)
+target_include_directories(patch_apply_test PRIVATE ${CMAKE_SOURCE_DIR}/port/include)
+add_test(NAME patch_apply_test COMMAND patch_apply_test)
+# nx_audio_test: the Switch remake's music containers (BFSTM, BWAV, BARS) and its track map, from files made up in
+# memory (no remake data).
+add_executable(nx_audio_test EXCLUDE_FROM_ALL
+    ${CMAKE_SOURCE_DIR}/tests/port/nx_audio_test.c
+    ${CMAKE_SOURCE_DIR}/port/src/common/nx_audio_pc.c
+    ${CMAKE_SOURCE_DIR}/port/src/common/remake_tracks_pc.c)
+target_compile_definitions(nx_audio_test PRIVATE ${TTYD_DEFINES})
+target_include_directories(nx_audio_test PRIVATE ${TTYD_INCLUDES})
+target_compile_options(nx_audio_test PRIVATE ${TTYD_CFLAGS})
+add_test(NAME nx_audio_test COMMAND nx_audio_test)
+# remake_tier_test: the remake look's quality tiers (port/include/port/remake_tiers.h): every part drawn at every
+# tier, lighter tiers cheaper, Auto's picks, a hot phone's step down and a phone's resolution
+add_executable(remake_tier_test EXCLUDE_FROM_ALL
+    ${CMAKE_SOURCE_DIR}/tests/port/remake_tier_test.c
+    ${CMAKE_SOURCE_DIR}/port/src/common/remake_tiers_pc.c)
+target_include_directories(remake_tier_test PRIVATE ${CMAKE_SOURCE_DIR}/port/include)
+add_test(NAME remake_tier_test COMMAND remake_tier_test)
 # loaders_test: bespoke loaders (font, camera road, card saves, U8 archive).
 add_executable(loaders_test EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/tests/port/loaders_test.c
@@ -1775,6 +2301,18 @@ add_executable(loaders_test EXCLUDE_FROM_ALL
     ${CMAKE_SOURCE_DIR}/port/src/common/camroad_pc.c
     ${CMAKE_SOURCE_DIR}/port/src/common/cardsave_pc.c
     ${CMAKE_SOURCE_DIR}/src/sdk/arc.c)
+# spm_reader_test: Link your Super Paper Mario's readers (wii_disc_pc.c: a Dolphin folder, WIA and RVZ, refused
+# plain images, LZ77; brstm_pc.c: BRSTM and DSP-ADPCM), on files the test makes itself (no game data).
+add_executable(spm_reader_test EXCLUDE_FROM_ALL
+    ${CMAKE_SOURCE_DIR}/tests/port/spm_reader_test.c
+    ${CMAKE_SOURCE_DIR}/port/src/common/wii_disc_pc.c
+    ${CMAKE_SOURCE_DIR}/port/src/common/brstm_pc.c)
+target_include_directories(spm_reader_test PRIVATE ${CMAKE_SOURCE_DIR}/port/include)
+if(TARGET zstd::libzstd)
+    target_link_libraries(spm_reader_test PRIVATE zstd::libzstd)
+    target_compile_definitions(spm_reader_test PRIVATE PORT_HAVE_ZSTD=1)
+endif()
+add_test(NAME spm_reader_test COMMAND spm_reader_test)
 target_compile_definitions(loaders_test PRIVATE ${TTYD_DEFINES} PORT_BEDECODE_STANDALONE=1)
 target_include_directories(loaders_test PRIVATE ${TTYD_INCLUDES})
 target_compile_options(loaders_test PRIVATE ${TTYD_CFLAGS})
@@ -1792,6 +2330,12 @@ target_include_directories(upgrade_test PRIVATE ${TTYD_INCLUDES})
 target_compile_options(upgrade_test PRIVATE ${TTYD_CFLAGS})
 add_test(NAME upgrade_test COMMAND upgrade_test ${CMAKE_SOURCE_DIR}/tests/port/upgrade
     ${CMAKE_SOURCE_DIR}/port/src/aurora/settings_aurora.c)
+# replay_compat_test: replays across versions (port/include/port/replay_compat.h)
+add_executable(replay_compat_test EXCLUDE_FROM_ALL
+    ${CMAKE_SOURCE_DIR}/tests/port/replay_compat_test.c
+    ${CMAKE_SOURCE_DIR}/port/src/common/replay_compat.c)
+target_include_directories(replay_compat_test PRIVATE ${CMAKE_SOURCE_DIR}/port/include)
+add_test(NAME replay_compat_test COMMAND replay_compat_test)
 # art_recipe_test: the art recipe runner on an extracted disc (tests/port/art_recipe_check.py
 # compares it with the authoring tool, port/assets/luigi/art/tools/recipes.py).
 # `rotate` turns by the game's sine and cosine (fdlibm, as the game does).
@@ -1822,6 +2366,25 @@ target_include_directories(map_test PRIVATE ${TTYD_INCLUDES})
 target_compile_options(map_test PRIVATE ${TTYD_CFLAGS})
 target_link_libraries(map_test PRIVATE ${TTYD_LIBM})
 add_test(NAME map_test COMMAND map_test)
+
+# ap_client_test: the Archipelago client's protocol handling (port/archipelago/ap_client.cpp): typed
+# addresses, the handshake, items by their owner's game, ReceivedItems' index; "ap_client_test live PORT"
+# against tools/port/ap_standin_server.py. The platform's own socket (WinHTTP on Windows, plain elsewhere).
+if(TARGET ttyd_mods)
+    add_executable(ap_client_test EXCLUDE_FROM_ALL
+        ${CMAKE_SOURCE_DIR}/tests/port/ap_client_test.cpp
+        ${CMAKE_SOURCE_DIR}/port/archipelago/ap_client.cpp
+        ${CMAKE_SOURCE_DIR}/port/archipelago/websocket.cpp
+        ${CMAKE_SOURCE_DIR}/port/archipelago/ap_tls_socket.cpp)
+    target_include_directories(ap_client_test PRIVATE ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/port/archipelago)
+    target_compile_features(ap_client_test PRIVATE cxx_std_20)
+    target_compile_definitions(ap_client_test PRIVATE _CRT_SECURE_NO_WARNINGS=1)
+    target_link_libraries(ap_client_test PRIVATE ${AURORA_SDL3_TARGET})
+    if(WIN32)
+        target_link_libraries(ap_client_test PRIVATE winhttp)
+    endif()
+    add_test(NAME ap_client_test COMMAND ap_client_test)
+endif()
 
 # The extracted disc the tests below read: data/<version>, or orig/<version>
 # when the disc was extracted beside its image (files/ and sys/ there)
@@ -1854,6 +2417,31 @@ target_link_libraries(disc_sweep PRIVATE ${TTYD_LIBM})
 add_test(NAME disc_sweep COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/port/disc_sweep.py
     $<TARGET_FILE:disc_sweep> ${TTYD_TEST_DISC})
 set_tests_properties(disc_sweep PROPERTIES SKIP_RETURN_CODE 77)
+# game_font_utf8: no code that sets a game message measures its UTF-8 with the game's font (portModsMessageWidth)
+add_test(NAME game_font_utf8 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/port/lint_game_font_utf8.py)
+# remake_shader_lint: no shader code written from the shaders in the remake's files in the tree (the remake look reads the
+# player's own copy on their device; tools/port/remake_shader_lint.py)
+add_test(NAME remake_shader_lint COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/port/remake_shader_lint.py
+    ${CMAKE_SOURCE_DIR})
+# remake_names_lint: no remake names in plain text in the tree (sounds, models, records, effects, clips, bones,
+# labels, script calls: one-way keys the game resolves on the player's device; tools/port/remake_names_lint.py)
+add_test(NAME remake_names_lint COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/port/remake_names_lint.py
+    ${CMAKE_SOURCE_DIR})
+# remake_source_lint: the remake look's notes describe our own code (what it fails on:
+# tools/port/remake_source_lint.py)
+add_test(NAME remake_source_lint COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/port/remake_source_lint.py
+    ${CMAKE_SOURCE_DIR})
+# spm_notes_lint: the Pixl / SPM files' notes name no SPM function or memory addresses (tools/port/spm_notes_lint.py)
+add_test(NAME spm_notes_lint COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/port/spm_notes_lint.py
+    ${CMAKE_SOURCE_DIR})
+# remake_flag_lint: no table of the remake's story flags in the tree (the pairs are made on the player's device from
+# their own files; our rules name only GameCube things: tools/port/remake_flag_lint.py)
+add_test(NAME remake_flag_lint COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/port/remake_flag_lint.py
+    ${CMAKE_SOURCE_DIR})
+# pm64_pose_lint: no pose data taken from the PM64 ROM's sprite animations in the tree (the poses' tables are made
+# on the device from the player's linked ROM; tools/port/pm64_pose_lint.py)
+add_test(NAME pm64_pose_lint COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/port/pm64_pose_lint.py
+    ${CMAKE_SOURCE_DIR})
 # map_sweep: boot every map of the game's map table headless ($TTYD_MAP warp),
 # all failures grouped by cause. Minutes, not seconds: `ctest -L slow`.
 # Headless, each map's audio is also compared with its recorded hash.

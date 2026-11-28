@@ -23,9 +23,14 @@
 #include "battle/battle_party.h"
 #ifdef TARGET_PC
 #include "port/pm64.h"
+#include "port/look_hp.h"
+#include "port/spm.h" /* portPartnerLookNow */
+#include <stdio.h>
 #include "port/battlex.h"
 #include "port/enemy_variant.h"
 #include "port/fire_breath.h"
+#include "port/gameplus.h"
+#include "port/ap_enemies.h"
 #endif
 
 BattleWork* _battleWorkPointer;
@@ -272,6 +277,7 @@ BOOL PORT_HOOKABLE(Btl_UnitSetup)(BattleWork* wp) {
         enemy->currentFp = enemy->maxFp;
 #ifdef TARGET_PC
         portEnemyVariantSpawn(enemy); /* an armed enemy variant (port/include/port/enemy_variant.h) */
+        portApEnemiesSpawn(enemy);    /* an Archipelago seed's stat scaling (port/include/port/ap_enemies.h) */
 #endif
     }
 #ifdef TARGET_PC
@@ -548,7 +554,22 @@ BattleUnit* PORT_HOOKABLE(BattleChangeParty)(BattleWork* wp) {
     f32 dummy, x, y, z;
 
 #ifdef TARGET_PC
-    kind = portPm64BattleChangeKind(kind); /* (a Paper Mario 64 row's look on its host: port/pm64.h) */
+    {
+        /* The old partner's HP to the pouch FIRST: the row may put another look on the same place (a PM64 partner,
+           a Pixl: port/spm.h), whose unit is made from the pouch below. The game wrote it after the spawn (two
+           partners never shared a place), so the new look came in at the place's HP from the battle's start and
+           the old one's went to the new one's place (GitHub playtest: every look "HP 4/10", reset after battle). */
+        const s32 base = PM64_BTL_KIND_OF(kind);
+        const s32 host = base >= TYPE_PARTNER_MIN && base < TYPE_PARTNER_MAX ? BattleTransPartyId((BattleUnitType)base) : 0;
+        const s32 before = host > 0 ? portPartnerLookNow(host) : -1;
+        if (kind >= UNIT_GOOMBELLA && PM64_BTL_KIND_OF(kind) < UNIT_MAX) {
+            BtlUnit_SetParamToPouch(party);
+        }
+        kind = portPm64BattleChangeKind(kind); /* (a Paper Mario 64 row's look on its host: port/pm64.h) */
+        if (host > 0) {
+            portLookHpBattleChange(wp, host, before, kind); /* the new look's own HP and status (port/look_hp.h) */
+        }
+    }
 #endif
     if (kind < UNIT_GOOMBELLA || kind >= UNIT_MAX) {
         return NULL;
@@ -576,10 +597,20 @@ BattleUnit* PORT_HOOKABLE(BattleChangeParty)(BattleWork* wp) {
     unit->movesRemaining = party->movesRemaining;
     unit->maxMovesThisTurn = party->maxMovesThisTurn;
     unit->activeTurns = party->activeTurns;
-    BtlUnit_SetParamToPouch(party);
+#ifndef TARGET_PC
+    BtlUnit_SetParamToPouch(party); /* (PC: before the spawn, above) */
+#endif
     party->flags |= UNIT_FLAG_NOT_ACTIVE_PARTNER;
     unit->moveColorLv = party->moveColorLv;
     unit->moveColorLvDisp = party->moveColorLvDisp;
+#ifdef TARGET_PC
+    printf("[lookhp] battle: place %d's %s in at %d/%d (place %d's out at %d/%d)\n",
+           (int)BattleTransPartyId((BattleUnitType)kind), portPartnerLookName(BattleTransPartyId((BattleUnitType)kind),
+                                                                               portPartnerLookNow(BattleTransPartyId((BattleUnitType)kind))),
+           (int)unit->currentHp, (int)unit->maxHp, (int)BattleTransPartyId((BattleUnitType)party->currentKind),
+           (int)party->currentHp, (int)party->maxHp);
+    fflush(stdout);
+#endif
     return unit;
 }
 
@@ -661,6 +692,20 @@ void PORT_HOOKABLE(BtlUnit_EquipItem)(BattleUnit* unit, s32 flags, ItemType type
 
         if (unit->currentKind != UNIT_SYSTEM) {
             if (flags & (EQUIP_MARIO | EQUIP_PARTNER)) {
+#ifdef TARGET_PC
+                /* Co-op players' own badges (port/include/port/gameplus.h): the partner a player 2-4 plays
+                   wears that player's set instead of Mario's badges (-1: Mario's, as the game has it) */
+                short own[200];
+                const int n = (flags & EQUIP_PARTNER) && unit->currentKind >= TYPE_PARTNER_MIN &&
+                                      unit->currentKind < TYPE_PARTNER_MAX
+                                  ? portCoopPartnerBadges(BattleTransPartyId(unit->currentKind), own, 200)
+                                  : -1;
+                if (n >= 0) {
+                    for (i = 0; i < n; i++) {
+                        _EquipItem(unit, flags & ~EQUIP_RESET, (ItemType)own[i]);
+                    }
+                } else
+#endif
                 for (i = 0; i < 200; i++) {
                     _EquipItem(unit, flags & ~EQUIP_RESET, pouch->equippedBadges[i]);
                 }
@@ -928,6 +973,9 @@ static void BattlePartyInfoWorkInit(BattleWork* wp) {
         partyInfo->usCommandDisabled[1] = 0;
 #endif
     }
+#ifdef TARGET_PC
+    portLookHpBattleInit(); /* (each look's own, kept apart while swapped out: port/look_hp.h) */
+#endif
 }
 
 /** Adds coins won in battle to the field battle info, paid out when the battle ends. */
@@ -1246,6 +1294,28 @@ int portFoeHpTest(int hp) {
         }
     }
     return n;
+}
+
+/* tests (the input script's "partner_sleep N"): the partner asleep for N turns, as an enemy's lullaby leaves
+ * them (no enemy that sings fights beside one that quakes: the stagehand's rule needs both); 1 if set */
+int portPartnerSleepTest(int turns) {
+    BattleWork* wp = _battleWorkPointer;
+    BattleUnit* u = wp != NULL ? BattleGetPartyPtr(wp) : NULL;
+    if (u == NULL || u->currentHp <= 0 || turns <= 0) {
+        return 0;
+    }
+    return BtlUnit_SetStatus(u, STATUS_SLEEP, (s8)turns, 0) ? 1 : 0;
+}
+
+/* tests (the input script's "partner_confuse N"): the partner confused for N turns (a Pixl wearing the place
+ * must act from its own moves or be flustered, never run the partner's own: spm_pixl_party_pc.c); 1 if set */
+int portPartnerConfuseTest(int turns) {
+    BattleWork* wp = _battleWorkPointer;
+    BattleUnit* u = wp != NULL ? BattleGetPartyPtr(wp) : NULL;
+    if (u == NULL || u->currentHp <= 0 || turns <= 0) {
+        return 0;
+    }
+    return BtlUnit_SetStatus(u, STATUS_CONFUSE, (s8)turns, 0) ? 1 : 0;
 }
 #endif
 

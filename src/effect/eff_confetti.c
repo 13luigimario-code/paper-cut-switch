@@ -4,5 +4,5 @@
 
 /** Spawns a confetti burst at (x, y, z) via the PM64 effect (scale 1). Spawned by event scripts in aji, hei, tou. */
 EffectEntry* effConfettiEntry(s32 type, s32 life, f32 x, f32 y, f32 z) {
-    return effConfettiN64Entry(type, life, x, y, z, 1.0f);
+    return PORT_REMAKE_FX_RET(type, x, y, z, 1.0f, effConfettiN64Entry(type, life, x, y, z, 1.0f));
 }

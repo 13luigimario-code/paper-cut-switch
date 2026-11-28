@@ -6,18 +6,33 @@
 
 Targets (--targets, comma-separated; by default this machine's):
   desktop  this machine's own build: Windows, macOS or Linux (Linux: the zip,
-           Paper_Cut-VERSION-x86_64.AppImage and a Flatpak,
-           tools/port/linux_packages.py)
-  android  the three APKs (debug-signed), with an Android SDK
+           Paper_Cut-VERSION-<x86_64|aarch64>.AppImage and a Flatpak,
+           tools/port/linux_packages.py). On a Mac, one universal app (arm64
+           and x86_64 builds joined with lipo): papercut-VERSION-macos-universal.zip,
+           and the same file as papercut-VERSION-macos-arm64.zip, the name
+           the updaters of releases before it look for
+  windows-arm64  on Windows: the ARM64 builds, cross-compiled
+           (cmake/toolchains/windows-arm64-clang.cmake), as
+           papercut-VERSION-windows-arm64.zip; skipped, saying why, when
+           Visual Studio's "MSVC ARM64 build tools" (its ARM64 libraries and C
+           runtime) aren't installed
+  android  the three APKs (debug-signed, arm64-v8a), with an Android SDK
+  android-x86_64  optional: the three APKs for x86-64 (Intel and AMD
+           Chromebooks), papercut-VERSION-<jp|us|eu>-android-x86_64.apk; Dawn
+           has no prebuilt package for it, so it is built from source (long)
   ios      an unsigned .ipa per version, for sideloading (on a Mac)
   linux    the Linux x86-64 build, inside a Docker container (on a Mac or
            another machine with Docker: tools/port/linux-release.Dockerfile)
+  linux-arm64  the same for Linux ARM64 (Raspberry Pi 5, Asahi Linux,
+           Snapdragon Linux), in the ARM64 container: native on an Apple
+           silicon Mac, emulated (slow) elsewhere
   portmaster  optional, on any machine with clang and lld: the Linux ARM64
            builds, cross-compiled against a Debian sysroot
            (cmake/toolchains/linux-arm64.cmake, tools/port/arm64_sysroot.py),
            as papercut-VERSION-portmaster.zip for handhelds
            (tools/port/portmaster_package.py, docs/HANDHELDS.md)
-Windows makes desktop and android; a Mac desktop, ios and linux; Linux desktop.
+Windows makes desktop, windows-arm64 and android; a Mac desktop, ios, linux
+and linux-arm64; Linux desktop.
 
 For each game version (JP, US, EU) and target: a build of its own
 (build-release-*, -DTTYD_NO_DISC_ASSETS=ON: the stand-ins for everything
@@ -25,8 +40,13 @@ extracted from the disc), checked to hold none of the disc's data where the
 extracted data is there to check against. Desktop: one package with all
 three builds behind the launcher, papercut-VERSION-<platform>.zip (Paper Cut
 to start, the builds, their libraries, the C runtime on Windows, README,
-LICENSE, THIRD_PARTY.txt, OFL.txt and the example mods); phones: papercut-VERSION-<jp|us|eu>-*.apk/.ipa.
-SHA256SUMS.txt and notes.md beside them. With the IPAs, altstore-source.json:
+LICENSE, THIRD_PARTY.txt, the fonts' OFL licences and the example mods); phones: papercut-VERSION-<jp|us|eu>-*.apk/.ipa.
+SHA256SUMS.txt and notes.md beside them. Each desktop package also gets
+papercut-VERSION-<platform>.manifest.json (every file's SHA-256) and, with
+--delta-from OLD[,OLD...], papercut-VERSION-<platform>-from-OLD.zip: only
+the files that changed since OLD, for the in-game updater's smaller download
+(tools/port/update_delta.py; for hand-tested packages made elsewhere,
+`update_delta.py make` makes them from the zips alone). With the IPAs, altstore-source.json:
 the AltStore / SideStore source for the three iOS apps (docs/UPDATES.md),
 uploaded with them; --altstore-source writes it alone from --out's IPAs.
 
@@ -67,6 +87,7 @@ import sys
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_no_keys
 import local_ci
 import pipeline_cache
 import third_party
@@ -136,17 +157,24 @@ def arch():
 
 
 def default_targets():
-    return {"windows": "desktop,android", "macos": "desktop,ios,linux", "linux": "desktop"}[host()]
+    return {"windows": "desktop,windows-arm64,android", "macos": "desktop,ios,linux,linux-arm64",
+            "linux": "desktop"}[host()]
 
 
-def platform_name():
-    """The example mod's lib/<platform>/ folder (TTYD_MOD_PLATFORM)."""
-    return local_ci.mod_platform()
+TARGETS = ("desktop", "windows-arm64", "android", "android-x86_64", "ios", "linux", "linux-arm64", "portmaster")
+
+
+def platform_name(system=None, machine=None):
+    """The example mod's lib/<platform>/ folder (TTYD_MOD_PLATFORM): this machine's, or system's and machine's
+    (windows-arm64...); a Mac's is macos, whichever its processor."""
+    if system is None:
+        return local_ci.mod_platform()
+    return "macos" if system == "macos" else f"{system}-{machine}"
 
 
 def package_platform():
-    """The package's platform in its name: windows-x64, macos-arm64, linux-x64."""
-    return f"{host()}-{arch()}"
+    """The package's platform in its name: windows-x64, macos-universal, linux-x64, linux-arm64."""
+    return "macos-universal" if host() == "macos" else f"{host()}-{arch()}"
 
 
 def run(cmd, retry=True, env=None):
@@ -164,10 +192,79 @@ def run(cmd, retry=True, env=None):
         sys.exit(f"release: failed: {' '.join(cmd)}")
 
 
+DEPS_REPO = os.path.join(ROOT, "tools", "port", "deps_cache")
+
+
+def deps_cache_root():
+    """the shared dependency cache's folder ($PAPERCUT_DEPS, else ~/.papercut-deps), or None when
+    PAPERCUT_NODEPCACHE is set"""
+    if os.environ.get("PAPERCUT_NODEPCACHE", "") not in ("", "0"):
+        return None
+    return os.environ.get("PAPERCUT_DEPS") or os.path.join(os.path.expanduser("~"), ".papercut-deps")
+
+
+def deps_cache_include():
+    """the shared dependency cache's papercut-deps.cmake, or None when PAPERCUT_NODEPCACHE is set. This
+    checkout's copy (tools/port/deps_cache) is installed there first when the cache's differs or is missing
+    (the folder made if need be): an older copy there knew fewer targets (Windows on ARM, the Mac's Intel half,
+    the containers, SDL3 from source), so those were downloaded on every run however full the cache was"""
+    root = deps_cache_root()
+    if root is None:
+        return None
+    os.makedirs(root, exist_ok=True)
+    for name in ("papercut-deps.cmake", "populate.py"):
+        mine, theirs = os.path.join(DEPS_REPO, name), os.path.join(root, name)
+        with open(mine, "rb") as f:
+            want = f.read()
+        have = None
+        if os.path.isfile(theirs):
+            with open(theirs, "rb") as f:
+                have = f.read()
+        if have != want:
+            tmp = theirs + ".new"
+            with open(tmp, "wb") as f:
+                f.write(want)
+            os.replace(tmp, theirs)  # (a configure reading it meanwhile sees the old or the new)
+            print(f"dependency cache: installed {theirs}")
+    return os.path.join(root, "papercut-deps.cmake").replace("\\", "/")
+
+
+def deps_cache_target(kind):
+    """papercut-deps.cmake's _pcd_target for build()'s kind: the name its prebuilt packages are kept under"""
+    if kind == "windows-arm64":
+        return "windows-arm64"
+    if kind == "macos-x86_64":
+        return "macos-x86_64"
+    if kind == "arm64":
+        return "linux-aarch64"
+    if kind == "ios":
+        return "ios-arm64"
+    on_arm = arch() == "arm64"
+    return {"windows": "windows-arm64" if on_arm else "windows-amd64",
+            "macos": "macos-arm64" if on_arm else "macos-x86_64",
+            "linux": "linux-aarch64" if on_arm else "linux-x86_64"}[host()]
+
+
+def deps_cache_fill(args):
+    """populate.py (the checkout's copy) with args: whatever a configure had to download goes into the cache,
+    so the next run takes it from there. Never fails the release: a dependency it refuses (or one this
+    configure didn't fetch) is only downloaded again next time."""
+    if deps_cache_root() is None:
+        return
+    r = subprocess.run([sys.executable, os.path.join(DEPS_REPO, "populate.py"), "--quiet", *args])
+    if r.returncode != 0:
+        print("dependency cache: not everything was stored (above); left to download next time")
+
+
 def build(short, version_string, kind="desktop"):
     # (Windows keeps its folders' old names; the Mac's checkout is shared with
-    # the Linux container, so each build there has a folder of its own)
-    suffix = "" if (kind, host()) == ("desktop", "windows") else f"-{kind if kind != 'desktop' else host()}"
+    # the Linux containers, so each build there has a folder of its own: the
+    # ARM64 container's -linux-arm64, the x86-64 one's -linux as before)
+    if kind == "desktop":
+        suffix = "" if host() == "windows" else f"-{host()}-arm64" if (host(), arch()) == ("linux", "arm64") \
+            else f"-{host()}"
+    else:
+        suffix = f"-{kind}"
     out = os.path.join(ROOT, f"build-release-{short}{suffix}")
     args = ["cmake", "-S", ROOT, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
             f"-DTTYD_VERSION={VERSIONS[short]}", "-DTTYD_BACKEND=aurora", "-DTTYD_NO_DISC_ASSETS=ON",
@@ -179,23 +276,45 @@ def build(short, version_string, kind="desktop"):
     elif kind == "ios":
         # unsigned: AltStore, SideStore and Sideloadly sign it on install
         args += [f"--toolchain={os.path.join(TOOLCHAINS, 'ios.cmake')}", "-DTTYD_IOS_CODESIGN_IDENTITY="]
+    elif kind == "windows-arm64":
+        # Windows on ARM, cross-compiled (Dawn, SDL3 and nod as their windows-arm64 packages)
+        args.append(f"--toolchain={os.path.join(TOOLCHAINS, 'windows-arm64-clang.cmake')}")
     elif host() == "windows":
         args.append(f"--toolchain={os.path.join(TOOLCHAINS, 'windows-clang.cmake')}")
+    elif host() == "macos":
+        # one architecture per build, joined into a universal app (package_desktop, lipo). nod as its prebuilt
+        # package for both (Aurora's "auto" builds nod with Rust for x86_64, which needs Rust's x86_64 target);
+        # Dawn has darwin-arm64 and darwin-x86_64 packages
+        args += [f"-DCMAKE_OSX_ARCHITECTURES={'x86_64' if kind == 'macos-x86_64' else 'arm64'}",
+                 "-DAURORA_NOD_PROVIDER=package"]
     elif host() == "linux":
         # (the C++ runtime linked in: the packages ask only for 22.04's glibc,
         # which tools/port/linux_packages.py checks)
         args += [f"--toolchain={os.path.join(TOOLCHAINS, 'linux-clang.cmake')}", "-DTTYD_STATIC_CXX_RUNTIME=ON"]
+        if arch() == "arm64":
+            # nod's prebuilt linux-aarch64 package (Aurora's "auto" would build it with Rust, which the
+            # container doesn't have); Dawn's linux-aarch64 one is auto's already
+            args.append("-DAURORA_NOD_PROVIDER=package")
+    # the shared dependency cache (tools/port/deps_cache): the FetchContent sources and prebuilt Dawn, SDL3 and
+    # nod it holds for this target, so a release run (PortMaster's three cross builds included) downloads none
+    # of them again; a pin the cache hasn't is downloaded this once and stored after the configure (below)
+    deps = deps_cache_include()
+    if deps:
+        args.append(f"-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES={deps}")
     # --fresh: a new cache each time, so an option set by hand in an earlier configure (a dev switch) never
     # reaches a release; the folder's top-level libraries and programs go too, so the build makes again
     # exactly the ones this configuration has (the package takes every *.dll / *.so* there: one left from an
     # earlier configuration, a dependency since linked statically, was zipped)
     run(args[:1] + ["--fresh"] + args[1:])
+    if deps:
+        deps_cache_fill(["--deps", os.path.join(out, "_deps"), "--aurora", os.path.join(ROOT, "extern", "aurora"),
+                         "--target", deps_cache_target(kind)])
     for pattern in ("*.dll", "*.exe", "*.so", "*.so.*", "ttyd-jp", "ttyd-us", "ttyd-eu"):
         for stale in glob.glob(os.path.join(out, pattern)):
             if os.path.isfile(stale):
                 os.remove(stale)
     targets = ["ttyd", "ttyd_ipa"] if kind == "ios" else ["ttyd"] if kind == "arm64" else ["ttyd", "hello-native"]
-    if kind == "desktop" and host() == "windows" and short == "us":
+    if (kind == "desktop" and host() == "windows" or kind == "windows-arm64") and short == "us":
         targets.append("papercut")  # Paper Cut.exe, what the player starts
     run(["ninja", "-C", out, *targets])
     return out
@@ -460,7 +579,6 @@ def check_package(path):
                  f"{os.path.basename(path)} against: link it (tools/port/ci_link_data.py) before publishing")
     if not probes:
         print(f"(no disc data here to check {os.path.basename(path)} against)")
-        return
     count = 0
     with zipfile.ZipFile(path) as z:
         for info in z.infolist():
@@ -472,7 +590,13 @@ def check_package(path):
                 if chunk in blob:
                     sys.exit(f"release: {os.path.basename(path)}: {info.filename} contains bytes of the {v} disc's "
                              f"{name}: not releasable")
-    print(f"checked {os.path.basename(path)}: {count} files, no bytes of the {', '.join(sorted(have))} discs")
+            # and no console keys (nod's Wii common keys: cmake/NodNoKeys.cmake zeroes them; tools/port/check_no_keys.py)
+            keys = check_no_keys.check_blob(f"{os.path.basename(path)}: {info.filename}", blob)
+            if keys:
+                sys.exit("release: console keys found, not releasable: " + "; ".join(keys))
+    if probes:
+        print(f"checked {os.path.basename(path)}: {count} files, no bytes of the {', '.join(sorted(have))} discs")
+    print(f"checked {os.path.basename(path)}: {count} files, no console keys")
 
 
 def binaries(folder):
@@ -494,30 +618,71 @@ def tracked_files(folder):
     return sorted(p for p in r.stdout.decode("utf-8").split("\0") if p and os.path.isfile(os.path.join(ROOT, p)))
 
 
-def c_runtime():
-    """The newest Visual C++ runtime's DLLs to ship beside the builds (Microsoft.VC14x.CRT): from any Visual
-    Studio or Build Tools edition and version, in either Program Files (as the toolchain finds MSVC,
-    cmake/toolchains/windows-clang.cmake), or vswhere's; $PAPERCUT_VC_REDIST, a ...\\VC\\Redist\\MSVC folder,
-    over all of them. Stops the release when none is found: a zip without it fails to start."""
-    machine = "arm64" if arch() == "arm64" else "x64"
-    roots = []
-    if env("PAPERCUT_VC_REDIST"):
-        roots.append(env("PAPERCUT_VC_REDIST"))
+def visual_studios():
+    """Every Visual Studio or Build Tools folder: in either Program Files (as the toolchain finds MSVC,
+    cmake/toolchains/windows-clang.cmake), and vswhere's"""
+    found = []
     for pf in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
         if pf:
-            roots += glob.glob(os.path.join(pf, "Microsoft Visual Studio", "*", "*", "VC", "Redist", "MSVC"))
+            found += glob.glob(os.path.join(pf, "Microsoft Visual Studio", "*", "*"))
     vswhere = os.path.join(os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)", "Microsoft Visual Studio",
                            "Installer", "vswhere.exe")
     if os.path.exists(vswhere):
         r = subprocess.run([vswhere, "-all", "-products", "*", "-property", "installationPath"],
                            capture_output=True, text=True)
-        roots += [os.path.join(p.strip(), "VC", "Redist", "MSVC") for p in r.stdout.splitlines() if p.strip()]
+        found += [p.strip() for p in r.stdout.splitlines() if p.strip()]
+    return list(dict.fromkeys(os.path.normpath(p) for p in found))
+
+
+def windows_arm64_missing():
+    """Why the ARM64 Windows builds can't be made here, or None: they need Visual Studio's "MSVC v143 - VS 2022
+    C++ ARM64/ARM64EC build tools" component (the newest MSVC's lib/arm64, which the toolchain links against,
+    and the ARM64 C runtime to ship) and the Windows SDK's ARM64 libraries."""
+    if host() != "windows":
+        return "not on Windows"
+    if arch() == "arm64":
+        return "this is an ARM64 PC: its desktop package is the windows-arm64 one"
+
+    def number(path):
+        return tuple(int(n) for n in re.findall(r"\d+", os.path.basename(path)))
+    msvcs = [d for vs in visual_studios() for d in glob.glob(os.path.join(vs, "VC", "Tools", "MSVC", "*"))]
+    if not msvcs:
+        return "no Visual Studio or Build Tools (MSVC) found"
+    # (the toolchain takes the newest MSVC on disk: its ARM64 libraries are the ones that count)
+    newest = max(msvcs, key=number)
+    if not os.path.isfile(os.path.join(newest, "lib", "arm64", "msvcrt.lib")):
+        return (f"MSVC {os.path.basename(newest)} has no ARM64 libraries (lib\\arm64\\msvcrt.lib): install the "
+                f"Visual Studio Installer component \"MSVC v143 - VS 2022 C++ ARM64/ARM64EC build tools\"")
+    if not glob.glob(os.path.join(os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)", "Windows Kits",
+                                  "10", "Lib", "10.*", "um", "arm64", "kernel32.lib")):
+        return "the Windows SDK has no ARM64 libraries (Lib\\10.*\\um\\arm64): add them in the Visual Studio Installer"
+    if not crt_folders("arm64"):
+        return ("no ARM64 Visual C++ runtime to ship (VC\\Redist\\MSVC\\14.*\\arm64\\Microsoft.VC14x.CRT): it comes "
+                "with the same \"C++ ARM64/ARM64EC build tools\" component")
+    return None
+
+
+def crt_folders(machine):
+    """The Visual C++ runtimes' folders for machine (x64, arm64): Microsoft.VC14x.CRT with its DLLs"""
+    roots = []
+    if env("PAPERCUT_VC_REDIST"):
+        roots.append(env("PAPERCUT_VC_REDIST"))
+    roots += [os.path.join(vs, "VC", "Redist", "MSVC") for vs in visual_studios()]
+    found = [d for root in dict.fromkeys(roots)
+             for d in glob.glob(os.path.join(root, "14.*", machine, "Microsoft.VC14*.CRT"))]
+    return [d for d in found if glob.glob(os.path.join(d, "vcruntime140*.dll"))]
+
+
+def c_runtime(machine=None):
+    """The newest Visual C++ runtime's DLLs to ship beside the builds (Microsoft.VC14x.CRT), for machine (x64 or
+    arm64; this one's by default): from any Visual Studio or Build Tools edition and version
+    (visual_studios); $PAPERCUT_VC_REDIST, a ...\\VC\\Redist\\MSVC folder, over all of them. Stops the release
+    when none is found: a zip without it fails to start."""
+    machine = machine or ("arm64" if arch() == "arm64" else "x64")
 
     def version(path):  # (14.44.35112 and so on: by number, not by text)
         return tuple(int(n) for n in re.findall(r"\d+", os.path.basename(os.path.dirname(os.path.dirname(path)))))
-    found = [d for root in dict.fromkeys(roots)
-             for d in glob.glob(os.path.join(root, "14.*", machine, "Microsoft.VC14*.CRT"))]
-    found = [d for d in found if glob.glob(os.path.join(d, "vcruntime140*.dll"))]
+    found = crt_folders(machine)
     if not found:
         sys.exit(f"release: no Visual C++ runtime ({machine}, Microsoft.VC14x.CRT) in any Visual Studio's "
                  f"VC\\Redist\\MSVC (or $PAPERCUT_VC_REDIST): the package would not start without the "
@@ -527,14 +692,54 @@ def c_runtime():
     return sorted(glob.glob(os.path.join(crt, "*.dll")))
 
 
-def package_desktop(outs, version_string, dist):
+MACHO = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")  # (a 64-bit Mach-O, little-endian; a universal one)
+
+
+def is_macho(path):
+    if os.path.islink(path) or not os.path.isfile(path):
+        return False
+    with open(path, "rb") as f:
+        return f.read(4) in MACHO
+
+
+def lipo_into(arm, intel, out):
+    """out: one universal Mach-O of arm's arm64 and intel's x86_64"""
+    run(["lipo", "-create", arm, intel, "-output", out], retry=False)
+    run(["lipo", out, "-verify_arch", "arm64", "x86_64"], retry=False)
+
+
+def universal_app(arm_app, intel_app):
+    """arm_app made universal in place: each Mach-O in it (the executables, any dylib or REL module) joined
+    with the same file of the x86_64 build's app. A Mach-O that only one of the two has stops the release
+    (the app would not run on the other kind of Mac)."""
+    def machos(app):
+        return {os.path.relpath(os.path.join(base, n), app)
+                for base, _dirs, names in os.walk(app) for n in names if is_macho(os.path.join(base, n))}
+    arm, intel = machos(arm_app), machos(intel_app)
+    if arm != intel:
+        sys.exit(f"release: the arm64 and x86_64 apps differ in their programs and libraries: "
+                 f"{', '.join(sorted(arm ^ intel))}")
+    for rel in sorted(arm):
+        path = os.path.join(arm_app, rel)
+        merged = path + ".universal"
+        lipo_into(path, os.path.join(intel_app, rel), merged)
+        shutil.copymode(path, merged)
+        os.replace(merged, path)
+    print(f"universal: {len(arm)} programs and libraries (arm64 + x86_64)")
+
+
+def package_desktop(outs, version_string, dist, machine=None, intel_outs=None):
     """One package with every version's build (outs: short -> build folder):
     the player starts Paper Cut, which shows the launcher of the US build;
     a disc of another version starts that version's build beside it
     (port/settings/launcher_ui.cpp). The builds keep their names (ttyd-jp,
-    ttyd-us, ttyd-eu): code mods are linked against them."""
-    plat = platform_name()
-    name = f"papercut-{version_string}-{package_platform()}"
+    ttyd-us, ttyd-eu): code mods are linked against them. machine: another
+    processor's builds than this machine's (arm64: Windows on ARM). On a Mac,
+    intel_outs: the x86_64 builds, joined with outs' arm64 ones into one
+    universal app (lipo)."""
+    machine = machine or arch()
+    plat = platform_name(host(), machine) if machine != arch() else platform_name()
+    name = f"papercut-{version_string}-{package_platform() if machine == arch() else f'{host()}-{machine}'}"
     us = outs["us"]
     files = []  # (source, path in the package); a source folder is copied whole
     notarized = False
@@ -548,27 +753,36 @@ def package_desktop(outs, version_string, dist):
         files += [(p, os.path.basename(p)) for p in sorted(glob.glob(os.path.join(us, "*.dll")))]
         # the app-local C runtime: no separate VC++ redistributable install needed (the builds use the DLL
         # runtime, so without it the zip doesn't start on a PC that lacks the redistributable)
-        files += [(p, os.path.basename(p)) for p in c_runtime()]
+        files += [(p, os.path.basename(p)) for p in c_runtime(machine)]
     elif host() == "macos":
         # one app: the US build's bundle as cmake --install leaves it (its
         # non-system libraries copied in), the other builds' executables
         # beside its own in Contents/MacOS, then signed again (sign_macos: with
         # a Developer ID and notarized when the environment has them, else ad
-        # hoc: Open Anyway once)
-        stages = {}
-        for short, out in outs.items():
-            stage = os.path.join(out, "stage")
-            shutil.rmtree(stage, ignore_errors=True)
-            run(["cmake", "--install", out, "--prefix", stage])
-            stages[short] = os.path.join(stage, f"ttyd-{short}.app")
-            check_no_disc_data([os.path.join(stages[short], "Contents", "MacOS", f"ttyd-{short}")], VERSIONS[short])
-        app = os.path.join(dist, "_app", "Paper Cut.app")
-        shutil.rmtree(os.path.dirname(app), ignore_errors=True)
-        shutil.copytree(stages["us"], app, symlinks=True)
-        for short in outs:
-            if short != "us":
-                shutil.copy2(os.path.join(stages[short], "Contents", "MacOS", f"ttyd-{short}"),
-                             os.path.join(app, "Contents", "MacOS", f"ttyd-{short}"))
+        # hoc: Open Anyway once). With the x86_64 builds, the same app made of
+        # those, and each of its programs and libraries joined (universal_app)
+        def make_app(builds, where):
+            stages = {}
+            for short, out in builds.items():
+                stage = os.path.join(out, "stage")
+                shutil.rmtree(stage, ignore_errors=True)
+                run(["cmake", "--install", out, "--prefix", stage])
+                stages[short] = os.path.join(stage, f"ttyd-{short}.app")
+                check_no_disc_data([os.path.join(stages[short], "Contents", "MacOS", f"ttyd-{short}")],
+                                   VERSIONS[short])
+            made = os.path.join(dist, where, "Paper Cut.app")
+            shutil.rmtree(os.path.dirname(made), ignore_errors=True)
+            shutil.copytree(stages["us"], made, symlinks=True)
+            for short in builds:
+                if short != "us":
+                    shutil.copy2(os.path.join(stages[short], "Contents", "MacOS", f"ttyd-{short}"),
+                                 os.path.join(made, "Contents", "MacOS", f"ttyd-{short}"))
+            return made
+        app = make_app(outs, "_app")
+        if intel_outs:
+            intel_app = make_app(intel_outs, "_app_x86_64")
+            universal_app(app, intel_app)
+            shutil.rmtree(os.path.dirname(intel_app), ignore_errors=True)
         notarized = sign_macos(app, dist)  # (ad hoc without a Developer ID in the environment)
         files.append((app, "Paper Cut.app"))
     else:
@@ -595,17 +809,41 @@ def package_desktop(outs, version_string, dist):
     open(notices, "w", encoding="utf-8", newline="\n").write(third_party.text(us))
     files += [(os.path.join(ROOT, "README.md"), "README.md"), (os.path.join(ROOT, "LICENSE"), "LICENSE.txt"),
               (notices, "THIRD_PARTY.txt"), (os.path.join(ROOT, "port", "assets", "fonts", "OFL.txt"), "OFL.txt"),
+              (os.path.join(ROOT, "port", "assets", "fonts", "OFL-AtkinsonHyperlegible.txt"),
+               "OFL-AtkinsonHyperlegible.txt"),
+              (os.path.join(ROOT, "port", "assets", "fonts", "OFL-NotoSans.txt"), "OFL-NotoSans.txt"),
+              (os.path.join(ROOT, "port", "assets", "fonts", "OFL-NotoSansCJK.txt"), "OFL-NotoSansCJK.txt"),
               (os.path.join(ROOT, "docs", "MODDING.md"), "docs/MODDING.md"),
-              (os.path.join(ROOT, "docs", "LUA_MODDING.md"), "docs/LUA_MODDING.md")]
+              (os.path.join(ROOT, "docs", "LUA_MODDING.md"), "docs/LUA_MODDING.md"),
+              (os.path.join(ROOT, "docs", "MOD_SDK.md"), "docs/MOD_SDK.md")]
     # (the checkout's own files only: a local build or notes left untracked in examples/mods is not shipped)
     for rel in tracked_files("examples/mods"):
         files.append((os.path.join(ROOT, rel), rel))
-    # the example code mod, built for each version (lib/<platform>/<game ID>/, port/mods/mods.cpp)
+    # the mod SDK (docs/MOD_SDK.md): header, CMake module, template and build scripts, as mod_sdk/
+    for rel in tracked_files("tools/mod_sdk"):
+        files.append((os.path.join(ROOT, rel), "mod_sdk/" + rel[len("tools/mod_sdk/"):]))
+    # the example code mod: on the stable mod API, one library for every version (lib/<platform>/,
+    # port/mods/mods.cpp), the first version's
+    def mod_lib(out):
+        return next((p for p in sorted(glob.glob(os.path.join(out, "mods", "hello-native.*")))
+                     if os.path.splitext(p)[1] in (".dll", ".so", ".dylib")), None)
+    merged_libs = []
     for short, out in outs.items():
-        lib = next((p for p in sorted(glob.glob(os.path.join(out, "mods", "hello-native.*")))
-                    if os.path.splitext(p)[1] in (".dll", ".so", ".dylib")), None)
-        if lib:
-            files.append((lib, f"examples/mods/hello-native/lib/{plat}/{VERSIONS[short]}/{os.path.basename(lib)}"))
+        lib = mod_lib(out)
+        if lib is None:
+            continue
+        arc = f"examples/mods/hello-native/lib/{plat}/{os.path.basename(lib)}"
+        if intel_outs:
+            # (universal, as the app is: the x86_64 build's library joined in)
+            intel_lib = mod_lib(intel_outs[short])
+            if intel_lib is None:
+                sys.exit(f"release: the x86_64 {short} build has no hello-native library")
+            merged = os.path.join(dist, f"_{short}_{os.path.basename(lib)}")
+            lipo_into(lib, intel_lib, merged)
+            merged_libs.append(merged)
+            lib = merged
+        files.append((lib, arc))
+        break  # (one is enough)
     if host() == "windows":
         # Authenticode, with a certificate in the environment: the executables, and the
         # libraries no one signed yet (Microsoft's keep their own signature)
@@ -647,15 +885,20 @@ def package_desktop(outs, version_string, dist):
                 z.writestr(info, '#!/bin/sh\n# Paper Cut: the launcher (the US build), which starts the disc\'s '
                                  'version\nexec "$(dirname "$0")/ttyd-us" "$@"\n')
     os.remove(notices)
+    for merged in merged_libs:
+        os.remove(merged)
     print("wrote", zpath)
     return zpath
 
 
 def how_to_play(notarized=False):
-    start = {"windows": "Paper Cut.exe",
+    start = {"windows": "Paper Cut.exe (if Windows says \"Windows protected your PC\":\nMore info > Run anyway)",
              "macos": "Paper Cut.app" if notarized else "Paper Cut.app (the first time macOS blocks it: System Settings >\n"
                       "Privacy & Security > Open Anyway; before macOS 15, right-click > Open)",
              "linux": "papercut"}[host()]
+    user = {"windows": "%APPDATA%\\ttyd",
+            "macos": "~/Library/Application Support/ttyd",
+            "linux": "~/.local/share/ttyd (start_linux.txt there says how far a start got)"}[host()]
     return f"""Paper Cut: Paper Mario: The Thousand-Year Door, native
 
 This package holds no game data. You need your own copy of the game: a disc
@@ -667,13 +910,37 @@ its version and plays it with that version's build (ttyd-jp, ttyd-us or
 ttyd-eu, all in this package). The list remembers your discs.
 F1 (or a controller's Back/Select) opens the settings page in the game.
 
-Mods go in the mods folder (Settings > Mods > Open the mods folder); the
+Keys (change them in Settings > Controls):
+  Move        W A S D or the arrow keys
+  A           Space
+  B           E
+  X / Y       R / F
+  Z           Q
+  L / R       1 / 3
+  Start       Enter
+  Settings    F1
+A controller works as soon as it is plugged in.
+
+If it crashes or won't start: the next start offers to copy the crash
+report, last_crash.txt, in your user folder:
+  {user}
+Settings > General > Updates and help > Report a problem gathers it all.
+
+Help: https://discord.gg/qkSQuRPzcQ
+Bugs: https://github.com/LLCOOLT/paper-cut/issues
+
+Mods go in the mods folder (Settings > Games and mods > Mods); the
 examples/ folder here has some to try: data and code mods (docs/MODDING.md)
 and Lua mods (docs/LUA_MODDING.md).
 """
 
 
-def package_android(dist, version_string):
+ANDROID_ABIS = {"arm64-v8a": "arm64", "x86_64": "x86_64"}  # (Gradle's ABI: the APK's name)
+
+
+def package_android(dist, version_string, abi="arm64-v8a"):
+    """The three APKs for abi (port/android/app/build.gradle's ttyd.abis): arm64-v8a, or x86_64 for Intel and
+    AMD Chromebooks (its Dawn built from source: no prebuilt package for it)"""
     sdk_home = os.path.join(os.path.expanduser("~"), "Android")
     gradle = shutil.which("gradle") or next(iter(sorted(glob.glob(os.path.join(
         sdk_home, "gradle-*", "bin", "gradle.bat" if os.name == "nt" else "gradle")))), None)
@@ -690,19 +957,28 @@ def package_android(dist, version_string):
     # The debug variant kept Aurora's internal checks, and one of them (GXBegin without a GXEnd, which
     # the game's own code does: sysDummyDraw) aborted the first frame. Both are signed with the same
     # (debug) key (port/android/app/build.gradle), so an update installs over an earlier APK.
-    run([gradle, "--no-daemon", "-p", os.path.join(ROOT, "port", "android"), "-PnoDiscAssets",
+    # (each ABI's run writes the same APK paths: they are copied out before the next run)
+    deps_cache_include()  # (the checkout's papercut-deps.cmake into the cache, which build.gradle reads)
+    run([gradle, "--no-daemon", "-p", os.path.join(ROOT, "port", "android"), "-PnoDiscAssets", f"-Pttyd.abis={abi}",
          f"-PTTYD_PORT_VERSION={version_string}", "assembleJpRelease", "assembleUsRelease", "assembleEuRelease"],
         env=env)
+    if abi == "arm64-v8a":  # (what its configures downloaded, into the dependency cache: populate.py --android)
+        # (the newest configure's only: older .cxx folders may hold an earlier pin's packages)
+        found = glob.glob(os.path.join(ROOT, "port", "android", "app", ".cxx", "*", "*", abi, "_deps"))
+        if found:
+            deps_cache_fill(["--android", max(found, key=os.path.getmtime)])
     out = []
     for short in ("jp", "us", "eu"):
         apk = sorted(glob.glob(os.path.join(ROOT, "port", "android", "app", "build", "outputs", "apk", short, "release",
                                             "*.apk")))
         if not apk:
             sys.exit(f"release: no {short} APK")
-        dst = os.path.join(dist, f"papercut-{version_string}-{short}-android-arm64.apk")
+        dst = os.path.join(dist, f"papercut-{version_string}-{short}-android-{ANDROID_ABIS[abi]}.apk")
         shutil.copy(apk[0], dst)
         with zipfile.ZipFile(dst) as z:  # the native library, checked like the desktop builds
-            libs = [n for n in z.namelist() if n.endswith("libmain.so")]
+            libs = [n for n in z.namelist() if n.endswith("libmain.so") and f"/{abi}/" in n]
+            if not libs:
+                sys.exit(f"release: the {short} APK has no lib/{abi}/libmain.so")
             tmp = os.path.join(dist, f"_{short}_libmain.so")
             open(tmp, "wb").write(z.read(libs[0]))
         check_no_disc_data([tmp], VERSIONS[short])
@@ -721,33 +997,40 @@ def package_ios(short, out, version_string, dist):
     return dst
 
 
-def package_linux_container(version_string, dist):
-    """The Linux x86-64 packages (the zip, the AppImage and the Flatpak),
-    built by this script inside an Ubuntu container over this checkout
-    (Docker, OrbStack...; on Apple silicon the x86-64 container runs
-    emulated)."""
+def package_linux_container(version_string, dist, machine="x64"):
+    """The Linux packages (the zip, the AppImage and the Flatpak) for machine
+    (x64 or arm64), built by this script inside an Ubuntu container of that
+    architecture over this checkout (Docker, OrbStack...; on Apple silicon
+    the x86-64 container runs emulated, the ARM64 one natively)."""
     import linux_container
+    folder = "dist-linux" if machine == "x64" else f"dist-linux-{machine}"
     # (the seed is refreshed and checked out here: the container's run checks the same file)
     if linux_container.run(["python3", "tools/port/release.py", version_string, "--targets", "desktop",
-                            "--out", "/src/dist-linux", "--no-refresh-seed"]) != 0:
-        sys.exit("release: the Linux packages' build failed (in the container)")
+                            "--out", f"/src/{folder}", "--no-refresh-seed"],
+                           arch="amd64" if machine == "x64" else machine) != 0:
+        sys.exit(f"release: the Linux {machine} packages' build failed (in the container)")
     out = []
-    for z in linux_package_files(os.path.join(ROOT, "dist-linux"), version_string):
+    for z in linux_package_files(os.path.join(ROOT, folder), version_string, machine):
         out.append(shutil.copy(z, dist))
         print("wrote", out[-1])
     return out
 
 
-def linux_package_files(folder, version_string):
-    """This version's Linux packages in folder: the zip, the AppImage
-    (Paper_Cut-<version>-x86_64.AppImage, tools/port/linux_packages.py) and
-    its .zsync, the same AppImage under the old name
+def linux_package_files(folder, version_string, machine=None):
+    """This version's Linux packages for machine (x64, arm64; this one's by
+    default) in folder: the zip, the AppImage
+    (Paper_Cut-<version>-<x86_64|aarch64>.AppImage, tools/port/linux_packages.py) and
+    its .zsync, on x86-64 the same AppImage under the old name
     (papercut-<version>-linux-x64.AppImage, which mirrors look for), the
     Flatpak; not an earlier release's left there."""
+    machine = machine or arch()
+    appimage_arch = {"x64": "x86_64", "arm64": "aarch64"}[machine]
     out = []
-    patterns = (f"papercut-{version_string}-linux-*.zip", f"Paper_Cut-{version_string}-*.AppImage",
-                f"Paper_Cut-{version_string}-*.AppImage.zsync", f"papercut-{version_string}-linux-*.AppImage",
-                f"papercut-{version_string}-linux-*.flatpak")
+    patterns = [f"papercut-{version_string}-linux-{machine}.zip", f"Paper_Cut-{version_string}-{appimage_arch}.AppImage",
+                f"Paper_Cut-{version_string}-{appimage_arch}.AppImage.zsync",
+                f"papercut-{version_string}-linux-{machine}.flatpak"]
+    if machine == "x64":
+        patterns.append(f"papercut-{version_string}-linux-x64.AppImage")
     for pattern in patterns:
         found = sorted(glob.glob(os.path.join(folder, pattern)))
         if not found and PUBLISHING[0]:
@@ -970,8 +1253,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("version", help="e.g. 0.1.0")
     ap.add_argument("--out", default=os.path.join(ROOT, "dist"))
-    ap.add_argument("--targets", default=default_targets(), help="desktop,android,ios,linux,portmaster")
+    ap.add_argument("--targets", default=default_targets(), help=",".join(TARGETS))
     ap.add_argument("--no-android", action="store_true")
+    ap.add_argument("--delta-from", metavar="VERSIONS",
+                    help="earlier releases (comma-separated, e.g. 0.5.1,0.5.0) each desktop package gets a delta from, "
+                         "for the in-game updater's smaller download (tools/port/update_delta.py); their packages "
+                         "come from --previous-dir or their GitHub releases")
+    ap.add_argument("--previous-dir", help="where the earlier releases' packages are (papercut-OLD-<platform>.zip)")
     ap.add_argument("--publish", metavar="TAG", help="the files on the GitHub release TAG (a draft if new)")
     ap.add_argument("--tested-on", action="store_true",
                     help="only print the release's 'Tested on' table (docs/tested_on.json), for the README")
@@ -991,8 +1279,8 @@ def main():
         return 0
     if a.altstore_source:
         return 0 if altstore_source(a.out, a.version, a.publish) else f"release: no IPAs in {a.out}"
-    targets = [t for t in a.targets.split(",") if t and not (a.no_android and t == "android")]
-    unknown = set(targets) - {"desktop", "android", "ios", "linux", "portmaster"}
+    targets = [t for t in a.targets.split(",") if t and not (a.no_android and t.startswith("android"))]
+    unknown = set(targets) - set(TARGETS)
     if unknown:
         sys.exit(f"release: unknown target(s) {', '.join(sorted(unknown))}")
     if a.publish:
@@ -1013,6 +1301,46 @@ def main():
         cleanup_secrets()  # (a decoded .pfx/.p8/.p12 and the release keychain never outlive the run)
 
 
+def previous_package(version, platform, a):
+    """release VERSION's desktop package for platform: from --previous-dir, else downloaded from its GitHub
+    release (gh) into the output's _previous folder; None when neither has it"""
+    name = f"papercut-{version}-{platform}.zip"
+    if a.previous_dir and os.path.isfile(os.path.join(a.previous_dir, name)):
+        return os.path.join(a.previous_dir, name)
+    gh = shutil.which("gh", path=local_ci.ENV.get("PATH"))
+    if gh is None:
+        return None
+    folder = os.path.join(a.out, "_previous")
+    os.makedirs(folder, exist_ok=True)
+    if gh_out(gh, ["release", "download", f"v{version}", "--dir", folder, "--clobber", "--pattern", name]) is None:
+        return None
+    path = os.path.join(folder, name)
+    return path if os.path.isfile(path) else None
+
+
+def update_files(files, a):
+    """smaller update downloads (tools/port/update_delta.py, docs/UPDATES.md): for each desktop package, its
+    manifest, and with --delta-from its delta from each of those releases (a release whose package can't be
+    had gets none: its players download the whole zip, as before)"""
+    import update_delta
+    out = []
+    olds = [v for v in (a.delta_from or "").split(",") if v]
+    for f in files:
+        m = update_delta.PACKAGE.search(os.path.basename(f))
+        if not m or m.group("version") != a.version:
+            continue
+        previous = []
+        for old in olds:
+            p = previous_package(old, m.group("platform"), a)
+            if p is None:
+                print(f"release: no {old} package for {m.group('platform')}: no delta from it")
+            else:
+                previous.append(p)
+        out += update_delta.make(f, a.version, previous, os.path.dirname(f))
+    shutil.rmtree(os.path.join(a.out, "_previous"), ignore_errors=True)
+    return out
+
+
 def make(a, targets):
     # the pipeline seed first: refreshed from the latest test pass, then required (every package carries it)
     if a.refresh_seed:
@@ -1021,7 +1349,19 @@ def make(a, targets):
     files = []
     if "desktop" in targets:
         # one package: every version's build, behind the launcher
-        files.append(package_desktop({short: build(short, a.version) for short in VERSIONS}, a.version, a.out))
+        outs = {short: build(short, a.version) for short in VERSIONS}
+        if host() == "macos":
+            # universal: the x86_64 builds too, each joined with its arm64 one
+            intel = {short: build(short, a.version, "macos-x86_64") for short in VERSIONS}
+            files.append(package_desktop(outs, a.version, a.out, intel_outs=intel))
+            # the same zip under the name the updaters of the releases before it ask for (macos-arm64: their
+            # port/settings/features/update_install.cpp), so those Macs update to it too
+            legacy = os.path.join(a.out, f"papercut-{a.version}-macos-arm64.zip")
+            shutil.copy2(files[-1], legacy)
+            print("wrote", legacy)
+            files.append(legacy)
+        else:
+            files.append(package_desktop(outs, a.version, a.out))
         if host() == "linux":
             # the AppImage (with its .zsync) and the Flatpak, from the zip
             # (tools/port/linux_packages.py), which first checks the builds run on Ubuntu 22.04
@@ -1032,10 +1372,22 @@ def make(a, targets):
         # an app per version (an iOS app can't start another program)
         for short in VERSIONS:
             files.append(package_ios(short, build(short, a.version, "ios"), a.version, a.out))
+    if "windows-arm64" in targets:
+        # Windows on ARM, cross-compiled here (needs Visual Studio's ARM64 build tools: skipped without them)
+        why = windows_arm64_missing()
+        if why:
+            print(f"release: windows-arm64 skipped: {why}")
+        else:
+            outs = {short: build(short, a.version, "windows-arm64") for short in VERSIONS}
+            files.append(package_desktop(outs, a.version, a.out, machine="arm64"))
     if "android" in targets:
         files += package_android(a.out, a.version)
+    if "android-x86_64" in targets:
+        files += package_android(a.out, a.version, "x86_64")
     if "linux" in targets:
         files += package_linux_container(a.version, a.out)
+    if "linux-arm64" in targets:
+        files += package_linux_container(a.version, a.out, "arm64")
     if "portmaster" in targets:
         # Linux ARM64 handhelds (not in the release workflow yet): the sysroot, the three builds, the port
         run([sys.executable, os.path.join(ROOT, "tools", "port", "arm64_sysroot.py")])
@@ -1043,6 +1395,7 @@ def make(a, targets):
         builds = {short: os.path.join(build(short, a.version, "arm64"), f"ttyd-{short}") for short in VERSIONS}
         files.append(portmaster_package.write(os.path.join(a.out, f"papercut-{a.version}-portmaster.zip"),
                                               a.version, builds))
+    files += update_files(files, a)
     cleanup_secrets()  # (before anything is uploaded from the folder they're in)
     for f in files:  # (each package as it will be uploaded, every file in it)
         if f.endswith((".zip", ".apk", ".ipa")):

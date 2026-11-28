@@ -59,6 +59,14 @@ typedef struct BattleCommandMultiItem {
     s32 disableReason; // 0x14
 } BattleCommandMultiItem;
 
+// The command ring's most commands: the game's five (Jump, Hammer, Item, Special, Tactics). Paper Cut's
+// sixth is Brothers mode's Bros. (port/include/port/bros_attacks.h); its offsets below are the game's.
+#ifdef TARGET_PC
+#define BTL_MENU_RING_MAX 6
+#else
+#define BTL_MENU_RING_MAX 5
+#endif
+
 typedef struct BattleSubMenu {
     BattleCursor* cursor;         // 0x0
     BattleCommandAct* acts;       // 0x4
@@ -68,10 +76,10 @@ typedef struct BattleSubMenu {
     u8 shown;                     // 0x14
     s32 prevAbsPos;               // 0x18
     s32 iconsArrived;             // 0x1C
-    s32 iconFlags[5];             // 0x20
-    s32 iconState[5];             // 0x34
-    s32 iconTimer[15];            // 0x48
-    s32 iconSlot[5];              // 0x84
+    s32 iconFlags[BTL_MENU_RING_MAX];             // 0x20
+    s32 iconState[BTL_MENU_RING_MAX];             // 0x34
+    s32 iconTimer[BTL_MENU_RING_MAX + 10];        // 0x48, [10 + i]: icon i's slot before a turn of the ring
+    s32 iconSlot[BTL_MENU_RING_MAX];              // 0x84
     f32 scrollPos;                // 0x98
     f32 scrollFrom;               // 0x9C
     f32 scrollTo;                 // 0xA0
@@ -103,8 +111,8 @@ typedef struct BattleCommand {
     BattleCommandWeapon weapon[21];      // 0x80
     BattleCommandOperation operation[7]; // 0x2CC
 #ifdef TARGET_PC
-    BattleCommandParty party[16]; // the seven partners and the Paper Mario 64 partners on them (port/pm64.h): the
-                                  // offsets below are the disc's, not this build's
+    BattleCommandParty party[32]; // the seven partners, the Paper Mario 64 partners on them (port/pm64.h) and their
+                                  // Pixls (port/spm.h): the offsets below are the disc's, not this build's
 #else
     BattleCommandParty party[8];         // 0x390
 #endif

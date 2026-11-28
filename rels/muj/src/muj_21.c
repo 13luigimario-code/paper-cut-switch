@@ -22,6 +22,9 @@
 #include "evt/evt_snd.h"
 #include "evt/evt_sub.h"
 #include "driver/mapdrv.h"
+#ifdef TARGET_PC
+#include "port/remake_subparams.h"
+#endif
 
 static USER_FUNC(fune_eff);
 
@@ -123,6 +126,10 @@ static EVT_BEGIN(epilogue_evt)
     WAIT_MS(800)
     CALL(evt_npc_set_anim, STRING("ピーチ姫"), STRING("P_S_5"))
     CALL(evt_map_playanim, STRING("ake"), 0, 0)
+#ifdef TARGET_PC
+    /* remake look: the sunrise */
+    CALL(portEvtRemakeSubSwitch, STRING("isle_sunrise"))
+#endif
     BEGIN_INLINE_EVENT
         WAIT_MS(1000)
         // The sun comes up and the music changes.

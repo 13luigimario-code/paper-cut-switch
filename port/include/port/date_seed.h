@@ -26,6 +26,30 @@ static inline unsigned portDateDay(void) {
     return portLockstepDay();
 }
 
+/* The player's own date as a day number (days since 1970-01-01 of the local calendar date), for what is shown as
+ * when it happened (a mode's history: "Your runs" dated a run played in the evening west of Greenwich the next day,
+ * r62_adfix14). Never for a seed: the clock of this machine, its time zone. portDateText prints it as it is. */
+static inline unsigned portLocalDay(void) {
+    const time_t now = time(NULL);
+    struct tm tm;
+    int y, m, era;
+    unsigned yoe, doy, doe;
+#if defined(_WIN32)
+    localtime_s(&tm, &now);
+#else
+    localtime_r(&now, &tm);
+#endif
+    /* (days from the civil date, H. Hinnant's) */
+    y = tm.tm_year + 1900;
+    m = tm.tm_mon + 1;
+    y -= m <= 2;
+    era = (y >= 0 ? y : y - 399) / 400;
+    yoe = (unsigned)(y - era * 400);
+    doy = (unsigned)((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + tm.tm_mday - 1);
+    doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return (unsigned)(era * 146097 + (int)doe - 719468);
+}
+
 /* A day's seed (never 0): the day number mixed (a 32-bit integer hash). */
 static inline unsigned portDateSeedOf(unsigned day) {
     unsigned x = day * 0x9E3779B9u + 0x7F4A7C15u;

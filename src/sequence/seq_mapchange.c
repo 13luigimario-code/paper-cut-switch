@@ -4,8 +4,12 @@
 #include "port/rel_pc.h"
 #include "port/toggles.h"
 #include "port/qol.h"
+#include "port/special_places.h"
 #include "port/statesync.h" /* (portStateSyncArrivePlace) */
 #include "evt/evt_lecture.h" /* (portLectureMapLeft) */
+#include "port/hud.h"        /* (portStatusWinSnap) */
+#include "port/area_maps.h"  /* (portAreaRoomMapName) */
+#include "port/express_dusk.h" /* (portExpressDuskMapChange) */
 #endif
 #ifdef PORT_MODS
 #include "port/mods.h"
@@ -133,6 +137,26 @@ void PORT_HOOKABLE(seq_mapChangeInit)(SequenceWork* work) {
     if (work->beroName) {
         strncpy(_next_bero, work->beroName, 0x20);
     }
+#ifdef TARGET_PC
+    /* PC port: Dusk rides on the Excess Express (port/include/port/express_dusk.h, GitHub #95) */
+    portExpressDuskMapChange(_next_map, _next_bero);
+    /* PC port: a map name the game has no MapData for (a bare Excess Express car, "rsh_01", whose maps are
+       rsh_01_a/_b/_c; a Practice warp, a test's TTYD_MAP, a mod or an old save naming it) read through a NULL
+       MapData in _load (map->mapName) and crashed. The car's part the game would load now stands in for it
+       (portAreaRoomMapName: the story's or the last ride's); a name with no map at all reloads this one. */
+    if (_next_map[0] != '\0' && strcmp(_next_map, "title") != 0 && mapDataPtr(_next_map) == NULL) {
+        char room[0x20];
+        if (portAreaRoomMapName(_next_map, room, sizeof(room))[0] == '\0') {
+            snprintf(room, sizeof(room), "%s",
+                     mapDataPtr(gp->currentMapName) != NULL ? gp->currentMapName : "gor_01");
+        }
+        printf("[mapchange] no map %s: loading %s\n", _next_map, room);
+        fflush(stdout);
+        strncpy(_next_map, room, 0x20);
+        strcpy(_next_area, "");
+        strncpy(_next_area, room, 3);
+    }
+#endif
     psndENVOff(PSND_FADE_OUT);
     psndENVOff(PSND_FADE_OUT | PSND_CH(1));
     {
@@ -450,7 +474,15 @@ void PORT_HOOKABLE(seq_mapChangeMain)(SequenceWork* work) {
                         fadeEntry(FADE_CURTAIN_SIDES_A2, 0, (GXColor){0, 0, 0, 0});
                         break;
                 }
+#ifdef TARGET_PC
+                /* PC port: the loaded file's numbers as they are, and no blink after: statusWinMain's valueCheck ran
+                   through the map change's frames with the HUD still on the last game's numbers (0 after boot),
+                   flagging HP, FP and coins as changed, and once snapped here that stale flag blinked Mario's face
+                   and the numbers away for 2 seconds as the HUD came in ("/20", "/15") */
+                portStatusWinSnap();
+#else
                 statusWinForceUpdate();
+#endif
                 gp->flags &= ~GLOBAL_FLAG_LOADED;
                 marioStSystemLevel(0);
             }
@@ -512,6 +544,9 @@ void PORT_HOOKABLE(_unload)(const char* prevMap, const char* nextMap, const char
     if (swReinit) {
         swReInit();
     }
+#ifdef TARGET_PC
+    portSpecialAreaReset(); /* a special place's stage in, or the file back on the way home (port/special_places.h) */
+#endif
     memClear(1);
     memClear(2);
     smartAutoFree(1);

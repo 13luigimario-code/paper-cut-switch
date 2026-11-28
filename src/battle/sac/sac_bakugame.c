@@ -2,6 +2,7 @@
 #include <dolphin/pad.h>
 #ifdef TARGET_PC
 #include "port/assist.h"
+#include "port/remake_icons.h" /* portRemakeSpKeyBaseDisp */
 #include "port/platform.h"
 #include <stdio.h>
 #endif
@@ -384,7 +385,14 @@ USER_FUNC(bakuGameMain) {
     f32 hx = 0.0f, hy = 0.0f, hz = 0.0f;
     s32 btns[3] = {0x100, 0x200, 0x400};
     BakuBtn* b;
+#ifdef TARGET_PC
+    /* PC port: the hop after the button game sets accel on its first frame (s80 26) only, a call earlier than the
+       frames that use it: the GameCube kept whatever its register held, the PC's zeroed locals made the hop a
+       straight line. -2 is its set value, as the audience's hop below (case 2) uses every frame. */
+    f32 accel = -2.0f;
+#else
     f32 accel;
+#endif
     f32 k;
     s32 flag;
     s32 i;
@@ -1428,6 +1436,9 @@ static void bakuGameAudienceSurprise(void) {
 
 /** Draws the A/B/X button icons over their targets and the mash gauge, which flashes once it reaches 100. */
 static void bakuGameDisp2D(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     BakuWork* w = GetBakuGamePtr();
     BattleACDispParams* disp = &_battleWorkPointer->actionCommands.disp;
     BakuBtn* b;
@@ -1458,6 +1469,17 @@ static void bakuGameDisp2D(CameraId cam, void* param) {
         }
         if (icon) {
             btlGetScreenPoint(&b->pos, &scr);
+#ifdef TARGET_PC
+            /* remake set on: the remake's blue disc under the button (the button itself stays the game's prompt):
+             * the button is 40 units, anchored at its foot; the disc a fifth wider */
+            portRemakeSpKeyBaseDisp(scr.x, scr.y + 20.0f * b->scale, 48.0f * b->scale, 0xFF);
+            /* and the remake's label over it (Txt_Party / Txt_Enemy / Txt_Audience, 130 of its units above its key
+             * base: 52 here), in the remake's band colour for the button's target */
+            if (b->target >= 0 && b->target <= 2) {
+                portRemakeOwnWordDisp(PORT_REMAKE_WORD_SP3 + b->target, scr.x, scr.y + (20.0f + 52.0f) * b->scale,
+                                      80.0f * b->scale, 20.0f * b->scale, 0xFF);
+            }
+#endif
             iconDispGx(&scr, ICON_DISP_2D, icon, b->scale);
         }
     }
@@ -1485,6 +1507,9 @@ static void bakuGameDisp2D(CameraId cam, void* param) {
  * palette.
  */
 static void bakuGameDisp3D(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     BakuWork* w = GetBakuGamePtr();
     CameraEntry* camera = camGetPtr(CAMERA_3D);
     Mtx scl;
@@ -1557,6 +1582,9 @@ static void bakuGameDisp3D(CameraId cam, void* param) {
 
 /** Empty display callback registered by main_star; the star-stone effect draws the Crystal Star itself. */
 static void bakuGameDispStar(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
 }
 
 /**

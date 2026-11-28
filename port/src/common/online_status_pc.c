@@ -31,7 +31,10 @@
  *
  * Nothing here is sent to the other games, and nothing here changes play: what's drawn keeps the game's
  * random numbers as they were (second_player_pc.c's notices). */
+#include "port/ui_kit.h"
 #include "port/online_status.h"
+#include "port/text_scale.h"
+#include "port/online_social.h"
 #include "port/online.h"
 #include "port/online_end.h"
 #include "port/statesync.h"
@@ -58,6 +61,7 @@
 #include "port/menu_buttons.h"
 #include "port/menu_tap.h"
 #include "port/party.h"
+#include "port/hud.h"
 #include "port/settings.h"
 #include "port/together.h"
 #include "port/update_check.h"
@@ -70,6 +74,7 @@ extern BinaryFontHeader* pfh; /* fontmgr.c: the font, NULL until the logos load 
 
 const char* portBuildVersion(void); /* port/settings/build_id.cpp */
 void portCoopNotice(const char* english); /* second_player_pc.c: a notice over the picture */
+void portCoopNoticeMade(const char* shown); /* second_player_pc.c: one already the game's (keeps the pointer) */
 
 #define SFX_MOVE ((const char*)9)
 #define SFX_OK ((const char*)0x12)
@@ -461,7 +466,7 @@ static void unstableNotice(int p) {
             snprintf(name, sizeof(name), "%s", portTrGame("A player"));
         }
         snprintf(L.noticeText, sizeof(L.noticeText), portTrGame("%s's connection is unstable."), name);
-        portCoopNotice(L.noticeText);
+        portCoopNoticeMade(L.noticeText); /* (already in the player's language: not looked up again, r62_mpfix5 fr) */
     } else {
         portCoopNotice("The connection to the host is unstable.");
     }
@@ -528,7 +533,15 @@ static void qualityFrame(void) {
             }
             if (!Q[p].noticed && now - Q[p].poorSince >= UNSTABLE_MS && gp != NULL && !gp->inBattle) {
                 Q[p].noticed = 1; /* (in battle a notice isn't drawn: said once back in the field) */
-                unstableNotice(p);
+                if (ssNetLocal(p)) {
+                    /* (a game on this computer or this network, or a room on a relay here: its slow spell is the
+                       computer's load, a room loading, not a connection a player can do anything about; the
+                       corner bars still show it. r62_mpfix5: loopback hosts and the streamer clip told it) */
+                    ssLog("quality: player %d poor for %llu s on this computer or network: no notice", p,
+                          UNSTABLE_MS / 1000ull);
+                } else {
+                    unstableNotice(p);
+                }
             }
         } else {
             Q[p].poorSince = 0;
@@ -723,7 +736,7 @@ int portOnlineCopyDiagnostics(void) {
     const int ok = n > 0;
 #endif
     ssLog("join: diagnostics %s (%u bytes)", ok ? "copied" : "not copied", (unsigned)n);
-    if (getenv("TTYD_JOIN_PICK") != NULL || getenv("TTYD_SYNC_WAIT_PICK") != NULL) {
+    if (getenv("TTYD_JOIN_PICK") != NULL || getenv("TTYD_SYNC_WAIT_PICK") != NULL || getenv("TTYD_DIAG_ECHO") != NULL) {
         /* (tests: what was copied, a line each, to check nothing of the names or the code's secret is in it) */
         char* line = sText;
         while (line != NULL && *line != '\0') {
@@ -855,7 +868,11 @@ static int windowAllowed(void) {
 #ifdef TTYD_BACKEND_AURORA
 #define WIN_W 480.0f
 #define WIN_X (-WIN_W / 2.0f)
-#define WIN_Y 150.0f
+/* the window's top: 150, or lower to clear the field HUD's rows where the bar stands open (two rows, a bigger HUD:
+   its top sat over the partner's HP), noticeDisp's each frame (the pointer's rows follow) */
+static float sNoticeTop = 150.0f;
+static unsigned sNoticeDrawnAt; /* (the frame it last drew, +1; 0 never) */
+#define WIN_Y sNoticeTop
 #define WIN_H 290.0f
 #define ROW_X (WIN_X + 110.0f)
 #define ROW_Y (WIN_Y - 168.0f)
@@ -869,35 +886,67 @@ static struct {
     const char* rows[NOTICE_ROWS];
     char values[NOTICE_ROWS][96];
     int count, row;
+    int said; /* shown this frame (portOnlineNoticeShow): else it closes with what it last said */
 } N;
+
+static PortUiOpen sNoticeUi; /* the window opening and closing as the game's, its contents with it (port/ui_kit.h) */
+static int sNoticeQueued;    /* (drawn once a frame, whoever asks: the wait's owner or its close here) */
+static unsigned sNoticeQueuedAt;
 
 static void noticeDisp(CameraId camId, void* param) {
     const u32 seed = portRandState();
+    const int shown = N.said;
     int i, lines;
     float y;
+    u8 a;
     (void)camId;
     (void)param;
-    windowDispGX_Waku_col(0, (GXColor){0, 0, 0, 0x70}, -400.0f, 260.0f, 800.0f, 520.0f, 4.0f);
-    windowDispGX_Waku_col(0, (GXColor){0, 0, 0, 0x50}, WIN_X + 5.0f, WIN_Y - 5.0f, WIN_W, WIN_H, 20.0f);
-    windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xFF}, WIN_X, WIN_Y, WIN_W, WIN_H, 20.0f);
-    lines = portPartyText(WIN_X + 24.0f, WIN_Y - 16.0f, 0.68f, 0x202020FFu, WIN_W - 48.0f, N.line);
+    sNoticeQueued = 0;
+    N.said = 0; /* (asked again next frame, or it closes) */
+    {
+        const float below = portHudStatusRowsBottomOpen() * 480.0f; /* (units under the screen's top) */
+        const float top = 240.0f - below - 8.0f;
+        sNoticeTop = below <= 0.0f || top >= 150.0f ? 150.0f : top < 110.0f ? 110.0f : top;
+    }
+    a = (u8)(255.0f * portUiDialogFade(&sNoticeUi, shown, WIN_X, WIN_Y, WIN_W, WIN_H, 0x70));
+    if (a != 0 && gp != NULL) {
+        sNoticeDrawnAt = (unsigned)gp->retraceCount + 1u; /* (portOnlineNoticeUp; +1: never 0) */
+    }
+    if (a == 0) {
+        portRandSetState(seed);
+        return;
+    }
+    lines = portPartyText(WIN_X + 24.0f, WIN_Y - 16.0f, 0.68f, 0x20202000u | a, WIN_W - 48.0f, N.line);
     y = WIN_Y - 20.0f - (float)lines * 24.0f * 0.68f - 6.0f;
-    portPartyText(WIN_X + 24.0f, y, 0.55f, 0x505050FFu, WIN_W - 48.0f, N.advice);
+    portPartyText(WIN_X + 24.0f, y, 0.55f, 0x50505000u | a, WIN_W - 48.0f, N.advice);
     for (i = 0; i < N.count; i++) {
         const float ry = ROW_Y - (float)i * ROW_STEP;
-        portPartyText(ROW_X, ry, 0.62f, 0x202020FFu, WIN_W - 150.0f, portTrGame(N.rows[i]));
+        portPartyText(ROW_X, ry, 0.62f, 0x20202000u | a, WIN_W - 150.0f, portTrGame(N.rows[i]));
         if (N.values[i][0] != '\0') {
-            portPartyText(WIN_X + WIN_W - 24.0f - portPartyTextWidth(N.values[i], 0.55f), ry, 0.55f, 0x505050FFu,
+            portPartyText(WIN_X + WIN_W - 24.0f - portPartyTextWidth(N.values[i], 0.55f), ry, 0.55f, 0x50505000u | a,
                           200.0f, N.values[i]);
         }
-        if (i == N.row) {
+        if (i == N.row && shown) { /* (no hand while it closes) */
             portPartyCursor(ROW_X - 22.0f, ry - 10.0f, 0.8f);
         }
     }
     if (N.answer[0] != '\0') {
-        portPartyText(WIN_X + 24.0f, WIN_Y - WIN_H + 30.0f, 0.5f, 0x305030FFu, WIN_W - 48.0f, N.answer);
+        portPartyText(WIN_X + 24.0f, WIN_Y - WIN_H + 30.0f, 0.5f, 0x30503000u | a, WIN_W - 48.0f, N.answer);
     }
     portRandSetState(seed);
+}
+
+/* the notice drawn this frame (once, whoever asks first; a frame whose draw was skipped doesn't hold it) */
+static void noticeQueue(void) {
+    const unsigned now = gp != NULL ? (unsigned)gp->retraceCount : 0u;
+    if (pfh == NULL || (sNoticeQueued && sNoticeQueuedAt == now)) {
+        return; /* (a join from the command line can fail before the logos load the font: drawn from then) */
+    }
+    sNoticeQueued = 1;
+    sNoticeQueuedAt = now;
+    /* (a lower order is drawn later: 61 is in front of the HUD and the players' tags and HP rows, 500 and 900-905,
+       which were over its words; behind player 1's lost-controller bar, 50) */
+    dispEntry(CAMERA_2D, 61.0f, 1, noticeDisp, NULL);
 }
 
 void portOnlineNoticeShow(const char* line, const char* advice, const char* const* rows, const char* const* values,
@@ -912,9 +961,8 @@ void portOnlineNoticeShow(const char* line, const char* advice, const char* cons
         N.rows[i] = rows[i];
         snprintf(N.values[i], sizeof(N.values[i]), "%s", values != NULL && values[i] != NULL ? values[i] : "");
     }
-    if (pfh != NULL) { /* (a join from the command line can fail before the logos load the font: drawn from then) */
-        dispEntry(CAMERA_2D, 961.0f, 1, noticeDisp, NULL);
-    }
+    N.said = 1;
+    noticeQueue();
     portMenuMark(1); /* (B backs out on every controller: port/include/port/menu_buttons.h) */
 }
 
@@ -951,7 +999,7 @@ static void windowShow(void) {
              J.step, PORT_JOIN_DONE - 1, portTrGame(portOnlineJoinStepName(J.step)));
     if (J.failed) {
         const char *theirs, *mine;
-        snprintf(advice, sizeof(advice), "%s", portTrGame(portStateSyncNote()));
+        snprintf(advice, sizeof(advice), "%s", portOnlineNoteTr(portStateSyncNote(), 1)); /* (its values too: online_social.h) */
         if (portStateSyncRefusedBuilds(&theirs, &mine)) {
             const size_t n = strlen(advice);
             snprintf(advice + n, sizeof(advice) - n, " ");
@@ -986,6 +1034,14 @@ static void windowShow(void) {
     portOnlineNoticeShow(line, advice, labels, values, i, J.row, answer);
 }
 #endif
+
+int portOnlineNoticeUp(void) {
+#ifdef TTYD_BACKEND_AURORA
+    return sNoticeDrawnAt != 0 && gp != NULL && (unsigned)gp->retraceCount + 1u - sNoticeDrawnAt <= 3u;
+#else
+    return 0;
+#endif
+}
 
 static void windowFrame(void) {
     unsigned trg = 0, dir = 0;
@@ -1081,11 +1137,12 @@ static void iconDisp(CameraId camId, void* param) {
     }
     if (level == PORT_LINK_DOWN) {
         const char* text = portTrGame("Reconnecting...");
-        const float w = (float)FontGetMessageWidth(text) * 0.6f;
+        const float ts = portUiGameScale(0.6f, 0.9f); /* (Paper Cut's text size: port/include/port/text_scale.h) */
+        const float w = (float)FontGetMessageWidth(text) * ts;
         FontDrawStart_alpha(0xFF);
         FontDrawEdge();
         FontDrawColor((GXColor){0xFF, 0xFF, 0xFF, 0xFF});
-        FontDrawScale(0.6f);
+        FontDrawScale(ts);
         FontDrawString(ICON_X - 10.0f - w, ICON_Y - 2.0f, text);
     }
     portRandSetState(seed);
@@ -1096,7 +1153,7 @@ static char sJoinLine[200];
 static void joinLineDisp(CameraId camId, void* param) {
     const u32 seed = portRandState();
     const float maxW = 540.0f;
-    float scale = 0.6f, w;
+    float scale = portUiGameScale(0.6f, 0.9f), w; /* (Paper Cut's text size: port/include/port/text_scale.h) */
     (void)camId;
     (void)param;
     w = (float)FontGetMessageWidth(sJoinLine) * scale;
@@ -1129,7 +1186,16 @@ static void drawFrame(void) {
         return;
     }
     if ((seq == SEQ_GAME && !winCheck()) || seq == SEQ_BATTLE) {
-        if (show != 2 && L.level != PORT_LINK_NONE && (show == 0 || L.level >= PORT_LINK_FAIR)) {
+        static int sWas = -1; /* the icon as last logged: -1 not yet, 0 hidden, else 1 + its level */
+        const int now = show != 2 && L.level != PORT_LINK_NONE && (show == 0 || L.level >= PORT_LINK_FAIR)
+                            ? 1 + L.level
+                            : 0;
+        if (now != sWas && (sWas >= 0 || now != 0)) { /* (tests: each change once; the setting's effect seen) */
+            ssLog("quality: the connection icon %s%s (Connection icon: %s)", now ? "shows " : "hidden",
+                  now ? levelName(now - 1) : "", show == 0 ? "Always" : show == 1 ? "When it's bad" : "Never");
+        }
+        sWas = now;
+        if (now) {
             dispEntry(CAMERA_2D, 950.0f, 1, iconDisp, NULL);
         }
     }
@@ -1148,5 +1214,8 @@ void portOnlineStatusFrame(void) {
     windowFrame();
 #ifdef TTYD_BACKEND_AURORA
     drawFrame();
+    if (!N.said && (sNoticeUi.live || sNoticeUi.closing)) {
+        noticeQueue(); /* (not asked this frame, so far: closing, its words fade out with it; asked later, shown) */
+    }
 #endif
 }

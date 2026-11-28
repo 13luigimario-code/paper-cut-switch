@@ -83,6 +83,7 @@ EffectEntry* effSplashEntry(s32 type, f32 x, f32 y, f32 z, f32 size) {
     f32 yaw;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     n1 = 0;
     n2 = 0;
     switch (type) {
@@ -654,3 +655,26 @@ static void effSplashDisp(CameraId cameraId, EffectEntry* effect) {
         GXTexCoord2f32(0.0f, 1.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffSplashWork[] = {
+    {offsetof(EffSplashWork, position), PORT_EFF_WORDS(EffSplashWork, position), 1, 0},
+    {offsetof(EffSplashWork, velX), PORT_EFF_WORDS(EffSplashWork, velX), 1, 0},
+    {offsetof(EffSplashWork, velZ), PORT_EFF_WORDS(EffSplashWork, velZ), 1, 0},
+    {offsetof(EffSplashWork, sx), PORT_EFF_WORDS(EffSplashWork, sx), 1, 0},
+    {offsetof(EffSplashWork, sy), PORT_EFF_WORDS(EffSplashWork, sy), 1, 0},
+    {offsetof(EffSplashWork, sz), PORT_EFF_WORDS(EffSplashWork, sz), 1, 0},
+    {offsetof(EffSplashWork, vy), PORT_EFF_WORDS(EffSplashWork, vy), 1, 0},
+    {offsetof(EffSplashWork, grav), PORT_EFF_WORDS(EffSplashWork, grav), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effSplashMain, sizeof(EffSplashWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffSplashWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

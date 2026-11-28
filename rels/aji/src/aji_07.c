@@ -21,6 +21,9 @@
 #include "version.h"
 #include "evt/evt_story.h"
 #include "driver/mapdrv.h"
+#ifdef TARGET_PC
+#include "port/remake_fx.h"
+#endif
 #include "driver/casedrv.h"
 
 static USER_FUNC(scale_func);
@@ -117,6 +120,9 @@ EVT_BEGIN(tensou_ride)
     WAIT_MS(300)
     CALL(evt_hit_get_position, STRING("A_tensou"), LW(0), LW(1), LW(2))
     CALL(evt_snd_sfxon_3d, STRING("SFX_STG7_WARP_LIGHT1"), LW(0), LW(1), LW(2), LW(9))
+#ifdef TARGET_PC
+    CALL(portEvtRemakeFxWarp, 1, LW(0), LW(1), LW(2))
+#endif
     SET_VALUE(GW(0), 0)
     CALL(evt_mario_get_dispdir, LW(0))
     CALL(evt_party_get_dispdir, 0, LW(1))
@@ -177,6 +183,9 @@ EVT_BEGIN(tensou_ride)
     END_LOOP
     WAIT_MS(2000)
     CALL(evt_snd_sfxoff, LW(9))
+#ifdef TARGET_PC
+    CALL(portEvtRemakeFxWarp, 0, 0, 0, 0)
+#endif
     // The map changes: to the Rogueport sewers normally, or to the Moon (moo_04) during the story point of the
     // last mail.
     SWITCH(GSW(GSW_STORY_PROGRESS))
@@ -224,6 +233,9 @@ EVT_BEGIN(evt_tensou2)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("wa_pu"), MAPOBJ_FLAG_HIDE)
     CALL(evt_hit_get_position, STRING("A_tensou"), LW(0), LW(1), LW(2))
     CALL(evt_snd_sfxon_3d, STRING("SFX_STG7_WARP_LIGHT1"), LW(0), LW(1), LW(2), LW(9))
+#ifdef TARGET_PC
+    CALL(portEvtRemakeFxWarp, 1, LW(0), LW(1), LW(2))
+#endif
     BEGIN_INLINE_EVENT
         CALL(evt_sub_intpl_msec_init, 5, 0, 5760, 4000)
         LOOP(0)
@@ -272,6 +284,9 @@ EVT_BEGIN(evt_tensou2)
     END_LOOP
     WAIT_MS(3000)
     CALL(evt_snd_sfxoff, LW(9))
+#ifdef TARGET_PC
+    CALL(portEvtRemakeFxWarp, 0, 0, 0, 0)
+#endif
     CALL(evt_sub_intpl_msec_init, 11, 255, 0, 1000)
     LOOP(0)
         CALL(evt_sub_intpl_msec_get_value)

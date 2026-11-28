@@ -3,7 +3,9 @@
 
 #ifdef TARGET_PC
 #include "port/assist.h"
+#include "port/one_switch.h"
 #include "port/gameplus.h"
+#include "port/item_wheel.h"
 #include "port/toggles.h"
 #include "port/platform.h"
 #include "port/ping.h"
@@ -14,11 +16,20 @@
 #include "port/map_edits.h"
 #include "port/player_menu.h"
 #include "port/menu_buttons.h"
+#include "port/spectate.h"
+#include "port/practice_lag.h"
+#include "port/turn_replay.h"
+void portStickCalPad(PADStatus* pads);     /* port/include/port/stick_cal.h (every PC build) */
+void portPouPad(PADStatus* pads);          /* port/include/port/pou.h (every PC build) */
 #ifdef TTYD_BACKEND_AURORA
 void portKeyboardActivate(void);              /* port/settings/settings_ui.cpp */
 void portKeyboardApplyPad(PADStatus* pad); /* port/settings/settings_ui.cpp */
 void portWhatsNewPad(PADStatus* pads);     /* port/include/port/whats_new.h */
 void portPartyPad(PADStatus* pads);        /* port/include/port/party.h */
+void portCurtainPad(PADStatus* pads);      /* port/include/port/wrapped.h */
+void portTrophyGalleryPad(PADStatus* pads); /* port/include/port/postgame.h */
+void portStoryRecapPad(PADStatus* pads);   /* port/include/port/story_recap.h */
+void portResultsPad(PADStatus* pads);      /* port/include/port/results.h */
 #endif
 #endif
 #define DEMO_STICK_THRESHOLD 48
@@ -92,6 +103,7 @@ void DEMOPadRead(void) {
 
     PADRead(Pad);
 #ifdef TARGET_PC /* $TTYD_INPUT: scripted controller 1 (port/src/common/input_pc.c) */
+    portStickCalPad(Pad); /* stick calibration: each controller's own raw stick, before anything else sees it */
     portInputApply(Pad);
     portStoryTestPad(Pad); /* tests: the story sweep's text advance (port/include/port/story_test.h) */
 #ifdef TTYD_BACKEND_AURORA
@@ -103,15 +115,25 @@ void DEMOPadRead(void) {
 #endif
     portViewPad(Pad); /* the free camera's C-stick, mirror mode's controls (this player's own) */
     portAssistPad(Pad); /* hold instead of mashing (port/include/port/assist.h), before it's sent */
+    portOneSwitchPad(Pad); /* one-switch play: the switch's A, B or Start and the menus' scan (port/one_switch.h) */
+    portPouPad(Pad); /* the Options window up: its keys, nothing for the game; a thing's Options button (port/pou.h) */
     portPartnerWheelPad(Pad); /* the partner wheel's stick, not Mario's walk (gameplus.h) */
+    portItemWheelPad(Pad);    /* the item wheel: its stick, R, A and B (port/include/port/item_wheel.h) */
     portPlayerMenuPad(Pad);  /* players 2-4's own Start menu: its input, their emotes (player_menu_pc.c) */
     portPingPad(Pad);        /* co-op pings: this game's own, in its players' pads (ping_pc.c) */
 #ifdef TTYD_BACKEND_AURORA
     portWhatsNewPad(Pad); /* the what's new window up: its keys, and nothing for the game (whats_new_aurora.c) */
+    portCurtainPad(Pad); /* the curtain call or the Wrapped card up: their keys, nothing for the game (wrapped.h) */
+    portTrophyGalleryPad(Pad); /* the trophy room's gallery up: its keys, nothing for the game (postgame.h) */
+    portStoryRecapPad(Pad); /* "Previously on..." up: its keys, nothing for the game (story_recap.h) */
+    portResultsPad(Pad);    /* a mode's results screen up: its keys, nothing for the game (results.h) */
 #endif
     portMapEditsPad(Pad); /* the map editor open: its keys and buttons, nothing for the game (map_edits_pc.c) */
+    portSpectatePad(Pad);    /* a watcher's own camera: L and R, the free camera's sticks (spectate_pc.c) */
+    portPracticeLagPad(Pad); /* Practice's simulated lag: a battle's input held back (practice_lag_pc.c; offline) */
     portStateSyncApplyPad(Pad); /* online play: a shared battle's lockstep (statesync_pc.c) */
     portReplayApplyPad(Pad); /* replays: the input recorded, or played back (replay_pc.c) */
+    portTurnReplayPad(Pad);  /* a stylish turn's instant replay: recorded, or played back (turn_replay.h) */
     portPingTakePad(Pad);    /* everyone's pings taken off: the game gets the input it would without them */
     portPlayerMenuTakePad(Pad); /* the same for the players' emotes (player_menu_pc.c) */
     portChaosPad(Pad);       /* chaos mode's flipped controls (after the exchange: every game of a session alike; port/toggles.h) */

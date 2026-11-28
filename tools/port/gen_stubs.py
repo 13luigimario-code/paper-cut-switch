@@ -6,8 +6,13 @@ stubs is the platform-layer work list; delete a name here by implementing it.
 
 usage: ninja -C build-pc ttyd 2>&1 | tools/port/gen_stubs.py
        (reads linker output on stdin)
+       tools/port/gen_stubs.py --check   (no stdin: the stubs already listed, less any now implemented,
+       against the file; writes nothing, exit 1 if it differs)
 """
 import os, re, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scenario_write  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HEADER_DIRS = ["libs/dolsdk2004/include", "libs/musyx/include"]
@@ -29,11 +34,16 @@ def prototypes():
                     ret, name, args = m.group(1).replace("extern", "").strip(), m.group(2), m.group(3)
                     if "typedef" in ret or "#" in ret:
                         continue
-                    protos.setdefault(name, (ret, " ".join(args.split()), os.path.relpath(os.path.join(dp, fn), ROOT)))
+                    protos.setdefault(name, (ret, " ".join(args.split()),
+                                             os.path.relpath(os.path.join(dp, fn), ROOT).replace(os.sep, "/")))
     return protos
 
 def main():
-    missing = sorted(set(re.findall(r"undefined reference to [`']([A-Za-z_]\w*)'", sys.stdin.read())))
+    check = "--check" in sys.argv
+    if check:
+        scenario_write.start_check()
+    link = "" if check else sys.stdin.read()
+    missing = sorted(set(re.findall(r"undefined reference to [`']([A-Za-z_]\w*)'", link)))
     protos = prototypes()
     existing = set()
     if os.path.exists(OUT):
@@ -68,9 +78,12 @@ def main():
         if ret != "void":
             body += f"\n    return ({ret})0;"
         lines.append(f"/* {src} */\n{ret} {n}({params}) {{\n{body}\n}}\n")
-    open(OUT, "w").write("\n".join(lines).replace("\nSTUB_BEGIN", "\nSTUB_BEGIN"))
+    scenario_write.write_text(OUT, "\n".join(lines))
+    if check:
+        return scenario_write.finish_check("gen_stubs")
     print(f"{len(names) - len(unknown)} stubs written; {len(unknown)} SDK names without a prototype:"
           f" {' '.join(unknown)}")
+    return 0
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

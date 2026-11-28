@@ -11,6 +11,9 @@
 #include <dolphin/mtx.h>
 #include "version.h"
 #include "libc_decls.h"
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
 
 static void effItemGetMain(EffectEntry* effect);
 static void effItemGetDisp(CameraId cameraId, EffectEntry* effect);
@@ -64,6 +67,7 @@ EffectEntry* effItemGetEntry(s32 type, f32 x, f32 y, f32 z) {
     f32 cv;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     count = 1;
     if (type == 0 || type == 3 || type == 9) {
         count = 8;
@@ -190,6 +194,16 @@ static void effItemGetMain(EffectEntry* effect) {
             }
         }
     }
+#ifdef TARGET_PC
+    /* PC port: the remake's backdrop (remake_3d_fx.inc's BACKDROP rows: mobj/common/Mobj_SubspaceBG in its Party,
+     * StageEnd or Item colour) in place of the burst behind the partner intro, the Crystal Star and the key items:
+     * in the effect's own camera (5 over the world, 4 later), at its alpha, faded in over the burst's 12-frame pop */
+    if (type == 0 || type == 1 || type == 3) {
+        ItemGetWork* head = effect->userdata;
+        s32 in = head->timer < 12 ? head->timer : 12;
+        PORT_REMAKE_FX_BACKDROP(effect, camera, head->alpha * in / 12);
+    }
+#endif
     if (type == 10) {
         if (done >= effect->count - 1) {
             effDelete(effect);
@@ -427,3 +441,23 @@ static void effItemUseDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_ItemGetWork[] = {
+    {offsetof(ItemGetWork, position), PORT_EFF_WORDS(ItemGetWork, position), 1, 0},
+    {offsetof(ItemGetWork, scale), PORT_EFF_WORDS(ItemGetWork, scale), 1, 0},
+    {offsetof(ItemGetWork, size), PORT_EFF_WORDS(ItemGetWork, size), 1, 0},
+    {offsetof(ItemGetWork, velocity), PORT_EFF_WORDS(ItemGetWork, velocity), 1, 0},
+    {offsetof(ItemGetWork, angle), PORT_EFF_WORDS(ItemGetWork, angle), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effItemGetMain, sizeof(ItemGetWork), PORT_EFF_ELEMS_COUNT, sEffRuns_ItemGetWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -24,11 +24,17 @@
 #endif
 #ifdef TARGET_PC
 #include "port/gameplus.h"
+#include "port/brothers.h"
 #include "port/toggles.h"
 #include "port/enemy_variant.h"
 #include "port/play_as_voice.h"
 #include "port/rules.h"
+#include "port/remake_3d.h"
+#include "port/remake_battle_pose.h"
+#include "port/pm64_media.h"
 #include "battle/battle_event_cmd.h"
+#include <stdio.h>
+#include <stdlib.h>
 #endif
 #include "unit/party/unit_party_vivian.h"
 #include "battle/battle_actrecord.h"
@@ -358,9 +364,20 @@ BattleUnit* PORT_HOOKABLE(BtlUnit_Spawn)(BattleUnitSetup* setup, s32 flags) {
     s32 id;
     s32 tmp;
 
+#ifdef TARGET_PC
+    portEnemyVariantFormationEntry(1); /* (a summon of a PM64 variant's kind is one too: PM64's HP, under the rules) */
+#endif
     unit = BtlUnit_Entry(setup);
+#ifdef TARGET_PC
+    portEnemyVariantFormationEntry(0);
+#endif
     if (!unit)
         return unit;
+#ifdef TARGET_PC
+    /* an armed enemy variant (port/include/port/enemy_variant.h): a summon of its kind is one too, and a unit
+       taking a fallen one's id is never that one's */
+    portEnemyVariantSpawn(unit);
+#endif
     if (flags & 2) {
         unit->moveState = 0;
         id = unit->unitId;
@@ -1579,6 +1596,15 @@ const char* PORT_HOOKABLE(BtlUnit_GetPoseNameFromType)(BattleUnitPart* part, s32
     } else {
         return NULL;
     }
+#ifdef TARGET_PC
+    /* the remake's own pose table for this part, where it differs (port/remake_battle_pose.h; remake models only) */
+    if (portRemakeModelsOn()) {
+        const char* remake = portRemakeBattlePose(part, type);
+        if (remake != NULL) {
+            return remake;
+        }
+    }
+#endif
     while (pose) {
         if (pose->poseType >= BTL_POSE_MAX) {
             return NULL;
@@ -1587,6 +1613,31 @@ const char* PORT_HOOKABLE(BtlUnit_GetPoseNameFromType)(BattleUnitPart* part, s32
             pose++;
             continue;
         }
+#ifdef TARGET_PC
+        /* (Mario's successful guard, 31, M_B_2 as in the remake's table: portRemakeBattlePose above, Mario himself only)
+           the partners' jump (its POSETYPE_JUMP, our 44), which the GameCube's tables leave to the stand: the
+           remake's names N_JumpA1, reached through the GameCube jump each partner's model has (Goombella PKR_J_1A,
+           Koops PNK_J_1A, Yoshi PYS_J_1A, Ms. Mowz PCH_J_1A, Bobbery J_1A; remake_3d_anims_*.inc). Flurrie and
+           Vivian have no GameCube jump: theirs are remake-only names (Vivian's the remake's N_BoundA1) that their
+           GameCube models play as the stand while the remake's draw plays the jump (animdrv.c kRemakeOnlyAnims) */
+        if (type == 44 && pose->poseType == alt && pose->poseName != NULL && portRemakeModelsOn()) {
+            /* (from the standing tables only: Koops turned over, Bobbery lit, keep theirs) */
+            static const char* const kJump[][2] = {{"PKR_S_1", "PKR_J_1A"}, {"PNK_S_1", "PNK_J_1A"},
+                                                   {"PYS_S_1", "PYS_J_1A"}, {"PCH_S_1", "PCH_J_1A"},
+                                                   {"PWD_S_1", "PWD_J_1A"}, {"PTR_S_1", "PTR_J_1A"}};
+            s32 j;
+            for (j = 0; j < (s32)(sizeof(kJump) / sizeof(kJump[0])); j++) {
+                if (strcmp(pose->poseName, kJump[j][0]) == 0) {
+                    return kJump[j][1];
+                }
+            }
+            /* Bobbery's names carry no prefix ("S_1"): by his model */
+            if (strcmp(pose->poseName, "S_1") == 0 && part->kindPartParams != NULL &&
+                part->kindPartParams->modelName != NULL && strcmp(part->kindPartParams->modelName, "c_bomt_n") == 0) {
+                return "J_1A";
+            }
+        }
+#endif
         return pose->poseName;
     }
     return NULL;
@@ -1817,6 +1868,11 @@ void PORT_HOOKABLE(BtlUnit_ReviseHpFp)(BattleUnit* unit) {
         unit->maxHp = pouch->baseMaxHP + unit->badgesEquipped.HpPlus * 5;
         unit->baseMaxFp = pouch->baseMaxFP;
         unit->maxFp = pouch->baseMaxFP + unit->badgesEquipped.FpPlus * 5;
+#ifdef TARGET_PC
+        /* Higher stat caps (port/include/port/gameplus.h): three digits on the HUD at most, as in the field */
+        unit->maxHp = (s16)portStatShown(unit->maxHp);
+        unit->maxFp = (s16)portStatShown(unit->maxFp);
+#endif
         if (unit->currentHp > unit->maxHp) {
             unit->currentHp = unit->maxHp;
         }
@@ -2036,9 +2092,20 @@ void PORT_HOOKABLE(BtlUnit_SetMaxFp)(BattleUnit* unit, s32 value) {
 s32 PORT_HOOKABLE(BtlUnit_GetWeaponCost)(BattleUnit* unit, BattleWeapon* weapon) {
     s32 cost = (u8)weapon->baseFpCost;
     s32 count;
+#ifdef TARGET_PC
+    int pm64 = 0, pm64Fp = 0;
+#endif
 
     if (weapon->itemId) {
+#ifdef TARGET_PC
+        /* (Brothers mode's Luigi as the partner: one of his own moves costs as one badge's: port/brothers.h) */
+        count = portBrothersWeaponBadge(unit, weapon->itemId, pouchEquipCheckBadge(weapon->itemId));
+        /* (Paper Mario 64's badges charge their own FP, as their text says: their copies come off the count and
+           their FP is added after TTYD's scaling of the rest: port/include/port/pm64_media.h) */
+        pm64 = portPm64BadgeWeaponFp(unit, weapon->itemId, count, &count, &pm64Fp);
+#else
         count = pouchEquipCheckBadge(weapon->itemId);
+#endif
         switch (weapon->itemId) {
             case 0xF0:
             case 0xF1:
@@ -2065,6 +2132,11 @@ s32 PORT_HOOKABLE(BtlUnit_GetWeaponCost)(BattleUnit* unit, BattleWeapon* weapon)
                 cost *= count;
                 break;
         }
+#ifdef TARGET_PC
+        if (pm64) {
+            cost = (count > 0 ? cost : 0) + pm64Fp; /* (no TTYD copy left: the PM64 badges' own FP alone) */
+        }
+#endif
     }
     if (cost) {
         cost -= unit->badgesEquipped.FlowerSaver;
@@ -2096,6 +2168,19 @@ void PORT_HOOKABLE(BtlUnit_PayWeaponCost)(BattleUnit* unit, BattleWeapon* weapon
     s32 cost = BtlUnit_GetWeaponCost(unit, weapon);
 
     BtlUnit_SetFp(unit, fp - cost);
+#ifdef TARGET_PC
+    {
+        /* $TTYD_FP_LOG: the FP a move charged (tests/port/testpass/pm64_fp_*.json) */
+        static int sLog = -1;
+        if (sLog < 0) {
+            sLog = getenv("TTYD_FP_LOG") != NULL;
+        }
+        if (sLog) {
+            printf("[fp] paid %d FP for item 0x%x (%s): %d -> %d\n", (int)cost, (unsigned)weapon->itemId,
+                   weapon->name != NULL ? weapon->name : "?", (int)fp, (int)BtlUnit_GetFp(unit));
+        }
+    }
+#endif
     if (unit->currentKind == UNIT_MARIO) {
         BtlActRec_AddPoint(&wp->actRecord.marioFpSpent, (u8)cost);
         BtlActRec_AddCount(&wp->actRecord.marioFpMoves);

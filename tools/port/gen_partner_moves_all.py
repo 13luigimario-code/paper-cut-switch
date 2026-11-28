@@ -41,6 +41,18 @@ PM64 = [
     ("bow", "Bow", 8, 6, ["Smack", "Outta Sight", "Spook", "Fan Smack"]),
 ]
 ASSISTS = [("assist_off", 0), ("assist_auto", 2)]
+# every move of each, as the menu names them: a third scenario (Automatic, foes that take no status) for the sound
+# watch (a looping sound a move left on: the 0.6.0 playtest's Water Block) and the moves with effects of their own
+EVERY = {
+    "goombario": ["Headbonk", "Tattle", "Charge", "Multibonk"],
+    "kooper": ["Shell Toss", "Power Shell", "Dizzy Shell", "Fire Shell"],
+    "bombette": ["Body Slam", "Bomb", "Power Bomb", "Mega Bomb"],
+    "parakarry": ["Sky Dive", "Shell Shot", "Air Lift", "Air Raid"],
+    "watt": ["Electro Dash", "Power Shock", "Turbo Charge", "Mega Shock"],
+    "sushie": ["Belly Flop", "Squirt", "Water Block", "Tidal Wave"],
+    "lakilester": ["Spiny Flip", "Hurricane", "Spiny Surge", "Cloud Nine"],
+    "bow": ["Smack", "Outta Sight", "Spook", "Fan Smack"],
+}
 HOSTS = ["", "Goombella", "Koops", "Bobbery", "Yoshi", "Flurrie", "Vivian", "Ms. Mowz"]
 
 
@@ -56,14 +68,18 @@ def script():
     return lines + ["end"]
 
 
-def scenario(name, number, host, moves, assist):
-    immune = assist[1] == 0
+def scenario(name, number, host, moves, assist, every=False):
+    immune = assist[1] == 0 or every
     s = {
-        "desc": f"Partner move sweep: {name}'s (Paper Mario 64, on {HOSTS[host]}'s place) moves that run on a host "
-                f"move or the shared helping script ({', '.join(moves)}), at Ultra rank, action commands "
-                + ("off, the foes taking no status" if immune else "Automatic")
+        "desc": f"Partner move sweep: {name}'s (Paper Mario 64, on {HOSTS[host]}'s place) "
+                + (f"every move ({', '.join(moves)})" if every else
+                   f"moves that run on a host move or the shared helping script ({', '.join(moves)})")
+                + ", at Ultra rank, action commands "
+                + ("Automatic, the foes taking no status" if every else
+                   "off, the foes taking no status" if immune else "Automatic")
                 + ", used through the battle menu in the Rogueport Sewers (tik_01, battle 25), their targets shown "
-                + "with immunities crossed out; no crash, no skipped texture, animation or effect, back to the menu "
+                + "with immunities crossed out; no crash, no skipped texture, animation or effect, no sound of a move "
+                + "still playing 5 s after it (story_test_aurora.c's sound watch), back to the menu "
                 + "after each. Written by tools/port/gen_partner_moves_all.py",
         "groups": [GROUP, "pm64"],
         "versions": ["us"],
@@ -94,6 +110,8 @@ def scenario(name, number, host, moves, assist):
             "\\[eff\\] effect skipped",
             "\\[movesweep\\] .*STUCK",
             "\\[story\\] STUCK",
+            "^\\[achelp\\] MISMATCH",
+            "^\\[movesweep\\] .*: a sound left playing: ",
         ],
         "timeout": 900,
     }
@@ -103,8 +121,11 @@ def scenario(name, number, host, moves, assist):
 
 
 def all_scenarios():
-    return {f"{GROUP}_{key}_{assist[0]}.json": scenario(name, number, host, moves, assist)
-            for key, name, number, host, moves in PM64 for assist in ASSISTS}
+    out = {f"{GROUP}_{key}_{assist[0]}.json": scenario(name, number, host, moves, assist)
+           for key, name, number, host, moves in PM64 for assist in ASSISTS}
+    for key, name, number, host, _ in PM64:
+        out[f"{GROUP}_{key}_every.json"] = scenario(name, number, host, EVERY[key], ("every", 2), every=True)
+    return out
 
 
 def main():

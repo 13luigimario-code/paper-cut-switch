@@ -41,6 +41,7 @@ EffectEntry* effMajinaiEntry(s32 type, f32 x, f32 y, f32 z) {
     work->state = 0;
     work->poseId = -1;
     mapGetWork()->entries[0].color = white;
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -182,3 +183,20 @@ static void effMajinaiDisp(CameraId cameraId, EffectEntry* effect) {
         animPoseDrawMtx(work->poseId, mtx, 3, 0.0f, 10.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffMajinaiWork[] = {
+    {offsetof(EffMajinaiWork, position), PORT_EFF_WORDS(EffMajinaiWork, position), 1, 0},
+    {offsetof(EffMajinaiWork, scale), PORT_EFF_WORDS(EffMajinaiWork, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effMajinaiMain, sizeof(EffMajinaiWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffMajinaiWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

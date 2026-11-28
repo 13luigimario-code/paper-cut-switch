@@ -27,6 +27,11 @@
 #include "eff/eff_fire.h"
 static USER_FUNC(_get_mario_hammer_lv);
 #include "driver/animdrv.h"
+#ifdef TARGET_PC
+#include "port/gameplus.h" /* portAcAttackAuto (#89) */
+#include <stdio.h>
+#include <stdlib.h>
+#endif
 #include "driver/effdrv.h"
 #include "eff/eff_energy.h"
 #include "eff/eff_hibashira.h"
@@ -7026,6 +7031,26 @@ USER_FUNC(mario_get_renzoku_count_max) {
         return EVT_RETURN_DONE;
     }
     max = unit->kindParams->pbSoftCap;
+#ifdef TARGET_PC
+    /* #89: done for the player (Auto Command, the automatic assist), every press lands, so an enemy without a
+     * boss's small cap would be bounced on forever: stop at a boss's cap of 10, or the game's own if sooner */
+    {
+        const int autoOn = portAcAttackAuto(BattleGetUnitPtr(wp, BattleTransID(event, BTL_UNIT_SELF)));
+        if (getenv("TTYD_AC_LOG") != NULL) { /* tests: each bounce counted */
+            printf("[ac] bounce %d: soft cap %d, auto %d\n", (int)count, (int)max, autoOn);
+            fflush(stdout);
+        }
+        if (autoOn) {
+            if (count >= PORT_AUTO_BOUNCE_CAP) {
+                evtSetValue(event, ret, count);
+                return EVT_RETURN_DONE;
+            }
+            if (max > PORT_AUTO_BOUNCE_CAP) {
+                max = PORT_AUTO_BOUNCE_CAP;
+            }
+        }
+    }
+#endif
     if (count < max) {
         evtSetValue(event, ret, max);
         return EVT_RETURN_DONE;

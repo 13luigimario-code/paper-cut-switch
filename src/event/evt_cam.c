@@ -16,6 +16,7 @@
 #include <math.h>
 #ifdef TARGET_PC
 #include "port/rules.h"
+#include "port/remake_roadcam.h" /* the remake cameras: evt_cam3d_evt_set's shot */
 #endif
 
 void OSReport(const char* msg, ...);
@@ -231,6 +232,16 @@ USER_FUNC(evt_cam3d_evt_set) {
     camera = camGetPtr(CAMERA_3D);
     pos = (Vec){px, py, pz};
     at = (Vec){ax, ay, az};
+#ifdef TARGET_PC
+    {
+        /* PC port: in a room drawn as the remake's, the remake's own shot of this moment (timing stays the game's) */
+        float p[3] = {pos.x, pos.y, pos.z}, a[3] = {at.x, at.y, at.z};
+        if (portRemakeShotMap(p, a)) {
+            pos = (Vec){p[0], p[1], p[2]};
+            at = (Vec){a[0], a[1], a[2]};
+        }
+    }
+#endif
     camera->presetPos = camera->cameraPos;
     camera->presetAt = camera->cameraAt;
     camera->storedPos = pos;

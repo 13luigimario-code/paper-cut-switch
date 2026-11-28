@@ -72,6 +72,7 @@ EffectEntry* effSparkEntry(s32 type, f32 x, f32 y, f32 z) {
     f32 f;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "Spark";
     effect->count = 6;
     work = __memAlloc(HEAP_EFFECT, 0x150);
@@ -253,3 +254,63 @@ static void effSparkDisp(CameraId cameraId, EffectEntry* effect) {
         GXEnd();
     }
 }
+
+#ifdef TARGET_PC
+/* (eff_spark.h) each spark's sequence runs once: the even ones start at once, the odd ones half a cycle later, so
+   1.5 cycles; the last 16 frames fade (effSparkMain's life < 16), then effSparkMain deletes it */
+EffectEntry* portSparkOnceEntry(s32 type, f32 x, f32 y, f32 z) {
+    EffectEntry* effect = effSparkEntry(type, x, y, z);
+    EffSparkWork* work = effect->userdata;
+    work->life = max_seq_num[type] + max_seq_num[type] / 2;
+    return effect;
+}
+
+/* (eff_spark.h) the ring kept going at (x, y, z), `scale` its size (effSparkEntry's 0.9): a soft delete or its
+   fade called off, as a holder that draws it again each frame wants */
+void portSparkHold(EffectEntry* effect, f32 x, f32 y, f32 z, f32 scale) {
+    EffSparkWork* work = effect->userdata;
+    if (work == NULL || effect->callback != effSparkMain) {
+        return;
+    }
+    effect->flags &= ~EFFECT_FLAG_DELETE_REQUESTED;
+    work->life = 1000;
+    work->alpha = 255;
+    work->x = x;
+    work->y = y;
+    work->z = z;
+    work->scale = scale;
+}
+#endif
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffSparkWork[] = {
+    {offsetof(EffSparkWork, x), PORT_EFF_WORDS(EffSparkWork, x), 1, 0},
+    {offsetof(EffSparkWork, y), PORT_EFF_WORDS(EffSparkWork, y), 1, 0},
+    {offsetof(EffSparkWork, z), PORT_EFF_WORDS(EffSparkWork, z), 1, 0},
+    {offsetof(EffSparkWork, velX), PORT_EFF_WORDS(EffSparkWork, velX), 1, 0},
+    {offsetof(EffSparkWork, velY), PORT_EFF_WORDS(EffSparkWork, velY), 1, 0},
+    {offsetof(EffSparkWork, destX), PORT_EFF_WORDS(EffSparkWork, destX), 1, 0},
+    {offsetof(EffSparkWork, destY), PORT_EFF_WORDS(EffSparkWork, destY), 1, 0},
+    {offsetof(EffSparkWork, angle), PORT_EFF_WORDS(EffSparkWork, angle), 1, 0},
+    {offsetof(EffSparkWork, scale), PORT_EFF_WORDS(EffSparkWork, scale), 1, 0},
+    {offsetof(EffSparkWork, part[0].x), PORT_EFF_WORDS(EffSparkWork, part[0].x), PORT_EFF_REPS(EffSparkWork, part, EffSparkParticle), sizeof(EffSparkParticle)},
+    {offsetof(EffSparkWork, part[0].y), PORT_EFF_WORDS(EffSparkWork, part[0].y), PORT_EFF_REPS(EffSparkWork, part, EffSparkParticle), sizeof(EffSparkParticle)},
+    {offsetof(EffSparkWork, part[0].z), PORT_EFF_WORDS(EffSparkWork, part[0].z), PORT_EFF_REPS(EffSparkWork, part, EffSparkParticle), sizeof(EffSparkParticle)},
+    {offsetof(EffSparkWork, part[0].velX), PORT_EFF_WORDS(EffSparkWork, part[0].velX), PORT_EFF_REPS(EffSparkWork, part, EffSparkParticle), sizeof(EffSparkParticle)},
+    {offsetof(EffSparkWork, part[0].velY), PORT_EFF_WORDS(EffSparkWork, part[0].velY), PORT_EFF_REPS(EffSparkWork, part, EffSparkParticle), sizeof(EffSparkParticle)},
+    {offsetof(EffSparkWork, part[0].destX), PORT_EFF_WORDS(EffSparkWork, part[0].destX), PORT_EFF_REPS(EffSparkWork, part, EffSparkParticle), sizeof(EffSparkParticle)},
+    {offsetof(EffSparkWork, part[0].destY), PORT_EFF_WORDS(EffSparkWork, part[0].destY), PORT_EFF_REPS(EffSparkWork, part, EffSparkParticle), sizeof(EffSparkParticle)},
+    {offsetof(EffSparkWork, part[0].angle), PORT_EFF_WORDS(EffSparkWork, part[0].angle), PORT_EFF_REPS(EffSparkWork, part, EffSparkParticle), sizeof(EffSparkParticle)},
+    {offsetof(EffSparkWork, part[0].scale), PORT_EFF_WORDS(EffSparkWork, part[0].scale), PORT_EFF_REPS(EffSparkWork, part, EffSparkParticle), sizeof(EffSparkParticle)},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effSparkMain, sizeof(EffSparkWork), PORT_EFF_ELEMS_ONE, sEffRuns_EffSparkWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

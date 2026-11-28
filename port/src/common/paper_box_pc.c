@@ -120,6 +120,13 @@ static int texelAlpha(const PortBoxTex* t, int x, int y) {
     }
 }
 
+int portBoxTexelAlpha(const PortBoxTex* t, int x, int y) {
+    if (t == NULL || t->data == NULL || x < 0 || y < 0 || x >= t->width || y >= t->height) {
+        return 0;
+    }
+    return texelAlpha(t, x, y);
+}
+
 static int wrapCoord(int c, int size, int mode) {
     if (mode == GX_REPEAT) {
         c %= size;

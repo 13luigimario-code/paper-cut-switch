@@ -16,10 +16,11 @@
 config/**/*.txt  text eol=lf
 
 # Patches apply byte for byte (port/patches)
-*.patch -text
+*.patch text eol=lf
 
 # Binary assets (port/assets): never line-ending converted
 *.ttf  binary
+*.otf  binary
 *.png  binary
 *.ico  binary
 *.icns binary

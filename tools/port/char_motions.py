@@ -15,9 +15,14 @@ model's rest pose:
   tex          the group's texture: an index into its texture slot's binds
   hw           (Hammer_pc only) the hammer's angle in the world, degrees:
                0 its head up, 90 its head toward the character's front
+  morph        the group's mesh bent into one of its shape keys (a vertex
+               morph, docs/LUIGI_ANIMS.md): the key's name, or {name: weight}
+               to blend several; between keys the game blends linearly
 
 A channel a motion keys anywhere and a pose leaves out is at rest in that
-pose. `ease` per key: "auto", "linear", "vector" (an impact), "step".
+pose (morph: the mesh unbent). `ease` per key: "auto", "linear", "vector"
+(an impact), "step". Joints, their orients and pivots that differ key the
+same way: each channel goes to the object that carries it (anim_rig.py).
 """
 import math
 
@@ -47,9 +52,21 @@ def _obj(rig, name):
 
 def _rest(ob, path, index):
     import ttyd_blender as TB
-    n = list(ob["ttyd_node"])
-    f = {"location": 0, "rotation_euler": 6, "scale": 3}[path] + index
-    return TB.to_blender(f, n[f], n[12:15])
+    return TB.rest_value(ob, path, index)
+
+
+def _owner(ob, path):
+    """the object that keys the group's channel (a helper past a joint's orient or between pivots)"""
+    import ttyd_blender as TB
+    return TB.channel_object(ob, path)
+
+
+def _morph_weights(v):
+    if v is None:
+        return {}
+    if isinstance(v, str):
+        return {v: 1.0}
+    return dict(v)
 
 
 def _tex_slot(ob):
@@ -120,7 +137,23 @@ def build(rig, name, motion):
                 rest = _rest(ob, path, i)
                 vals = [(f, _snap16(rest * (1.0 if v is None else v), rest) if k is None
                          else rest + (0.0 if v is None else v) * k, e) for f, v, e in pts]
-                _keys(bag(ob), path, i, vals)
+                _keys(bag(_owner(ob, path)), path, i, vals)
+            elif c == "morph":
+                # the mesh's shape keys' weights (the Key's own slot), linear as the game blends them
+                import ttyd_blender as TB
+                me_ob = TB.part_objects(ob)["end"]
+                key = me_ob.data.shape_keys if me_ob.type == "MESH" else None
+                if key is None:
+                    raise ValueError("%s: %s has no shape keys to morph into" % (name, g))
+                ws = [(f, _morph_weights(v), e) for f, v, e in pts]
+                for kname in sorted({n for _f, w, _e in ws for n in w}):
+                    if key.key_blocks.get(kname) is None:
+                        raise ValueError("%s: %s has no shape key %r" % (name, g, kname))
+                    kb = key.name
+                    if ("KEY", kb) not in bags:
+                        bags[("KEY", kb)] = strip.channelbag(act.slots.new("KEY", kb), ensure=True)
+                    _keys(bags[("KEY", kb)], 'key_blocks["%s"].value' % kname, 0,
+                          [(f, w.get(kname, 0.0), "step" if e == "step" else "linear") for f, w, e in ws])
             elif c == "vis":
                 base = list(root["ttyd_base_vis"])[int(ob["ttyd_vis_index"])]
                 _keys(bag(ob), '["vis"]', 0, [(f, float(base if v is None else v), "step") for f, v, _e in pts])
@@ -136,7 +169,7 @@ def build(rig, name, motion):
             hw = pose.get("Hammer_pc", {}).get("hw", 0.0)
             chain = sum(pose.get(g, {}).get("rz", 0.0) for g in rig.chain)
             pts.append((f, (hw - chain) * DEG, (opt[0] if opt else {}).get("ease", "auto")))
-        _keys(bag(_obj(rig, "Hammer_pc")), "rotation_euler", 2, pts)
+        _keys(bag(_owner(_obj(rig, "Hammer_pc"), "rotation_euler")), "rotation_euler", 2, pts)
     act.use_frame_range = True
     act.frame_start = 0
     act.frame_end = motion["end"]

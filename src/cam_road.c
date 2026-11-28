@@ -12,6 +12,7 @@
 #include "addr_word.h"
 #ifdef TARGET_PC
 #include "port/camroad_pc.h"
+#include "port/remake_roadcam.h" /* the remake cameras: camRoadMain, camRoadReset, camRoadGetCurrentShiftXRate */
 #endif
 #include <math.h>
 #include "version.h"
@@ -82,6 +83,9 @@ s32 camRoadSetup(const char* name) {
     wp->tuning[10] = 1.0f;
     wp->keptIdx = -1;
     wp->unusedFlag = 0;
+#ifdef TARGET_PC
+    portRemakeRoadReset();
+#endif
     camShiftInit();
     arcOpen(name, (void**)&wp->map, &size);
     if (!wp->map) {
@@ -1356,6 +1360,10 @@ void camRoadMain(CameraParams* out, f32 a, f32 b, f32 c, f32 d, f32 e, f32 f, f3
     out->pos.x *= 10.0f;
     out->pos.y *= 10.0f;
     out->pos.z *= 10.0f;
+#ifdef TARGET_PC
+    /* PC port: in a room drawn as the remake's, the remake's own camera road (the GameCube state above still runs) */
+    portRemakeRoadMain(out, a, b, c, d, e, f, g);
+#endif
 }
 /** Returns the camera road work. */
 CamRoadWork* camRoadGetWorkPtr(void) {
@@ -1366,6 +1374,12 @@ CamRoadWork* camRoadGetWorkPtr(void) {
  * or 0 without a road state.
  */
 f32 camRoadGetCurrentShiftXRate(void) {
+#ifdef TARGET_PC
+    f32 rate;
+    if (portRemakeRoadShiftXRate(&rate)) {
+        return rate;
+    }
+#endif
     if (wp->next.on) {
         return wp->next.shiftXRate;
     }
@@ -1379,6 +1393,9 @@ void camRoadReset(void) {
     s32 a = wp->keptIdx;
     CamRoadMap* m = wp->map;
     u32 s = wp->state;
+#ifdef TARGET_PC
+    portRemakeRoadReset();
+#endif
 #ifdef TARGET_PC
     memset(wp, 0, sizeof(CamRoadWork)); /* PC port: larger than 0x210 (pointer fields) */
 #else

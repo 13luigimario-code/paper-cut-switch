@@ -10,7 +10,7 @@
  * callers are Mario's water steps (mario_kemuri.c), Vivian and evt_eff ("ripple").
  */
 EffectEntry* effRippleEntry(s32 type, f32 x, f32 y, f32 z) {
-    return effRippleN64Entry(type, x, y, z, 0.0f);
+    return PORT_REMAKE_FX_RET(type, x, y, z, 1.0f, effRippleN64Entry(type, x, y, z, 0.0f));
 }
 
 /** Sets the ripple's tilt around X and Z in degrees (las_29 uses rz = 176 for a ripple on a tilted surface). */

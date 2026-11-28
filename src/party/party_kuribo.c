@@ -14,10 +14,14 @@
 #include "driver/msgdrv.h"
 #include "port/qol.h"
 #include "port/pm64.h"
+#include "port/spm.h"
 /* the room's own Tattle; a room with none (the disc has rooms without one, and the modes' and the open
  * world's rooms read another's): Goombella's line for those, not the red "No messages". Goombario, out in
  * her place, says his own Paper Mario line where one fits (portPm64FieldTattle). */
-#define KURI_MAP ((char*)portPm64FieldTattle(NULL, portMsgHas("msg_kuri_map") ? "msg_kuri_map" : "pc_tattle_map"))
+/* Paper Cut's own rooms: their own (portTattleMapTag, the Lab tattles_plus: port/include/port/tattles_plus.h) */
+#define KURI_MAP                                                                                                   \
+    ((char*)portPm64FieldTattle(NULL,                                                                              \
+                                portTattleMapTag(portMsgHas("msg_kuri_map") ? "msg_kuri_map" : "pc_tattle_map")))
 #else
 #define KURI_MAP "msg_kuri_map"
 #endif
@@ -85,6 +89,7 @@ static USER_FUNC(pre_kurio_use) {
     if (event->lwData[0]) {
 #ifdef TARGET_PC
         portTattleHeard(((NpcEntry*)event->lwData[0])->description, 1); /* "!" prompts: heard (port/include/port/qol.h) */
+        portSpmPixlTattle((const float*)&((NpcEntry*)event->lwData[0])->position); /* Tippi floats over (spm_pixls_pc.c, a Lab) */
         /* the NPC's name is its Tattle's tag; one with none (Paper Cut's own NPCs
          * without a Tattle of theirs): Goombella's line for those, not "No messages" */
         event->lwData[0] = (EvtWord)portPm64FieldTattle(((NpcEntry*)event->lwData[0])->description,

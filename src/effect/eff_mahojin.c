@@ -75,6 +75,7 @@ EffectEntry* effMahojinEntry(s32 type, f32 x, f32 y, f32 z) {
     s32 n;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     n = (type < 8 ? type : 7) + 2;
     effect->type = "Mahojin";
     effect->count = n;
@@ -354,3 +355,19 @@ static void effMahojinDisp(CameraId cameraId, EffectEntry* effect) {
         map->entries[0].flags = flags;
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffMahojinWork[] = {
+    {offsetof(EffMahojinWork, position), PORT_EFF_WORDS(EffMahojinWork, position), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effMahojinMain, sizeof(EffMahojinWork), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffMahojinWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

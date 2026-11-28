@@ -12,6 +12,7 @@
 #include "libc_decls.h"
 #ifdef TARGET_PC
 #include "port/rules.h"
+#include "port/bros_attacks.h"
 #include "wide_x.h"
 #endif
 #ifdef PORT_MODS
@@ -512,6 +513,9 @@ void PORT_HOOKABLE(battleCameraMain)(void) {
         dZ = 0.0f;
         dAtZ = 0.0f;
     }
+#ifdef TARGET_PC
+    portBrosAttacksCameraKeep(); /* a Bros. Attack's picture: its foe in it, the set's sides never past */
+#endif
     wp->cameraWork.pos.x = cam->cameraPos.x;
     wp->cameraWork.pos.y = cam->cameraPos.y;
     wp->cameraWork.pos.z = cam->cameraPos.z;

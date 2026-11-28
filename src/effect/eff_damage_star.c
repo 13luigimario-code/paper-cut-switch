@@ -17,6 +17,9 @@
 #include "eff/eff_number.h"
 #include "libc_decls.h"
 #include <string.h>
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
 
 #define PI 3.1415927f
 #define HALF_PI 1.5707964f
@@ -369,6 +372,12 @@ EffectEntry* effDamageStarEntry(s32 type, s32 number, f32 x, f32 y, f32 z, f32 s
     f32 ang;
 
     effect = effEntry();
+    /* (`scale` is the burst's speed and spin, not a size. The remake's star stands where the GameCube's settles,
+     * up and away from the hit (its Maya anim's offset; 12/15 measured on r60_fx_st's jump: the hit point put
+     * the star over the Goomba's face); FP damage (type 1) keeps its GameCube flower beside it, so stays put) */
+    PORT_REMAKE_FX(type, type == 1 ? x : x + (angle > 0.0f ? -12.0f : 12.0f), type == 1 ? y : y + 15.0f, z, 1.0f,
+                   effect);
+    PORT_REMAKE_FX_NUMBER(effect, number);
     n = number;
     if (number > 20) {
         number = 20;
@@ -490,6 +499,70 @@ static void effDamageStarMain(EffectEntry* effect) {
     GXTexCoord2f32((u), 1.0f);        \
     GXPosition3f32(-(h), -(h), 0.0f); \
     GXTexCoord2f32(0.0f, 1.0f);
+
+#ifdef TARGET_PC
+/* the star's middle in the world: the number's matrix as effDamageStarDisp builds it (the Bros. Attacks keep each
+ * star clear of the brothers, the other stars and the ratings, bros_attacks_pc.c) */
+int portDamageStarSpot(EffectEntry* effect, Vec* out) {
+    DamageStarWork* work;
+    Mtx m, t;
+    if (effect == NULL || effect->type == NULL || strcmp(effect->type, "DamageStar") != 0 || effect->userdata == NULL) {
+        return 0;
+    }
+    work = effect->userdata;
+    PSMTXRotRad(m, 'y', 0.017453292f * -camGetPtr(CAMERA_3D)->viewYaw);
+    PSMTXTrans(t, work->position.x, work->position.y, work->position.z);
+    PSMTXConcat(t, m, m);
+    PSMTXScale(t, work->angle > 0.0f ? -12.0f : 12.0f, 12.0f, 12.0f);
+    PSMTXConcat(m, t, m);
+    PSMTXTrans(t, 10.0f, -1.5f, 0.0f);
+    PSMTXConcat(m, t, m);
+    if (work->anim != NULL) {
+        PSMTXConcat(m, work->anim->joints[0].mtx, m);
+        PSMTXConcat(m, work->anim->joints[1].mtx, m);
+    }
+    out->x = m[0][3];
+    out->y = m[1][3];
+    out->z = m[2][3];
+    return 1;
+}
+
+/* (the number's matrix's width against the resting 12: the star pops in at up to ~1.5x, and a fixed radius let the
+ * popping stars sit on each other, on the brothers and on the curtains, r67_ta2bros3) */
+f32 portDamageStarSize(EffectEntry* effect) {
+    DamageStarWork* work;
+    Mtx m;
+    f32 s;
+    if (effect == NULL || effect->type == NULL || strcmp(effect->type, "DamageStar") != 0 || effect->userdata == NULL) {
+        return 1.0f;
+    }
+    work = effect->userdata;
+    PSMTXScale(m, 12.0f, 12.0f, 12.0f);
+    if (work->anim != NULL) {
+        PSMTXConcat(m, work->anim->joints[0].mtx, m);
+        PSMTXConcat(m, work->anim->joints[1].mtx, m);
+    }
+    {
+        Vec col;
+        col.x = m[0][0];
+        col.y = m[1][0];
+        col.z = m[2][0];
+        s = PSVECMag(&col) / 12.0f;
+    }
+    return s < 0.5f ? 0.5f : s > 2.0f ? 2.0f : s;
+}
+
+void portDamageStarShift(EffectEntry* effect, f32 dx, f32 dy) {
+    DamageStarWork* work;
+    if (effect == NULL || effect->userdata == NULL) {
+        return;
+    }
+    work = effect->userdata;
+    work->position.x += dx;
+    work->position.y += dy;
+    PORT_REMAKE_FX_POS(effect, work->position.x, work->position.y, work->position.z);
+}
+#endif
 
 /** Draws the star sprites and the damage number as digit quads in front of them. */
 static void effDamageStarDisp(CameraId cameraId, EffectEntry* effect) {
@@ -682,3 +755,23 @@ static void effDamageStarDisp(CameraId cameraId, EffectEntry* effect) {
     portMirrorReadableEnd(readable);
 #endif
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_DamageStarWork[] = {
+    {offsetof(DamageStarWork, position), PORT_EFF_WORDS(DamageStarWork, position), 1, 0},
+    {offsetof(DamageStarWork, velocity), PORT_EFF_WORDS(DamageStarWork, velocity), 1, 0},
+    {offsetof(DamageStarWork, rotation), PORT_EFF_WORDS(DamageStarWork, rotation), 1, 0},
+    {offsetof(DamageStarWork, scale), PORT_EFF_WORDS(DamageStarWork, scale), 1, 0},
+    {offsetof(DamageStarWork, angle), PORT_EFF_WORDS(DamageStarWork, angle), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effDamageStarMain, sizeof(DamageStarWork), PORT_EFF_ELEMS_BLOCK, sEffRuns_DamageStarWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

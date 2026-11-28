@@ -155,6 +155,12 @@ USER_FUNC(btlevtcmd_BtlIconEntryItemId) {
     z = (f32)evtGetValue(event, args[3]);
     index = args[4];
     icon = BtlIcon_Entry(itemDataTable[itemId].icon_id, x, y, z);
+#ifdef TARGET_PC
+    /* (an item's own picture: Remake models may draw its model; BtlIconEntry's raw icon ids keep their pictures) */
+    if (icon != NULL) {
+        portIconItemPicture(icon->base->name);
+    }
+#endif
     evtSetValue(event, index, icon->index);
     return EVT_RETURN_DONE;
 }

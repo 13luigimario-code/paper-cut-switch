@@ -39,6 +39,8 @@
 struct HitEntry;
 int portPm64MarioAttr(struct HitEntry* hit);
 #define hitGetAttr(hit) portPm64MarioAttr(hit)
+/* Play as (luigi_pc.c reachLift): the frame Mario's head met a ceiling */
+void portPlayAsHeadHit(void);
 #endif
 
 static HitEntry* searchFrontWall(Vec* pos, f32* h, f32 dx, f32 dz, f32 w);
@@ -1876,6 +1878,9 @@ f32 PORT_HOOKABLE(marioChkOverhead)(void) {
     }
     mario->position.x = pos.x;
     if (mario->hitobjHead) {
+#ifdef TARGET_PC
+        portPlayAsHeadHit(); /* (a small pick drawn up to the ceiling: the block's hit clears hitobjHead before the draw) */
+#endif
         if (marioChkHeadBlock(mario->hitobjHead)) {
             mario->baseSpeed = 0.0f;
             mario->flags |= MARIO_FLAG_STOP_AIR_MOVEMENT;

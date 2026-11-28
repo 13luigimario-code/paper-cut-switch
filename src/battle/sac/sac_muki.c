@@ -1,6 +1,10 @@
 // Star-power special move Power Lift (sac_muki): the cursor game that raises Mario's attack and defense.
 #pragma optimize_for_size on
 #include <demo/DEMOPad.h>
+#ifdef TARGET_PC
+#include "battle/battle_ac.h" /* portBattleAcHold */
+#include "port/remake_icons.h" /* the remake's Star Power pieces */
+#endif
 #include <dolphin/pad.h>
 #include "eff/eff_starstone.h"
 #include "battle/battle.h"
@@ -808,6 +812,9 @@ static inline f32 mulf(f32 x, f32 y) {
  * blinking when a new level is reached.
  */
 static void disp_2D(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     MukiWork* w = get_ptr();
     Mtx m;
     Vec s;
@@ -817,6 +824,9 @@ static void disp_2D(CameraId cam, void* param) {
     f32 x;
     f32 y;
     u8 r, g, b, a;
+#ifdef TARGET_PC
+    s32 remakeBar = 0;
+#endif
 
     if (w->state >= 2 && w->state <= 7) {
         Vec p = {0.0f, 0.0f, 0.0f};
@@ -831,16 +841,34 @@ static void disp_2D(CameraId cam, void* param) {
         btlGetScreenPoint(&s, &s);
         y = s.y;
         c = (GXColor){0xFF, 0xFF, 0xFF, 0xFF};
+#ifdef TARGET_PC
+        /* the remake's attack gauge (remake_ui_table.inc sp4_*): its meter in Earth Tremor's frame, on the game's
+         * 80 x 16 fill box */
+        remakeBar = portRemakeSpBarDisp(1, s.x - 40.0f, 8.0f + y, s.x + 40.0f, y - 8.0f, w->f18 - (f32)(s32)w->f18,
+                                        NULL, 0xFF);
+#endif
         PSMTXTrans(m, (x = s.x) - 32.0f - 8.0f, y, 0.0f);
+#ifdef TARGET_PC
+        if (!remakeBar)
+#endif
         btlDispTexPlane2(m, BTL_TEX(0x43), c, 0);
         PSMTXScale(m, 16.0f, 1.0f, 1.0f);
         PSMTXTransApply(m, m, x, y, 0.0f);
+#ifdef TARGET_PC
+        if (!remakeBar)
+#endif
         btlDispTexPlane2(m, BTL_TEX(0x44), c, 0);
         PSMTXScale(m, -1.0f, 1.0f, 1.0f);
         PSMTXTransApply(m, m, 8.0f + addf(x, 32.0f), y, 0.0f);
+#ifdef TARGET_PC
+        if (!remakeBar)
+#endif
         btlDispTexPlane2(m, BTL_TEX(0x43), c, 0);
         x = x - 32.0f - 8.0f;
         frac = w->f18 - (f32)(s32)w->f18;
+#ifdef TARGET_PC
+        if (!remakeBar)
+#endif
         btlDispGXInit2DRasta();
         GXLoadPosMtxImm(camGetPtr(CAMERA_2D)->view, 0);
         d = w->f14 - w->f18;
@@ -855,6 +883,9 @@ static void disp_2D(CameraId cam, void* param) {
             b = 0xA0;
             a = 0xFF;
         }
+#ifdef TARGET_PC
+        if (!remakeBar)
+#endif
         btlDispGXQuads2DRasta(x, 8.0f + y, x + (frac *= 80.0f), y - 8.0f, r, g, b, a);
         t = w->t24 % 12;
         if (t >= 0 && t <= 5) {
@@ -862,6 +893,10 @@ static void disp_2D(CameraId cam, void* param) {
             PSMTXTransApply(m, m, x - 30.0f, y, 0.0f);
             col[0] = col[1] = (GXColor){0xE9, 0x4A, 0x3F, 0xFF};
             col[2] = col[3] = (GXColor){0xFE, 0xE6, 0x3E, 0xFF};
+#ifdef TARGET_PC
+            /* (the remake's orange arrow, as tall as the game's) */
+            if (!portRemakeSpArrowDisp(0, x - 30.0f, y, 32.0f, 0xFF))
+#endif
             btlDispTexPlane3(m, BTL_TEX(0x45), col[0], col[1], col[2], col[3], 0);
             PSMTXScale(m, 0.7f, 0.7f, 0.7f);
             PSMTXTransApply(m, m, x - 35.0f, y - 14.0f, 0.0f);
@@ -885,16 +920,33 @@ static void disp_2D(CameraId cam, void* param) {
         x = s.x;
         y = s.y;
         c = (GXColor){0xFF, 0xFF, 0xFF, 0xFF};
+#ifdef TARGET_PC
+        /* (the remake's defense gauge, as the attack one) */
+        remakeBar = portRemakeSpBarDisp(2, x - 40.0f, 8.0f + y, x + 40.0f, y - 8.0f, w->f20 - (f32)(s32)w->f20, NULL,
+                                        0xFF);
+#endif
         PSMTXTrans(m, x - 32.0f - 8.0f, y, 0.0f);
+#ifdef TARGET_PC
+        if (!remakeBar)
+#endif
         btlDispTexPlane2(m, BTL_TEX(0x43), c, 0);
         PSMTXScale(m, 16.0f, 1.0f, 1.0f);
         PSMTXTransApply(m, m, x, y, 0.0f);
+#ifdef TARGET_PC
+        if (!remakeBar)
+#endif
         btlDispTexPlane2(m, BTL_TEX(0x44), c, 0);
         PSMTXScale(m, -1.0f, 1.0f, 1.0f);
         PSMTXTransApply(m, m, 8.0f + addf(x, 32.0f), y, 0.0f);
+#ifdef TARGET_PC
+        if (!remakeBar)
+#endif
         btlDispTexPlane2(m, BTL_TEX(0x43), c, 0);
         x = x - 32.0f - 8.0f;
         frac = w->f20 - (f32)(s32)w->f20;
+#ifdef TARGET_PC
+        if (!remakeBar)
+#endif
         btlDispGXInit2DRasta();
         GXLoadPosMtxImm(camGetPtr(CAMERA_2D)->view, 0);
         if (d != 0.0f) {
@@ -908,6 +960,9 @@ static void disp_2D(CameraId cam, void* param) {
             b = 0xF0;
             a = 0xFF;
         }
+#ifdef TARGET_PC
+        if (!remakeBar)
+#endif
         btlDispGXQuads2DRasta(x, 8.0f + y, x + (frac *= 80.0f), y - 8.0f, r, g, b, a);
         t = w->t28 % 12;
         if (t >= 0 && t <= 5) {
@@ -915,6 +970,10 @@ static void disp_2D(CameraId cam, void* param) {
             PSMTXTransApply(m, m, x - 30.0f, y, 0.0f);
             col[0] = col[1] = (GXColor){0x3F, 0x3F, 0xE9, 0xFF};
             col[2] = col[3] = (GXColor){0x74, 0xC9, 0xFF, 0xFF};
+#ifdef TARGET_PC
+            /* (the remake's blue arrow) */
+            if (!portRemakeSpArrowDisp(1, x - 30.0f, y, 32.0f, 0xFF))
+#endif
             btlDispTexPlane3(m, BTL_TEX(0x45), col[0], col[1], col[2], col[3], 0);
             PSMTXScale(m, 0.7f, 0.7f, 0.7f);
             PSMTXTransApply(m, m, x - 35.0f, y - 14.0f, 0.0f);
@@ -928,6 +987,9 @@ static void disp_2D(CameraId cam, void* param) {
 
 /** Draws the frame of each grid square and the cursor (white, blue while moving, red on the frame A is pressed). */
 static void disp_3D(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     MukiWork* w = get_ptr();
     s32 a[8] = {-8, 8, 8, 8, 8, -8, -8, -8};
     s32 b[8] = {-24, 24, 24, 24, 24, -24, -24, -24};
@@ -958,6 +1020,9 @@ static void disp_3D(CameraId cam, void* param) {
 
 /** Draws the arrows and mushrooms in the grid: red attack arrows, blue defense arrows and the poison mushroom. */
 static void disp_3D_alpha(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     MukiWork* w = get_ptr();
     s32 i;
     MukiObj* o;

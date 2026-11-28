@@ -21,6 +21,9 @@ const char* portWsError(void); /* English: why it closed or never opened */
    deploy: 1001, 1012, 1013), its old 6-hour cut (1009) or an error of its own (1011). The game connects again
    straight away with its ticket (statesync_net_pc.c) */
 #define PORT_WS_RESTARTED "The relay restarted the connection."
+/* portWsError's words when the relay closed this connection because another took its place with its ticket
+   (4000): the host hand-off's sign that the new host is in (statesync_handoff_pc.inc) */
+#define PORT_WS_REPLACED "Replaced: another game took this place in the room."
 /* one binary message out (the bytes are copied) */
 void portWsSend(const void* data, size_t len);
 /* one text message out, to the relay itself (a listed host's "list") */

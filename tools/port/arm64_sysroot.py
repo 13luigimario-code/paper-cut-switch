@@ -3,7 +3,15 @@
 cross-compiled against: Debian packages unpacked into one folder, on any
 host (Windows, macOS, Linux; no dpkg or root needed).
 
-  arm64_sysroot.py [OUT]     (default: build-arm64-sysroot beside the checkout)
+  arm64_sysroot.py [OUT]     (default: the shared one, see below)
+
+Where it goes: OUT; else build-arm64-sysroot in the checkout when one is there already (an older
+checkout's); else the shared dependency cache's sysroot-arm64 ($PAPERCUT_DEPS, else ~/.papercut-deps;
+tools/port/deps_cache), which every checkout, worktree and release run then uses
+(cmake/toolchains/linux-arm64.cmake looks in the same places, in the same order). The .deb packages are
+kept in the cache's archives/debian too, so a changed list fetches only the packages it changes, and a
+sysroot made again (a new checkout with PAPERCUT_NODEPCACHE=1) downloads nothing it had. Before, each
+checkout made its own sysroot from the network, so every release run and worktree downloaded it all.
 
 What is in it, and why:
   - Debian 11 (bullseye)'s C library, glibc 2.31, and its kernel headers: the
@@ -62,6 +70,39 @@ PACKAGES = {
         "libstdc++-14-dev", "libgcc-14-dev",
     ],
 }
+
+
+def cache_root():
+    """the shared dependency cache (tools/port/deps_cache/populate.py's), or None when it is off"""
+    off = os.environ.get("PAPERCUT_NODEPCACHE", "")
+    if off not in ("", "0"):
+        return None
+    return os.environ.get("PAPERCUT_DEPS") or os.path.join(os.path.expanduser("~"), ".papercut-deps")
+
+
+def default_out():
+    """build-arm64-sysroot in the checkout when it is there already, else the shared cache's, else the checkout's"""
+    local = os.path.join(ROOT, "build-arm64-sysroot")
+    cache = cache_root()
+    if os.path.isfile(os.path.join(local, ".packages")) or cache is None:
+        return local
+    return os.path.join(cache, "sysroot-arm64")
+
+
+def fetch_deb(path):
+    """a package file (Debian's pool path), from the shared cache when it has it (kept there once fetched)"""
+    cache = cache_root()
+    keep = os.path.join(cache, "archives", "debian", *path.split("/")) if cache else None
+    if keep and os.path.isfile(keep):
+        return open(keep, "rb").read()
+    data = fetch(f"{MIRROR}/{path}")
+    if keep:
+        os.makedirs(os.path.dirname(keep), exist_ok=True)
+        tmp = keep + ".partial"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, keep)
+    return data
 
 
 def fetch(url):
@@ -161,7 +202,7 @@ def resolve_links(out, links):
 
 
 def main():
-    out = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "build-arm64-sysroot"))
+    out = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else default_out())
     want = "\n".join(f"{s} {p}" for s, ps in PACKAGES.items() for p in ps) + "\n"
     stamp = os.path.join(out, ".packages")
     if os.path.isfile(stamp) and open(stamp).read() == want:
@@ -170,6 +211,7 @@ def main():
     if os.path.isdir(out):
         shutil.rmtree(out)
     os.makedirs(out)
+    # (the stamp is written last: a sysroot cut off half made is made again, not used)
     links = []
     for suite, names in PACKAGES.items():
         files = index(suite)
@@ -177,7 +219,7 @@ def main():
             if name not in files:
                 sys.exit(f"arm64_sysroot: no package {name} in {suite}")
             print(f"  {suite} {name}", flush=True)
-            unpack(data_tar(fetch(f"{MIRROR}/{files[name]}")), out, links)
+            unpack(data_tar(fetch_deb(files[name])), out, links)
     missing = resolve_links(out, links)
     for rel, target, _ in missing:
         print(f"  (link {rel} -> {target}: not in the sysroot, left out)")

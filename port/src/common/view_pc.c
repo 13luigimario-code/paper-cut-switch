@@ -1,9 +1,11 @@
 /* The free camera and mirror mode: port/include/port/view.h. */
 #include <stdio.h>
+#include "port/rules.h"
 #include "port/view.h"
 #include "port/platform.h"
 #include "port/replay.h"
 #include "port/settings.h"
+#include "port/spectate.h"
 #include "port/widescreen.h"
 #include "battle/battle.h"
 #include "battle/battle_unit.h"
@@ -56,6 +58,12 @@ static struct {
     float yaw, pitch, zoom;
     float focusX, focusY;
 } sPhoto = {0, 0, 0.0f, 0.0f, 1.0f, 0.5f, 0.5f};
+
+/* a turn's instant replay's camera (port/include/port/turn_replay.h): set outright, in a battle */
+static struct {
+    int active;
+    float yaw, pitch, zoom;
+} sReplayCam = {0, 0.0f, 0.0f, 1.0f};
 
 /* the cameras it turns: the 3D one and the two effect cameras that follow it */
 static const CameraId kCams[] = {CAMERA_3D, CAMERA_3D_EFFECTA, CAMERA_3D_EFFECTB};
@@ -130,7 +138,20 @@ int portViewMouseLook(void) {
 
 void portViewMouse(float dx, float dy) {
     /* at 5, about 400 pixels from the middle to the free camera's reach */
-    const float k = (float)*sMouseSpeed * 0.0005f;
+    float k;
+    declare();
+    k = (float)*sMouseSpeed * 0.0005f;
+    if (portRuleTracing() && *sFreeCam && !sPhoto.active && fieldControl()) {
+        /* ($TTYD_RULE_TRACE: the mouse rows' decisions, a move of the mouse with the free camera on) */
+        portRuleTrace("mouse_camera", *sMouseCam, "a mouse move: the camera %s", *sMouseCam ? "turns" : "stays");
+        if (*sMouseCam && (dx != 0.0f || dy != 0.0f)) {
+            portRuleTrace("mouse_camera_speed", *sMouseSpeed != 5, "speed %d: %.4f a pixel", *sMouseSpeed, k);
+            if (dy != 0.0f) {
+                portRuleTrace("mouse_camera_invert", *sMouseInvert, "the mouse %s: the camera %s", dy < 0.0f ? "up" : "down",
+                              (dy < 0.0f) != (*sMouseInvert != 0) ? "in and lower" : "out and higher");
+            }
+        }
+    }
     if (!portViewMouseLook()) {
         return;
     }
@@ -217,6 +238,10 @@ void portViewEditorSet(int active, const float eye[3], const float at[3]) {
     }
 }
 
+int portViewEditorActive(void) {
+    return sEditor.active;
+}
+
 int portViewEditorGame(float eye[3], float at[3]) {
     CameraEntry* cam = inField() ? camGetPtr(CAMERA_3D) : NULL;
     if (cam == NULL) {
@@ -251,6 +276,31 @@ int portViewEditorProject(const float p[3], float* sx, float* sy) {
     if (!sEditor.active || !editorLens(view, &t, &aspect)) {
         return 0;
     }
+    MTXMultVec(view, &w, &v);
+    if (v.z > -1.0f) {
+        return 0; /* (behind the eye) */
+    }
+    x = v.x / (-v.z * t * aspect);
+    y = v.y / (-v.z * t);
+    if (*sMirror) {
+        x = -x;
+    }
+    *sx = 0.5f + 0.5f * x;
+    *sy = 0.5f - 0.5f * y;
+    return 1;
+}
+
+int portViewGameProject(const float p[3], float* sx, float* sy) {
+    CameraEntry* cam = inField() ? camGetPtr(CAMERA_3D) : NULL;
+    Mtx view;
+    Vec v, w = {p[0], p[1], p[2]}, up = {0.0f, 1.0f, 0.0f};
+    float t, aspect, x, y;
+    if (cam == NULL || cam->projType != GX_PERSPECTIVE) {
+        return 0;
+    }
+    MTXLookAt(view, &cam->cameraPos, &up, &cam->cameraAt);
+    t = tanf(DEG(cam->fovY) * 0.5f);
+    aspect = portWidescreenWide() ? portWidescreenAspect() : cam->aspect;
     MTXMultVec(view, &w, &v);
     if (v.z > -1.0f) {
         return 0; /* (behind the eye) */
@@ -304,29 +354,54 @@ void portViewEditorPicture(float w, float h, float rect[4]) {
     rect[3] = ph;
 }
 
-/* the editor's view in for the draw: each 3D camera from its eye */
-static int editorBegin(void) {
-    CameraEntry* cam3d;
+/* a view from eye to at in for the draw: each 3D camera from there (the map editor's, a watcher's free camera) */
+static int lookFrom(const Vec* eye, const Vec* at) {
     int i;
-    if (!sEditor.active || !inField()) {
-        return 0;
-    }
-    cam3d = camGetPtr(CAMERA_3D);
-    if (cam3d->flags & CAM_FLAG_HIDDEN || cam3d->projType != GX_PERSPECTIVE) {
-        return 0;
-    }
     for (i = 0; i < CAM_COUNT; i++) {
         CameraEntry* cam = camGetPtr(kCams[i]);
         Vec up = {0.0f, 1.0f, 0.0f};
         MTXCopy(cam->view, sSaved.view[i]);
         sSaved.pos[i] = cam->cameraPos;
         sSaved.at[i] = cam->cameraAt;
-        MTXLookAt(cam->view, &sEditor.eye, &up, &sEditor.at);
-        cam->cameraPos = sEditor.eye;
-        cam->cameraAt = sEditor.at;
+        MTXLookAt(cam->view, eye, &up, at);
+        cam->cameraPos = *eye;
+        cam->cameraAt = *at;
     }
     sSaved.active = TRUE;
     return 1;
+}
+
+/* the 3D camera drawn as the game's own, in perspective */
+static int perspectiveShown(void) {
+    const CameraEntry* cam3d = camGetPtr(CAMERA_3D);
+    return cam3d != NULL && !(cam3d->flags & CAM_FLAG_HIDDEN) && cam3d->projType == GX_PERSPECTIVE;
+}
+
+/* the editor's view in for the draw: each 3D camera from its eye */
+static int editorBegin(void) {
+    if (!sEditor.active || !inField() || !perspectiveShown()) {
+        return 0;
+    }
+    return lookFrom(&sEditor.eye, &sEditor.at);
+}
+
+/* a watcher's free camera (port/include/port/spectate.h): the room seen from where it was moved */
+static int spectateBegin(void) {
+    const CameraEntry* cam3d;
+    float gameEye[3], gameAt[3], eye[3], at[3];
+    Vec e, a;
+    if (!inField() || !perspectiveShown()) {
+        return 0;
+    }
+    cam3d = camGetPtr(CAMERA_3D);
+    gameEye[0] = cam3d->cameraPos.x, gameEye[1] = cam3d->cameraPos.y, gameEye[2] = cam3d->cameraPos.z;
+    gameAt[0] = cam3d->cameraAt.x, gameAt[1] = cam3d->cameraAt.y, gameAt[2] = cam3d->cameraAt.z;
+    if (!portSpectateCamera(gameEye, gameAt, eye, at)) {
+        return 0;
+    }
+    e.x = eye[0], e.y = eye[1], e.z = eye[2];
+    a.x = at[0], a.y = at[1], a.z = at[2];
+    return lookFrom(&e, &a);
 }
 
 /* photo mode: Mario's middle through the 3D camera (as it is drawn), for its depth of field */
@@ -361,6 +436,9 @@ void portViewBegin(void) {
         sSaved.active = TRUE;
         return; /* (the map editor's camera over the free camera and photo mode) */
     }
+    if (spectateBegin()) {
+        return; /* (a watcher's free camera: its keys are off, the free camera and photo mode aren't its) */
+    }
     viewBegin();
     if (sPhoto.active && photoPlace()) {
         photoFocus();
@@ -376,6 +454,7 @@ static void viewBegin(void) {
     Vec pivot, d, right;
     Mtx yaw, pitch, rot;
     int i;
+    const int replayCam = sReplayCam.active && inBattleScene();
     declare();
     sSaved.active = FALSE;
     dt = sLast != 0 ? (float)OSTicksToMicroseconds(now - sLast) / 1000000.0f : 0.0f;
@@ -387,13 +466,17 @@ static void viewBegin(void) {
         sYaw = sPhoto.yaw;
         sPitch = sPhoto.pitch;
         sZoom = sPhoto.zoom;
+    } else if (replayCam) {
+        sYaw = sReplayCam.yaw;
+        sPitch = sReplayCam.pitch;
+        sZoom = sReplayCam.zoom;
     } else if (!*sFreeCam || !inField()) {
         sYaw = sPitch = 0.0f; /* battles, scenes between maps: the game's own at once */
         sZoom = 1.0f;
         sMouseX = sMouseY = 0.0f;
         return;
     }
-    if (sPhoto.active) {
+    if (sPhoto.active || replayCam) {
         /* (set outright above) */
     } else if (fieldControl()) {
         if (!*sMouseCam) {
@@ -410,7 +493,7 @@ static void viewBegin(void) {
     } else {
         sMouseX = sMouseY = 0.0f; /* a scene or a menu: back to the game's camera, as the stick's */
     }
-    if (!sPhoto.active) {
+    if (!sPhoto.active && !replayCam) {
         k = 1.0f - expf(-dt * FREE_EASE);
         sYaw = ease(sYaw, toYaw, k);
         sPitch = ease(sPitch, toPitch, k);
@@ -418,7 +501,7 @@ static void viewBegin(void) {
     }
     {
         static int sTold; /* the tests' signal: once, the first time the view is turned far */
-        if (!sTold && !sPhoto.active && (fabsf(sYaw) > 0.05f || fabsf(sPitch) > 0.05f)) {
+        if (!sTold && !sPhoto.active && !replayCam && (fabsf(sYaw) > 0.05f || fabsf(sPitch) > 0.05f)) {
             sTold = 1;
             printf("[view] free camera turned: yaw %.3f pitch %.3f zoom %.3f (mouse %.3f %.3f)\n", sYaw, sPitch,
                    sZoom, sMouseX, sMouseY);
@@ -495,6 +578,13 @@ void portViewEnd(void) {
 }
 
 /* --- photo mode --- */
+
+void portViewReplaySet(int active, float yaw, float pitch, float zoom) {
+    sReplayCam.active = active;
+    sReplayCam.yaw = yaw;
+    sReplayCam.pitch = pitch;
+    sReplayCam.zoom = zoom;
+}
 
 int portPhotoAvailable(void) {
     return photoPlace() && !portReplayActive() && (inBattleScene() || marioGetPtr() != NULL);

@@ -71,7 +71,7 @@ typedef void (*Spline_getvalueLocalFn)(f32*, f32, s32, Vec*, f32*, Vec*);
     USER_FUNC(name) {                           \
         EvtWord* args = event->args;            \
         s32 chan = evtGetValue(event, args[0]); \
-        s32 keys = fn(chan);                    \
+        s32 keys = portScriptKeysHeld() ? 0 : fn(chan); \
         portSceneSkipListening();               \
         portMenuScriptKeys((unsigned)keys);     \
         evtSetValue(event, args[1], keys);      \
@@ -2947,6 +2947,9 @@ USER_FUNC(evt_sub_get_coin) {
             iconFlagOn("iraiCoin", ICON_FLAG_HIDDEN);
 #else
             iconEntry("iraiCoin", ICON_18B);
+#ifdef TARGET_PC
+            portIconItemPicture("iraiCoin"); /* (the reward coin itself: Remake models may draw the coin's model) */
+#endif
             iconSetPos("iraiCoin", b.x, b.y, b.z);
             iconFlagOn("iraiCoin", ICON_FLAG_EFFECT_A | ICON_FLAG_HIDDEN);
             ((ItemGetWork*)eff->userdata)->camera = CAMERA_3D_EFFECTA;

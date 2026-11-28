@@ -68,3 +68,10 @@ typedef struct ShopWork {
 USER_FUNC(evt_shop_setup);
 
 BOOL evtShopIsActive(void);
+
+#ifdef TARGET_PC
+struct WinMgrEntry;
+/* remake menus: the window's frame is the remake's, drawn by its own disp function (the shop's item name window and
+ * points windows), so winMgrDisp leaves the game's frame out */
+int portShopRemakeFrame(struct WinMgrEntry* entry);
+#endif

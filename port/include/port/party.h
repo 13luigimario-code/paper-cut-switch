@@ -63,10 +63,19 @@ unsigned portPartyNext(PortPartyRand* r);
 int portPartyBelow(PortPartyRand* r, int n); /* 0..n-1 */
 
 /* Drawing in the game's windows and font (from a dispEntry callback, the
- * game's random numbers kept around it: the font takes some per letter): a
- * system window, and text (the game's encoding) broken between words to fit
+ * game's random numbers kept around it: the font takes some per letter): the
+ * game's white menu window (ink text on it: port/ui_kit.h's colours), and text (the game's encoding) broken between words to fit
  * width; returns the lines it took (step: 24 * scale). */
 void portPartyWindow(float x, float y, float w, float h);
+/* the same grown by scale and turned by turn degrees about its middle (port/ui_kit.h's open and close) */
+void portPartyWindowTurned(float x, float y, float w, float h, float scale, float turn);
+/* The window opening as the game's windows do (port/ui_kit.h: over 8 frames, turning in from 30 degrees
+ * while growing; o->sound for the open and close sounds), drawn each frame it shows from its dispEntry callback:
+ * 1 once it stands still (its contents drawn then). When no longer drawn it closes by itself (shrinking and
+ * turning away), portPartyWindowsTick once a game frame drawing that. */
+struct PortUiOpen;
+int portPartyWindowOpen(struct PortUiOpen* o, float x, float y, float w, float h);
+void portPartyWindowsTick(void);
 int portPartyText(float x, float y, float scale, unsigned rgba, float width, const char* text);
 /* the same, its last line at y (a window's foot: more lines go up from it) */
 int portPartyTextAbove(float x, float y, float scale, unsigned rgba, float width, const char* text);
@@ -102,6 +111,13 @@ void portQuizFrame(void);
 int portQuizPad(void); /* the quiz has the controllers */
 /* the last quiz's winner (1-4, 0 a draw, -1 none yet) and best score */
 int portQuizLastWinner(int* score);
+/* Thwomp's Quiz Show (quiz_show_aurora.c): what the quiz party is now (portQuizStart starts it; the old quiz's
+ * code above stays to show an older host's quiz online). Rounds, pictures, music, a dial and a final for 2-4
+ * players; Thwomp's Trial alone. */
+int portQuizShowStart(const char** why);
+int portQuizShowActive(void);
+void portQuizShowFrame(void);
+int portQuizShowLastWinner(int* score);
 
 /* --- Tattle cards (cards_aurora.c) --------------------------------------- */
 
@@ -137,13 +153,75 @@ int portCardsAtTable(void);
 int portCardsDuel(int opponent, const char** why);
 const char* portCardsOpponent(int opponent); /* English */
 int portCardsWins(int opponent);             /* wins against them on this computer */
-/* gor_02.c's card players (CALL(portEvtCardsTalk, PORT_DUEL_...) at the end
- * of their talk): the duel, when the setting "cards_talk" is on and one can be */
+/* gor_02.c's card players (PORT_CARDS_TALK_ASK(PORT_DUEL_...) at the end of
+ * their talk): when the setting "cards_talk" is on, they ask "Want a card
+ * duel?" Yes / No (portEvtCardsAsk); Yes: the duel when one can be
+ * (portEvtCardsTalk), No: the talk only */
 struct EventEntry;
+int portEvtCardsAsk(struct EventEntry* event, int isFirstCall);
 int portEvtCardsTalk(struct EventEntry* event, int isFirstCall);
+#define PORT_CARDS_TALK_ASK(opponent)                                    \
+    CALL(portEvtCardsAsk, opponent, LW(15))                              \
+    IF_INT_EQUAL(LW(15), 1)                                              \
+        CALL(evt_msg_print, 0, STRING("pc_cards_ask"), 0, STRING("me"))  \
+        CALL(evt_msg_select, 0, STRING("pc_cards_rows"))                 \
+        CALL(evt_msg_continue)                                           \
+        CALL(portEvtCardsTalk, opponent, LW(0))                          \
+    END_IF
 int portCardsActive(void);
 int portCardsPad(void);
 void portCardsFrame(void);
+
+/* --- Tattle cards 2.0: the duel on the battle stage (cards_stage_aurora.c, the Lab "cards_stage") ------- */
+/* settings_aurora.c's portSettingsLoad, once settings.txt is read: a file from before the stage was how duels play
+ * (mark cards_stage_060) whose switch was off keeps the old duel as Classic duels, once (cards.cpp) */
+void portCardsCarryOver(void);
+
+/* a kind's card abilities, from the decomp's battle units (tattle_card_traits_gen.c,
+ * tools/port/gen_tattle_card_traits.py) */
+enum {
+    PORT_CARD_TRAIT_SPIKY = 1 << 0,  /* whoever hits it takes 1 */
+    PORT_CARD_TRAIT_SHOCK = 1 << 1,  /* the same, electric */
+    PORT_CARD_TRAIT_FLYING = 1 << 2, /* its hit flies over a unit on the ground */
+    PORT_CARD_TRAIT_FIERY = 1 << 3,  /* its hit burns */
+    PORT_CARD_TRAIT_ICY = 1 << 4,    /* its hit freezes: the next attack missed */
+    PORT_CARD_TRAIT_SLEEPY = 1 << 5, /* its hit puts to sleep: the same */
+    PORT_CARD_TRAIT_POISON = 1 << 6, /* its hit poisons */
+    PORT_CARD_TRAIT_CHARGE = 1 << 7, /* +1 ATK each of its turns, +2 at most */
+    PORT_CARD_TRAIT_FADE = 1 << 8,   /* the first hit on it misses */
+    PORT_CARD_TRAIT_PIERCE = 1 << 9, /* its hits ignore Defense */
+    PORT_CARD_TRAIT_BLAST = 1 << 10, /* falling, 2 damage across */
+};
+typedef struct PortCardTraits {
+    short unit;
+    unsigned short traits;
+} PortCardTraits;
+extern const PortCardTraits gPortCardTraits[];
+extern const int gPortCardTraitsCount;
+/* a card's abilities (two at most, in the enum's order); a PM64 card has its host's */
+unsigned portCardTraits(int unit);
+/* The 2.0 duel is on (the Lab), and a duel asked for is played on the stage: cards_aurora.c hands it over. */
+int portCardsStageOn(void);
+int portCardsStageActive(void);
+void portCardsStageBegin(int opponent, int deckCount, const int* deck, unsigned long long seed);
+void portCardsStageFrame(void);
+void portCardsStageInit(void); /* (portPartyInit: its map and battle hooks) */
+/* tests (flows_pc.c's "cards turn=S", "cards playable=S", "cards over"): what 0 side S's turn taking its
+   player's keys now (no card walking on), 1 that and its cursor on a card it can play (or none in its hand
+   it can), 2 the duel decided, 3 side S's turn with its cursor on Curtain ("cards curtain=S"); a
+   decided duel holds for all three (the waits after it end) */
+int portCardsStageTest(int s, int what);
+/* online, a guest: the host's 2.0 state (its size tells it from the old duel's); 1 when it was one */
+int portCardsStageGuest(const void* data, int size, unsigned version);
+const char* portCardsName(int unit); /* a card's name as shown */
+/* cards_aurora.c: a Westside duel won on the stage (its wins kept, the prize paid) */
+void portCardsStageWon(int opponent, int prize);
+/* cards_aurora.c's dealt deck for a Westside player (its stars and the strongest it may take) */
+int portCardsDealt(int opponent, int* out, unsigned long long seed);
+/* the player's deck on the stage: the one built when valid, else a cost curve of the file's strongest */
+int portCardsStageDeck(int* out);
+/* a duel finished (either duel): the Playbill's count, goals and rank (port/include/port/playbill.h) */
+void portCardsPlaybill(int opponent, int won);
 
 /* --- the daily seed (daily_aurora.c, port/settings/features/daily.cpp) ---- */
 
@@ -165,6 +243,14 @@ int portDailyStreak(void);
  * chapters' (3, a one-sitting run, or all of them while it has fewer). */
 int portDailyStageStars(void);
 int portDailyGoalStars(void);
+/* The settings page's daily seed (port/settings/features/daily.cpp), for the "This week" page: today's seed and
+ * its two rules (English) and whether Shine Sprites are shuffled, 1 when this version has the randomizer; today's
+ * set in the settings now; and its Play (English: what came of it). */
+int portDailyTodayInfo(char* seed, int size, const char** ruleA, const char** ruleB, int* shines);
+int portDailyTodaySet(void);
+/* The daily seed's settings in place of the player's (kept to be put back): 1 while they are. */
+int portDailyRulesInPlace(void);
+const char* portDailyPlayToday(void);
 
 /* --- bingo (bingo_aurora.c) ---------------------------------------------- */
 

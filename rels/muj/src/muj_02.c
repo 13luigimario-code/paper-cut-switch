@@ -31,6 +31,7 @@
 #include "version.h"
 #include "evt/evt_story.h"
 #ifdef TARGET_PC
+#include "port/directors_cut.h"
 #include "port/remake_maps.h"
 #endif
 #include "driver/mapdrv.h"
@@ -659,7 +660,16 @@ EVT_BEGIN(muj_02_init_evt)
     IF_INT_EQUAL(LW(15), 0)
 #endif
     IF_INT_GREATER_OR_EQUAL(GSW(GSW_STORY_PROGRESS), STORY_STG5_59_ROGUEPORT_DOCK)
+#ifdef TARGET_PC
+        // Director's Cut (port/include/port/directors_cut.h): the Fuzzy whose battles it restores (BTLNO_MUJ_02_01:
+        // the group of four) stays after chapter 5, so they can still be met
+        CALL(portEvtDirectorsCutOn, LW(14))
+        IF_INT_EQUAL(LW(14), 0)
+#endif
         CALL(evt_npc_check_delete, STRING("チョロボン１"))
+#ifdef TARGET_PC
+        END_IF
+#endif
 #if VERSION <= VERSION_JP
         CALL(evt_npc_check_delete, STRING("チョロボン２"))
 #endif

@@ -32,14 +32,19 @@ s32 CARDFormatAsync(s32 chan, CARDCallback callback);
 #ifdef TARGET_PC
 #include "port/cardsave_pc.h"
 #include "port/area_maps.h" /* the rooms seen as of each slot's save (fast travel's) */
+#include "port/shared_storage.h" /* the shared box saved with the file that changed it */
 #include "driver/swdrv.h"   /* portCardSnapshot: the resume kind */
 #include "evt/evt_story.h"
+#include <stdio.h>
+#include <stdlib.h>
 int portCoopFollowerSaveId(int memberId); /* port/src/common/second_player_pc.c: player 3's companion is never saved */
 int portStateSyncSaveHeld(void); /* port/src/common/statesync_coop_pc.inc: a co-op guest's game never saves */
 void portDefeatsTableSet(void);  /* port/src/common/statesync_room_pc.c: the defeat records a save brought */
+#include "port/special_places.h"   /* a special place's visit: nothing saved (every build) */
+void portCoopNotice(const char* english); /* port/src/common/second_player_pc.c: a notice over the picture */
 #ifdef TTYD_BACKEND_AURORA
 #include "port/mode_lending.h"     /* a mode lending: a Save Block saves nothing */
-void portCoopNotice(const char* english); /* port/src/common/second_player_pc.c: a notice over the picture */
+#include "port/journal_quests.h"   /* the map pins stamped with the save's id */
 #endif
 #endif
 /** Name of the game's save file on the memory card, used to find, create and delete it. */
@@ -508,6 +513,32 @@ BOOL portCardLoadSlotImage(s32 slot, const void* image) {
     return portCardSlotFromImage(image, &wp->data->saves[slot]) && !(wp->data->saves[slot].data.flags & 1);
 }
 
+/* The host hand-off (port/src/common/statesync_handoff_pc.inc) loads the room's save through a slot of the
+ * loaded card, in memory only (portCardLoadSlotImage, never written): that slot kept as it was (keep 1: its save
+ * and its Paper Cut block) and put back once the load has taken it (keep 0), so the file select and a later save
+ * of that file see the player's own file, never the room's. FALSE: no card read, or nothing kept to put back. */
+BOOL portCardSlotHold(s32 slot, int keep) {
+    static CardSaveSlot sHeld;
+    static char sHeldExtra[PORT_CARD_EXTRA_SIZE];
+    static s32 sHeldSlot = -1;
+    if (wp->data == NULL || slot < 0 || slot >= 4) {
+        return FALSE;
+    }
+    if (keep) {
+        memcpy(&sHeld, &wp->data->saves[slot], sizeof(sHeld));
+        snprintf(sHeldExtra, sizeof(sHeldExtra), "%s", portCardSlotExtra(slot));
+        sHeldSlot = slot;
+        return TRUE;
+    }
+    if (sHeldSlot != slot) {
+        return FALSE;
+    }
+    memcpy(&wp->data->saves[slot], &sHeld, sizeof(sHeld));
+    portCardSlotExtraSet(slot, sHeldExtra);
+    sHeldSlot = -1;
+    return TRUE;
+}
+
 /* A slot's card image (port/include/port/cardsave_pc.h) written into slot as the file select's Copy writes
  * one: the guest's copy of a co-op host's save, offered by the file menu (port/src/common/coop_copy_pc.c).
  * A file of its own (a new id, the copy's own settings, as a Copy's). FALSE: the card busy or not read,
@@ -533,6 +564,29 @@ BOOL portCardPutImage(s32 slot, const void* image) {
     return TRUE;
 }
 
+/* A backup's slot image (port/include/port/cardsave_pc.h) put back into slot, as portCardPutImage writes one,
+ * but the same file as before: its own block (its id and settings) and its area maps kept, not a copy's. The
+ * file select's backups (port/src/aurora/file_backups_aurora.c). FALSE: the card busy or not read, or not a
+ * valid save; else cardIsExec until it is written. */
+BOOL portCardRestoreImage(s32 slot, const void* image) {
+    if (wp->data == NULL || slot < 0 || slot >= 4 || (wp->flags & CARD_FLAG_OP_BUSY)) {
+        return FALSE;
+    }
+    if (!portCardSlotFromImage((const uint8_t*)image, wp->writeBuf) ||
+        (wp->writeBuf->data.flags & (CARD_SAVE_FLAG_EMPTY | CARD_SAVE_FLAG_CORRUPT))) {
+        return FALSE;
+    }
+    wp->op = 1;
+    wp->currSlot = slot;
+    wp->opStep = 0;
+    wp->result = 0;
+    wp->flags |= CARD_FLAG_OP_BUSY;
+    wp->flags &= ~(CARD_FLAG_OP_DONE | CARD_FLAG_OP_FAILED);
+    wp->flags |= CARD_FLAG_WRITE_STAGED;
+    portCardSlotExtraSet(slot, portCardImageExtra((const uint8_t*)image));
+    return TRUE;
+}
+
 /* A loaded card slot's map and the entrance Mario last came into it by
  * (warp_pc.c: an old quick resume save made inside a house); "" when none. */
 void portCardSlotPlace(s32 slot, char* map, char* bero, int size) {
@@ -551,17 +605,66 @@ void portCardSlotPlace(s32 slot, char* map, char* bero, int size) {
 #endif
 
 #ifdef TARGET_PC
+/* Why a snapshot now would load wrong (NULL: it loads as it is). A save holds the map, Mario's place and the
+ * file; it loads with Mario standing there in his plain field state (seq_mapchange.c's _load, kind 0). A state
+ * the room's script or a panel put him in isn't in it, and a load drops it: in the background (a back strip
+ * walked in 2D, BERO_TYPE_FLAG_BG: hei_00/hei_01, tik_01, gor_04, gra_02, moo_02 ...) he came back as normal
+ * Mario at the back strip's place, in the scenery; a boat on the water or a plane over a gap loaded him
+ * there in the air, falling, and the fall's respawn is that same place; a tube in a tunnel, the paper slit, a
+ * pipe, the wind, a jump over a pit alike. Quick resume and the crash-safe snapshots keep the one from before
+ * (as inside a house: resume_aurora.c's safe()), autosave waits until he is back, a practice state keeps its
+ * memory part alone. Logged as it changes. */
+const char* portCardSnapshotHeld(void) {
+    static const char* sSaid;
+    const MarioWork* m = marioGetPtr();
+    const char* why = NULL;
+    if (m == NULL) {
+        return NULL;
+    }
+    if (m->flags & MARIO_FLAG_BG_MODE) {
+        why = "Mario in the background (2D)";
+    } else if ((m->flags & MARIO_FLAG_TUBE_MODE) || m->currMotionId == MARIO_MOTION_ROLL) {
+        why = "Mario in Tube Mode";
+    } else if (m->currMotionId == MARIO_MOTION_SHIP) {
+        why = "Mario in Boat Mode";
+    } else if (m->currMotionId == MARIO_MOTION_PLANE) {
+        why = "Mario in Plane Mode";
+    } else if (m->currMotionId == MARIO_MOTION_SLIT || m->currMotionId == MARIO_MOTION_DOKAN ||
+               m->currMotionId == MARIO_MOTION_KAZE || m->currMotionId == MARIO_MOTION_CLOUD ||
+               m->currMotionId == MARIO_MOTION_BOTTOMLESS) {
+        why = "Mario in a move of his own (slit, pipe, wind, cloud or a fall)";
+    } else if ((m->currMotionId >= MARIO_MOTION_JUMP && m->currMotionId <= MARIO_MOTION_FALL_2) ||
+               m->currMotionId == MARIO_MOTION_HIP || m->currMotionId == MARIO_MOTION_HIP_2) {
+        why = "Mario in the air";
+    }
+    if (why != sSaid) {
+        /* (the air comes and goes with every jump: said only for the others) */
+        const char* said = why != NULL ? why : sSaid;
+        if (strcmp(said, "Mario in the air") != 0) {
+            printf("[snapshot] %s%s\n", why != NULL ? "none while: " : "again after: ", said);
+            fflush(stdout);
+        }
+        sSaid = why;
+    }
+    return why;
+}
+
 /* The running game as a save slot's card image, as cardWrite saves it but
  * without the card and without changing the live state (its save count,
  * flags and time stay): quick resume (port/src/common/resume_pc.c). Its
  * resume kind is 0, the map Mario is on, whatever a chapter break's save
- * left there. FALSE: no image. */
+ * left there. FALSE: no image, or Mario in a state the save can't carry
+ * (portCardSnapshotHeld). */
 BOOL portCardSnapshot(void* image) {
     static CardSaveSlot save;
     static GlobalWork global;
     MarioWork* mario = marioGetPtr();
     PartyEntry* party;
     const s32 kind = swByteGet(GSW_SAVE_RESUME_KIND);
+
+    if (portCardSnapshotHeld() != NULL) {
+        return FALSE;
+    }
 
     swByteSet(GSW_SAVE_RESUME_KIND, 0);
     memcpy(&global, gp, sizeof(GlobalWork));
@@ -575,7 +678,11 @@ BOOL portCardSnapshot(void* image) {
 #ifdef TARGET_PC
     global.savePartyId[1] = portCoopFollowerSaveId(global.savePartyId[1]); /* (not player 3's companion) */
 #endif
-    global.saveTime = (OSTime)portGameClockPeek(); /* (not moving the lockstep clock: this game's alone) */
+    global.saveTime = (OSTime)portLockstepClock(); /* (the real clock, as a Save Block's save) */
+    /* one more than the last save's count, as cardWrite counts a save (the live count stays): an autosave's or
+       quick resume's write torn between the card's two copies never ties the copy it replaces, so the reads
+       (portCardNewerCopy) never fall back to the time, which a 0.5.1 copy has ahead (fast-forward) */
+    global.saveCount = gp->saveCount + 1;
     global.flags &= ~GLOBAL_FLAG_LOADED;
     global.flags &= ~GLOBAL_FLAG_SKIP_MAP_EVENTS;
     global.resetType = 0;
@@ -660,6 +767,18 @@ void PORT_HOOKABLE(cardWrite)(s32 slot) {
         wp->flags |= CARD_FLAG_OP_DONE;
         return;
     }
+    if (portSpecialLending() != 0) {
+        /* a special place's visit (port/special_places.h; every build: headless has no portModeLending): the
+           file comes back as it was when the visit is over, so a save now would keep the visit's state for
+           good. Done, nothing written; the scenes that save (the staff roll, Bowser's) go on. */
+        portCoopNotice("On a visit: nothing is saved.");
+        printf("[special] save refused: on a visit, nothing written\n");
+        fflush(stdout);
+        wp->result = 0;
+        wp->flags &= ~(CARD_FLAG_OP_BUSY | CARD_FLAG_OP_FAILED);
+        wp->flags |= CARD_FLAG_OP_DONE;
+        return;
+    }
 #ifdef TTYD_BACKEND_AURORA
     if (portModeLending() != 0) {
         /* a mode lends (a loadout, its map, versus's words: port/include/port/mode_lending.h): saved, the file
@@ -701,7 +820,15 @@ void PORT_HOOKABLE(cardWrite)(s32 slot) {
         partyId = portCoopFollowerSaveId(partyId); /* (not player 3's companion) */
 #endif
         gp->savePartyId[1] = partyId;
+#ifdef TARGET_PC
+        /* PC port: the real clock's time (portLockstepClock: the shared virtual one online, in a replay and with
+           $TTYD_FAST), as the GameCube's OSGetTime is its real-time clock. The game clock (OSGetTime here) runs
+           ahead with fast-forward and behind with slow speed, so a save's time was off the real date: the card's
+           newer copy is picked by it, and "away for N days" (story_recap_aurora.c) reads it against the date. */
+        gp->saveTime = (OSTime)portLockstepClock();
+#else
         gp->saveTime = OSGetTime();
+#endif
         gp->saveCount++;
         gp->flags &= ~GLOBAL_FLAG_LOADED;
         gp->flags &= ~GLOBAL_FLAG_SKIP_MAP_EVENTS;
@@ -725,6 +852,10 @@ void PORT_HOOKABLE(cardWrite)(s32 slot) {
 #ifdef TARGET_PC
         portCardExtraSave(slot); /* the save file's id and own settings (cardsave_pc.h) */
         portAreaMapsCardWrite(slot);
+        portSharedStorageCardWrite(slot); /* (after the id: a first save gives it) */
+#ifdef TTYD_BACKEND_AURORA
+        portJournalPinsSaved(slot);
+#endif
 #endif
     }
 }
@@ -750,7 +881,7 @@ int portCardLiveImage(u8* image) {
     party = partyGetPtr(marioGetExtraPartyId());
     save->data.global.savePartyId[1] =
         portCoopFollowerSaveId(party != NULL ? party->currentMemberId : mario->prevPartyMemberId[1]);
-    save->data.global.saveTime = OSGetTime();
+    save->data.global.saveTime = (OSTime)portLockstepClock(); /* (the real clock, as a Save Block's save) */
     save->data.global.flags &= ~(GLOBAL_FLAG_LOADED | GLOBAL_FLAG_SKIP_MAP_EVENTS);
     save->data.global.resetType = 0;
 #if VERSION >= VERSION_US
@@ -768,6 +899,52 @@ int portCardLiveImage(u8* image) {
     save->data.flags &= ~(CARD_SAVE_FLAG_EMPTY | CARD_SAVE_FLAG_CORRUPT);
     check_sum(save);
     return portCardSlotToImage(save, image);
+}
+
+/* The newer of a slot's two valid copies (the reads' step 10): the higher save count (each save adds one), the
+ * time only on a tie. The GameCube's rule, the later time alone, misjudges a torn write (a crash or power cut
+ * between the two copies) whose kept older copy is dated ahead of the new one: 0.5.1 and earlier dated a save by
+ * the game clock, which fast-forward runs ahead, where a save now reads the real clock, so the older save loaded.
+ * (save_files.cpp's newer-file check counts first the same way.) 0: the first copy, 1: the second. */
+static s32 portCardSaveCount[2];
+static s32 portCardNewerCopy(void) {
+    s32 byTime = !(wp->lastSaveTime1 <= wp->lastSaveTime2) ? 0 : 1;
+    s32 pick;
+    if (portCardSaveCount[0] == portCardSaveCount[1]) {
+        return byTime;
+    }
+    pick = portCardSaveCount[0] > portCardSaveCount[1] ? 0 : 1;
+    printf("[card] file %d: copy %d loaded (save count %d, the other copy's %d; by time alone: copy %d)\n",
+           (int)wp->opSlot + 1, (int)pick, (int)portCardSaveCount[pick], (int)portCardSaveCount[!pick], (int)byTime);
+    return pick;
+}
+
+/* Tests only: $TTYD_TEST_TORN_SAVE=1 makes every save over two valid copies a torn write (tests/port/testpass/
+ * saves_torn_copy_*.json): the new save goes to the first copy only, as a crash before the second copy would
+ * leave it, dated a day before the kept copy (the 0.5.1 fast-forward case: the older copy dated ahead). Every
+ * save, not the first only: a later save over both copies would heal the tear.
+ * TRUE: skip the second copy's write. */
+static BOOL portCardTornSave(void) {
+    static int armed = -1;
+    CardSaveSlot* save;
+    CardSaveSlot* kept = wp->readBuf; /* (step 8's read: the second copy, the one kept) */
+    if (armed < 0) {
+        const char* e = getenv("TTYD_TEST_TORN_SAVE");
+        armed = e != NULL && e[0] != '\0' && e[0] != '0';
+    }
+    if (armed != 1 || wp->op != 1 || !wp->validSave2 || wp->writeFirst != 0) {
+        return FALSE;
+    }
+    save = (wp->flags & CARD_FLAG_WRITE_STAGED) ? wp->writeBuf : &wp->data->saves[wp->currSlot];
+    if (save->data.flags & CARD_SAVE_FLAG_EMPTY) {
+        return FALSE; /* (an erase) */
+    }
+    save->data.global.saveTime = kept->data.global.saveTime - (OSTime)OS_TIMER_CLOCK * 86400;
+    check_sum(save);
+    printf("[card] test: torn save, file %d: copy 0 has save count %d, copy 1 keeps save count %d (dated a day "
+           "later)\n",
+           (int)wp->currSlot + 1, (int)save->data.global.saveCount, (int)kept->data.global.saveCount);
+    return TRUE;
 }
 #endif
 
@@ -825,6 +1002,11 @@ static void write_main(void) {
                     wp->writeFirst = 0;
                     wp->writeSecond = 1;
                 }
+#ifdef TARGET_PC
+                if (portCardTornSave()) {
+                    wp->opStep++; /* (no step 11: the second copy keeps the older save) */
+                }
+#endif
                 if (wp->flags & CARD_FLAG_WRITE_STAGED) {
                     memcard_write(wp->writeBuf, sizeof(CardSaveSlot), (s32)(sizeof(CardMetadata) + (wp->currSlot * sizeof(CardSaveSlot)) + (wp->writeFirst * (sizeof(CardSaveSlot) * 4))));
                 } else {
@@ -965,6 +1147,9 @@ static void read_main(void) {
             case 7:
                 wp->validSave1 = dataCheck();
                 wp->lastSaveTime1 = ((CardSaveSlot*)wp->readBuf)->data.global.saveTime;
+#ifdef TARGET_PC
+                portCardSaveCount[0] = ((CardSaveSlot*)wp->readBuf)->data.global.saveCount;
+#endif
                 break;
             case 8:
                 memcard_read(wp->readBuf, 0x4000, (s32)((wp->opSlot * sizeof(CardSaveSlot)) + sizeof(CardData)));
@@ -972,14 +1157,21 @@ static void read_main(void) {
             case 9:
                 wp->validSave2 = dataCheck();
                 wp->lastSaveTime2 = ((CardSaveSlot*)wp->readBuf)->data.global.saveTime;
+#ifdef TARGET_PC
+                portCardSaveCount[1] = ((CardSaveSlot*)wp->readBuf)->data.global.saveCount;
+#endif
                 break;
             case 10:
                 if (wp->validSave1 != 0 && wp->validSave2 != 0) {
+#ifdef TARGET_PC
+                    saveType = portCardNewerCopy(); /* (the save count first: a torn write's older copy) */
+#else
                     if (!(wp->lastSaveTime1 <= wp->lastSaveTime2)) {
                         saveType = 0;
                     } else {
                         saveType = 1;
                     }
+#endif
                 } else if (wp->validSave1 == 0 && wp->validSave2 != 0) {
                     saveType = 1;
                 } else if (wp->validSave1 != 0 && wp->validSave2 == 0) {
@@ -1074,6 +1266,9 @@ static void read_all_main(void) {
             case 7:
                 wp->validSave1 = dataCheck();
                 wp->lastSaveTime1 = ((CardSaveSlot*)wp->readBuf)->data.global.saveTime;
+#ifdef TARGET_PC
+                portCardSaveCount[0] = ((CardSaveSlot*)wp->readBuf)->data.global.saveCount;
+#endif
                 break;
             case 8:
                 memcard_read(wp->readBuf, 0x4000, (wp->opSlot << 0xE) + 0x12000);
@@ -1081,14 +1276,21 @@ static void read_all_main(void) {
             case 9:
                 wp->validSave2 = dataCheck();
                 wp->lastSaveTime2 = ((CardSaveSlot*)wp->readBuf)->data.global.saveTime;
+#ifdef TARGET_PC
+                portCardSaveCount[1] = ((CardSaveSlot*)wp->readBuf)->data.global.saveCount;
+#endif
                 break;
             case 10:
                 if (wp->validSave1 != 0 && wp->validSave2 != 0) {
+#ifdef TARGET_PC
+                    saveType = portCardNewerCopy(); /* (the save count first: a torn write's older copy) */
+#else
                     if (!(wp->lastSaveTime1 <= wp->lastSaveTime2)) {
                         saveType = 0;
                     } else {
                         saveType = 1;
                     }
+#endif
                 } else if (wp->validSave1 == 0 && wp->validSave2 != 0) {
                     saveType = 1;
                 } else if (wp->validSave1 != 0 && wp->validSave2 == 0) {
@@ -1426,8 +1628,9 @@ static void make_header(void) {
     metadata = &cardGetFilePtr()->metadata;
     memset(metadata, 0, sizeof(metadata->data));
 #ifdef TARGET_PC
-    /* the card's date only: read without moving the lockstep clock (an autosave is one game's alone) */
-    OSTicksToCalendarTime((OSTime)portGameClockPeek(), &td);
+    /* the card's date only: read without moving the lockstep clock (an autosave is one game's alone); the real
+       clock's (portLockstepClock), as the GameCube's date is, not the game clock, which fast-forward runs ahead */
+    OSTicksToCalendarTime((OSTime)portLockstepClock(), &td);
 #else
     OSTicksToCalendarTime(OSGetTime(), &td);
 #endif
@@ -1482,8 +1685,9 @@ static inline void make_header(void) {
     memset(metadata, 0, sizeof(metadata->data));
     strcpy(metadata->data.fileName, card_title);
 #ifdef TARGET_PC
-    /* the card's date only: read without moving the lockstep clock (an autosave is one game's alone) */
-    OSTicksToCalendarTime((OSTime)portGameClockPeek(), &td);
+    /* the card's date only: read without moving the lockstep clock (an autosave is one game's alone); the real
+       clock's (portLockstepClock), as the GameCube's date is, not the game clock, which fast-forward runs ahead */
+    OSTicksToCalendarTime((OSTime)portLockstepClock(), &td);
 #else
     OSTicksToCalendarTime(OSGetTime(), &td);
 #endif

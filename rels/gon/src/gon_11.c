@@ -24,6 +24,9 @@
 #include "gon.h"
 #include "evt/evt_cloud_map.h"
 #include "evt/evt_cam.h"
+#ifdef TARGET_PC
+#include "port/remake_subparams.h"
+#endif
 #include "evt/evt_case.h"
 #include "evt/evt_eff.h"
 #include "evt/evt_hit.h"
@@ -233,6 +236,9 @@ EVT_BEGIN(gonbaba_event)
         GOTO(100)
     END_IF
     // Mario and his partner enter the room.
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubParams, STRING("C2"), 0, 0) /* remake look: the lair dark as Mario walks in */
+#endif
     CALL(evt_cam3d_evt_set, -480, 150, 459, -480, 67, -13, 0, 11)
     CALL(evt_mario_set_pos, -560, 10, 0)
     CALL(evt_party_set_pos, 0, -600, 10, 0)
@@ -273,6 +279,9 @@ EVT_BEGIN(gonbaba_event)
         CALL(evt_snd_sfxon_3d_ex, STRING("SFX_STG1_GNB_ROAR2"), -900, 30, 490, 255, 255, 4300, 16, 0)
         CALL(evt_npc_set_anim, STRING("ゴンババ"), STRING("GNB_U_1"))
         CALL(evt_npc_wait_anim, STRING("ゴンババ"), FLOAT(1.0f))
+#ifdef TARGET_PC
+        CALL(portEvtRemakeSubSwitch, STRING("hooktail_stands")) /* remake look: the room lit after she stands */
+#endif
         CALL(evt_npc_set_anim, STRING("ゴンババ"), STRING("GNB_S_1"))
     END_INLINE_EVENT
     SPAWN_EVENT(gonbaba_standup_shake)
@@ -309,6 +318,9 @@ EVT_BEGIN(gonbaba_event)
     CALL(evt_msg_toge, 2, LW(0), LW(1), LW(2))
     CALL(evt_msg_print, 0, STRING("stg1_gon_20"), 0, STRING("ゴンババ"))
     CALL(evt_cam3d_evt_set, 77, 455, 380, -147, 293, 183, 0, 11)
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubParams, STRING("C4"), 0, 0) /* remake look: the shot from above */
+#endif
     WAIT_MS(500)
     SET_VALUE(LW(0), -246)
     SET_VALUE(LW(1), 146)
@@ -317,6 +329,9 @@ EVT_BEGIN(gonbaba_event)
     CALL(evt_msg_print, 0, STRING("stg1_gon_20_2"), 0, STRING("ゴンババ"))
     WAIT_MS(500)
     CALL(evt_cam3d_evt_set, -325, 30, 650, -350, 125, -33, 3000, 11)
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubSwitch, STRING("hooktail_pullback")) /* remake look: back with the pull back */
+#endif
     WAIT_MS(2500)
     // The battle with Hooktail starts.
     CALL(evt_npc_set_battle_info, STRING("ゴンババ"), 20)
@@ -328,6 +343,9 @@ EVT_BEGIN(gonbaba_event)
     CALL(evt_map_fog_onoff, 0)
     CALL(evt_hitobj_onoff, STRING("baba"), 1, 1)
     CALL(evt_cam3d_evt_set, 0, 30, 842, 0, 135, 150, 0, 11)
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubParams, STRING("C1"), 0, 0) /* remake look: after the battle */
+#endif
     CALL(evt_light_mario_lighting_onoff, 0)
     CALL(evt_light_party_lighting_onoff, 0)
     CALL(evt_light_npc_lighting_onoff, 0, STRING("ノコタロウ父"))
@@ -435,6 +453,9 @@ EVT_BEGIN(gonbaba_event)
     WAIT_MS(1000)
     CALL(evt_npc_set_anim, STRING("ゴンババ"), STRING("GNB_H_3"))
     CALL(evt_cam3d_evt_set, 255, 105, 648, 255, 55, 150, 500, 11)
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubSwitch, STRING("hooktail_father")) /* remake look: on Koops' father */
+#endif
     WAIT_MS(1000)
     CALL(evt_npc_get_position, STRING("ノコタロウ父"), LW(0), LW(1), LW(2))
     CALL(evt_snd_sfxon_3d, STRING("SFX_STG1_NOKOPAPA_OUT3"), LW(0), LW(1), LW(2), 0)
@@ -516,11 +537,17 @@ EVT_BEGIN(gonbaba_event)
     CALL(evt_msg_print, 0, STRING("stg1_gon_33_09"), 0, STRING("party"))
     CALL(evt_msg_print, 0, STRING("stg1_gon_33_10"), 0, STRING("ノコタロウ父"))
     CALL(evt_cam3d_evt_set, 500, 380, 856, 250, 130, 190, 0, 11)
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubParams, STRING("C5"), 0, 0) /* remake look: the high wide shot */
+#endif
     WAIT_FRAMES(1)
     WAIT_MS(500)
     CALL(evt_msg_print, 0, STRING("stg1_gon_33_11"), 0, STRING("party"))
     CALL(evt_msg_print, 0, STRING("stg1_gon_33_12"), 0, STRING("ノコタロウ父"))
     CALL(evt_cam3d_evt_set, 220, 75, 450, 220, 50, 200, 0, 11)
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubParams, STRING("C6"), 0, 0) /* remake look: the shot after */
+#endif
     WAIT_FRAMES(1)
     CALL(evt_msg_print, 0, STRING("stg1_gon_33_13"), 0, STRING("party"))
     CALL(evt_eff_fukidashi, 1, STRING(""), STRING("ノコタロウ父"), 0, 0, 0, 0, 0, 0, 0, 0)

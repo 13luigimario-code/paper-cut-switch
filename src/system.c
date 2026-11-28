@@ -19,19 +19,30 @@
 #endif
 #ifdef TARGET_PC
 void portSecondPlayerRoute(void);
+void portRumbleTestFrame(void); /* port/src/common/rumble_test_pc.c: $TTYD_RUMBLE_TEST */
 void portCompanionRoute(void); /* port/include/port/companion.h */
 void portPingFrame(void);      /* port/include/port/ping.h */
 void portLooksFrame(void);     /* port/include/port/costume.h */
 void portStateSyncGameFrame(void); /* port/include/port/statesync.h */
+void portHubFrame(void);           /* port/include/port/hub.h */
 void portSceneSkipFrame(void);     /* port/include/port/scene_skip.h */
+void portRaceFrame(void);          /* port/include/port/race_room.h */
+void portSpmModelsFrame(void);     /* port/include/port/spm.h */
+void portUiKitFrame(void);         /* port/include/port/ui_kit.h */
+void portDiscoverFrame(void);      /* port/include/port/discover.h */
 #endif
 #ifdef TTYD_BACKEND_AURORA
 void portSettingsHintFrame(void);
 void portWhatsNewFrame(void); /* port/include/port/whats_new.h */
+void portStoryRecapFrame(void); /* port/include/port/story_recap.h */
+void portResultsFrame(void);    /* port/include/port/results.h */
 void portTipsFrame(void);     /* port/include/port/tips.h */
 void portUiBoxFrame(void);    /* port/include/port/ui_boxes.h */
 void portNotesFrame(void);    /* port/include/port/notes.h */
+void portEchoesFrame(void);   /* port/include/port/echoes.h */
 void portBoardRunFrame(void); /* port/include/port/boards.h */
+void portDevViewFrame(void);  /* port/include/port/dev_view.h */
+void portCharacterExportTestFrame(void); /* tests: $TTYD_EXPORT_CHARACTER (character_export.cpp) */
 #endif
 
 #define HALF_PI 1.570796f
@@ -648,6 +659,9 @@ void makeKey(void) {
         }
     }
 #endif
+#ifdef TARGET_PC
+    portRumbleTestFrame(); /* $TTYD_RUMBLE_TEST: the game's rumble calls at a set frame (tests) */
+#endif
 
 #if VERSION == VERSION_JP || VERSION == VERSION_US || VERSION == VERSION_EU
     // Only the releases drive the rumble motors; none of the four demos does.
@@ -680,15 +694,25 @@ void makeKey(void) {
     portPingFrame();         /* co-op pings' arrows (ping_pc.c) */
     portLooksFrame();        /* costumes', skins' and stickers' poses; the stickers in this room (costume_pc.c) */
     portStateSyncGameFrame(); /* "sync what matters" online play, off unless asked for (statesync_pc.c) */
+    portHubFrame();           /* hub lobbies' ghosts, off unless joined (hub_pc.c): drawn only */
     portSceneSkipFrame();     /* Skip any scene and Hold B through text, off unless asked for (scene_skip_pc.c) */
+    portRaceFrame();          /* a race room: the runners' chapters and splits, off unless in one (race_room_pc.c) */
+    portSpmModelsFrame();     /* Super Paper Mario's models (spm_models_pc.c): off unless linked and asked for */
+    portDiscoverFrame();      /* a feature ready: its one-line notice at a quiet moment, once (discover_pc.c) */
+    portUiKitFrame();        /* the port's notices and windows in the game's look, posted last frame (ui_kit_pc.c) */
 #endif
 #ifdef TTYD_BACKEND_AURORA
     portSettingsHintFrame(); /* the first start's notice: where the settings are (settings_hint_aurora.c) */
     portWhatsNewFrame();     /* the first start after an update: what's new (whats_new_aurora.c) */
+    portStoryRecapFrame();   /* "Previously on...", a Lab: a file back after days away (story_recap_aurora.c) */
+    portResultsFrame();      /* a mode's results screen, when one ended (results_aurora.c) */
     portTipsFrame();         /* first-time tips, once each (tips_aurora.c) */
     portUiBoxFrame();        /* tests: the 2D boxes drawn last frame checked for overlaps (port/ui_boxes.h) */
     portBoardRunFrame();     /* a leaderboard run's clock (board_run_aurora.c): reads the game, changes nothing */
     portNotesFrame();        /* paper notes on the ground (notes_aurora.c): drawn only, off in replays */
+    portEchoesFrame();       /* paper echoes: other players' walks (echoes_aurora.c): drawn only, off in replays */
+    portDevViewFrame();      /* Practice's developer view (dev_view_aurora.c): drawn only, off online */
+    portCharacterExportTestFrame(); /* tests: Mods > Export characters by $TTYD_EXPORT_CHARACTER, once */
 #endif
     gp->keyDataValid = 1;
 }

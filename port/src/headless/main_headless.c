@@ -1,4 +1,5 @@
 /* Entry point for the headless backend. */
+#include "port/remake_bridge.h"
 #include "port/file_pc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -6,6 +7,7 @@
 #include "port/rel_pc.h"
 #include "port/platform.h"
 #include "../../archipelago/ttyd_ap.h"
+const char* portSettingsUserPath(void); /* port/settings.h (platform/headless.c) */
 #include "port/luigi.h"
 #include "port/pm64.h"
 #include "port/story_test.h"
@@ -99,6 +101,9 @@ static int cpuHasFma(void) {
 int main(int argc, char* argv[]) {
     const char* iso;
     portUtf8EnvInit(); /* (the path variables as UTF-8 on Windows too, as portFopen reads them: port/file_pc.h) */
+    if (getenv("TTYD_REMAKE_BRIDGE_TEST") != NULL) {
+        return portRemakeBridgeSelfTest(); /* the remake bridge's table: coverage + sample lookups (no disc needed) */
+    }
     iso = argc > 1 && argv[1][0] != '-' ? argv[1] : getenv("TTYD_ISO");
     portCrashInit();
 #if defined(TTYD_HEADLESS_FMA) && (defined(__x86_64__) || defined(_M_X64))
@@ -114,11 +119,13 @@ int main(int argc, char* argv[]) {
     portHeadlessProfileStart(); /* $TTYD_PROFILE (platform/profile_pc.c) */
     portStoryTestInit(); /* tests: the story sweep's hooks, when their variables are set */
     portRelInit(argv[0]);
-    if (getenv("TTYD_AP_VERIFY") != NULL) {
-        portApVerifyTargets(); /* the randomizers' targets against the disc's RELs (as Aurora's portApInit) */
-    }
     portLuigiModelInit(); /* the Play as models with our animations, as on Aurora (luigi_model_pc.c) */
     portPm64ModelsInit(); /* the PM64 partners' own TTYD models, as on Aurora (pm64_models_pc.c) */
     portItemsInit(); /* Paper Cut's items' table entries, as Aurora's portBattlexInit: a new dish's name was NULL */
+    portApInit(portSettingsUserPath()); /* Archipelago: a seed or a server's, as the mods' start calls it on Aurora */
     return ttyd_main();
+}
+
+/* Pixls v2's game hooks are Aurora's (port/src/aurora/pixl_aurora.c): none here */
+void portPixlInit(void) {
 }

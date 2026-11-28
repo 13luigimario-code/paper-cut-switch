@@ -6,6 +6,7 @@
 #include "evt/evt_cmd.h"
 #ifdef TARGET_PC
 #include "port/scene_skip.h"
+#include "port/remake_icons.h"
 #endif
 
 #include "manager/fontmgr.h"
@@ -239,7 +240,16 @@ static void evt_yuuranking_disp_func(CameraId camera, void* param) {
     Mtx mtx;
     f32 scale;
     const char* msg;
+#ifdef TARGET_PC
+    /* the remake's sheet (remake_ui_table.inc): its body on the game's window, its title tab above */
+    f32 portTabY = 0.0f;
+    const BOOL portSheet = portRemakeParlorWindowDisp(wp->mode != 0, -196.0f + wp->x, 112.0f + wp->y, 392.0f,
+                                                      224.0f, &portTabY);
+#endif
 
+#ifdef TARGET_PC
+    if (!portSheet)
+#endif
     windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xFF}, -196.0f + wp->x, 112.0f + wp->y, 392.0f, 224.0f, 20.0f);
     switch (wp->mode) {
         case 0:
@@ -251,10 +261,19 @@ static void evt_yuuranking_disp_func(CameraId camera, void* param) {
             break;
     }
     scale = 1.0f;
+#ifdef TARGET_PC
+    if (!portSheet)
+#endif
     windowDispGX_Waku_col(0, (GXColor){0x2B, 0xA3, 0xFF, 0xFF}, wp->x + -(scale * FontGetMessageWidth(title) + 50.0f) / 2.0f, scale + (128.0f + wp->y), scale * FontGetMessageWidth(title) + 50.0f, 28.0f, 8.0f);
     FontDrawStart();
     FontDrawScale(1.0f);
     FontDrawColor((GXColor){0xFF, 0xFF, 0xFF, 0xFF});
+#ifdef TARGET_PC
+    /* (the game writes its title 13 above its pill's middle) */
+    if (portSheet) {
+        FontDrawMessage(wp->x + scale * -FontGetMessageWidth(title) / 2.0f, portTabY + 13.0f, title);
+    } else
+#endif
     FontDrawMessage(wp->x + scale * -FontGetMessageWidth(title) / 2.0f, 128.0f + wp->y, title);
     if (wp->mode == 0) {
         switch (wp->type) {

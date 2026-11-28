@@ -1,6 +1,9 @@
 // tou: Glitz Pit REL shared code and prolog/epilog; also the fighter ranking tables (init, reset, sort).
 // Registers the init events of tou_00..tou_20 (the arena tou_03 lives in the tou2 REL).
 
+#ifdef TARGET_PC
+#include "port/remake_icons.h"
+#endif
 #include "version.h"
 #ifdef TARGET_PC
 #include "port/gameplus.h"
@@ -821,6 +824,10 @@ static USER_FUNC(evt_tou_set_ranking_win_lose) {
         }
         swSet(GSWF_TOU_LAST_MATCH_WON);
     } else {
+#ifdef TARGET_PC
+        portRuleTrace("glitz_pit_kind", portGameplus("glitz_pit_kind"), "a lost match against %d: %s", (int)id,
+                      portGameplus("glitz_pit_kind") ? "no rank lost" : "a rank lost");
+#endif
         for (i = 0; i < rank_wp->count; i++) {
 #ifdef TARGET_PC
             if (portGameplus("glitz_pit_kind")) {
@@ -1055,6 +1062,10 @@ static void disp_proc(CameraId cameraId, void* param) {
     Mtx scale;
     Mtx mtx;
     char buf[0x100];
+#ifdef TARGET_PC
+    f32 portTabY = 0.0f;
+    BOOL portSheet;
+#endif
 
     if (evtGetValue(NULL, GSW(GSW_STORY_PROGRESS)) < STORY_STG3_34_RETURN_TO_ROGUEPORT) {
         dt = fighterDt;
@@ -1064,6 +1075,12 @@ static void disp_proc(CameraId cameraId, void* param) {
     winW = 250.0f;
     x = 0.5f;
     x = -winW * x;
+#ifdef TARGET_PC
+    /* the remake's arena window (remake_ui_table.inc), wider than the game's: its list panel round the game's list
+       (the rows clipped at 145-365 from the top), its title on its tab, the rows in dark ink on its light panel */
+    portSheet = portRemakeArenaRankDisp(-243.0f, 170.0f, 486.0f, 345.0f, &portTabY);
+    if (!portSheet)
+#endif
     windowDispGX_System(0, 0xFF, x - 30.0f, 165.0f, 310.0f, 330.0f);
 #if VERSION >= VERSION_US
     if ((u32)gp->language == 0) {
@@ -1085,6 +1102,11 @@ static void disp_proc(CameraId cameraId, void* param) {
     }
     top = 135.0f;
 #if VERSION >= VERSION_US
+#ifdef TARGET_PC
+    if (portSheet) {
+        FontDrawMessage(-w / 2, portTabY + 13.0f, title);
+    } else
+#endif
     FontDrawMessage(-w / 2, top, title);
 #else
     FontDrawMessage(-w / 2, top, "ランキング");
@@ -1118,6 +1140,11 @@ static void disp_proc(CameraId cameraId, void* param) {
                     GXColor color = {0xDC, 0xC8, 0xDC, 0xFF};
                     FontDrawColor(color);
                 }
+#ifdef TARGET_PC
+                if (portSheet) {
+                    FontDrawColor((GXColor){0x28, 0x30, 0x48, 0xFF});
+                }
+#endif
                 PSMTXTrans(mtx, tx, y, 0.0f);
                 PSMTXConcat(mtx, scale, mtx);
                 FontDrawMessageMtx(mtx, buf);
@@ -1130,6 +1157,11 @@ static void disp_proc(CameraId cameraId, void* param) {
                 GXColor color = {0xDC, 0xC8, 0xDC, 0xFF};
                 FontDrawColor(color);
             }
+#ifdef TARGET_PC
+            if (portSheet && !(rank_wp->entries[i].flags & 4)) {
+                FontDrawColor((GXColor){0x28, 0x30, 0x48, 0xFF});
+            }
+#endif
 #if VERSION >= VERSION_US
             {
                 f32 nw;

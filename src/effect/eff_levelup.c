@@ -13,6 +13,9 @@
 #include "evt/evt_cam.h"
 #include "version.h"
 #include "wide_x.h"
+#ifdef TARGET_PC
+#include "port/remake_fx_levelup.h" /* the remake's motion for the banner */
+#endif
 
 static void effLevelupDisp(CameraId cameraId, EffectEntry* effect);
 static void effLevelupMain(EffectEntry* effect);
@@ -76,6 +79,7 @@ EffectEntry* effLevelupEntry(s32 type, f32 x, f32 y, f32 z, s32 limit) {
 #endif
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "Levelup";
     effect->count = 4;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffLevelupWork) * effect->count);
@@ -191,6 +195,25 @@ static void effLevelupMain(EffectEntry* effect) {
                 break;
         }
     }
+#ifdef TARGET_PC
+    {
+        /* remake menus: the word whole in the remake's motion (remake_fx_levelup.h): its frames so far in the first
+         * work's state (unused by the game), the first piece's slide out its own; each piece at rest, moved and sized
+         * with the word */
+        EffLevelupWork* h = effect->userdata;
+        EffLevelupWork* p = h + 1;
+        f32 dx, s;
+        const int out = p->state >= 3 ? (p->state == 3 ? p->timer : 31) : -1;
+        if (portRemakeFxLevelup(h->state++, out, &dx, &s)) {
+            for (i = 1; i < effect->count; i++, p++) {
+                p->y = 0.0f;
+                p->xOffset = dx + p->x * (s - 1.0f);
+                p->scaleX = s;
+                p->scaleY = s;
+            }
+        }
+    }
+#endif
     if (done >= effect->count - 1) {
         effDelete(effect);
     } else {
@@ -225,6 +248,9 @@ static void effLevelupDisp(CameraId cameraId, EffectEntry* effect) {
     s32 i;
     s32 j;
 
+#ifdef TARGET_PC
+    portRemakeFxLevelupDrawn(); /* (the ON row's line: the letters reached their draw, remake_fx_levelup.h) */
+#endif
     cam = camGetPtr(cameraId);
     PSMTXTrans(m0, work->x, work->y, work->z);
     PSMTXRotRad(rot, 'y', MTXDegToRad(-camGetPtr(cameraId)->viewYaw));
@@ -318,3 +344,24 @@ static void effLevelupDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffLevelupWork[] = {
+    {offsetof(EffLevelupWork, x), PORT_EFF_WORDS(EffLevelupWork, x), 1, 0},
+    {offsetof(EffLevelupWork, y), PORT_EFF_WORDS(EffLevelupWork, y), 1, 0},
+    {offsetof(EffLevelupWork, z), PORT_EFF_WORDS(EffLevelupWork, z), 1, 0},
+    {offsetof(EffLevelupWork, xOffset), PORT_EFF_WORDS(EffLevelupWork, xOffset), 1, 0},
+    {offsetof(EffLevelupWork, scaleX), PORT_EFF_WORDS(EffLevelupWork, scaleX), 1, 0},
+    {offsetof(EffLevelupWork, scaleY), PORT_EFF_WORDS(EffLevelupWork, scaleY), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effLevelupMain, sizeof(EffLevelupWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffLevelupWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

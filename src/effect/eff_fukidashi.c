@@ -190,6 +190,10 @@ EffectEntry* effFukidashiEntry(s32 type, s32 number, NpcEntry* npc, f32 x, f32 y
     work->size = size;
     work->stage = 0;
     calc_pos(work, 1);
+    /* (port) the remake set at the bubble's place in the world, which calc_pos keeps above the speaker each frame:
+     * x, y, z are an offset from the speaker (Mario, a partner or an NPC), so a set placed there stood near the room's
+     * origin (tou_05's Toad "!" drew over Mario) */
+    PORT_REMAKE_FX(type, work->position.x, work->position.y, work->position.z, 1.0f, effect);
     if (type == 6) {
         work->rot = -450.0f;
     }
@@ -532,7 +536,14 @@ static void effFukidashiDisp(CameraId cameraId, EffectEntry* effect) {
                 GXClearVtxDesc();
                 GXSetVtxDesc(GX_VA_POS, GX_INDEX8);
                 GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_S16, 8);
+#ifdef TTYD_BACKEND_AURORA
+                /* (port) the table is the disc's bytes, big-endian s16: read as native (port/gx_arrays.h's rule
+                 * for arrays in code) the swirl's points scrambled and the bubble showed empty (Aurora's
+                 * five-argument GXSetArray; the headless build keeps the SDK's three) */
+                GXSetArray(GX_VA_POS, moja_model_vertex_tbl, sizeof(moja_model_vertex_tbl), 6, 0);
+#else
                 GXSetArray(GX_VA_POS, moja_model_vertex_tbl, 6);
+#endif
                 GXSetVtxDesc(GX_VA_NRM, GX_INDEX8);
                 GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_S8, 6);
                 GXSetArray(GX_VA_NRM, moja_model_normal_tbl, 3);
@@ -662,3 +673,25 @@ static void effFukidashiDisp(CameraId cameraId, EffectEntry* effect) {
 #endif
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffFukidashiWork[] = {
+    {offsetof(EffFukidashiWork, position), PORT_EFF_WORDS(EffFukidashiWork, position), 1, 0},
+    {offsetof(EffFukidashiWork, base), PORT_EFF_WORDS(EffFukidashiWork, base), 1, 0},
+    {offsetof(EffFukidashiWork, angle), PORT_EFF_WORDS(EffFukidashiWork, angle), 1, 0},
+    {offsetof(EffFukidashiWork, size), PORT_EFF_WORDS(EffFukidashiWork, size), 1, 0},
+    {offsetof(EffFukidashiWork, rot), PORT_EFF_WORDS(EffFukidashiWork, rot), 1, 0},
+    {offsetof(EffFukidashiWork, zRot), PORT_EFF_WORDS(EffFukidashiWork, zRot), 1, 0},
+    {offsetof(EffFukidashiWork, scale), PORT_EFF_WORDS(EffFukidashiWork, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effFukidashiMain, sizeof(EffFukidashiWork), PORT_EFF_ELEMS_ONE, sEffRuns_EffFukidashiWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

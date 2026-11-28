@@ -402,6 +402,69 @@ void salPcSetCategoryGain(int cat, float gain) {
   }
 }
 
+u8 salPcVoiceTag[SYNTH_MAX_VOICES] PORT_HOST_DATA;
+volatile s32 salPcTagPeak[SAL_PC_TAGS] PORT_HOST_DATA;
+static int sTag PORT_HOST_DATA;
+/* (the loudness: each slot's sum of squares and the quantum it was first heard in, -1 not yet) */
+static volatile double sTagEnergy[SAL_PC_TAGS] PORT_HOST_DATA;
+static volatile s32 sTagFrom[SAL_PC_TAGS] PORT_HOST_DATA;
+static u32 sQuantumNo PORT_HOST_DATA;
+#define TAG_QUANTA (SAL_PC_TAG_MS / 5)
+#define TAG_HEARD 4.0 /* (a sub-frame's mean square that counts as heard: about -78 dBFS) */
+
+int salPcTag(int tag) {
+  int prev = sTag;
+  if (tag >= 0 && tag < SAL_PC_TAGS) {
+    sTag = tag;
+  }
+  return prev;
+}
+
+void salPcQuantumTick(void) {
+  sQuantumNo++;
+}
+
+int salPcTagRmsPeek(int tag) {
+  s32 from;
+  u32 q;
+  if (tag <= 0 || tag >= SAL_PC_TAGS || (from = sTagFrom[tag]) < 0) {
+    return 0;
+  }
+  q = sQuantumNo - (u32)from + 1;
+  q = q > TAG_QUANTA ? TAG_QUANTA : q;
+  return (int)sqrt(sTagEnergy[tag] / (q * FRAME_LEN));
+}
+
+int salPcTagRmsTake(int tag) {
+  double e = 0.0;
+  if (tag > 0 && tag < SAL_PC_TAGS) {
+    e = sTagEnergy[tag];
+    sTagEnergy[tag] = 0.0;
+    sTagFrom[tag] = -1;
+  }
+  return (int)sqrt(e / (TAG_QUANTA * FRAME_LEN));
+}
+
+int salPcTagPeakTake(int tag) {
+  s32 v = 0;
+  if (tag > 0 && tag < SAL_PC_TAGS) {
+    v = salPcTagPeak[tag];
+    salPcTagPeak[tag] = 0;
+  }
+  return (int)v;
+}
+
+/* a parameter block's voice, -1 none */
+static s32 pbVoice(const _PB* pb) {
+  u32 v;
+  for (v = 0; v < synthInfo.voiceNum && v < SYNTH_MAX_VOICES; v++) {
+    if (dspVoice[v].pb == pb) {
+      return (s32)v;
+    }
+  }
+  return -1;
+}
+
 /* the gain for a parameter block's voice (1.15) */
 static s32 pbGain(const _PB* pb) {
   u32 v;
@@ -519,6 +582,7 @@ void salPcProcessPb(_PB* pb, s32 (*bus)[FRAME_LEN]) {
   u32 sf, i;
   s16 smp[SUB_LEN];
   s32 gain;
+  u32 tag;
 
   if (sNullMix) {
     processPbNull(pb);
@@ -528,6 +592,10 @@ void salPcProcessPb(_PB* pb, s32 (*bus)[FRAME_LEN]) {
     initSrcTables();
   }
   gain = pbGain(pb);
+  {
+    const s32 v = pbVoice(pb);
+    tag = v >= 0 ? salPcVoiceTag[v] : 0;
+  }
   upd = resolve2(pb->update.dataHi, pb->update.dataLo);
   for (sf = 0; sf < NUM_SUB; sf++) {
     applyUpdates(pb, upd, &pos, pb->update.updNum[sf]);
@@ -554,6 +622,33 @@ void salPcProcessPb(_PB* pb, s32 (*bus)[FRAME_LEN]) {
         vol = vol < 0 ? 0 : (vol > 0x7FFF ? 0x7FFF : vol);
       }
       pb->ve.currentVolume = (u16)vol;
+    }
+    if (tag != 0 && tag < SAL_PC_TAGS) { /* (its slot's loudest on the main mix, before the category's gain) */
+      const u16* mw = (const u16*)&pb->mix;
+      s32 pk = 0, mv = 0, c;
+      double sq = 0.0;
+      for (i = 0; i < SUB_LEN; i++) {
+        const s32 a = smp[i] < 0 ? -smp[i] : smp[i];
+        pk = a > pk ? a : pk;
+        sq += (double)smp[i] * smp[i];
+      }
+      for (c = 0; c < 2; c++) {
+        if (pb->mixerCtrl & sChannels[c].mask) {
+          const s32 m = mw[sChannels[c].vol];
+          mv = m > mv ? m : mv;
+        }
+      }
+      pk = (s32)(((long long)pk * mv) >> 15);
+      if (pk > salPcTagPeak[tag]) {
+        salPcTagPeak[tag] = pk;
+      }
+      sq *= ((double)mv / 32768.0) * ((double)mv / 32768.0);
+      if (sTagFrom[tag] < 0 && sq / SUB_LEN >= TAG_HEARD) {
+        sTagFrom[tag] = (s32)sQuantumNo;
+      }
+      if (sTagFrom[tag] >= 0 && sQuantumNo - (u32)sTagFrom[tag] < TAG_QUANTA) {
+        sTagEnergy[tag] += sq;
+      }
     }
     if (gain != 32768) { /* full volume leaves the mix as it was */
       for (i = 0; i < SUB_LEN; i++) {

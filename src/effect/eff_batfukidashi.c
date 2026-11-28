@@ -8,6 +8,7 @@
 #include <stdio.h>
 #ifdef TARGET_PC
 #include "wide_x.h" /* mirror mode: the count reads as it is */
+#include "port/remake_icons.h" /* portRemakeHealBlockDisp: the remake's Info_HealBlock balloon */
 #endif
 #ifdef TARGET_PC /* PC port: the header's prototypes are skipped on PC (these are static here) */
 static void effCoinFukidashiMain(EffectEntry* effect);
@@ -23,6 +24,9 @@ typedef struct EffCoinFukidashiWork {
     s32 alpha;    // 0x1C
     s32 timer;    // 0x20, counts down while fading out
     u32 frame;    // 0x24
+#ifdef TARGET_PC
+    s32 age; // frames since it appeared (the remake balloon's In animation)
+#endif
 } EffCoinFukidashiWork;
 
 // bounce offsets (hundredths of a unit), one per frame
@@ -42,6 +46,7 @@ EffectEntry* effCoinFukidashiEntry(s32 type, s32 number, s32 duration, f32 x, f3
     EffCoinFukidashiWork* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "CoinFukidashi";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffCoinFukidashiWork) * effect->count);
@@ -62,6 +67,9 @@ EffectEntry* effCoinFukidashiEntry(s32 type, s32 number, s32 duration, f32 x, f3
     }
     work->frame = 0;
     work->alpha = 0;
+#ifdef TARGET_PC
+    work->age = 0;
+#endif
     return effect;
 }
 
@@ -95,6 +103,11 @@ static void effCoinFukidashiMain(EffectEntry* effect) {
         effDelete(effect);
         return;
     }
+#ifdef TARGET_PC
+    if (work->age < 1000) {
+        work->age++;
+    }
+#endif
     work->offsetY = offset_tbl[work->frame] / 100.0f;
     work->frame++;
     if (work->frame >= 61) {
@@ -121,6 +134,31 @@ static void effCoinFukidashiDisp(CameraId cameraId, EffectEntry* effect) {
     camera = camGetPtr(cameraId);
     work = effect->userdata;
     alpha = work->alpha;
+#ifdef TARGET_PC
+    /* the remake's own balloon (Info_HealBlock) with the remake menus on: its In animation as it appears, its Out (the
+     * In backwards) over the first 8 of the game's 16 fading frames; it keeps the game's bob. Mirror mode turns it
+     * whole, so the coin and the price read as they are */
+    {
+        const s32 inFrame = work->age < 8 ? work->age : 8;
+        const s32 outFrame = work->timer < 16 ? (work->timer > 8 ? work->timer - 8 : 0) : 8;
+        Mtx model;
+        int mirror;
+        PSMTXTrans(mtx, work->position.x, work->position.y, work->position.z);
+        PSMTXRotRad(rot, 'y', MTXDegToRad(-camera->viewYaw));
+        PSMTXConcat(mtx, rot, model);
+        mirror = portMirrorReadable(model);
+        PSMTXTrans(mtx, 0.0f, work->offsetY, 0.0f);
+        PSMTXConcat(model, mtx, model);
+        PSMTXScale(scale, work->scale, work->scale, work->scale);
+        PSMTXConcat(model, scale, model);
+        PSMTXConcat(camera->view, model, mtx);
+        if (portRemakeHealBlockDisp(mtx, work->number, inFrame < outFrame ? inFrame : outFrame, 0xFF)) {
+            portMirrorReadableEnd(mirror);
+            return;
+        }
+        portMirrorReadableEnd(mirror);
+    }
+#endif
 
     // bubble
     GXSetNumTexGens(1);
@@ -184,3 +222,23 @@ static void effCoinFukidashiDisp(CameraId cameraId, EffectEntry* effect) {
     portMirrorReadableEnd(readable);
 #endif
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffCoinFukidashiWork[] = {
+    {offsetof(EffCoinFukidashiWork, position), PORT_EFF_WORDS(EffCoinFukidashiWork, position), 1, 0},
+    {offsetof(EffCoinFukidashiWork, offsetY), PORT_EFF_WORDS(EffCoinFukidashiWork, offsetY), 1, 0},
+    {offsetof(EffCoinFukidashiWork, scale), PORT_EFF_WORDS(EffCoinFukidashiWork, scale), 1, 0},
+#ifdef TARGET_PC
+#endif
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effCoinFukidashiMain, sizeof(EffCoinFukidashiWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffCoinFukidashiWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

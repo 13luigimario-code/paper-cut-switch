@@ -4,7 +4,7 @@ written to DEST (a .gci the save warp, $TTYD_LOAD_SAVE, loads) and, with --card,
 card in the user folder (DEST's folder), so the game's own saves write beside it.
 
   mp_card.py DEST SAVE [--region us] [--card]
-  mp_card.py DEST @CARD --slot N [--region us]     (file N+1 of a card already in the user folder: a save made by
+  mp_card.py DEST @CARD [--slot N] [--region us] [--move]  (file N+1 of a card already in the user folder: a save made by
                                                     an earlier scenario of the run, user_from)
 
 SAVE is a checkpoint (tests/port/full_run/checkpoints/<region>/NN_name.sav: one slot's bytes) or a .gci; a path
@@ -26,6 +26,8 @@ def main():
     ap.add_argument("--region", default="us", choices=sorted(full_run.REGIONS))
     ap.add_argument("--slot", type=int, default=None, help="the slot of a .gci to take (default: its first valid)")
     ap.add_argument("--card", action="store_true", help="also as the user folder's own card")
+    ap.add_argument("--move", action="store_true",
+                    help="with @CARD: take that card out of the user folder (the game then finds none)")
     a = ap.parse_args()
     user = os.path.dirname(os.path.abspath(a.dest))
     src = os.path.join(user, a.save[1:]) if a.save.startswith("@") else os.path.join(full_run.ROOT, a.save)
@@ -33,9 +35,14 @@ def main():
     if len(data) == full_run.SLOT:
         slot = data
     else:
-        n = a.slot if a.slot is not None else 0
+        def empty(s):
+            return len(s) != full_run.SLOT or s[:2] == b"\x00\x01"
+        if a.slot is not None:
+            n = a.slot
+        else:  # (its first valid: a warp's save step writes the slot it was given)
+            n = next((i for i in range(4) if not empty(full_run.slot_of(data, i))), 0)
         slot = full_run.slot_of(data, n)
-        if len(slot) != full_run.SLOT or slot[:2] == b"\x00\x01":
+        if empty(slot):
             sys.exit(f"{src}: slot {n} is empty or missing")
     card = full_run.gci_from_slot(slot, a.region)
     with open(a.dest, "wb") as f:
@@ -45,7 +52,9 @@ def main():
         os.makedirs(os.path.dirname(own), exist_ok=True)
         with open(own, "wb") as f:
             f.write(card)
-    print(f"{a.dest}: {os.path.basename(src)} as file 1")
+    if a.move and a.save.startswith("@"):  # (the card taken out of the user folder: the run starts with none)
+        os.remove(src)
+    print(f"{a.dest}: {os.path.basename(src)} as file 1" + (" (its card taken out)" if a.move else ""))
 
 
 if __name__ == "__main__":

@@ -18,11 +18,28 @@
 #ifdef TARGET_PC
 #include "port/qol.h"
 #include "port/prompt_check.h"
+#ifdef TTYD_BACKEND_AURORA
+#include "port/notes.h"
+#endif
 /* Prompts over things you can check (port/include/port/qol.h): every A spot, not only the ones the map flags, and
  * only while what it acts on is there now and A would fire it now (port/include/port/prompt_check.h) */
-#define BALLOON_CASE(hit, entry)                                                                                       \
-    (((entry)->flags & CASE_ENTRY_FLAG_BALLOON) ||                                                                     \
-     (portQol("talk_prompts") && portPromptMissing(hit, entry) == NULL && portPromptCaseByA(hit, entry) == NULL))
+#include "port/rules.h"
+static int portBalloonCase(HitEntry* hit, CaseEntry* entry) {
+    if (entry->flags & CASE_ENTRY_FLAG_BALLOON) {
+        return 1;
+    }
+    if (!portQol("talk_prompts") && !portRuleTracing()) {
+        return 0;
+    }
+    if (portPromptMissing(hit, entry) != NULL || portPromptCaseByA(hit, entry) != NULL) {
+        return 0;
+    }
+    /* (tests, $TTYD_RULE_TRACE: the spot the setting decides) */
+    portRuleTrace("talk_prompts", portQol("talk_prompts"), "a check spot the game left unmarked ('%s'): %s",
+                  entry->hitObjName, portQol("talk_prompts") ? "a prompt" : "no prompt");
+    return portQol("talk_prompts");
+}
+#define BALLOON_CASE(hit, entry) (portBalloonCase((hit), (entry)))
 #else
 #define BALLOON_CASE(hit, entry) ((entry)->flags & CASE_ENTRY_FLAG_BALLOON)
 #endif
@@ -274,6 +291,11 @@ void PORT_HOOKABLE(marioBalloonMain)(void) {
         show = FALSE;
     }
 
+#ifdef TTYD_BACKEND_AURORA
+    if (show && portNoteTakesA()) {
+        show = FALSE; /* a paper note nearer than the NPC takes A: the "!" is over it (notes_aurora.c) */
+    }
+#endif
     if (show) {
         if (type == 1) {
             marioBalloonOnNpc(type, npc);

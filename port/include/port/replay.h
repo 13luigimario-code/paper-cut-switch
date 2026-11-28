@@ -66,7 +66,7 @@ int portReplayStopAsked(void);
 long portReplayOutOfStep(void);
 
 /* Recording or playing: what would change this game alone (save states,
- * warps, the Practice tab's edits, fast travel, menu taps) is off. */
+ * warps, the Tools tab's edits, fast travel, menu taps) is off. */
 int portReplayActive(void);
 /* Recording or playing: whether controller port (0 or 1) was connected at the
  * last pad read, as the replay has it (not this computer's controllers). */
@@ -93,6 +93,11 @@ int portReplayRestartRecording(const char* name, int fromSave);
 void portReplayRestartEnv(void);
 /* playback's fast-forward: how many times faster the frames go (vi_aurora.c) */
 int portReplaySpeed(void);
+/* tests (input script "practice replay ..."; replay.cpp): the Replays section's list and buttons, what is
+ * "list", "pick" (arg: the row), "play", "race", "stop", "record" (arg: "here" or "title") or
+ * "delete" (no arg: the button, asking; "yes" or "no": the answer); 1 done, else 0
+ * and *why (the page's reason) */
+int portReplayPageTest(const char* what, const char* arg, const char** why);
 
 #ifdef __cplusplus
 }

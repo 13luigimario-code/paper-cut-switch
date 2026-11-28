@@ -26,6 +26,43 @@
  *                             TTYD_FOE_HP=<n>: every enemy's HP (and its
  *                             most) n from the battle's first command (a
  *                             foe that outlasts a first hit)
+ *   TTYD_HANDS_GUARD=<n>     with TTYD_HANDS: every enemy hit on Mario or the
+ *                             partner is guarded: 1 an A a frame before it, 2
+ *                             a B on its frame where the attack allows a
+ *                             Superguard (else A). The press is written into
+ *                             the guarding player's pad record just before
+ *                             the game judges it (its own windows and rules
+ *                             decide); TTYD_HANDS_GUARD_PCT=<n>: that many
+ *                             hits in a hundred (the same ones each run).
+ *                             "[hands] guard: ..." per hit. 0 (default): off
+ *   TTYD_HANDS_HEAL=<pct>    with TTYD_HANDS: Mario or the partner at or under
+ *                             that percent of their HP is healed before any
+ *                             attack: a healing item of the bag on whoever is
+ *                             lowest, else Sweet Treat / Sweet Feast (its game
+ *                             played by the hard computer's stick). 0: off
+ *   TTYD_PAD2=1              headless: a controller 2 plugged in that presses
+ *                             nothing (else there only with TTYD_P2_PRESS or a
+ *                             script's "pad 2")
+ *   TTYD_HANDS=1             battles played as a player plays them, with no
+ *                             god mode and no automatic action commands:
+ *                             the hard computer only says what to do (items
+ *                             near a knock-out), and controller 1's presses
+ *                             enter it through the menus (the act ring, the
+ *                             list, the target, Tactics); the action
+ *                             commands and guards are TTYD_P1_PRESS's
+ *                             (a@ac,left+full@acstart..zone: input_pc.c);
+ *                             the input script's own presses are left out
+ *                             while a battle is up. Lessons, Run Away and
+ *                             the turn cap as TTYD_AUTO_BATTLE's. "[hands]"
+ *                             lines; "... the computer enters it" when a
+ *                             menu wouldn't take the plan
+ *   TTYD_STORY_SHOTS=1       each story step in pictures (Aurora): story_NNN as
+ *                             the story value changes, story_NNN_b 2 s on
+ *                             (a chapter's key scenes, for review)
+ *   TTYD_BATTLE_SHOTS=<n>    every battle in pictures (Aurora): battle_NN_start,
+ *                             battle_NN_tKK every n frames, battle_NN_end;
+ *                             a boss's (no running away) also boss_start and
+ *                             boss_end, a review clip's marks
  *   TTYD_GOD=1               Mario's side takes no damage in battle, and
  *                             its HP and FP are kept full in the field;
  *                             TTYD_GOD_POWER=<k>: Mario's side's hits on the
@@ -47,7 +84,8 @@
  *   TTYD_AUTO_CHOICE=<rules>  "<tag>:<n>,...,*:<n>": the n-th option (0 the
  *                             first, -1 the last) of the choice whose text,
  *                             or the message before it, has that tag;
- *                             default the first
+ *                             default the first; n "p": left to the
+ *                             player (the input script's presses answer it)
  *   TTYD_STORY_WATCH=<s>      every story change logged with its frame;
  *                             "[story] STUCK" and the running scripts when
  *                             it hasn't changed in s seconds of game time
@@ -85,6 +123,10 @@ extern "C" {
  * would set it up, on the warp's map instead; 0 when there is no such row */
 int portStoryTestRowSetUp(int row);
 
+/* $TTYD_HANDS is on (input_pc.c: the script's presses left out while a battle is up, its waits not counting
+ * the battle's frames) */
+int portStoryTestHands(void);
+
 /* $TTYD_EVENT's warp, run every frame from portTraceFrame (the title too) */
 void portStoryTestEventFrame(void);
 
@@ -105,15 +147,36 @@ void portStoryTestCommandInputPre(void** work);
 void portStoryTestDamagePre(s32* unitId, void** target, void** part, s32* damage, s32* fpDamage,
                             u32* result, u32* pattern, s32* flag);
 void portStoryTestFramePost(void);
+void portStoryTestGuardPre(void** unit, void** weapon); /* BattleActionCommandCheckDefence: the hands' guard */
 /* Aurora (an input script's "key NAME [FRAMES]", input_pc.c): a keyboard key (SDL's name: Escape, Return,
  * Backspace, A...) down or up, as the window's own event: the menus and pages see it as a key a player
  * pressed. 0 when SDL doesn't know the name. */
 int portStoryTestKey(const char* name, int down);
+/* the scripted keys held now (SDL scancode): SDL_PushEvent doesn't touch SDL_GetKeyboardState, so the bindings'
+ * held checks (the Ping binding held to aim) ask this too. 0 outside a script's key. */
+int portStoryTestKeyHeld(int scancode);
+/* an input script's "hp N" under TTYD_GOD: Mario's HP not refilled in the field until a battle has come and
+ * gone (that battle starts at N) */
+void portStoryTestHoldHp(void);
 /* src/battle/battle.c (an input script's "foe_hp N"): every enemy's HP and its maximum N; how many were set */
 int portFoeHpTest(int hp);
+/* src/battle/battle.c (an input script's "partner_sleep N"): the partner asleep for N turns; 1 if set */
+int portPartnerSleepTest(int turns);
+/* src/battle/battle.c (an input script's "partner_confuse N"): the partner confused for N turns; 1 if set */
+int portPartnerConfuseTest(int turns);
 /* src/battle/battle_seq_command.c (an input script's "wait_command"): the battle command menu took input this
  * frame or the last: 0 Mario's, 1 another's; -1 none */
 int portBattleCommandMenuUp(void);
+/* tests: the command ring at rest with its cursor on an entry: that entry's act type (battle_seq_command.c), else -1 */
+int portBattleCommandCursor(void);
+/* tests: a move list up and at rest: the cursor's move's name tag (battle_seq_command.c), else NULL */
+const char* portBattleCommandPick(void);
+/* tests (flows_pc.c's click and finger places): the command ring's entry of act type `type`, the open move list's row
+ * whose name tag ends in `key` (battle_menu_disp.c), the target pick's current enemy (battle_seq_command.c), in the
+ * pointer's 2D units; 0 when not up */
+int portBattleMenuActPlace(int type, float* gx, float* gy);
+int portBattleMenuRowPlace(const char* key, float* gx, float* gy);
+int portBattleTargetPlace(float* gx, float* gy);
 
 #ifdef __cplusplus
 }

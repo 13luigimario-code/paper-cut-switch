@@ -238,6 +238,37 @@ static inline void jabaraFreeWork(void) {
     }
 }
 
+#ifdef TARGET_PC
+#include "port/directors_cut.h"
+/* Director's Cut (port/src/aurora/directors_cut_aurora.c): tik_06's tall pipe (dokan_3, its top 90 up) leads
+ * down into the cut pipe rooms, and the Spring Jump beside it is the way up; but the jump rises and falls
+ * straight, so a player beside the pipe could never come down on its top (mx_directors_cut_tik_09_spring).
+ * In that room only, with the setting on, the stick steers his fall while he is above the pipe's top and
+ * the step takes him nearer its middle: down onto it, never away or anywhere else. */
+static void jabaraSteerOntoPipe(void) {
+    MarioWork* mario = marioGetPtr();
+    Vec top;
+    f32 dx, dz, nx, nz, ang;
+    if (!mario->controlStickSensitivity || !portDirectorsCut() || strcmp(gp->currentMapName, "tik_06") != 0 ||
+        hitNameToPtr("dokan_3") == NULL) {
+        return;
+    }
+    hitObjGetPos("dokan_3", &top);
+    dx = mario->position.x - top.x;
+    dz = mario->position.z - top.z;
+    if (mario->position.y < top.y + 2.0f || dx * dx + dz * dz > 80.0f * 80.0f) {
+        return;
+    }
+    ang = 3.1415927f * (mario->controlStickAngle + mario->targetYaw) / 180.0f;
+    nx = dx + 2.0f * (f32)sin(ang);
+    nz = dz - 2.0f * (f32)cos(ang);
+    if (nx * nx + nz * nz < dx * dx + dz * dz) {
+        mario->position.x = top.x + nx;
+        mario->position.z = top.z + nz;
+    }
+}
+#endif
+
 static void swingMain(void);
 void jabaraSwingStart(s32 s);
 void jabaraSwingWalk(void);
@@ -496,6 +527,9 @@ void PORT_HOOKABLE(mot_jabara)(void) {
             if (spd < -6.0f) {
                 spd = -6.0f;
             }
+#ifdef TARGET_PC
+            jabaraSteerOntoPipe();
+#endif
             land = marioChkLandon(&hitY, spd);
             if (land == NULL) {
                 mario->position.y += spd;
@@ -602,6 +636,9 @@ void PORT_HOOKABLE(mot_jabara)(void) {
             mario->dispOfs.x += f28 * (f32)cos(3.1415927f * mario->targetYaw / 180.0f);
             mario->dispOfs.z += f28 * (f32)sin(3.1415927f * mario->targetYaw / 180.0f);
             f28 = -1.0f * (f32)sin(1.5707963705062866);
+#ifdef TARGET_PC
+            jabaraSteerOntoPipe();
+#endif
             {
                 HitEntry* land = marioChkLandon2(&hitY, f28, mario->dispOfs.y);
                 if (land == NULL) {

@@ -523,6 +523,7 @@ EffectEntry* effUltraHammerEntry(BOOL mode, s32 counter, f32 x, f32 y, f32 z, f3
     s32 i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(mode, x, y, z, scale, effect);
     effect->type = "UltraHammer";
     effect->count = 4;
     data = __memAlloc(HEAP_EFFECT, sizeof(EffUltraHammerData) * 4);
@@ -686,3 +687,22 @@ static void effUltraHammerDisp(enum CameraId camId, void* param) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffUltraHammerData[] = {
+    {offsetof(EffUltraHammerData, position), PORT_EFF_WORDS(EffUltraHammerData, position), 1, 0},
+    {offsetof(EffUltraHammerData, scale), PORT_EFF_WORDS(EffUltraHammerData, scale), 1, 0},
+    {offsetof(EffUltraHammerData, offsetX), PORT_EFF_WORDS(EffUltraHammerData, offsetX), 1, 0},
+    {offsetof(EffUltraHammerData, offsetY), PORT_EFF_WORDS(EffUltraHammerData, offsetY), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effUltraHammerMain, sizeof(EffUltraHammerData), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffUltraHammerData},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -10,6 +10,7 @@
  *
  * Drawn the way the file menu draws itself (its white window and black letters, its file windows and
  * hand), in the middle of the picture over the menu, dimmed. */
+#include "port/ui_kit.h"
 #include "port/file_pc.h"
 #include "port/achievements.h"
 #include "driver/camdrv.h"
@@ -24,6 +25,7 @@
 #include "port/platform.h"
 #include "port/save_files.h"
 #include "port/text_fit.h"
+#include "port/text_scale.h"
 #include "port/together.h"
 #include "port/tr.h"
 #include <demo/DEMOPad.h>
@@ -162,22 +164,29 @@ static int anyFree(void) {
     return 0;
 }
 
-#define WIN_W 440.0f
+/* (Large text and a phone's floor, port/include/port/text_scale.h: letters, rows and the window grow together, the
+   window kept on the screen: 262 x 1.31 under a top at 136) */
+#define GROW portUiGameScaleK(0.65f, 0.85f)
+#define WIN_W (440.0f * GROW)
 #define WIN_X (-WIN_W / 2.0f)
 #define WIN_Y 136.0f
-#define WIN_H 262.0f
+#define WIN_H (262.0f * GROW)
 #define ROW_X (WIN_X + 96.0f)
-#define ROW_Y (WIN_Y - 128.0f)
-#define ROW_STEP 26.0f
+#define ROW_Y (WIN_Y - 128.0f * GROW)
+#define ROW_STEP (26.0f * GROW)
 
 static const char* const kAsk[ASK_ROWS] = {"Choose a file", "Not now", "Don't ask again"};
 
-static int rows(void) {
-    return S.state == S_ASK ? ASK_ROWS : S.state == S_FILES ? 5 : 0;
+static int rowsOf(int state) {
+    return state == S_ASK ? ASK_ROWS : state == S_FILES ? 5 : 0;
 }
 
-static void rowText(int i, char* out, size_t size) {
-    if (S.state == S_ASK) {
+static int rows(void) {
+    return rowsOf(S.state);
+}
+
+static void rowText(int state, int i, char* out, size_t size) {
+    if (state == S_ASK) {
         snprintf(out, size, "%s", portTrGame(kAsk[i]));
     } else if (i == 4) {
         snprintf(out, size, "%s", portTrGame("Back"));
@@ -204,52 +213,64 @@ static void textFit(float x, float y, float w, float scale, GXColor c, const cha
 /* Drawn as the file menu draws its own (seq_load.c's loadDraw): its white window with the black letters,
  * each choice on a file window of its own (the menu's picture 0xE, pale where it can't be taken), and its
  * hand at the choice */
+static PortUiOpen sUi; /* the window opening and closing as the game's, its contents with it (port/ui_kit.h) */
+
 static void disp(CameraId camId, void* param) {
+    /* closed: it fades out with its page as last shown (offerClose clears the state and the answer) */
+    static int sState = S_OFF;
+    static const char* sAnswer;
     const u32 seed = portRandState();
-    const GXColor black = {0x20, 0x20, 0x20, 0xFF}, grey = {0x80, 0x80, 0x80, 0xFF}, red = {0xB0, 0x30, 0x20, 0xFF};
+    const int shown = S.state != S_OFF;
+    GXColor black, grey;
     TEXPalette* tpl = (TEXPalette*)portLoadMenuTpl();
     char text[160];
+    u8 a;
     int i;
     (void)camId;
     (void)param;
-    if (S.state == S_OFF) {
-        return;
+    if (shown) {
+        sState = S.state;
+        sAnswer = S.answer;
     }
     /* the menu behind, dimmed: this is the question now */
-    windowDispGX_Waku_col(0, (GXColor){0, 0, 0, 0x70}, -400.0f, 260.0f, 800.0f, 520.0f, 4.0f);
-    windowDispGX_Waku_col(0, (GXColor){0, 0, 0, 0x50}, WIN_X + 5.0f, WIN_Y - 5.0f, WIN_W, WIN_H, 20.0f);
-    windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xFF}, WIN_X, WIN_Y, WIN_W, WIN_H, 20.0f);
+    a = (u8)(255.0f * portUiDialogFade(&sUi, shown, WIN_X, WIN_Y, WIN_W, WIN_H, 0x70));
+    if (a == 0) {
+        portRandSetState(seed);
+        return;
+    }
+    black = (GXColor){0x20, 0x20, 0x20, a};
+    grey = (GXColor){0x80, 0x80, 0x80, a};
     snprintf(text, sizeof(text), portTrGame("Keep your co-op save with %s?"), S.host);
-    textFit(0.0f, WIN_Y - 16.0f, WIN_W - 48.0f, 0.85f, black, text, 1);
-    portPartyText(WIN_X + 28.0f, WIN_Y - 50.0f, 0.55f, 0x505050FFu, WIN_W - 56.0f,
+    textFit(0.0f, WIN_Y - 16.0f, WIN_W - 48.0f, 0.85f * GROW, black, text, 1);
+    portPartyText(WIN_X + 28.0f, WIN_Y - 50.0f * GROW, 0.55f * GROW, 0x50505000u | a, WIN_W - 56.0f,
                   portTrGame("Your adventure together, as the host's game last kept it: put it into one of your files "
                              "to play on alone."));
-    for (i = 0; i < rows(); i++) {
+    for (i = 0; i < rowsOf(sState); i++) {
         const int on = i == S.row;
-        const int grey_ = S.state == S_FILES && i < 4 && !slotFree(i);
+        const int hand = shown && on; /* (no hand while it closes) */
+        const int grey_ = sState == S_FILES && i < 4 && !slotFree(i);
         const float y = ROW_Y - (float)i * ROW_STEP;
-        rowText(i, text, sizeof(text));
-        if (tpl != NULL && S.state == S_FILES && i < 4) {
-            /* (the file window, small: a strip under its row) */
-            winTexInit(tpl);
-            winTexSet(0xE, (Vec){ROW_X + 104.0f, y - 9.0f, 0.0f}, (Vec){0.9f, 0.22f, 1.0f},
-                      on ? (GXColor){0xFF, 0xFF, 0xFF, 0xFE} : (GXColor){0xA0, 0xA0, 0xA0, 0xFE});
+        rowText(sState, i, text, sizeof(text));
+        if (sState == S_FILES && i < 4) {
+            /* (the kit's key under its row, as every page's list: the file window squashed to a strip read as a
+               dark grey bar; a taken file's pale) */
+            portUiKey(ROW_X - 10.0f, y + 3.0f, WIN_W - 124.0f, 24.0f * GROW, on, (u8)((grey_ ? 0x90 : 0xFF) * a / 255));
         }
-        textFit(ROW_X, y, WIN_W - 140.0f, 0.65f, grey_ ? grey : black, text, 0);
-        if (on && tpl != NULL) {
+        textFit(ROW_X, y, WIN_W - 140.0f, 0.65f * GROW, grey_ ? grey : black, text, 0);
+        if (hand && tpl != NULL) {
             const float bob = 2.0f * sinf((float)gp->retraceCount * 0.25f);
             winTexInit(tpl);
             winTexSet(0, (Vec){ROW_X - 24.0f + bob + 2.0f, y - 12.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f},
-                      (GXColor){0, 0, 0, 0x80});
+                      (GXColor){0, 0, 0, (u8)(a / 2)});
             winTexSet(0, (Vec){ROW_X - 24.0f + bob, y - 10.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f},
-                      (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
-        } else if (on) {
+                      (GXColor){0xFF, 0xFF, 0xFF, a});
+        } else if (hand) {
             portPartyCursor(ROW_X - 22.0f, y - 10.0f, 0.8f); /* (the game's list hand: its font has no ">") */
         }
     }
-    if (S.answer != NULL) {
-        snprintf(text, sizeof(text), portTrGame(S.answer), S.slot + 1);
-        textFit(0.0f, WIN_Y - WIN_H + 30.0f, WIN_W - 48.0f, 0.55f, red, text, 1);
+    if (sAnswer != NULL) {
+        snprintf(text, sizeof(text), portTrGame(sAnswer), S.slot + 1);
+        textFit(0.0f, WIN_Y - WIN_H + 30.0f * GROW, WIN_W - 48.0f, 0.6f * GROW, black, text, 1); /* (the window's ink) */
     }
     portRandSetState(seed);
 }
@@ -277,6 +298,12 @@ static int pointer(void) {
 #endif
 
 int portCoopCopyOffer(unsigned trg, unsigned dir) {
+#ifdef TTYD_BACKEND_AURORA
+    if (S.state == S_OFF && (sUi.live || sUi.closing)) {
+        dispEntry(CAMERA_2D, 960.0f, 1, disp, NULL); /* (closing: its page fades out with it) */
+        return 0;
+    }
+#endif
     if (S.state == S_OFF && !look()) {
         return 0;
     }
@@ -331,7 +358,7 @@ int portCoopCopyOffer(unsigned trg, unsigned dir) {
             S.answer = NULL;
         } else {
             S.later = 1;
-            offerClose("B: not now");
+            offerClose("{B}: not now");
         }
     } else if (trg & PAD_BUTTON_A) {
         if (S.state == S_ASK) {

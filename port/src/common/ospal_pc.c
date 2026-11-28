@@ -12,6 +12,7 @@
 #endif
 #include "mario/mariost.h"
 #include "port/platform.h"
+#include "port/translations.h"
 #ifdef TTYD_BACKEND_AURORA
 #include "port/settings.h"
 #endif
@@ -66,6 +67,12 @@ static int hostLanguage(void) {
 
 u8 OSGetLanguage(void) {
     int lang = langFromCode(getenv("TTYD_LANGUAGE"));
+    if (lang >= 0) {
+        return (u8)lang;
+    }
+    /* the player's translation in a language's place (the European pt-BR in Spanish's): that language
+       (port/include/port/translations.h) */
+    lang = portTranslationSlot();
     if (lang >= 0) {
         return (u8)lang;
     }

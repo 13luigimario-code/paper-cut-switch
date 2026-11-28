@@ -3,6 +3,9 @@
 #include "battle/battle_unit.h"
 #include "eff/eff_starstone.h"
 #include "evt/evt_cmd.h"
+#ifdef TARGET_PC
+#include "port/inn_chats.h"
+#endif
 
 #include "pmario_sound.h"
 #include "mario/mario_pouch.h"
@@ -685,6 +688,10 @@ EVT_BEGIN(evt_tou_bed)
         END_IF
         CALL(evt_pouch_all_party_recovery)
         WAIT_MS(3000)
+#ifdef TARGET_PC
+        /* Partner chats at inns (port/include/port/inn_chats.h): now and then two partners talk in the dark */
+        PORT_INN_CHAT_EVT
+#endif
         // The sleep ends: Mario wakes and the partners return to their places beside him.
         DELETE_EVENT(LW(10))
         CALL(paper_off)

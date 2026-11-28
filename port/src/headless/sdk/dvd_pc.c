@@ -306,7 +306,7 @@ static BOOL hostPath(const char* discPath, char* out, size_t cap) {
  * port/mods/mods.cpp): the Play as models made at startup
  * (port/src/common/luigi_model_pc.c), so headless plays the same animations
  * as Aurora. They win over the disc's; their entry numbers are HOST_ENTRY up. */
-#define HOST_MAX 16
+#define HOST_MAX 96 /* (Play as's models, and the character packs': up to 4 files each) */
 #define HOST_ENTRY 0x40000000
 static struct {
     char* path; /* without the leading '/' */

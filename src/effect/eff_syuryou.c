@@ -20,6 +20,7 @@ EffectEntry* effSyuryouEntry(s32 type, s32 duration, f32 x, f32 y, f32 z) {
     EffSyuryouWork* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "Syuryou";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffSyuryouWork) * effect->count);
@@ -133,3 +134,20 @@ static void effSyuryouDisp(CameraId cameraId, EffectEntry* effect) {
         animPoseDrawMtx(work->poseId, mtx, 3, 0.0f, 10.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffSyuryouWork[] = {
+    {offsetof(EffSyuryouWork, position), PORT_EFF_WORDS(EffSyuryouWork, position), 1, 0},
+    {offsetof(EffSyuryouWork, scale), PORT_EFF_WORDS(EffSyuryouWork, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effSyuryouMain, sizeof(EffSyuryouWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffSyuryouWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

@@ -38,6 +38,48 @@
 /* a new file asked for from outside the file menu (the launcher's New adventure, a test's $TTYD_FILES_NEW:
    port/include/port/together.h): its slot chosen and its name entry skipped */
 static int sAutoNew;
+#ifdef TTYD_BACKEND_AURORA
+#include "port/file_backups.h" /* a file's backups, put back from here */
+#define LOAD_BACKUPS_UP() portFileBackupsUp()
+#include "port/adventure_setup.h" /* a new file's setup page over the files, and the chips on a file's card */
+#define LOAD_ADVENTURE_UP() portAdventureSetupUp()
+/* Remake menus and windows: the four save files on the remake's slot cards (port/settings/hd/remake_slots.cpp),
+ * their words and stars where the remake's slot layout puts them (SaveSlot.bfres's panes, in remake units about the
+ * card's middle, REMAKE_SLOT_K game units each; the card's middle REMAKE_SLOT_DY above the slot's point, between
+ * the game's paper and its tab). REMAKE_SLOT_TOP(ry, h): a line h tall centred on pane height ry, its top */
+int portRemakeSlotsOn(void);
+void portRemakeSlotDraw(int slot, float cx, float cy, float k, const unsigned char* rgba, float (*view)[4]);
+#include "port/remake_fileselect.h" /* the prompt's window, the cards' faces and medal, the copy's arrow */
+static int sRemakeCurtainUp; /* the remake's title's curtain going up on the files: its border lifted after */
+#define REMAKE_SLOT_K 0.3f
+#define REMAKE_SLOT_DY 14.0f
+#define REMAKE_SLOT_TOP(ry, h) (REMAKE_SLOT_DY + (ry) * REMAKE_SLOT_K + (h) * 0.5f)
+/* a slot's line at the game's height gc above the slot's point, or the remake layout's rem (the Level and Play Time
+ * rows nudged 8 apart on the card's light panel, so two lines of the game's font fit it; the name on the remake's
+ * last-played row, under the stars) */
+#define SLOT_Y(gc, rem) (remake ? (rem) : (gc))
+#define REMAKE_SLOT_NULL REMAKE_SLOT_TOP(50.0f, 22.0f)    /* Txt_Null: New Game, Start Over, damaged */
+#define REMAKE_SLOT_LEVEL REMAKE_SLOT_TOP(88.0f, 22.0f)   /* Txt_Level (80) */
+#define REMAKE_SLOT_TIME REMAKE_SLOT_TOP(14.0f, 22.0f)    /* Txt_Playtime (20) */
+#define REMAKE_SLOT_NAME REMAKE_SLOT_TOP(-150.0f, 22.0f)  /* Txt_Lastplay */
+/* a played file's Level and Play Time lines (w wide) beside the remake card's faces (slotFaces: their left, game
+ * units from the card's middle; 0 none drawn): from Txt_Level's left, at most up to the faces; else centred, at
+ * most 200 wide (the game's) */
+#define SLOT_TX(cx, w) (slotFaces != 0.0f ? (cx) + portRemakeFileSelectTextLeft(REMAKE_SLOT_K) : (cx) - (w) / 2.0f)
+#define SLOT_TW (slotFaces != 0.0f ? slotFaces - portRemakeFileSelectTextLeft(REMAKE_SLOT_K) - 4.0f : 200.0f)
+#define SLOT_TW8 (8.0f * SLOT_TW)
+#else
+#define LOAD_BACKUPS_UP() 0
+#define LOAD_ADVENTURE_UP() 0
+#endif
+#endif
+#ifndef SLOT_Y
+#define SLOT_Y(gc, rem) (gc)
+#endif
+#ifndef SLOT_TX
+#define SLOT_TX(cx, w) ((cx) - (w) / 2.0f)
+#define SLOT_TW 200.0f
+#define SLOT_TW8 1600.0f
 #endif
 #include <stdio.h>
 #include "driver/camdrv.h"
@@ -236,6 +278,9 @@ void PORT_HOOKABLE(seq_loadMain)(SequenceWork* seq) {
         case 2:
             if (evtCheckID(wp->evt->eventId) == 0) {
                 if (evtGetValue(NULL, (s32)0xFAA2B580) != 1) {
+#ifdef TTYD_BACKEND_AURORA
+                    portRemakeTitleCurtainSet(0); /* (back to the title: its own curtain) */
+#endif
                     seqSetSeq(SEQ_TITLE, NULL, NULL);
                 } else {
                     wp->evt = NULL;
@@ -281,11 +326,28 @@ void PORT_HOOKABLE(seq_loadMain)(SequenceWork* seq) {
             break;
         case 3: {
             GXColor c = {0, 0, 0, 255};
+#ifdef TTYD_BACKEND_AURORA
+            if (portRemakeTitleCurtainTake()) {
+                /* the remake's title brought the centre curtain down: it goes up on the files */
+                fadeEntry(FADE_CURTAIN_CENTER_A1, 0, c);
+                portRemakeTitleCurtainSet(0);
+                sRemakeCurtainUp = 1;
+                seq->state++;
+                break;
+            }
+#endif
             fadeEntry(FADE_CURTAIN_SIDES_A2, 0, c);
             seq->state++;
             break;
         }
         case 4:
+#ifdef TTYD_BACKEND_AURORA
+            if (sRemakeCurtainUp && fadeIsFinish()) {
+                /* (then its border up and away, off the files' tabs) */
+                fadeEntry(FADE_CURTAIN_CENTER_A2, 0, (GXColor){0, 0, 0, 255});
+                sRemakeCurtainUp = 0;
+            }
+#endif
             loadMain(seq);
             break;
     }
@@ -358,6 +420,7 @@ static inline void loadNewGameSetup(void) {
 }
 
 #ifdef TARGET_PC
+BOOL portFadeMenuShown(void); /* fadedrv.c: the menu shows (the opening curtain at least half open) */
 /**
  * The mouse in the menu: the panel under the pointer gets the cursor (the four files are 260 x 130 about
  * their win_dt point, the buttons a bar 36 high from where the cursor points at them), the sound or rumble
@@ -381,9 +444,9 @@ static void loadMouse(u32* trg, u32* dir) {
     if (wp->state != 0x64 && wp->state != 0xc8) {
         sTarget = -1;
     }
-    if (cardIsExec() || !fadeIsFinish() || (kind == 0 && sTarget < 0) || portCoopCopyOfferUp() ||
-        portNewFilePickUp()) {
-        return; /* (the co-op copy's offer up: its own rows take the pointer) */
+    if (cardIsExec() || !portFadeMenuShown() || (kind == 0 && sTarget < 0) || portCoopCopyOfferUp() ||
+        portNewFilePickUp() || LOAD_BACKUPS_UP() || LOAD_ADVENTURE_UP()) {
+        return; /* (the co-op copy's offer up: its own rows take the pointer; Adventure setup's tiles theirs) */
     }
     switch (wp->state) {
         case 1:
@@ -477,7 +540,11 @@ static void loadMain(SequenceWork* seq) {
     keyGetButtonRep(0);
     dir = keyGetDirRep(0);
     code = cardGetCode();
+#ifdef TARGET_PC
+    if (cardIsExec() || !portFadeMenuShown()) { /* (the menu shows, the curtain over it at least half open) */
+#else
     if (cardIsExec() || !fadeIsFinish()) {
+#endif
         trg = 0;
         dir = 0;
     }
@@ -543,6 +610,28 @@ static void loadMain(SequenceWork* seq) {
             if (portCoopCopyOffer(trg, dir)) {
                 break; /* a co-op guest's copy of the host's save, offered over the files (coop_copy_pc.c) */
             }
+#ifdef TTYD_BACKEND_AURORA
+            {
+                /* Adventure setup, a new file's page over the files (port/include/port/adventure_setup.h): Begin
+                   and Just play go on as {A} on the empty file did before the page */
+                const int setup = portAdventureSetup(trg, dir);
+                if (setup == 2) {
+                    if (loadNewFileAsks()) {
+                        portTipOffer(PORT_TIP_ROGUEPORT);
+                        portNewFilePickOpen(loadNewGameName(), 0);
+                        SFX(0x12);
+                        break;
+                    }
+                    portQuickStartPick(portQuickStartDefault());
+                    wp->state = 0x1e;
+                    SFX(0x12);
+                    break;
+                }
+                if (setup != 0) {
+                    break; /* (up, or just closed with {B}: nothing else this frame) */
+                }
+            }
+#endif
             {
                 /* a new file's way in, asked in a window over the files (new_file_pick_pc.c) */
                 const int way = portNewFilePick(trg, dir);
@@ -553,9 +642,19 @@ static void loadMain(SequenceWork* seq) {
                     break;
                 }
                 if (way != 0) {
+#ifdef TTYD_BACKEND_AURORA
+                    if (way == 4) {
+                        portAdventureSetupForget(); /* (backed out of: the file was not started after all) */
+                    }
+#endif
                     break; /* (up, or just closed with Back: nothing else this frame) */
                 }
             }
+#ifdef TTYD_BACKEND_AURORA
+            if (portFileBackupsOffer(trg, dir, wp->slot)) {
+                break; /* a file's backups, over the files (port/include/port/file_backups.h) */
+            }
+#endif
 #endif
             if (dir & DEMO_STICK_UP) {
                 wp->slot = win_dt[prev].next[0];
@@ -575,6 +674,12 @@ static void loadMain(SequenceWork* seq) {
                         if (flags & CARD_SAVE_FLAG_CORRUPT) {
                             SFX(0x13);
                         } else if (flags & CARD_SAVE_FLAG_EMPTY) {
+#ifdef TTYD_BACKEND_AURORA
+                            if (portAdventureSetupOpen(wp->slot)) {
+                                SFX(0x12); /* (the new file's setup page first: adventure_setup.h) */
+                                break;
+                            }
+#endif
 #ifdef TARGET_PC
                             if (loadNewFileAsks()) {
                                 /* Start in Rogueport on Offer: which way in, asked (port/include/port/gameplus.h) */
@@ -708,6 +813,9 @@ static void loadMain(SequenceWork* seq) {
             wp->state++;
             break;
         case 0x1f:
+#ifdef TTYD_BACKEND_AURORA
+            portAdventureSetup(0, 0); /* (Adventure setup's page, begun from: fading out under the curtain) */
+#endif
             if (fadeIsFinish()) {
                 wp->state++;
             }
@@ -752,6 +860,9 @@ static void loadMain(SequenceWork* seq) {
                 if (nameEntIsCancel()) {
                     fadeEntry(FADE_CURTAIN_SIDES_A2, 0, (GXColor){0, 0, 0, 255});
                     wp->state = 1;
+#ifdef TTYD_BACKEND_AURORA
+                    portAdventureSetupForget(); /* (the name entry backed out of: no file was started) */
+#endif
                 } else {
                     strcpy((char*)gp->playerName, nameEntGetName());
                     gp->lastSlot = wp->slot;
@@ -1212,10 +1323,17 @@ static void loadDraw(CameraId camera, void* param) {
     s32 i;
     s32 j;
     s32 k;
+#ifdef TTYD_BACKEND_AURORA
+    int remake;
+    f32 slotFaces = 0.0f; /* (SLOT_TX, SLOT_TW) */
+#endif
 
     if (wp->state >= 0x20 && wp->state < 0x28) {
         return;
     }
+#ifdef TTYD_BACKEND_AURORA
+    remake = portRemakeSlotsOn();
+#endif
 #if VERSION >= VERSION_JP
     GXGetViewportv(vp);
     GXGetProjectionv(proj);
@@ -1285,6 +1403,13 @@ static void loadDraw(CameraId camera, void* param) {
             case 11:
             case 12:
             case 13: {
+#ifdef TTYD_BACKEND_AURORA
+                if (remake) { /* (the remake's card: paper and tab in one, in its slot's own colour) */
+                    const unsigned char rgba[4] = {col.r, col.g, col.b, 0xFF};
+                    portRemakeSlotDraw(i, win1[i].x, win1[i].y + REMAKE_SLOT_DY, REMAKE_SLOT_K, rgba, cam->view);
+                    break;
+                }
+#endif
                 col.a = 0xfe;
                 winTexInit(*wp->file->data);
                 winTexSet(0xe, (Vec){win1[i].x, win1[i].y, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, col);
@@ -1300,6 +1425,10 @@ static void loadDraw(CameraId camera, void* param) {
         }
     }
 
+#ifdef TTYD_BACKEND_AURORA
+    if (!(remake && portRemakeFileSelectPrompt(wp->msg))) /* (the remake's hanging window: its words drawn there) */
+#endif
+    {
     windowDispGX_Waku_col(0, (GXColor){255, 255, 255, 255}, -250.0f, 200.0f, 500.0f, 40.0f, 20.0f);
     FontDrawStart();
     {
@@ -1309,6 +1438,7 @@ static void loadDraw(CameraId camera, void* param) {
 #else
         FontDrawMessage(-FontGetMessageWidth(msg) / 2, 192, msg);
 #endif
+    }
     }
 
     for (i = 0; i < 4; i++, win1++) {
@@ -1375,6 +1505,11 @@ static void loadDraw(CameraId camera, void* param) {
 #else
     sprintf(buf, "データ%s", winZenkakuStr(i + 1));
 #endif
+#ifdef TTYD_BACKEND_AURORA
+        if (remake) { /* (on the card's tab: Txt_SlotTitle, 0, 160) */
+            FontDrawString(win1->x - 0.3f * FontGetMessageWidth(buf), REMAKE_SLOT_TOP(160.0f, 14.0f) + win1->y, buf);
+        } else
+#endif
         FontDrawString(win1->x - 100.0f, 84.0f + win1->y, buf);
         FontDrawEdgeOff();
         FontDrawScale(1.0f);
@@ -1391,12 +1526,12 @@ static void loadDraw(CameraId camera, void* param) {
             }
             w = FontGetMessageWidth(str);
             FontDrawStart();
-            FontDrawMessage(win1->x - w / 2.0f, 28.0f + win1->y, str);
+            FontDrawMessage(win1->x - w / 2.0f, SLOT_Y(28.0f, REMAKE_SLOT_TIME) + win1->y, str);
             str = msgSearch("msg_mcard_kowaretitle");
-            FontDrawString(win1->x - FontGetMessageWidth(str) / 2, 70.0f + win1->y, str);
+            FontDrawString(win1->x - FontGetMessageWidth(str) / 2, SLOT_Y(70.0f, REMAKE_SLOT_LEVEL) + win1->y, str);
 #else
             str = "こわれています";
-            FontDrawString(win1->x - FontGetMessageWidth(str) / 2.0f, 12.0f + win1->y, str);
+            FontDrawString(win1->x - FontGetMessageWidth(str) / 2.0f, SLOT_Y(12.0f, REMAKE_SLOT_NULL) + win1->y, str);
 #endif
         } else if (flags & CARD_SAVE_FLAG_EMPTY) {
 #if VERSION >= VERSION_US
@@ -1408,7 +1543,7 @@ static void loadDraw(CameraId camera, void* param) {
 #else
             str = "ニューゲーム";
 #endif
-            FontDrawString(win1->x - FontGetMessageWidth(str) / 2.0f, 12.0f + win1->y, str);
+            FontDrawString(win1->x - FontGetMessageWidth(str) / 2.0f, SLOT_Y(12.0f, REMAKE_SLOT_NULL) + win1->y, str);
         } else if (gsw0 == 0) {
 #if VERSION >= VERSION_US
             if ((u32)gp->language == 0) {
@@ -1419,11 +1554,23 @@ static void loadDraw(CameraId camera, void* param) {
 #else
             str = "はじめから";
 #endif
-            FontDrawString(win1->x - FontGetMessageWidth(str) / 2.0f, 12.0f + win1->y, str);
+            FontDrawString(win1->x - FontGetMessageWidth(str) / 2.0f, SLOT_Y(12.0f, REMAKE_SLOT_NULL) + win1->y, str);
             if (strlen(name) != 0) {
-                FontDrawString(win1->x - FontGetMessageWidth(name) / 2, 70.0f + win1->y, name);
+                FontDrawString(win1->x - FontGetMessageWidth(name) / 2, SLOT_Y(70.0f, REMAKE_SLOT_NAME) + win1->y, name);
             }
         } else {
+#ifdef TTYD_BACKEND_AURORA
+            slotFaces = 0.0f;
+            if (remake) { /* the faces and the cleared medal on the card (SaveSlot's Icon_MAR, Icon_Party, Icon_Clear),
+                             tinted as the card is; the words then go left of the faces */
+                const u8 tint = (i == wp->slot || (wp->state == 0x33 && (i == wp->copySrc || i == wp->copyDst)))
+                                    ? 255 : 160;
+                const unsigned char rgba[4] = {tint, tint, tint, 0xFF};
+                slotFaces = portRemakeFileSelectCard(win1->x, win1->y + REMAKE_SLOT_DY, REMAKE_SLOT_K, save, rgba);
+                FontDrawStart();
+                FontDrawColor(i == wp->slot ? (GXColor){0, 0, 0, 255} : (GXColor){32, 32, 32, 255});
+            }
+#endif
 #if VERSION <= VERSION_DEMO_JP
             w = FontGetMessageWidth("\x82\x57\x82\x57");
             sec = OSTicksToSeconds(time);
@@ -1472,48 +1619,56 @@ static void loadDraw(CameraId camera, void* param) {
                 mins = ((u64)sec % 3600) / 60;
             }
             if (strlen(name) != 0) {
-                FontDrawString(win1->x - FontGetMessageWidth(name) / 2, 70.0f + win1->y, name);
+                FontDrawString(win1->x - FontGetMessageWidth(name) / 2, SLOT_Y(70.0f, REMAKE_SLOT_NAME) + win1->y, name);
             }
 #if VERSION >= VERSION_US
             // US: localised labels; a play time wider than 200 is squeezed to fit
             sprintf(buf2, (u32)gp->language != 0 ? "%s %s" : "%s　%s", msgSearch("msg_menu_mario_level"), winZenkakuStr(level));
-            FontDrawString(win1->x - FontGetMessageWidth(buf2) / 2.0f, 30.0f + win1->y, buf2);
+            FontDrawString(SLOT_TX(win1->x, FontGetMessageWidth(buf2)), SLOT_Y(30.0f, REMAKE_SLOT_LEVEL) + win1->y, buf2);
             sprintf(buf2, (u32)gp->language != 0 ? "%s " : "%s　", msgSearch("msg_menu_mario_num_playtime"));
             strcat(buf2, winZenkakuStrPad(hours, 2));
             strcat(buf2, " ");
             strcat(buf2, winZenkakuStrPad(mins, 2));
             w = FontGetMessageWidth(buf2);
-            if (w > 200.0f) {
-                FontDrawScaleVec((Vec){200.0f / w, 1.0f, 1.0f});
-                w = 200.0f;
+            if (w > SLOT_TW) {
+                FontDrawScaleVec((Vec){SLOT_TW / w, 1.0f, 1.0f});
+                w = SLOT_TW;
             }
+#ifdef TTYD_BACKEND_AURORA
+            FontDrawString(SLOT_TX(win1->x, w), SLOT_Y(0.0f, REMAKE_SLOT_TIME) + win1->y, buf2);
+#else
             FontDrawString(win1->x - w / 2.0f, win1->y, buf2);
+#endif
             FontDrawScaleVec((Vec){1.0f, 1.0f, 1.0f});
             w = FontGetMessageWidth(buf2);
             sprintf(buf2, (u32)gp->language != 0 ? "%s " : "%s　", msgSearch("msg_menu_mario_num_playtime"));
             strcat(buf2, winZenkakuStrPad(hours, 2));
             x = FontGetMessageWidth(buf2);
-            if (w > 200.0f) {
-                x *= 200.0f / w;
-                x += 1600.0f / w;
-                w = 200.0f;
+            if (w > SLOT_TW) {
+                x *= SLOT_TW / w;
+                x += SLOT_TW8 / w;
+                w = SLOT_TW;
             } else {
                 x += 8.0f;
             }
-            PSMTXTrans(m, x + (win1->x - w / 2.0f), 1.0f + (win1->y - 22.0f), 0.0f);
+            PSMTXTrans(m, x + SLOT_TX(win1->x, w), SLOT_Y(1.0f, REMAKE_SLOT_TIME + 1.0f) + (win1->y - 22.0f), 0.0f);
 #else
             sprintf(buf2, "レベル　%s", winZenkakuStr(level));
-            FontDrawString(win1->x - FontGetMessageWidth(buf2) / 2.0f, 30.0f + win1->y, buf2);
+            FontDrawString(SLOT_TX(win1->x, FontGetMessageWidth(buf2)), SLOT_Y(30.0f, REMAKE_SLOT_LEVEL) + win1->y, buf2);
             strcpy(buf2, "プレイじかん　");
             strcat(buf2, winZenkakuStrPad(hours, 2));
             strcat(buf2, " ");
             strcat(buf2, winZenkakuStrPad(mins, 2));
             w = FontGetMessageWidth(buf2);
+#ifdef TTYD_BACKEND_AURORA
+            FontDrawString(SLOT_TX(win1->x, w), SLOT_Y(0.0f, REMAKE_SLOT_TIME) + win1->y, buf2);
+#else
             FontDrawString(win1->x - w / 2.0f, win1->y, buf2);
+#endif
             strcpy(buf2, "プレイじかん　");
             strcat(buf2, winZenkakuStrPad(hours, 2));
             x = FontGetMessageWidth(buf2);
-            PSMTXTrans(m, 8.0f + (x + (win1->x - w / 2.0f)), 1.0f + (win1->y - 22.0f), 0.0f);
+            PSMTXTrans(m, 8.0f + (x + SLOT_TX(win1->x, w)), SLOT_Y(1.0f, REMAKE_SLOT_TIME + 1.0f) + (win1->y - 22.0f), 0.0f);
 #endif
             PSMTXScale(s, 1.5f, 1.5f, 1.5f);
             PSMTXConcat(m, s, m);
@@ -1522,6 +1677,13 @@ static void loadDraw(CameraId camera, void* param) {
             for (k = 0; k < 7; k++) {
                 if (stars & (1 << (k + 1))) {
                     PSMTXTrans(m, (win1->x - 106.0f) + k * 32, *(f32*)((u8*)win1 + offsetof(WinDt, y)) - 52.0f, 0.0f);
+#ifdef TTYD_BACKEND_AURORA
+                    if (remake) { /* in the card's sockets: StarStone_1-7, -288..288 step 96 on -72 (the icon's point
+                                     12 under its middle) */
+                        PSMTXTrans(m, win1->x + (-288.0f + 96.0f * k) * REMAKE_SLOT_K,
+                                   win1->y + REMAKE_SLOT_DY - 72.0f * REMAKE_SLOT_K - 12.0f, 0.0f);
+                    }
+#endif
                     iconDispGxCol(m, 0, (u16)stone_id[k], i == wp->slot ? white : gray);
                 }
             }
@@ -1546,6 +1708,18 @@ static void loadDraw(CameraId camera, void* param) {
 #endif
 #endif
         }
+#ifdef TTYD_BACKEND_AURORA
+        /* what the file was started with (Adventure setup: port/include/port/adventure_setup.h), up to four small
+           labels: between the play time and the Crystal Stars on the game's card, under the last line of the
+           remake's; none for a file not started through the page */
+        if (!(flags & (CARD_SAVE_FLAG_CORRUPT | CARD_SAVE_FLAG_EMPTY))) {
+            if (remake) {
+                portRemakeFileSelectChips(i, win1->x, win1->y + REMAKE_SLOT_DY, REMAKE_SLOT_K, i != wp->slot);
+            } else {
+                portAdventureChipsDraw(i, win1->x, win1->y - 25.0f, 228.0f, i != wp->slot);
+            }
+        }
+#endif
     }
 
 #ifdef TARGET_PC
@@ -1625,13 +1799,29 @@ static void loadDraw(CameraId camera, void* param) {
             cy = 50.0f;
         }
         cy -= 40.0f;
+#ifdef TTYD_BACKEND_AURORA
+        if (remake) { /* the remake's own arrow at the source card's corner (SaveSlot's Arrow_Slot<n>) */
+            f32 mx[4], my[4];
+            for (k = 0; k < 4; k++) {
+                mx[k] = win_dt[k].x;
+                my[k] = win_dt[k].y + REMAKE_SLOT_DY;
+            }
+            if (portRemakeFileSelectCopyArrow(wp->copySrc, wp->copyDst, mx, my, REMAKE_SLOT_K)) {
+                goto copyArrowDone;
+            }
+        }
+#endif
         winTexInit(*wp->file->data);
         winTexSetRot(0x1d, (Vec){2.0f + cx, cy - 2.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, (GXColor){0, 0, 0, 128}, angle[wp->copySrc][wp->copyDst]);
         winTexSetRot(0x1d, (Vec){cx, cy, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white, angle[wp->copySrc][wp->copyDst]);
+#ifdef TTYD_BACKEND_AURORA
+    copyArrowDone:;
+#endif
     }
 
 #ifdef TARGET_PC
-    if (!(wp->flags & LOAD_FLAG_EVENT_RUNNING) && !portCoopCopyOfferUp() && !portNewFilePickUp()) { /* (theirs) */
+    if (!(wp->flags & LOAD_FLAG_EVENT_RUNNING) && !portCoopCopyOfferUp() && !portNewFilePickUp() &&
+        !LOAD_BACKUPS_UP() && !LOAD_ADVENTURE_UP()) { /* (theirs) */
 #else
     if (!(wp->flags & LOAD_FLAG_EVENT_RUNNING)) {
 #endif

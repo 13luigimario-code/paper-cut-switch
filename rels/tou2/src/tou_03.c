@@ -4,6 +4,7 @@
 #include "port/platform.h"
 #ifdef TARGET_PC
 #include "port/gameplus.h"
+#include "port/remake_subparams.h"
 #endif
 #endif
 #include "version.h"
@@ -4620,6 +4621,13 @@ static EVT_BEGIN(evt_boss)
     END_INLINE_EVENT
     CALL(evt_npc_set_position, STRING("キノシコワ"), -325, 0, 0)
     CALL(evt_npc_status_onoff, 1, STRING("キノシコワ"), 2)
+#ifdef TARGET_PC
+    /* remake look: the arena's lights come back on in three steps as Jolene arrives, each after its wait in the
+       player's script */
+    CALL(portEvtRemakeSubSwitch, STRING("arena_lights_1"))
+    CALL(portEvtRemakeSubSwitch, STRING("arena_lights_2"))
+    CALL(portEvtRemakeSubSwitch, STRING("arena_lights_3"))
+#endif
     CALL(evt_msg_print, 0, STRING("stg3_tou_473_01"), 0, STRING("キノシコワ"))
     CALL(evt_mario_get_pos, 0, LW(0), LW(1), LW(2))
     CALL(evt_snd_sfxon_3d, STRING("SFX_VOICE_MARIO_FIND1_2"), LW(0), LW(1), LW(2), 0)
@@ -5351,6 +5359,10 @@ EVT_BEGIN(tou_03_init_evt)
         CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("door_2_b"), MAPOBJ_FLAG_HIDE)
         SET_VALUE(LW(0), STRING("s_bero_1"))
         CALL_CHILD(bero_case_switch_off)
+#ifdef TARGET_PC
+        /* remake look: the boss's light, as the room's entry event sets it then */
+        CALL(portEvtRemakeSubParams, STRING("C1"), 0, 0)
+#endif
         SPAWN_EVENT(evt_boss)
     END_SWITCH
     // Partners still poisoned by the cake are sent away.

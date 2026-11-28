@@ -36,7 +36,8 @@ void portWarpRequestSlot(int slot);
 /* The wait for the host (statesync_coop_pc.inc), said each frame it goes on: shown at the next calm moment
    ("Waiting for <host> to come back...", the seconds left), with "Keep waiting" and "Leave the room"; gone the
    first frame it isn't said. Tests: $TTYD_SYNC_WAIT_PICK=leave chooses Leave a second after it's up. */
-enum { PORT_WAIT_HOST_GONE, PORT_WAIT_HOST_AWAY, PORT_WAIT_RECONNECTING };
+/* (PORT_WAIT_HANDOFF: the room moving to another host, host its name: "The room is moving to <name>...") */
+enum { PORT_WAIT_HOST_GONE, PORT_WAIT_HOST_AWAY, PORT_WAIT_RECONNECTING, PORT_WAIT_HANDOFF };
 void portOnlineWait(int kind, const char* host, int secondsLeft);
 
 #ifdef __cplusplus

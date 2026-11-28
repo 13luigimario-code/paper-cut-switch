@@ -21,6 +21,13 @@ void portSpeechMessage(const void* window, const char* text);
 void portSpeechAppend(const void* window, const char* text);
 void portSpeechPage(const void* window, int page, const char* speaker);
 void portSpeechClosed(const void* window);
+/* msgdrv.c, each frame a message window (a speech bubble, a sign) runs; and whether one ran in the last two
+ * frames: the modes' lines at the top of the picture step aside while one is up (port/overlay_place.h) */
+void portSpeechWindowSeen(void);
+int portSpeechWindowUp(void);
+/* msgdrv.c: nonzero while the message log is open (port/settings/features/message_log.cpp): the speech windows
+ * and their choices aren't drawn (the log shows their text; they'd peek round it) */
+extern int gPortMsgWindowsHidden;
 /* win_root.c, pause_settings_aurora.c: a menu's help line (the game's text,
  * or the port's English), read when it changes */
 void portSpeechMenu(const char* text);

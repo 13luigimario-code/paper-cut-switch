@@ -21,6 +21,7 @@
 #include "port/online_ice.h"
 #include "port/online_link.h"
 #include "port/settings.h"
+#include "port/labs.h"
 #include "port/statesync.h"
 
 #include <stdarg.h>
@@ -40,6 +41,7 @@ int portIceWanted(void) {
     if (env != NULL && *env != '\0' && strcmp(env, "auto") != 0) {
         return strcmp(env, "force") == 0 || strcmp(env, "on") == 0 || strcmp(env, "1") == 0;
     }
+    /* (a plain setting, as 0.5.1 shipped it: no Lab gate, so a 0.5.1 player's choice carries over) */
     return sOn != NULL && *sOn != 0;
 #else
     return 0;
@@ -210,6 +212,8 @@ static struct {
     /* the tests' faults ($TTYD_SYNC_UDP_FAULTS) */
     int dropPct, dupPct, delayMin, delayMax, noCand;
     long bhFrom, bhTo;
+    long bhUpAfter, bhUpLen;            /* blackhole_up:<ms>-<ms>: that long after the first link up, for so long */
+    volatile unsigned long long now, firstUpAt; /* (the game's clock at its last tick; the first link up, 0 none) */
     uint64_t rng;
 } I;
 
@@ -318,7 +322,8 @@ static void readFaults(void) {
     const char* v = getenv("TTYD_SYNC_UDP_FAULTS");
     const char* p = v;
     I.dropPct = I.dupPct = I.delayMin = I.delayMax = I.noCand = 0;
-    I.bhFrom = I.bhTo = -1;
+    I.bhFrom = I.bhTo = I.bhUpAfter = -1;
+    I.bhUpLen = 0;
     while (p != NULL && *p != '\0') {
         if (strncmp(p, "drop:", 5) == 0) {
             I.dropPct = atoi(p + 5);
@@ -334,6 +339,13 @@ static void readFaults(void) {
             I.bhFrom = atol(p + 13);
             I.bhTo = dash != NULL && (strchr(p + 13, ',') == NULL || dash < strchr(p + 13, ',')) ? atol(dash + 1)
                                                                                                  : 0x7FFFFFFFL;
+        } else if (strncmp(p, "blackhole_up:", 13) == 0) {
+            /* (wall-clock, from the first direct link up: a frame window missed it in fast tests, before the link was
+               up or shorter than QUIET_MS) */
+            const char* dash = strchr(p + 13, '-');
+            I.bhUpAfter = atol(p + 13);
+            I.bhUpLen = dash != NULL && (strchr(p + 13, ',') == NULL || dash < strchr(p + 13, ',')) ? atol(dash + 1)
+                                                                                                    : 4000L;
         } else if (strncmp(p, "nocand", 6) == 0) {
             I.noCand = 1;
         }
@@ -348,6 +360,11 @@ static void readFaults(void) {
 }
 
 static int blackholed(void) {
+    const unsigned long long up = I.firstUpAt, now = I.now;
+    if (I.bhUpAfter >= 0 && up != 0 && now >= up + (unsigned long long)I.bhUpAfter &&
+        now < up + (unsigned long long)I.bhUpAfter + (unsigned long long)I.bhUpLen) {
+        return 1;
+    }
     return I.bhFrom >= 0 && (long)I.frame >= I.bhFrom && (long)I.frame < I.bhTo;
 }
 
@@ -891,6 +908,7 @@ void portIceTick(int link, int player, int linked, unsigned frame, unsigned long
         return;
     }
     I.frame = frame;
+    I.now = now;
     s->player = player;
     if (linked && !s->linked) {
         s->linkedAt = now;
@@ -956,6 +974,9 @@ void portIceTick(int link, int player, int linked, unsigned frame, unsigned long
             char lt[16] = "?", rt[16] = "?";
             s->phase = UP;
             s->upAt = now;
+            if (I.firstUpAt == 0) {
+                I.firstUpAt = now;
+            }
             s->ups++;
             if (juice_get_selected_candidates(s->agent, local, sizeof(local), remote, sizeof(remote)) ==
                 JUICE_ERR_SUCCESS) {

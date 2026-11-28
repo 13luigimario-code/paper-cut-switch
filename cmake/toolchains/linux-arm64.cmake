@@ -18,7 +18,21 @@ set(CMAKE_SYSTEM_PROCESSOR aarch64)
 set(TTYD_ARM64_TRIPLE aarch64-linux-gnu)
 
 if(NOT TTYD_ARM64_SYSROOT)
+    # where tools/port/arm64_sysroot.py puts it by default: the checkout's build-arm64-sysroot when there is
+    # one, else the shared dependency cache's sysroot-arm64 ($PAPERCUT_DEPS, else ~/.papercut-deps), made
+    # once for every checkout and release run instead of downloaded into each
     get_filename_component(TTYD_ARM64_SYSROOT "${CMAKE_CURRENT_LIST_DIR}/../../build-arm64-sysroot" ABSOLUTE)
+    if(NOT EXISTS "${TTYD_ARM64_SYSROOT}/.packages" AND ("$ENV{PAPERCUT_NODEPCACHE}" STREQUAL ""
+                                                        OR "$ENV{PAPERCUT_NODEPCACHE}" STREQUAL "0"))
+        if(NOT "$ENV{PAPERCUT_DEPS}" STREQUAL "")
+            set(_ttyd_deps "$ENV{PAPERCUT_DEPS}")
+        elseif(NOT "$ENV{USERPROFILE}" STREQUAL "")
+            set(_ttyd_deps "$ENV{USERPROFILE}/.papercut-deps") # (Windows: Python's ~, as arm64_sysroot.py's)
+        else()
+            set(_ttyd_deps "$ENV{HOME}/.papercut-deps")
+        endif()
+        file(TO_CMAKE_PATH "${_ttyd_deps}/sysroot-arm64" TTYD_ARM64_SYSROOT)
+    endif()
 endif()
 set(TTYD_ARM64_SYSROOT "${TTYD_ARM64_SYSROOT}" CACHE PATH "The ARM64 sysroot (tools/port/arm64_sysroot.py)")
 if(NOT EXISTS "${TTYD_ARM64_SYSROOT}/usr/include/stdio.h")
@@ -106,3 +120,32 @@ set(AURORA_SDL3_LINKAGE static CACHE STRING "")
 # would need a Rust cross toolchain
 set(AURORA_NOD_PROVIDER package CACHE STRING "")
 set(AURORA_DAWN_PROVIDER package CACHE STRING "")
+
+# The names SDL3 loads its driver libraries by at run time (libdrm.so.2, libgbm.so.1,
+# libwayland-client.so.0, libasound.so.2, ...). SDL's FindLibraryAndSONAME takes the name from the
+# file the development link libdrm.so points to; the sysroot's links are copies (arm64_sysroot.py),
+# so SDL saw no version and baked in "libdrm.so", which only a development package installs: on a
+# handheld every video driver and the sound failed to load ("No available video device", #108).
+# Each library's own versioned file is given to SDL's find_library instead, so it reads the version.
+if(CMAKE_BINARY_DIR)
+    foreach(_ttyd_lib asound pulse pipewire-0.3 jack sndio X11 Xext Xcursor Xi Xfixes Xrandr Xrender Xss Xtst
+                      fribidi thai wayland-client wayland-egl wayland-cursor xkbcommon decor-0 drm gbm udev)
+        string(TOUPPER "${_ttyd_lib}" _ttyd_var)
+        string(REPLACE "-" "_" _ttyd_var "${_ttyd_var}")
+        set(_ttyd_best "")
+        foreach(_ttyd_dir usr/lib/${TTYD_ARM64_TRIPLE} lib/${TTYD_ARM64_TRIPLE})
+            # (the fully versioned file, libdrm.so.2.4.104, beside its libdrm.so.2)
+            file(GLOB _ttyd_found "${TTYD_ARM64_SYSROOT}/${_ttyd_dir}/lib${_ttyd_lib}.so.*")
+            foreach(_ttyd_file IN LISTS _ttyd_found)
+                string(LENGTH "${_ttyd_file}" _ttyd_len)
+                string(LENGTH "${_ttyd_best}" _ttyd_best_len)
+                if(_ttyd_len GREATER _ttyd_best_len)
+                    set(_ttyd_best "${_ttyd_file}")
+                endif()
+            endforeach()
+        endforeach()
+        if(_ttyd_best)
+            set(${_ttyd_var}_LIB "${_ttyd_best}" CACHE FILEPATH "lib${_ttyd_lib} for SDL3's run-time name" FORCE)
+        endif()
+    endforeach()
+endif()

@@ -40,6 +40,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
         return 1;
     }
     wcscat(exe, L"ttyd-us.exe");
+    /* (the game knows this starts it again after a crash while an API starts: no message box for those but the
+       last, below; port/include/port/boot_fail.h) */
+    SetEnvironmentVariableW(L"TTYD_START_TRIES", L"1");
     for (tries = 0; tries < GPU_START_TRIES; tries++) {
         swprintf(line, sizeof(line) / sizeof(line[0]), L"\"%ls\" %ls", exe, args != NULL ? args : L"");
         ZeroMemory(&si, sizeof(si));
@@ -59,6 +62,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
         if (code != PORT_EXIT_GPU_START) {
             return (int)code;
         }
+    }
+    /* every API ended it: the game's own message box (port/include/port/boot_fail.h: translated, Try Safe graphics,
+       the log folder, where to get help), shown by it with no window or GPU */
+    SetEnvironmentVariableW(L"TTYD_START_TRIES", NULL);
+    swprintf(line, sizeof(line) / sizeof(line[0]), L"\"%ls\" --boot-fail gpu-all", exe);
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    if (CreateProcessW(exe, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        CloseHandle(pi.hProcess);
+        return 1;
     }
     MessageBoxW(NULL,
                 L"Paper Cut could not start its graphics: the graphics driver stopped it each time (with Direct3D 12, "

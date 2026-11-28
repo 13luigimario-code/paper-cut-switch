@@ -25,11 +25,42 @@
 #ifdef TARGET_PC
 #include "wide_x.h"
 #include "port/platform.h"
+#include "port/labs.h"
 #include "port/toggles.h"
 #include "port/widescreen.h"
 #include "port/screen_live.h"
 #include "driver/seqdrv.h"
+#include "port/rules.h"
+#include "port/remake_3d.h" /* portRemakeModelsOn: the remake's curtain in place of the side curtains */
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_fileselect.h" /* portRemakeTitleCurtainDown: the remake's title's curtain */
+#endif
 #include <stdio.h>
+#include <stdlib.h>
+static int portRemakeGcSideCurtain(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char* e = getenv("TTYD_REMAKE_GC_SIDECURTAIN");
+        on = e != NULL && e[0] != '\0' && e[0] != '0';
+    }
+    return on;
+}
+/* the remake's curtain in place of the side curtains: Remake models on AND a remake folder linked. The setting
+   alone (on by default) is not enough: without a folder there is no remake curtain to draw, and the swap drew the
+   GameCube's battle-start curtain (OFF_d_maku_up_down) over the file select instead of its side curtains, whose
+   longer load and rise kept the file select deaf to buttons (Y: Backups) after it showed */
+static int portRemakeCurtainOn(void) {
+    return portRemakeModelsOn() && (portRemakeLookParts() & 1) && !portRemakeGcSideCurtain();
+}
+/* Less flashing (port/include/port/rules.h): the colour fade in slot 0 is a flash, a short fade in from a
+ * bright colour (lightning, a laser, a Special's burst: the scripts' FADE_IN_WHITE of a fraction of a second, as
+ * the game's longer white fades between rooms are not); drawn at the toned-down alpha */
+#define PORT_FLASH_MS 500
+static BOOL portFadeFlash;
+static BOOL portFadeIsFlash(s32 type, s32 duration, GXColor color) {
+    return (type == FADE_IN_BLACK || type == FADE_IN_BLACK_2D || type == FADE_IN_BLACK_3D) && duration > 0 &&
+           duration < PORT_FLASH_MS && color.r + color.g + color.b >= 3 * 160;
+}
 #endif
 
 #if VERSION >= VERSION_US
@@ -129,6 +160,38 @@ void PORT_HOOKABLE(fadeEntry)(s32 type, s32 duration, GXColor color) {
     if (!type) {
         return;
     }
+#ifdef TARGET_PC
+    /* Remake models: the remake has no side curtains (it uses only OFF_d_maku, _up and _down; ui/cmn has
+       OFF_d_maku_up_down and _center, no _left_right), so the plain side curtains (the file select and Continue:
+       closing over the title, opening on the loaded room; a few scenes) are its curtain falling and rising
+       instead, OFF_d_maku_up_down as the battles' start: drawn as the remake's own model. As the side curtains
+       they were the battle stage's drape model with its stage front over the room (a GameCube and remake mix,
+       part of it untextured, a phone). The 3D kinds outside battles too (the Save Block's
+       way to the file select, evt_memcard.c: close, then held shut). The remake's fade table
+       (data/param/data_param_fade.elf) has no side curtain at all, only OFF_d_maku_down/_up and the _center
+       kinds. Held shut (Z_1) after a fall is the fall's last frame, which the curtain keeps; after any other
+       close (the title's _TOP sides, which stay) it stays the held side curtains, so the title's closed sides
+       don't vanish into a second, falling curtain. In battle (the level-up, battle_seq_end.c) the 3D sides
+       close at the stage's depth behind Mario (evt_fade_set_anim_virtual_pos 0 0 80, raised 130): the remake
+       closes its battle stage's own curtain there (curtain_b, SE_BTL_CMN_LvUp_Curtain_Close), a part of the
+       stage model, not a fade; the front curtain in their place showed only its hem as a dark band across the
+       stage once the camera moved in. So there they draw nothing: no drape model, the stage stays open.
+       $TTYD_REMAKE_GC_SIDECURTAIN=1 keeps the side curtains. */
+    if ((type == FADE_CURTAIN_SIDES_A1_3D || type == FADE_CURTAIN_SIDES_A2_3D || type == FADE_CURTAIN_SIDES_Z1_3D) &&
+        gp != NULL && gp->inBattle && portRemakeCurtainOn()) {
+        return; /* (the level-up: no drape) */
+    }
+    if (type == FADE_CURTAIN_SIDES_Z1_3D && portRemakeCurtainOn() && wp != NULL &&
+        wp->entries[1].type == FADE_CURTAIN_VERTICAL_A1) {
+        return; /* (already shut by the remake's curtain) */
+    }
+    if ((type == FADE_CURTAIN_SIDES_A1 || type == FADE_CURTAIN_SIDES_A2 || type == FADE_CURTAIN_SIDES_A1_3D ||
+         type == FADE_CURTAIN_SIDES_A2_3D) &&
+        portRemakeCurtainOn()) {
+        type = type == FADE_CURTAIN_SIDES_A2 || type == FADE_CURTAIN_SIDES_A2_3D ? FADE_CURTAIN_VERTICAL_A2
+                                                                                : FADE_CURTAIN_VERTICAL_A1;
+    }
+#endif
     if (type == FADE_IN_WHITE) { // the white fades are the colour fades in (240, 240, 240)
         type = FADE_IN_BLACK;
         color = (GXColor){0xF0, 0xF0, 0xF0, 0xFF};
@@ -274,6 +337,13 @@ void PORT_HOOKABLE(fadeEntry)(s32 type, s32 duration, GXColor color) {
     if (entry == NULL) {
         return;
     }
+    if (id == 0) {
+        portFadeFlash = portLabOn("fewer_flashes") && portFadeIsFlash(type, duration, color);
+        if (portFadeFlash && portRulesFlashAlpha(255) != 255) {
+            printf("[rules] less flashing: a %d ms flash toned down\n", (int)duration); /* (tests read it) */
+            fflush(stdout);
+        }
+    }
 #endif
     entry->flags = 0;
     entry->flags |= FADE_ENTRY_ACTIVE;
@@ -375,6 +445,14 @@ void PORT_HOOKABLE(fadeEntry)(s32 type, s32 duration, GXColor color) {
             entry->animFile = "OFF_d_maku_center";
             entry->animName = "A_2";
             entry->imageType = 2;
+#ifdef TTYD_BACKEND_AURORA
+            if (type == FADE_CURTAIN_CENTER_A2 && portRemakeTitleCurtainDown()) {
+                /* the remake's title into the file select (port/include/port/remake_fileselect.h): the curtain's own
+                   close, down from where the title has it raised, over the title (the remake's way) */
+                const char* e = getenv("TTYD_REMAKE_TITLE_CURTAIN"); /* (tests: another of its clips) */
+                entry->animName = e != NULL && e[0] != '\0' ? e : "A_3";
+            }
+#endif
             break;
         case FADE_CURTAIN_CENTER_Z2_3D:
         case FADE_CURTAIN_ENTER_3D:
@@ -1230,6 +1308,10 @@ void PORT_HOOKABLE(fadeMain)(void) {
             case FADE_OUT_SPOT_3D:
             case FADE_IN_BLACK_3D:
             case FADE_OUT_BLACK_3D:
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+                /* PC port: the scene's depth passes run under it, not over it (include/driver/dispdrv.h) */
+                portDispBeforePasses(disp_texture);
+#endif
                 dispEntry(CAMERA_3D, 0.0f, 7, disp_texture, wp);
                 break;
             case FADE_PIPE_UP_A1:
@@ -1253,6 +1335,9 @@ void PORT_HOOKABLE(fadeMain)(void) {
         dispEntry(CAMERA_FADE, -100.0f, 0, disp_dummy_black, wp);
     }
     if (wp->flags & FADE_WORK_WHITE_OUT) {
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+        portDispBeforePasses(disp_dummy_black); /* PC port: as the 3D fades above */
+#endif
         dispEntry(CAMERA_3D, 1000.0f, 7, disp_dummy_black, wp);
     }
 }
@@ -1363,6 +1448,11 @@ static void disp_texture(CameraId camId, void* param) {
             GXLoadTexObj(&obj, GX_TEXMAP0);
             PSMTXIdentity(work->entries[0].texMtx);
             work->entries[0].color.a = 255.0f * work->entries[0].progress;
+#ifdef TARGET_PC
+            if (portFadeFlash) { /* Less flashing: a flash's fade toned down (above) */
+                work->entries[0].color.a = (u8)portRulesFlashAlpha(work->entries[0].color.a);
+            }
+#endif
             break;
         case FADE_COVER_BLACK_2D:
             GXLoadPosMtxImm(camera->view, 0);
@@ -1479,6 +1569,12 @@ static void zFill(void) {
     y0 = (camera->near + camera->far) / 2.0f;
     y0 = y0 * (f32)tan(0.5f * ((6.2831855f * camera->fovY) / 360.0f));
     x1 = y0 * camera->aspect;
+#ifdef TARGET_PC
+    /* widescreen: the depth cleared to the widened frame's edges, not the 4:3 middle's (a little past them at
+     * 16:9): wider, the curtain drawn after it failed its depth test past about 2.05:1 against what the scene
+     * left there (the title's stage, its valance cut short of both edges) */
+    x1 = WIDE_X(x1);
+#endif
     y1 = -y0;
     x0 = -x1;
     GXInitTexObj(&obj, depth_image, 4, 4, GX_TF_Z8, GX_REPEAT, GX_REPEAT, GX_FALSE);
@@ -1846,6 +1942,33 @@ BOOL PORT_HOOKABLE(fadeIsFinish)(void) {
     entry = &wp->entries[wp->lastEntryId];
     return (entry->flags >> 1) & 1; // FADE_ENTRY_FINISHED
 }
+
+#ifdef TARGET_PC
+/* PC port: the file select's buttons (seq_load.c's loadMain and loadMouse) wait for the menu to show, not for the
+ * curtain over it to finish: the latest fade is done, or it is a curtain opening (the side curtains, or the
+ * remake's rising curtain in their place, fadeEntry above) at least half open. The remake's curtain rises
+ * slower than the side curtains part, so waiting for it to finish kept the menu deaf for longer than the
+ * GameCube look (Y: Backups dropped). */
+BOOL portFadeMenuShown(void) {
+    FadeEntry* entry;
+
+    if (fadeIsFinish()) {
+        return TRUE;
+    }
+    entry = &wp->entries[wp->lastEntryId];
+    switch (entry->type) {
+        case FADE_CURTAIN_SIDES_A2:
+        case FADE_CURTAIN_SIDES_A2_3D:
+        case FADE_CURTAIN_VERTICAL_A2:
+        case FADE_CURTAIN_CENTER_A1: /* (the remake's title's way in: port/include/port/remake_fileselect.h) */
+            return entry->state >= 1 && entry->poseId >= 0 && animPoseGetLoopTimes(entry->poseId) >= 0.5f;
+        case FADE_CURTAIN_CENTER_A2: /* (its border lifting after it: the files are open already) */
+            return TRUE;
+        default:
+            return FALSE;
+    }
+}
+#endif
 
 /** Stops fade slot id at once: releases its animation poses and captured image and resets it to the defaults. */
 void PORT_HOOKABLE(fadeReset)(s32 id) {

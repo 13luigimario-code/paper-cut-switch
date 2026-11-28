@@ -51,6 +51,7 @@
 #include "port/online_link.h"
 #include "port/online_status.h"
 #include "port/online_sock.h"
+#include "port/online_social.h"
 #include "port/pm64.h"
 #include "port/versions.h"
 
@@ -172,7 +173,9 @@ typedef struct Hello {
     char mods[256];
     /* PORT_SYNC_PROTOCOL. After the mods: a hello from before it ends there (0, older than any) */
     uint32_t proto;
-    uint32_t spare; /* (0: the struct's 8-byte alignment, said) */
+    /* (the struct's 8-byte alignment, said: 0 before 0.6.0; since, the first release that plays this protocol,
+       packed: portSyncPackVersion, for the other game's refusal) */
+    uint32_t spare;
 } Hello;
 
 /* the shortest hello taken (one from before the mods: its build tells it apart) */
@@ -197,6 +200,7 @@ typedef struct Peer {
     int helloIn; /* its hello came on this connection */
     int writeFailed;
     unsigned long long lastRx, lastPing, lastResend, connectedAt, ackAt, lostAt;
+    unsigned long long pongAt; /* its last answer to this game's ping (a link live both ways) */
     unsigned long long pakeAt; /* a room's: when this side's key round went (startPake) */
     uint64_t peerNonce; /* its session id */
     /* reliable, out */
@@ -268,6 +272,8 @@ static struct {
     char summary[320];
     char refused[256]; /* the session refused (another protocol or disc, no place): why, English; "" none */
     char refusedBuild[49]; /* refused for another protocol: the other game's build (else "") */
+    char refusedLowest[16]; /* 0.6.0, the same refusal: the lowest version that plays with the newer game ("" unknown) */
+    int refusedMineOlder;   /*   and whether this game is the older one */
     /* a room on the relay (its one other player: peer[0]) */
     int room;
     char code[PORT_ONLINE_CODE_LENGTH + 1]; /* the room's half, then the secret one */
@@ -324,11 +330,15 @@ static struct {
     int retryNow;                /* a room: the relay asked again at the next pump, no wait */
     unsigned long long backoff;  /* a room: the wait before the next try while the relay can't be reached */
     int restartSeen;             /* the relay's restart said (once a drop) */
+    int sinceRestart;            /* the relay restarted since this game was last in its room (its place may be another's) */
     unsigned netSeen;            /* the system's network news as last seen */
     int netKnown;
     unsigned long long netLookAt;
     int blackout;                /* tests: blackout_ms (nothing in or out, the connections kept) */
     unsigned long long listenAt; /* by address, the host: the listening socket last tried */
+    /* the host hand-off (ssNetHandoffHold): the relay's connection not opened again by itself; how it closed
+       meanwhile (1 closed, 2 "Replaced": another game took this place with its ticket) */
+    int handHold, handClosed;
 } S;
 
 /* a room's host on a relay that has players 3 and 4 but no framing (deployed before the clients): the
@@ -522,6 +532,7 @@ static void tPump(void) {
                          code == 1001 || code == 1009 || code == 1011 || code == 1012 || code == 1013
                              ? PORT_WS_RESTARTED
                          : code == 4001 ? "Removed: the host removed you from the room."
+                         : code == 4000 ? PORT_WS_REPLACED
                          : code == 1008 ? "The relay closed the connection: this game sent too much at once."
                                         : "The relay closed the room.");
             }
@@ -1725,6 +1736,9 @@ static void fillHello(Hello* h, const Peer* P, int reset, int full) {
     snprintf(h->game, sizeof(h->game), "%.6s", portVersionSelf()->id);
     snprintf(h->mods, sizeof(h->mods), "%s", modsName());
     h->proto = protoOf();
+    /* 0.6.0: the first release that plays this protocol (online_social_pc.c), so an older game's refusal names
+       it; older games leave the word 0 and never read it */
+    h->spare = portSyncPackVersion(portSyncLowestVersion(protoOf()));
 }
 
 /* a hello as it came (n bytes): one from before the mods' list has none; 0 too short */
@@ -2232,6 +2246,22 @@ static int isBanned(uint64_t nonce) {
     return 0;
 }
 
+/* 0.6.0: the lowest version that plays with the newer of the two games: the other's word (its hello's spare,
+   0 from a game before it) when this one is older, else this one's own (online_social_pc.c's table) */
+static void refusedLowestSet(const Hello* h) {
+    const char* mine = portSyncLowestVersion(protoOf());
+    S.refusedMineOlder = h->proto > protoOf();
+    S.refusedLowest[0] = '\0';
+    if (S.refusedMineOlder) {
+        portSyncUnpackVersion(h->spare, S.refusedLowest, sizeof(S.refusedLowest));
+    } else if (mine != NULL) {
+        snprintf(S.refusedLowest, sizeof(S.refusedLowest), "%s", mine);
+    }
+    ssLog("net: another protocol: the newer game plays with Paper Cut %s or newer (%s)",
+          S.refusedLowest[0] != '\0' ? S.refusedLowest : "(not said)",
+          S.refusedMineOlder ? "this game's to update" : "the other game's to update");
+}
+
 /* another protocol's refusal, as the newer game says it (English: the menus translate it) */
 static const char kFriendNewer[] =
     "Your friend has a newer Paper Cut: update yours from Settings, then Updates (or the store), and join again.";
@@ -2266,6 +2296,7 @@ static int refusal(const Hello* h, char* why, size_t cap) {
            (0: a build from before the protocol, which wants the very same build: older) */
         snprintf(why, cap, "%s", h->proto > protoOf() ? kFriendNewer : kFriendOlder);
         snprintf(S.refusedBuild, sizeof(S.refusedBuild), "%s", build);
+        refusedLowestSet(h);
         ssLog("net: another protocol: theirs %u (Paper Cut %s), this game's %u (Paper Cut %s)", (unsigned)h->proto,
               build, (unsigned)protoOf(), buildName());
     } else if (headlessBuild(build) != headlessBuild(buildName())) {
@@ -2515,6 +2546,7 @@ static void dispatch(Peer* P, int type, const uint8_t* p, size_t n) {
                     put(P, SS_MSG_PING, t, 8, 1);
                 } else {
                     P->rtt = (int)((uint32_t)ssNetMs() - t[0]);
+                    P->pongAt = ssNetMs();
                     portOnlineQualityRtt(P->player, P->rtt);
                 }
             }
@@ -2787,6 +2819,10 @@ void portStateSyncListAs(const char* name) {
     snprintf(sListName, sizeof(sListName), "%s", name != NULL ? name : "");
 }
 
+const char* ssNetListName(void) {
+    return sListName;
+}
+
 /* the rooms listed by protocol, not build: every game that can join one finds it ("sync-p1"; the headless
    test build's "sync-p1-h", kept apart as its hello is). Never a release's number: 0.4.x lists under its
    release ("0.4.1"), and 0.5.0's first builds under "sync-" and their whole build, so neither mixes in.
@@ -2794,6 +2830,22 @@ void portStateSyncListAs(const char* name) {
 const char* portStateSyncListVersion(void) {
     static char v[32];
     snprintf(v, sizeof(v), "sync-p%u%s", (unsigned)protoOf(), headlessBuild(buildName()) ? "-h" : "");
+    return v;
+}
+
+/* A list of its own (the raid's open lobbies, "-raid<WEEK>"): rooms hosted while a tag is set are listed under
+   the version and the tag, so the relay's /rooms (which keeps rooms apart by their exact version) lists them
+   only to games that ask for that tag, and never in the plain room list. A guest sets it too: should the
+   room pass to it (succession), it lists the room the same way. "" none. Letters, digits and - only. */
+static char sListTag[12];
+
+void portStateSyncListTag(const char* tag) {
+    snprintf(sListTag, sizeof(sListTag), "%s", tag != NULL ? tag : "");
+}
+
+const char* portStateSyncListVersionTagged(void) {
+    static char v[48];
+    snprintf(v, sizeof(v), "%s%s", portStateSyncListVersion(), sListTag);
     return v;
 }
 
@@ -2850,7 +2902,7 @@ static void openRoom(void) {
            plays (the room list shows a room only to the same disc and build); up to four play */
         char name[100], v[80];
         percentEncode(sListName, name, sizeof(name));
-        percentEncode(portStateSyncListVersion(), v, sizeof(v));
+        percentEncode(portStateSyncListVersionTagged(), v, sizeof(v));
         len = strlen(url);
         snprintf(url + len, sizeof(url) - len, "&list=%s&name=%s&game=%.6s&v=%s&max=%d",
                  S.code + PORT_ONLINE_ROOM_HALF, name, portVersionSelf()->id, v, SS_PLAYERS);
@@ -3045,12 +3097,15 @@ static void roomText(const char* t) {
         }
     } else if (strcmp(t, "peer") == 0) {
         S.welcomed = 1;
+        S.sinceRestart = 0;
         linkHere(RP);
     } else if (strcmp(t, "gone") == 0) {
         S.welcomed = 1;
+        S.sinceRestart = 0;
         linkGone(RP);
     } else if (strncmp(t, "peer ", 5) == 0 && (P = wordPlace(t + 5)) != NULL) {
         S.welcomed = 1;
+        S.sinceRestart = 0;
         if (!S.framed && S.framedEver && S.framedMisses < 2) {
             /* this session's relay framed before, so it does: its word was lost on the way (never one
                connection's missing word makes it an old relay). Into the room again, where the welcome says
@@ -3077,6 +3132,7 @@ static void roomText(const char* t) {
         linkHere(P);
     } else if (strncmp(t, "peergone ", 9) == 0 && (P = wordPlace(t + 9)) != NULL) {
         S.welcomed = 1;
+        S.sinceRestart = 0;
         linkGone(P);
     } else {
         badWord(t, "no such place");
@@ -3140,7 +3196,16 @@ static void roomFrame(Peer* P, int kind, const uint8_t* p, size_t n) {
         uint8_t m[512];
         size_t k = 0;
         if (P->keyed) {
-            keyReset(P); /* they started again (a drop this side didn't see) */
+            /* they started again (a drop this side didn't see: this game stood still while the other's link
+               timed out and it came into the room again). Said as any lost connection: after a stall the
+               relay's binary queue is read before its words, so this round comes before the "gone"/"peer"
+               that would have said it, and those then find the session already let go, silently */
+            if (P->helloIn) {
+                ssLog("net: connection %s (player %d started the key again)", S.host ? "to a player lost" : "lost",
+                      S.host ? P->player : 1);
+                P->reconnects++;
+            }
+            keyReset(P);
             P->helloIn = 0;
         }
         startPake(P);
@@ -3246,6 +3311,17 @@ static int roomRefused(const char* why) {
     if (S.host) {
         return 0;
     }
+    if (!S.asPeer && guestTaken && !S.triedGuest && S.everIn && S.sinceRestart) {
+        /* (back after the relay restarted, its own place taken: another game's, never its old connection (a restart
+           cuts every one and forgets the rooms; a new player came in first). It asked for that place alone, its
+           waits growing to a minute, and was never seated again, c61-003. A relay that only forgot its ticket keeps
+           the old connection a while: that one waits for its own place, online_relay_ticket_forgotten) */
+        ssLog("net: after the relay's restart this game's place is another player's: it asks for player 3 or 4's "
+              "place");
+        S.asPeer = 1;
+        S.ticket[0] = 0;
+        return 1;
+    }
     if (!S.asPeer && guestTaken && !S.triedGuest && !S.everIn) {
         /* (a game that was in the room as the guest asks for its own place again: the place's old
            connection, still there a moment, is its own) */
@@ -3295,11 +3371,22 @@ static void roomPump(unsigned long long now) {
             }
             S.prxLen = 0;
         }
+        if (S.handHold && S.wsTried) {
+            /* (the host hand-off, statesync_handoff_pc.inc: this place may be another game's now, by its ticket;
+               opened again only if the game side says so, never by itself, or the two would take it in turns) */
+            if (!S.handClosed) {
+                S.handClosed = strcmp(P->error(), PORT_WS_REPLACED) == 0 ? 2 : 1;
+                ssLog("net: the relay's connection closed during the hand-off (%s): not opened again by itself",
+                      S.handClosed == 2 ? "another game took this place" : P->error()[0] ? P->error() : "closed");
+            }
+            return;
+        }
         if (S.wsTried && !S.restartSeen && strcmp(P->error(), PORT_WS_RESTARTED) == 0) {
             /* the relay restarted (a deploy) or cut a long session: no loss, back in with the ticket after a
                moment (from half a second to one and a half: every room the restart closed comes back spread
                over that second, not all at once); a room with no host yet then is asked again as soon */
             S.restartSeen = 1;
+            S.sinceRestart = 1;
             S.retryNow = 0;
             S.wsTry = now;
             S.backoff = jitterMs(500, 1500);
@@ -3511,6 +3598,36 @@ static int roomBinary(const Pipe* P, unsigned long long now) {
 }
 
 
+/* The stand-in relay's room list under a version (tests, $TTYD_SYNC_TEST_RELAY; the raid's lobbies): its text as
+   the relay's /rooms answers it ("rooms <online>" then "<CODE> <PLAYING>/<MAX> <NAME>" lines). Blocks up to 3 s
+   (the headless test build's only way: it has no https). 1 when it answered. */
+int portStateSyncTestRoomList(const char* version, char* text, size_t cap) {
+    char path[200], v[80];
+    const unsigned long long until = ssNetMs() + 3000;
+    if (cap > 0) {
+        text[0] = '\0';
+    }
+    if (getenv("TTYD_SYNC_TEST_RELAY") == NULL || version == NULL || cap == 0) {
+        return 0;
+    }
+    percentEncode(version, v, sizeof(v));
+    snprintf(path, sizeof(path), "/rooms?game=%.6s&v=%s", portVersionSelf()->id, v);
+    T.listLen = 0;
+    if (!onlineNetStart() || !tOpenPath(path)) {
+        return 0;
+    }
+    while (ssNetMs() < until && T.listLen == 0 && T.state != PORT_WS_CLOSED) {
+        tPump();
+        if (T.listLen == 0) {
+            sleepMs(10);
+        }
+    }
+    snprintf(text, cap, "%.*s", (int)T.listLen, T.list);
+    tCloseWith("");
+    ssLog("net: test: the room list under %s: %s", version, T.listLen > 0 ? "answered" : "no answer");
+    return T.listLen > 0;
+}
+
 /* tests ($TTYD_SYNC_JOIN_ROOM=listed): the stand-in relay's room list ("OPEN /rooms?..." answered
    with one frame of kind 3, the list's text): its first room's code; 0 none */
 static int testListFirst(char* code, size_t cap) {
@@ -3542,6 +3659,108 @@ static int testListFirst(char* code, size_t cap) {
     }
     tCloseWith("");
     return code[0] != '\0';
+}
+
+/* tests: one request of the relay's web side on the stand-in ($TTYD_SYNC_TEST_RELAY), on a connection of its own
+   (never the room's): "OPEN <path>", the body as a text frame, then its answer, one frame of kind 3
+   ("<STATUS> <text>", as sync_test_relay.py's /mail answers). Blocks up to 3 s (the tests' only). The status
+   (0: no answer) and the text in out. */
+int ssNetTestAsk(const char* path, const char* body, char* out, size_t cap) {
+    const char* where = getenv("TTYD_SYNC_TEST_RELAY");
+    const char* colon = where != NULL ? strrchr(where, ':') : NULL;
+    char host[128], port[16], line[256];
+    struct addrinfo hints, *res = NULL;
+    static uint8_t raw[8192];
+    size_t rawLen = 0;
+    int status = 0;
+    Socket s;
+    const unsigned long long until = ssNetMs() + 3000;
+    if (cap > 0) {
+        out[0] = '\0';
+    }
+    if (colon == NULL || path == NULL || body == NULL || !onlineNetStart()) {
+        return 0;
+    }
+    snprintf(host, sizeof(host), "%.*s", (int)(colon - where), where);
+    snprintf(port, sizeof(port), "%s", colon + 1);
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, port, &hints, &res) != 0) {
+        return 0;
+    }
+    s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (s == BAD_SOCKET || connect(s, res->ai_addr, (int)res->ai_addrlen) != 0) {
+        freeaddrinfo(res);
+        if (s != BAD_SOCKET) {
+            closeSocket(s);
+        }
+        return 0;
+    }
+    freeaddrinfo(res);
+    {
+        /* the two frames, [u32 length][u8 kind 1][text] each, in one go (a paper echo's path at most: a
+           blocking send) */
+        uint8_t frames[1600];
+        size_t n = 0, sent = 0;
+        const char* texts[2];
+        int i;
+        snprintf(line, sizeof(line), "OPEN %s", path);
+        texts[0] = line;
+        texts[1] = body;
+        for (i = 0; i < 2; i++) {
+            const size_t len = strlen(texts[i]);
+            const uint32_t total = (uint32_t)(len + 1);
+            if (n + 5 + len > sizeof(frames)) {
+                closeSocket(s);
+                return 0;
+            }
+            memcpy(frames + n, &total, 4);
+            frames[n + 4] = 1;
+            memcpy(frames + n + 5, texts[i], len);
+            n += 5 + len;
+        }
+        while (sent < n) {
+            const int k = (int)send(s, (const char*)frames + sent, (int)(n - sent), SEND_FLAGS);
+            if (k <= 0) {
+                closeSocket(s);
+                return 0;
+            }
+            sent += (size_t)k;
+        }
+    }
+    onlineNonBlocking(s, 1);
+    while (ssNetMs() < until && status == 0) {
+        const int k = rawLen < sizeof(raw) ? (int)recv(s, (char*)raw + rawLen, (int)(sizeof(raw) - rawLen), 0) : 0;
+        if (k > 0) {
+            uint32_t n;
+            rawLen += (size_t)k;
+            memcpy(&n, raw, 4);
+            if (rawLen >= 5 && n >= 1 && rawLen - 4 >= n) {
+                if (raw[4] == 3) {
+                    const size_t len = n - 1 < cap - 1 ? n - 1 : cap - 1;
+                    memcpy(out, raw + 5, len);
+                    out[len] = '\0';
+                    status = atoi(out);
+                    if (status == 0) {
+                        status = -1; /* (an answer without a status: not one of the stand-in's) */
+                    }
+                } else {
+                    status = -1;
+                }
+            }
+        } else if (k == 0 || !WOULD_BLOCK()) {
+            break;
+        } else {
+            sleepMs(5);
+        }
+    }
+    closeSocket(s);
+    if (status > 0) {
+        /* (the status off its text: "200 ok 1a2b..." -> "ok 1a2b...") */
+        const char* sp = strchr(out, ' ');
+        memmove(out, sp != NULL ? sp + 1 : out + strlen(out), strlen(sp != NULL ? sp + 1 : "") + 1);
+    }
+    return status < 0 ? 0 : status;
 }
 
 /* a room's code typed (with or without its dash, any case) as the code: 0 when it isn't one */
@@ -3649,6 +3868,56 @@ static const PortIceHooks kIceHooks = {directSignal, directIn, directFellBack, d
 int ssNetDirect(int player) {
     const Peer* P = S.on && S.room ? peerOf(player) : NULL;
     return P != NULL && peerUp(P) && portIceUp(linkOf(P));
+}
+
+/* a name or address on this computer or this network: 127/8, ::1, localhost, 10/8, 172.16/12, 192.168/16,
+   169.254/16 (text: a relay's URL's host, or a numeric address) */
+static int localHost(const char* host) {
+    unsigned a = 0, b = 0;
+    if (strncmp(host, "localhost", 9) == 0 || strncmp(host, "[::1]", 5) == 0 || strncmp(host, "::1", 3) == 0) {
+        return 1;
+    }
+    if (sscanf(host, "%u.%u.", &a, &b) != 2) {
+        return 0;
+    }
+    return a == 127 || a == 10 || (a == 172 && b >= 16 && b < 32) || (a == 192 && b == 168) ||
+           (a == 169 && b == 254);
+}
+
+int ssNetLocal(int player) {
+    const Peer* P = S.on ? peerOf(player) : NULL;
+    if (P == NULL) {
+        return 0;
+    }
+    if (S.room) {
+        /* a room on a relay of this computer or network (the tests' stand-in relay), or test:// */
+        const char* relay = S.testRelay ? "test://" : portOnlineRelayAt(relayOfCode(S.code));
+        const char* host = relay != NULL ? strstr(relay, "://") : NULL;
+        return host != NULL && (S.testRelay || localHost(host + 3));
+    }
+    if (P->conn != BAD_SOCKET) {
+        struct sockaddr_storage at;
+        socklen_t size = sizeof(at);
+        char text[64];
+        memset(&at, 0, sizeof(at));
+        if (getpeername(P->conn, (struct sockaddr*)&at, &size) != 0) {
+            return 0;
+        }
+        if (at.ss_family == AF_INET) {
+            const struct sockaddr_in* a4 = (const struct sockaddr_in*)&at;
+            return inet_ntop(AF_INET, &a4->sin_addr, text, sizeof(text)) != NULL && localHost(text);
+        }
+        if (at.ss_family == AF_INET6) {
+            const struct sockaddr_in6* a6 = (const struct sockaddr_in6*)&at;
+            if (inet_ntop(AF_INET6, &a6->sin6_addr, text, sizeof(text)) == NULL) {
+                return 0;
+            }
+            /* (::1, or a v4 address mapped into v6: ::ffff:127.0.0.1) */
+            return strcmp(text, "::1") == 0 || (strncmp(text, "::ffff:", 7) == 0 && localHost(text + 7)) ||
+                   strncmp(text, "fe80:", 5) == 0;
+        }
+    }
+    return 0;
 }
 
 /* tests ($TTYD_SYNC_CODE_DRAWS=<N>): N new codes drawn, each place's characters counted (the room half's
@@ -3771,7 +4040,7 @@ int ssNetBegin(int host, int room, const char* where, int port) {
     /* a room's watcher asks for a peer's place (players 3 and 4's), never taking the guest's from
        a player; a player asks for the guest's, then a peer's when it's taken (roomRefused) */
     S.asPeer = room && !host && ssWatchChosen();
-    S.everIn = S.triedGuest = S.noHello = 0;
+    S.everIn = S.triedGuest = S.noHello = S.sinceRestart = 0;
     S.retryWait = RETRY_FIRST_MS;
     S.backoff = jitterMs(500, 1500);
     S.refusedSince = 0;
@@ -3981,6 +4250,11 @@ int ssNetRoom(void) {
     return S.on && S.room;
 }
 
+int ssNetHostGoneWord(void) {
+    /* (a guest in a relay room: its own connection up, the relay's last word on the host's place "gone") */
+    return S.on && S.room && !S.host && S.wsOpen && S.welcomed && !RP->inPlace;
+}
+
 const char* ssNetCode(void) {
     static char shown[PORT_ONLINE_CODE_LENGTH + 2];
     if (!S.on || !S.room || S.code[0] == '\0') {
@@ -3990,8 +4264,10 @@ const char* ssNetCode(void) {
     return shown;
 }
 
+/* the host's only: a guest by address had its link's port too, and its Online page said "Your address" over
+   the host's (review, lan_find joined) */
 int ssNetPort(void) {
-    return S.on && !S.room ? S.port : 0;
+    return S.on && !S.room && S.host ? S.port : 0;
 }
 
 int ssNetRttMs(int player) {
@@ -4006,6 +4282,15 @@ long long ssNetQuietMs(int player) {
         return -1;
     }
     return now > P->lastRx ? (long long)(now - P->lastRx) : 0;
+}
+
+long long ssNetPongMs(int player) {
+    const Peer* P = S.on ? peerOf(player) : NULL;
+    const unsigned long long now = ssNetMs();
+    if (P == NULL || !peerUp(P) || P->pongAt == 0) {
+        return -1;
+    }
+    return now > P->pongAt ? (long long)(now - P->pongAt) : 0;
 }
 
 unsigned ssNetProtocol(void) {
@@ -4056,6 +4341,18 @@ const char* ssNetNote(void) {
 
 const char* portStateSyncRelayBusy(void) {
     return S.on && S.room && S.busy ? PORT_SYNC_RELAY_BUSY : "";
+}
+
+/* 0.6.0: refused for another protocol, the lowest version that plays with the newer game (1), and whether that
+   is this game's update to make; 0 when not refused so, or the other game didn't say */
+int portStateSyncRefusedLowest(char* out, size_t size, int* mineOlder) {
+    const char *theirs, *mine;
+    if (!portStateSyncRefusedBuilds(&theirs, &mine) || S.refusedLowest[0] == '\0') {
+        return 0;
+    }
+    snprintf(out, size, "%s", S.refusedLowest);
+    *mineOlder = S.refusedMineOlder;
+    return 1;
 }
 
 int portStateSyncRefusedBuilds(const char** theirs, const char** mine) {
@@ -4283,7 +4580,10 @@ void ssNetBackground(int bg, int closeConns) {
             S.peer[i].lastRx = now;
         }
         S.pipeRx = now;
-        if (closed || away > QUIET_MS) {
+        if (S.handHold) {
+            /* (a host hand-off under way: its place may be the new host's now; the game side looks first) */
+            ssLog("net: back from the background after %llu ms during a hand-off: nothing opened again yet", away);
+        } else if (closed || away > QUIET_MS) {
             /* (long enough that the others may have let the old connection go, or this one's closed:
                connected again now, not after a quiet or a backoff) */
             char why[64];
@@ -4330,6 +4630,23 @@ void ssNetResumeSet(uint64_t nonce, const char* ticket, int asPeer, const uint64
     }
 }
 
+void ssNetHandoffHold(int on) {
+    if (!S.on || S.handHold == (on != 0)) {
+        return;
+    }
+    S.handHold = on != 0;
+    if (!on && S.handClosed) {
+        S.retryNow = 1; /* (closed meanwhile: in again at once, as after a drop) */
+    }
+    S.handClosed = 0;
+    ssLog("net: the hand-off %s", on ? "holds the relay's connection: never opened again by itself"
+                                     : "lets the relay's connection go back to its own ways");
+}
+
+int ssNetHandoffClosed(void) {
+    return S.on && S.handHold ? S.handClosed : 0;
+}
+
 int ssNetResumeInfo(SsNetResume* r) {
     int i;
     memset(r, 0, sizeof(*r));
@@ -4347,6 +4664,16 @@ int ssNetResumeInfo(SsNetResume* r) {
         r->peers[i] = S.peer[i].used ? S.peer[i].peerNonce : 0;
     }
     return 1;
+}
+
+/* tests (the input step "online stall MS"): this game stands still that long at a step of its script, nothing read
+   or sent, as a loaded machine's game held up ($TTYD_SYNC_STALL_AT's, at a step instead of a fixed frame) */
+void portStateSyncTestStall(int ms) {
+    if (ms <= 0 || ms > 60000) {
+        return;
+    }
+    ssLog("test: this game stands still %d ms", ms);
+    sleepMs(ms);
 }
 
 static int sPolling;        /* ssNetPoll's pump: no batch flushed */
@@ -4545,6 +4872,11 @@ void ssNetFrameEnd(void) {
 }
 
 /* the tests' pace: a plain sleep */
+/* the system's randomness, as a room's code is drawn from (osRandom), for others' codes (race rooms) */
+int ssNetRandom(void* out, size_t n) {
+    return osRandom(out, n);
+}
+
 void ssNetSleep(int ms) {
     sleepMs(ms);
 }

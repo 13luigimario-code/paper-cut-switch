@@ -15,6 +15,7 @@
 #include "battle/battle_database_common.h"
 #ifdef TARGET_PC /* declarations the GameCube code calls implicitly */
 #include "manager/evtmgr_cmd.h"
+#include "port/rules.h"
 #endif
 #include "manager/evtmgr_cmd.h"
 #include "battle/battle_sub.h"
@@ -40,11 +41,19 @@ static BattleUnitKindPart parts[1];
 BattleWeapon weapon_kanbu1_attack;
 BattleUnitSetup entry_npc_christine;
 static EvtWord init_event[82];
+#ifdef TARGET_PC
+static EvtWord phase_event[282 + 8]; // + Goombella's lessons left out past the prologue (portEvtCrumpTutorialDone)
+#else
 static EvtWord phase_event[282];
+#endif
 static EvtWord damage_event[10];
 static EvtWord attack_event[24];
 static EvtWord wait_event[6];
+#ifdef TARGET_PC
+static EvtWord dead_event[276 + 7]; // (the same, her lines after he falls)
+#else
 static EvtWord dead_event[276];
+#endif
 static PoseTableEntry pose_table[18];
 static EvtWord normal_attack_event[365];
 
@@ -224,6 +233,14 @@ EVT_END()
  * after Mario's first successful action command (001) and after his first failed one (002).
  */
 static EVT_BEGIN(phase_event)
+#ifdef TARGET_PC
+    // Past the prologue's fight (a refight, a boss rush step): Goombella's first-battle lessons aren't said again,
+    // as the story never would (port/include/port/rules.h).
+    CALL(portEvtCrumpTutorialDone, LW(0))
+    IF_INT_NOT_EQUAL(LW(0), 0)
+        RETURN
+    END_IF
+#endif
     // Turn 1, before the player's phase: the camera swings to Mario, who turns round.
     CALL(btlevtcmd_get_turn, LW(0))
     IF_INT_EQUAL(LW(0), 1)
@@ -396,6 +413,11 @@ static EVT_BEGIN(dead_event)
     CALL(btlevtcmd_GetBackItem, LW(10))
     CALL(btlevtcmd_OnPartsAttribute, LW(10), 1, PART_ATTR_HIDDEN | PART_ATTR_NO_SHADOW)
     CALL(btlevtcmd_WaitAttackEnd)
+#ifdef TARGET_PC
+    // (past the prologue's fight: Mario doesn't turn to Goombella for her lines; port/include/port/rules.h)
+    CALL(portEvtCrumpTutorialDone, LW(6))
+    IF_INT_EQUAL(LW(6), 0)
+#endif
     CALL(btlevtcmd_StopWaitEvent, BTL_UNIT_MARIO)
     CALL(btlevtcmd_AnimeChangePose, BTL_UNIT_MARIO, 1, STRING("M_S_1"))
     BEGIN_SIBLING_EVENT_GET_ID(LW(5))
@@ -425,6 +447,9 @@ static EVT_BEGIN(dead_event)
         END_LOOP
     END_SIBLING_EVENT
     CALL(btlevtcmd_WaitEventEnd, LW(5))
+#ifdef TARGET_PC
+    END_IF
+#endif
     CALL(btlevtcmd_KillUnit, LW(10), 0)
     RETURN
 EVT_END()

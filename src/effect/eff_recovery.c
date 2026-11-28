@@ -20,6 +20,9 @@
 #include "libc_decls.h"
 #include "eff/eff_stardust.h"
 #include <string.h>
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
 
 #define QUAD(l, r, t, b, u)           \
     GXBegin(GX_QUADS, GX_VTXFMT0, 4); \
@@ -196,6 +199,9 @@ EffectEntry* effRecoveryEntry(s32 type, s32 amount, f32 x, f32 y, f32 z) {
     s32 i;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
+    /* the heart's or flower's number: the amount healed (the bare and MAX kinds show none) */
+    PORT_REMAKE_FX_NUMBER(effect, type == 0 || type == 1 || type == 7 || type == 8 ? amount : 0);
     switch (type) {
         case 2:
         case 3:
@@ -937,3 +943,26 @@ static void effRecoveryDisp4(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_RecoveryWork[] = {
+    {offsetof(RecoveryWork, position), PORT_EFF_WORDS(RecoveryWork, position), 1, 0},
+    {offsetof(RecoveryWork, velocity), PORT_EFF_WORDS(RecoveryWork, velocity), 1, 0},
+    {offsetof(RecoveryWork, scale), PORT_EFF_WORDS(RecoveryWork, scale), 1, 0},
+    {offsetof(RecoveryWork, angle), PORT_EFF_WORDS(RecoveryWork, angle), 1, 0},
+#if VERSION >= VERSION_JP
+    {offsetof(RecoveryWork, baseY), PORT_EFF_WORDS(RecoveryWork, baseY), 1, 0},
+#endif
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effRecoveryMain, sizeof(RecoveryWork), PORT_EFF_ELEMS_COUNT, sEffRuns_RecoveryWork},
+    {effRecoveryMain2, sizeof(RecoveryWork), PORT_EFF_ELEMS_COUNT, sEffRuns_RecoveryWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

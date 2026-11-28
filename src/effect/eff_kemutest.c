@@ -395,6 +395,7 @@ EffectEntry* effKemuTestEntry(s32 type, f32 x, f32 y, f32 z, f32 scale) {
     s32 n;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     count = 1;
     switch (type) {
         case 0:
@@ -779,3 +780,26 @@ EffectEntry* effKemuTestEntry(s32 type, f32 x, f32 y, f32 z, f32 scale) {
     }
     return effect;
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_KemuTestWork[] = {
+    {offsetof(KemuTestWork, pos), PORT_EFF_WORDS(KemuTestWork, pos), 1, 0},
+    {offsetof(KemuTestWork, vel), PORT_EFF_WORDS(KemuTestWork, vel), 1, 0},
+    {offsetof(KemuTestWork, gravity), PORT_EFF_WORDS(KemuTestWork, gravity), 1, 0},
+    {offsetof(KemuTestWork, gravityAcc), PORT_EFF_WORDS(KemuTestWork, gravityAcc), 1, 0},
+    {offsetof(KemuTestWork, gravityMul), PORT_EFF_WORDS(KemuTestWork, gravityMul), 1, 0},
+    {offsetof(KemuTestWork, scale), PORT_EFF_WORDS(KemuTestWork, scale), 1, 0},
+    {offsetof(KemuTestWork, rx), PORT_EFF_WORDS(KemuTestWork, rx), 1, 0},
+    {offsetof(KemuTestWork, rz), PORT_EFF_WORDS(KemuTestWork, rz), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effKemuTestMain, sizeof(KemuTestWork), PORT_EFF_ELEMS_COUNT, sEffRuns_KemuTestWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

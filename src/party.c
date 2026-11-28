@@ -432,6 +432,17 @@ BOOL PORT_HOOKABLE(partyGoodbye)(s32 id) {
     return ret;
 }
 
+#ifdef TARGET_PC
+/* PC port: partyKill/partyKill2 pick the exit function by the member in Mario's slot id. With that slot already
+ * emptied (-1: a partner out in the slot that Mario no longer counts as his) the lookup is NULL; the GameCube read
+ * a byte of low memory there (address 0x31), the PC crashed. The retail code checks the same lookup a few lines
+ * later; here the entry being removed answers instead: its own member's exit function. */
+static s32 portPartyKillMember(PartyEntry* party, MarioWork* mario, s32 id) {
+    PartyEntry* slot = id < 2 ? partyGetPtr(mario->currPartySlotId[id]) : NULL;
+    return slot != NULL ? slot->currentMemberId : party->currentMemberId;
+}
+#endif
+
 /**
  * Removes the partner in slot id at once: runs her member's exit function (not while riding, in the full game),
  * remembers her as the previous member of that slot, clears the slot and frees the entry and model.
@@ -446,7 +457,11 @@ s32 PORT_HOOKABLE(partyKill)(s32 id) {
         return 0;
     }
     mario = party->playerPtr;
+#ifdef TARGET_PC
+    party_dp = &partyDataTbl[portPartyKillMember(party, mario, id)];
+#else
     party_dp = &partyDataTbl[partyGetPtr(mario->currPartySlotId[id])->currentMemberId];
+#endif
 #if VERSION <= VERSION_DEMO_JP
     if (party_dp->exit_func) {
 #else
@@ -479,7 +494,11 @@ s32 PORT_HOOKABLE(partyKill2)(s32 id) {
         return 0;
     }
     mario = party->playerPtr;
+#ifdef TARGET_PC
+    party_dp = &partyDataTbl[portPartyKillMember(party, mario, id)];
+#else
     party_dp = &partyDataTbl[partyGetPtr(mario->currPartySlotId[id])->currentMemberId];
+#endif
 #if VERSION <= VERSION_DEMO_JP
     if (party_dp->exit_func) {
 #else
@@ -3580,6 +3599,11 @@ static void partyPreDisp(PartyEntry* party) {
         animPoseSetLocalTime(party->paperAnimGroup, party->poseTime);
     }
     animPoseMain(party->paperAnimGroup);
+#ifdef TARGET_PC
+    /* Play as a partner (Goombella, Yoshi, Vivian): Mario plays that partner's part, following too, as her NPC
+       and battle unit already are (npcdrv.c, battle_disp.c); without it a second of the pick followed her */
+    portLuigiNpcUpdate(party->paperAnimGroup);
+#endif
     if (party->flags2 & PARTY_DISP_FLAG_HIDDEN) {
         return;
     }

@@ -421,6 +421,9 @@ void PORT_HOOKABLE(mot_hammer)(void) {
     }
 #ifdef TARGET_PC
     portFireBreathFieldFrame(mario->multiTimer);
+    if (portFireBreathFieldHold(mario->multiTimer)) {
+        return; /* Play as Bowser, B held: his breath goes on, as in his intermissions (fire_breath.h) */
+    }
 #endif
     if (++mario->multiTimer > 20) {
         mario->flags &= ~MARIO_FLAG_STOP_AIR_MOVEMENT;

@@ -16,6 +16,9 @@
 #include "rsh.h"
 #include "evt/evt_npc.h"
 #include "evt/evt_shop.h"
+#ifdef TARGET_PC
+#include "port/remake_subparams.h"
+#endif
 #include "evt/evt_cam.h"
 #include "evt/evt_case.h"
 #include "evt/evt_eff.h"
@@ -1368,6 +1371,9 @@ EVT_BEGIN(evt_shop_open)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("kagu_s"), MAPOBJ_FLAG_HIDE)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("tobira"), MAPOBJ_FLAG_HIDE)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("s_tobira_omise"), MAPOBJ_FLAG_HIDE)
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubParams, STRING("C1"), 0, 0) /* remake look: the shop's light as the door opens */
+#endif
     BEGIN_INLINE_EVENT
 #if VERSION >= VERSION_JP
         CALL(evt_sub_intpl_msec_init, 11, 255, 0, 500)
@@ -1443,6 +1449,9 @@ EVT_BEGIN(evt_shop_close)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("omise_masuku"), MAPOBJ_FLAG_HIDE)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("omise_soto"), MAPOBJ_FLAG_HIDE)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("shokudou"), MAPOBJ_FLAG_HIDE)
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubParams, STRING("default"), 0, 0) /* remake look: the dining car's light again */
+#endif
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("kagu_s"), MAPOBJ_FLAG_HIDE)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("tobira"), MAPOBJ_FLAG_HIDE)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("s_tobira_omise"), MAPOBJ_FLAG_HIDE)

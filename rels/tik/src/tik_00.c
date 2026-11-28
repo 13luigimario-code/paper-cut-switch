@@ -30,6 +30,7 @@
 #include "evt/evt_shop.h"
 #ifdef TARGET_PC
 #include "port/open_world.h"
+#include "port/remake_fx.h"
 #endif
 #include "data_tables.h"
 #include "mario/mario_pouch.h"
@@ -53,6 +54,9 @@
 #include "evt/evt_seq.h"
 #include "evt/evt_snd.h"
 #include "evt/evt_uranaisi.h"
+#ifdef TARGET_PC
+#include "port/remake_subparams.h"
+#endif
 #include "evt/evt_win.h"
 #include "evt/evt_window.h"
 #include "libc_decls.h"
@@ -851,6 +855,10 @@ static USER_FUNC(card_xlu) {
  */
 EVT_BEGIN(uranai_init)
     CALL(uranai_init_func)
+#ifdef TARGET_PC
+    /* remake look: the fortune's light as the room fades */
+    CALL(portEvtRemakeSubSwitch, STRING("fortune_on"))
+#endif
     SET_VALUE(GW(15), LW(0))
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("supotto"), MAPOBJ_FLAG_HIDE)
 #if VERSION >= VERSION_JP
@@ -1122,6 +1130,10 @@ EVT_END()
  * Fades the walls and door back in, hides the cards again and restores the registers with uranai_exit_func.
  */
 EVT_BEGIN(uranai_exit)
+#ifdef TARGET_PC
+    /* remake look: the house's own light back as the walls fade in */
+    CALL(portEvtRemakeSubSwitch, STRING("fortune_off"))
+#endif
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("uranai_mae"), MAPOBJ_FLAG_HIDE)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("ie_1_door"), MAPOBJ_FLAG_HIDE)
     CALL(evt_sub_intpl_msec_init, 11, 0, 255, 1000)
@@ -2686,6 +2698,9 @@ EVT_BEGIN(tensou_return)
     END_INLINE_EVENT
     CALL(evt_hit_get_position, STRING("A_tensou"), LW(0), LW(1), LW(2))
     CALL(evt_snd_sfxon_3d, STRING("SFX_STG7_WARP_LIGHT1"), LW(0), LW(1), LW(2), LW(9))
+#ifdef TARGET_PC
+    CALL(portEvtRemakeFxWarp, 1, LW(0), LW(1), LW(2))
+#endif
     BEGIN_INLINE_EVENT
         CALL(evt_sub_intpl_msec_init, 5, 0, 5760, 4000)
         LOOP(0)
@@ -2732,6 +2747,9 @@ EVT_BEGIN(tensou_return)
     END_LOOP
     WAIT_MS(3000)
     CALL(evt_snd_sfxoff, LW(9))
+#ifdef TARGET_PC
+    CALL(portEvtRemakeFxWarp, 0, 0, 0, 0)
+#endif
     CALL(evt_sub_intpl_msec_init, 11, 255, 0, 500)
     LOOP(0)
         CALL(evt_sub_intpl_msec_get_value)
@@ -2907,6 +2925,9 @@ EVT_BEGIN(tensou_event)
     CALL(evt_party_move_pos2, 0, -275, -250, FLOAT(100.0f))
     CALL(evt_hit_get_position, STRING("tensou"), LW(0), LW(1), LW(2))
     CALL(evt_snd_sfxon_3d, STRING("SFX_STG7_WARP_LIGHT1"), LW(0), LW(1), LW(2), LW(9))
+#ifdef TARGET_PC
+    CALL(portEvtRemakeFxWarp, 1, LW(0), LW(1), LW(2))
+#endif
     SET_VALUE(GW(0), 0)
     CALL(evt_mario_get_dispdir, LW(0))
     CALL(evt_mario_get_dispdir, LW(1))
@@ -2966,6 +2987,9 @@ EVT_BEGIN(tensou_event)
     END_LOOP
     WAIT_MS(2000)
     CALL(evt_snd_sfxoff, LW(9))
+#ifdef TARGET_PC
+    CALL(portEvtRemakeFxWarp, 0, 0, 0, 0)
+#endif
     SET_VALUE(GSWF(GSWF_TIK00_TELEPORT_TO_AJI), 1)
     CALL(evt_bero_mapchange, STRING("aji_07"), 0)
     RETURN

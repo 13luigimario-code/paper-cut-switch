@@ -71,6 +71,15 @@ typedef struct IconBinary {
 // Set on field item icons (itemdrv): the map's blend colour is not applied. The demo has it as ICON_FLAG_NO_MAP_BLEND;
 // the later versions test it beside their own ICON_FLAG_NO_MAP_BLEND.
 #define ICON_FLAG_ITEM_NO_BLEND 0x80
+#ifdef TARGET_PC
+// PC only (a bit no version uses): this icon is an item's own picture standing in the world (an item lying in the
+// field, on a shop shelf, held up or thrown in a battle), the only icons Remake models draw as the remake's item
+// model. Opt-in: an item's icon drawn for anything else (a price balloon's coin, a status mark, Vivian's Infatuate
+// heart, text and menu icons) keeps its picture. Named icons get it from portIconItemPicture; iconDispGx/Alpha take
+// it in their flags argument.
+#define ICON_FLAG_PORT_ITEM 0x8000
+void portIconItemPicture(const char* name);
+#endif
 
 typedef struct IconEntry {
     union {

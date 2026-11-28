@@ -8,5 +8,5 @@
  * `camera` picks the camera it is drawn with; (x, y, z) is the centre and vx/vy the spread.
  */
 EffectEntry* effStardustEntry(s32 type, s32 count, s32 camera, f32 x, f32 y, f32 z, f32 vx, f32 vy) {
-    return effStardust2N64Entry(type, count, camera, x, y, z, vx, vy);
+    return PORT_REMAKE_FX_RET(type, x, y, z, 1.0f, effStardust2N64Entry(type, count, camera, x, y, z, vx, vy));
 }

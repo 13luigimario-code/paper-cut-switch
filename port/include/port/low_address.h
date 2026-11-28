@@ -22,6 +22,7 @@
  * address space from 4 GiB up is reserved instead (slow). */
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -36,6 +37,11 @@ int portLowWordIsText(uintptr_t w);
 
 /* p lies in committed memory (a pointer's word, for the in-between frames' blending) */
 int portLowAddressMapped(uintptr_t p);
+
+/* How many of the want bytes from p can be read (up to the first page that isn't committed and readable): a
+ * guessed GX array window (gx_compat_aurora.c) is cut there, so Aurora's copy never runs off the end of a
+ * section of the program into a page it can't read */
+size_t portHostReadableBytes(const void* p, size_t want);
 
 /* The free space $TTYD_LOW_ADDRESSES reserved, in MiB (0: the option is off or not on this host). */
 unsigned long long portLowAddressesReservedMiB(void);

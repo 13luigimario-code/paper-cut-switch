@@ -46,6 +46,9 @@ void portAchievementsCoopCopyKept(int slot);
  * (port/src/aurora/achievements_modes_aurora.c, from postgame_aurora.c). */
 void portAchievementsModesFrame(void);
 
+/* tests: toasts up or waiting their turn (an input script's end waits for them under $TTYD_ACHIEVEMENT_SHOTS) */
+int portAchievementToastsPending(void);
+
 #ifdef __cplusplus
 }
 #endif

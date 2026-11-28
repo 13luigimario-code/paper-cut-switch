@@ -19,5 +19,12 @@ typedef struct NiceEffectWork {
     u8 pad_34[0x64 - 0x34]; // 0x34, never accessed
 } NiceEffectWork;
 
+#ifdef TARGET_PC
+/* PC port: the rating is a guard's or a Superguard's (src/battle/battle_damage.c sets it): with the remake look its
+ * letters are drawn in the remake's guard colours (port/include/port/remake_icons.h portRemakeGuardDraw). Kept in the
+ * work's never-used bytes (zeroed by effNiceEntry). */
+#define NICE_WORK_GUARD(wp) ((wp)->pad_24[0])
+#endif
+
 BOOL effNiceAsync(s32 group);
 EffectEntry* effNiceEntry(s32 type, f32 x, f32 y, f32 z);

@@ -20,6 +20,9 @@
 #include "version.h"
 #include "libc_decls.h"
 #include "eff/eff_minigame.h"
+#ifdef TARGET_PC
+#include "port/remake_fx_stageclear.h" /* the remake's motion for the banner */
+#endif
 
 typedef struct StageClearWork {
     s32 type;          // 0x0
@@ -200,6 +203,7 @@ EffectEntry* effStageClearEntry(s32 type, f32 x, f32 y, f32 z) {
         p->frame = 0;
         p->shake = 0;
     }
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -268,6 +272,11 @@ static void effStageClearMain(EffectEntry* effect) {
             work->confetti--;
         }
     }
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+    /* PC port: drawn with the 2D camera's projection and no depth over the 3D scene, so drawn after the passes that
+       read the scene's depth (Remaster's ambient occlusion and rim light shaded the banner by the stage behind it) */
+    portDispAfterPost((DispCallback)effStageClearDisp);
+#endif
     if (type < 10) {
         dispEntry(CAMERA_3D, dispCalcZ(&pos), 2, (DispCallback)effStageClearDisp, effect);
     } else {
@@ -407,8 +416,24 @@ static void effStageClearDisp(CameraId cameraId, EffectEntry* effect) {
                 GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR_NULL);
                 GXSetTevOp(GX_TEVSTAGE0, GX_REPLACE);
             }
+#ifdef TARGET_PC
+            {
+                /* remake menus: the word unrolled whole from the top (remake_fx_stageclear.h); else the game's */
+                f32 rdy = 0.0f, rsx = 1.0f, rsy = 1.0f;
+                if (portRemakeFxStageClear((s32)((StageClearWork*)effect->userdata)[1].frame *
+                                               (((StageClearWork*)effect->userdata)[1].delay == 0),
+                                           scale, &rdy, &rsx, &rsy)) {
+                    PSMTXTrans(m154, p->position.x + dx, p->position.y + dy + rdy, 0.0f);
+                    PSMTXScale(m124, rsx, rsy, 1.0f);
+                } else {
+                    PSMTXTrans(m154, p->position.x + dx, p->position.y + dy, 0.0f);
+                    PSMTXScale(m124, p->scale, p->scale, p->scale);
+                }
+            }
+#else
             PSMTXTrans(m154, p->position.x + dx, p->position.y + dy, 0.0f);
             PSMTXScale(m124, p->scale, p->scale, p->scale);
+#endif
             PSMTXConcat(mf4, m154, m154);
             PSMTXConcat(m154, m124, m154);
             PSMTXConcat(cam->view, m154, m124);
@@ -451,3 +476,21 @@ s32 effStageClearEndChk(EffectEntry* effect) {
 
     return work->done != 0;
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_StageClearWork[] = {
+    {offsetof(StageClearWork, position), PORT_EFF_WORDS(StageClearWork, position), 1, 0},
+    {offsetof(StageClearWork, reserved_10), PORT_EFF_WORDS(StageClearWork, reserved_10), 1, 0},
+    {offsetof(StageClearWork, scale), PORT_EFF_WORDS(StageClearWork, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effStageClearMain, sizeof(StageClearWork), PORT_EFF_ELEMS_COUNT, sEffRuns_StageClearWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

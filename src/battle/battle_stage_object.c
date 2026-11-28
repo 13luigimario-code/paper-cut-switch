@@ -29,6 +29,9 @@
 #include "battle/battle_weapon_power.h"
 #include "unit/unit_object_tree.h"
 #include "unit/unit_object_switch.h"
+#ifdef TARGET_PC
+#include "port/remake_theatre.h"
+#endif
 #include "battle/battle_sub.h"
 #include "pc_call.h"
 // FAKE: battle_stage_object.c calls intpl_sub through this prototype (the argument order it was compiled with) instead of the one in battle/battle_sub.h; same registers, behaviour-identical.
@@ -54,6 +57,7 @@ typedef f32 (*IntplSubArgOrderFn)(s32 mode, f32 start, f32 end, s32 cur, s32 ste
 #endif
 #ifdef TARGET_PC
 #include "port/statesync.h"
+#include "port/remake_3d_stage_pc.h"
 /* PC port, a shared online battle (port/include/port/statesync.h): every stage event (a falling object, the
  * iron frame, the nozzles' turns and bursts, a background set falling, the units' ceiling-fall reactions)
  * draws from random numbers of its own, the same in every game. The stage decides each at the same moment in
@@ -385,6 +389,9 @@ void PORT_HOOKABLE(BattleStageObjectInit)(void) {
         mapGrpFlagOn("if_body", 1);
         mapGrpFlagOn("if_wire", 1);
     }
+#ifdef TARGET_PC
+    portRemakeStageBegin(); /* Remake maps: the remake's stage for this one, if it has one */
+#endif
 }
 
 /**
@@ -3688,8 +3695,22 @@ static USER_FUNC(_nozzle_work_effect) {
         }
     }
     if (event->userWork[0] > 0) {
+#ifdef TARGET_PC
+        /* Remake theatre: the firing nozzles play the remake's jet (C1_Jet) for the 90 frames; fog fires none */
+        if (sw->nozzleType >= 1 && sw->nozzleType <= 3) {
+            f32 jet = (f32)(90 - event->userWork[0]);
+            portRemake3dStagePieceClip("nozzle_l", "C1_Jet", jet);
+            portRemake3dStagePieceClip("nozzle_c", "C1_Jet", jet);
+            portRemake3dStagePieceClip("nozzle_r", "C1_Jet", jet);
+        }
+#endif
         event->userWork[0]--;
         if (event->userWork[0] <= 0) {
+#ifdef TARGET_PC
+            portRemake3dStagePieceClip("nozzle_l", NULL, 0.0f);
+            portRemake3dStagePieceClip("nozzle_c", NULL, 0.0f);
+            portRemake3dStagePieceClip("nozzle_r", NULL, 0.0f);
+#endif
             if ((u32)event->userWork[5] != 0xFFFFFFFF) {
                 psndSFXOff(event->userWork[5]);
             }

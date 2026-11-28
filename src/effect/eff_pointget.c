@@ -26,6 +26,9 @@ typedef struct EffPointGetWork {
 
 static void effPointGetMain(EffectEntry* effect);
 static void effPointGetDisp(CameraId cameraId, EffectEntry* effect);
+#ifdef TARGET_PC
+#include "port/remake_fx_pointget.h" /* the remake's motion for the banner */
+#endif
 
 #if VERSION >= VERSION_US
 typedef struct PointGetTex {
@@ -110,6 +113,7 @@ EffectEntry* effPointGetEntry(s32 type, f32 x, f32 y, f32 z, s32 number, s32 dur
     work->duration = duration;
     work->timer = 0;
     work->state = 0;
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -160,6 +164,10 @@ static void effPointGetMain(EffectEntry* effect) {
             }
             break;
     }
+#ifdef TARGET_PC
+    /* remake menus: slid in and out as the remake's banner (remake_fx_pointget.h) */
+    portRemakeFxPointGet(work->state, work->timer, &work->position.x);
+#endif
     dispEntry(CAMERA_2D, dispCalcZ(&position), 2, (DispCallback)effPointGetDisp, effect);
 }
 
@@ -533,3 +541,20 @@ static void effPointGetDisp(CameraId cameraId, EffectEntry* effect) {
     }
 }
 #endif
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffPointGetWork[] = {
+    {offsetof(EffPointGetWork, position), PORT_EFF_WORDS(EffPointGetWork, position), 1, 0},
+    {offsetof(EffPointGetWork, scale), PORT_EFF_WORDS(EffPointGetWork, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effPointGetMain, sizeof(EffPointGetWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffPointGetWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

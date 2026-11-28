@@ -15,12 +15,20 @@
 #include "port/widescreen.h"
 #include "port/stereo.h"
 #include "port/interp_replay.h"
+#include "port/split_screen.h"
+#include "driver/dispdrv.h"
+#include "port/ui_kit.h" /* portUiShadePass */
 void portBloomApply(void); /* port/src/aurora/bloom_aurora.c */
 void portRtLightingApply(void); /* port/src/aurora/rt_lighting_aurora.c */
+void portRemakeSunShadowApply(void); /* port/src/aurora/remake_sunshadow_aurora.c */
+void portRemasterApply(void); /* port/src/aurora/remaster_aurora.c */
 #endif
 #ifdef TARGET_PC
 #include "port/view.h"
 #include "port/coop_camera.h"
+#include "port/flip3d.h"
+#include <stdio.h>
+#include <stdlib.h>
 #endif
 #include "pmario_sound.h"
 #include "system.h"
@@ -395,19 +403,27 @@ void camDraw(void) {
 #if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
     /* Graphics > Stereoscopic 3D: the cameras once an eye, the first a redraw that changes nothing (stereo_aurora.c) */
     eyes = portStereoEyes();
+    portSplitScreenFrameBegin(); /* Multiplayer > Split screen: player 1's view in its half (split_aurora.c) */
     for (eye = 0; eye < eyes; eye++) {
     portStereoEyeBegin(eye, eyes);
 #endif
     for (cameraId = 0; cameraId < CAMERA_MAX; cameraId++) {
         CameraEntry* camera = camPtrTbl[cameraId];
 #if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+        if (cameraId == CAMERA_2D) {
+            portSplitScreenSecondView(); /* split screen: the other players' view, into the other half */
+        }
         portInterpCamera(cameraId); /* frame interpolation by replay: what follows is this camera's */
         if (cameraId == CAMERA_2D) {
             /* (port passes, not the game's: a replay of the frame runs them again here, interp_replay_aurora.c) */
             portInterpHookBegin();
-            portRtLightingApply(); /* Graphics > Ray-traced lighting: the same (rt_lighting_aurora.c) */
-            portBloomApply(); /* Graphics > Bloom: over the 3D scene, under the HUD (bloom_aurora.c) */
+            /* Remake maps' sun shadow first (remake_sunshadow_aurora.c), Graphics > Ray-traced lighting
+               (rt_lighting_aurora.c), Graphics > Remaster (remaster_aurora.c), unless a fade on the 3D camera ran
+               them under it (dispdrv.h); then Graphics > Bloom: over the 3D scene, under the HUD (bloom_aurora.c) */
+            portScenePasses();
             portInterpHookEnd(PORT_INTERP_HOOK_LIGHT_BLOOM);
+            portDispDrawAfterPost(); /* the overlays those passes must not shade (dispdrv.h) */
+            portSplitScreenDivider(); /* split screen: the line between the views, over those passes */
         }
 #endif
         if (!(camera->flags & CAM_FLAG_HIDDEN)) {
@@ -422,6 +438,7 @@ void camDraw(void) {
 #if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
             portWidescreenCamera(cameraId);
             portStereoCamera(cameraId);
+            portSplitScreenCamera(cameraId);
 #endif
             GXSetProjection(camera->projection, camera->projType);
             dispDraw(cameraId);
@@ -429,8 +446,10 @@ void camDraw(void) {
         }
     }
 #if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+    portUiShadePass(); /* Skip any scene's shade over every camera, the ring over it (ui_kit_pc.c) */
     portStereoEyeEnd(eye, eyes);
     }
+    portSplitScreenFrameEnd();
 #endif
 #ifdef TARGET_PC
     portViewEnd(); /* the game's own camera again */
@@ -440,6 +459,43 @@ void camDraw(void) {
 #endif
     dispReInit();
 }
+
+#ifdef TARGET_PC
+/* PC port (port/ui_kit.h portUiHeldPass): one camera's pass of its own, outside a game frame: the callback drawn
+ * through camera cameraId's viewport, scissor and projection (widescreen's too), as camDraw draws its entries.
+ * While the game is held (frame advance, photo mode, a lost controller) the held frame is drawn again and the
+ * kit draws what it shows then over it with this. */
+void portCamDrawOne(CameraId cameraId, DispCallback callback);
+void portCamDrawOne(CameraId cameraId, DispCallback callback) {
+    CameraEntry* camera = camPtrTbl[cameraId];
+    const CameraId was = currentCamNo;
+    if (camera == NULL || callback == NULL || (camera->flags & CAM_FLAG_HIDDEN)) {
+        return;
+    }
+    currentCamNo = cameraId;
+    GXSetViewport(camera->viewport[0], camera->viewport[1], camera->viewport[2], camera->viewport[3],
+                  camera->viewport[4], camera->viewport[5]);
+    GXSetScissor(camera->scissor[0], camera->scissor[1], camera->scissor[2], camera->scissor[3]);
+#ifdef TTYD_BACKEND_AURORA
+    portWidescreenCamera(cameraId);
+#endif
+    GXSetProjection(camera->projection, camera->projType);
+    /* (the callback alone, with dispDraw's render mode 1: not through the draw list, whose entries the held
+       frame's redraw has drawn already: drawn again they blacked the picture) */
+    GXSetColorUpdate(GX_TRUE);
+    GXSetAlphaUpdate(GX_TRUE);
+    GXSetZScaleOffset(1.0f, 0.0f);
+    GXSetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
+    GXSetZCompLoc(GX_FALSE);
+    GXSetAlphaCompare(GX_GEQUAL, 0x80, GX_AOP_OR, GX_NEVER, 0);
+    GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
+    callback(cameraId, NULL);
+#ifdef TTYD_BACKEND_AURORA
+    portWidescreenCameraDone();
+#endif
+    currentCamNo = was;
+}
+#endif
 
 /**
  * Starts the field camera on a map's camera road file (the hit data that steers the camera along the map),
@@ -701,10 +757,54 @@ static void cam3dMain(CameraEntry* camera) {
                     camera->cameraPos.z = (work.pos.z * it) + (work2.pos.z * t);
                 }
             }
+#ifdef TARGET_PC
+            /* Tippi's Flip to 3D: the eye and target turned round Mario before the yaw is taken (flip3d.h) */
+            portFlip3dCamera(camera);
+#endif
 
             camera->viewDistance = VECDistance(&camera->cameraPos, &camera->cameraAt);
             camera->viewYaw =
                 angleABf(camera->cameraPos.x, camera->cameraPos.z, camera->cameraAt.x, camera->cameraAt.z);
+#ifdef TARGET_PC
+            {
+                /* $TTYD_CAM_FRAMELOG=1: the field camera every frame, with Mario's feet (a test's per-frame check
+                   of the camera's follow: stair jumps, the remake_cam_gon04_stairs rows) */
+                static int frameLog = -1;
+                if (frameLog < 0) {
+                    const char* e = getenv("TTYD_CAM_FRAMELOG");
+                    frameLog = e != NULL && e[0] == '1';
+                }
+                if (frameLog) {
+                    /* a jerk: the eye's height changing speed by more than 6 units in a frame (a smooth follow
+                       changes it by a fraction of one), not within 10 frames of Mario being placed */
+                    static f32 lastY, lastDy, lastMario[3];
+                    static s32 have, settle;
+                    MarioWork* mw = marioGetPtr();
+                    const f32 dy = camera->cameraPos.y - lastY;
+                    const f32 mdx = mw->position.x - lastMario[0], mdy = mw->position.y - lastMario[1],
+                              mdz = mw->position.z - lastMario[2];
+                    if (mdx * mdx + mdy * mdy + mdz * mdz > 30.0f * 30.0f) {
+                        settle = 10;
+                    }
+                    printf("[camframe] %u eye %.2f %.2f %.2f at %.2f %.2f %.2f mario %.2f %.2f %.2f\n",
+                           (unsigned)gp->renderFieldTime, camera->cameraPos.x, camera->cameraPos.y,
+                           camera->cameraPos.z, camera->cameraAt.x, camera->cameraAt.y, camera->cameraAt.z,
+                           mw->position.x, mw->position.y, mw->position.z);
+                    if (have >= 2 && settle == 0 && (dy - lastDy > 6.0f || lastDy - dy > 6.0f)) {
+                        printf("[camframe] jerk: eye height %+.2f in a frame after %+.2f\n", dy, lastDy);
+                    }
+                    if (settle > 0) {
+                        settle--;
+                    }
+                    lastDy = dy;
+                    lastY = camera->cameraPos.y;
+                    lastMario[0] = mw->position.x;
+                    lastMario[1] = mw->position.y;
+                    lastMario[2] = mw->position.z;
+                    have = have < 2 ? have + 1 : 2;
+                }
+            }
+#endif
             if (camera->projType == GX_PERSPECTIVE) {
                 MTXPerspective(camera->projection, camera->fovY, 1.2666666f, camera->near, camera->far);
             } else {

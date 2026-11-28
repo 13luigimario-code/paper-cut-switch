@@ -16,6 +16,9 @@
 #include "libc_decls.h"
 #include "driver/shadowdrv.h"
 #include "eff/n64/eff_stardust_n64.h"
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
 
 static void effStarStoneDisp_2(CameraId cameraId, EffectEntry* effect);
 static void effStarStoneDisp_1(CameraId cameraId, EffectEntry* effect);
@@ -251,6 +254,7 @@ EffectEntry* effStarStoneEntry(s32 type, f32 x, f32 y, f32 z, f32 scale) {
     u8* c;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, scale, effect);
     effect->type = "StarStone";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, effect->count * sizeof(EffStarStoneWork));
@@ -453,6 +457,10 @@ static void effStarStoneMain(EffectEntry* effect) {
 #endif
         }
     }
+    /* PC port: the remake's Crystal Star model (remake_3d_fx.inc's PROP rows) takes the stone's place, turn and alpha;
+     * the GameCube draws again once the stone splits in halves, or when it draws in another camera or by its caller */
+    PORT_REMAKE_FX_POSE(effect, w->position.x, w->position.y, w->position.z, w->rotY, w->a,
+                        w->state < 3 && !(w->flags & STARSTONE_FLAG_NO_DRAW), cam == CAMERA_3D);
     if (!(w->flags & STARSTONE_FLAG_NO_DRAW)) {
         switch (type) {
             case 0:
@@ -837,3 +845,32 @@ void effStarStoneDraw(CameraId cameraId, EffectEntry* effect) {
             break;
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffStarStoneWork[] = {
+    {offsetof(EffStarStoneWork, position), PORT_EFF_WORDS(EffStarStoneWork, position), 1, 0},
+    {offsetof(EffStarStoneWork, scale), PORT_EFF_WORDS(EffStarStoneWork, scale), 1, 0},
+    {offsetof(EffStarStoneWork, spinY), PORT_EFF_WORDS(EffStarStoneWork, spinY), 1, 0},
+    {offsetof(EffStarStoneWork, rotY), PORT_EFF_WORDS(EffStarStoneWork, rotY), 1, 0},
+    {offsetof(EffStarStoneWork, tiltZ), PORT_EFF_WORDS(EffStarStoneWork, tiltZ), 1, 0},
+    {offsetof(EffStarStoneWork, texScrollU), PORT_EFF_WORDS(EffStarStoneWork, texScrollU), 1, 0},
+    {offsetof(EffStarStoneWork, texScrollV), PORT_EFF_WORDS(EffStarStoneWork, texScrollV), 1, 0},
+    {offsetof(EffStarStoneWork, gravity), PORT_EFF_WORDS(EffStarStoneWork, gravity), 1, 0},
+    {offsetof(EffStarStoneWork, velY), PORT_EFF_WORDS(EffStarStoneWork, velY), 1, 0},
+    {offsetof(EffStarStoneWork, half1X), PORT_EFF_WORDS(EffStarStoneWork, half1X), 1, 0},
+    {offsetof(EffStarStoneWork, half1Z), PORT_EFF_WORDS(EffStarStoneWork, half1Z), 1, 0},
+    {offsetof(EffStarStoneWork, half2X), PORT_EFF_WORDS(EffStarStoneWork, half2X), 1, 0},
+    {offsetof(EffStarStoneWork, half2Z), PORT_EFF_WORDS(EffStarStoneWork, half2Z), 1, 0},
+    {offsetof(EffStarStoneWork, angle), PORT_EFF_WORDS(EffStarStoneWork, angle), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effStarStoneMain, sizeof(EffStarStoneWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffStarStoneWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

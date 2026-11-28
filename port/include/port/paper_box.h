@@ -63,6 +63,9 @@ extern PortBoxTex gPortPaperBoxRibbonTex;
 /* Disarms; 1 and the box of the pixels that passed (inclusive, as
  * GXReadBoundingBox) when there is one, else 0 (use the GX box). */
 int portPaperBoxEnd(u16* left, u16* top, u16* right, u16* bottom);
+/* One texel's alpha (0..255) of a GX image, as the box reads it (0 outside it): the field items' remake models
+ * size themselves by an icon picture's drawn texels (port/src/common/remake_items_pc.c). */
+int portBoxTexelAlpha(const PortBoxTex* t, int x, int y);
 
 #ifdef __cplusplus
 }

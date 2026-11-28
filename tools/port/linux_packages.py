@@ -11,9 +11,14 @@ Linux: in the container, tools/port/linux-release.Dockerfile):
   papercut-<version>-linux-x64.AppImage the same AppImage under the name
                                         releases before 0.5.0 had, for the
                                         sites and stores that look for it
+                                        (x86-64 only: ARM64 had no such release)
   papercut-<version>-linux-x64.flatpak  a Flatpak bundle (flatpak build-export
                                         and build-bundle; installing it takes
                                         its runtime from Flathub)
+
+The same for papercut-<version>-linux-arm64.zip (Paper_Cut-<version>-aarch64.AppImage,
+papercut-<version>-linux-arm64.flatpak): Raspberry Pi 5, Asahi Linux, Snapdragon
+Linux laptops, made in the ARM64 container (release.py's linux-arm64 target).
 
 Both hold what the zip does: the three builds (ttyd-jp, ttyd-us, ttyd-eu, the
 US build's launcher starting the disc's version), the papercut script, the
@@ -37,6 +42,7 @@ are the whole file system (disc images and a sync folder can be anywhere,
 an SD card on a Steam Deck included), every device (controllers, the GPU),
 the display, sound, and the network (the update check)."""
 import os
+import platform
 import re
 import shutil
 import struct
@@ -46,7 +52,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP_ID = "io.github.llcoolt.PaperCut"
-RUNTIME_BRANCH = "24.08"
+RUNTIME_BRANCH = "25.08"  # (24.08 is end-of-life: Flathub warns at install)
 FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 REPOSITORY = ("LLCOOLT", "paper-cut")
 # the AppImage's name: the catalog's entry (data/Paper_Cut) and its style, App-1.0-x86_64.AppImage
@@ -157,13 +163,26 @@ def check_versions(folder):
     print(f"linux_packages: {checked} programs and libraries ask for nothing newer than Ubuntu 22.04's")
 
 
-def check_starts(folder):
+ELF_MACHINES = {"x86_64": 62, "aarch64": 183}  # (EM_X86_64, EM_AARCH64)
+
+
+def check_starts(folder, arch):
     """Each build starts here (--version: no window, no network), so the
-    system's loader takes it."""
+    system's loader takes it. On a machine of another architecture (no
+    emulation to count on) each is only checked to be an executable for
+    arch."""
+    here = {"amd64": "x86_64", "arm64": "aarch64"}.get(platform.machine().lower(), platform.machine().lower())
     for name in ("ttyd-jp", "ttyd-us", "ttyd-eu"):
         exe = os.path.join(folder, name)
         if not os.path.exists(exe):  # (a zip without one of the three is no release: never skipped unchecked)
             sys.exit(f"linux_packages: the zip has no {name}")
+        with open(exe, "rb") as f:
+            head = f.read(20)
+        if head[:4] != b"\x7fELF" or int.from_bytes(head[18:20], "little") != ELF_MACHINES[arch]:
+            sys.exit(f"linux_packages: {name} is not a Linux {arch} executable")
+        if here != arch:
+            print(f"linux_packages: {name}: an {arch} executable (not started: this machine is {here})")
+            continue
         r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=120)
         if r.returncode != 0:
             sys.exit(f"linux_packages: {name} --version failed ({r.returncode}):\n{r.stdout}{r.stderr}")
@@ -288,7 +307,9 @@ def appimage(zpath, outdir, version, arch, work, top):
         print("linux_packages: appimagetool wrote no .zsync: AppImageUpdate won't find this release")
     # the same file under the old name (papercut-<version>-linux-x64.AppImage), as releases before 0.5.0
     # were named: mirrors and stores that look for that name find this release too (no .zsync of its own:
-    # its update information is the new name's)
+    # its update information is the new name's). x86-64 only: no ARM64 AppImage had that name.
+    if arch != "x86_64":
+        return made
     legacy = os.path.join(outdir, f"{top}.AppImage")
     if os.path.exists(legacy):
         os.remove(legacy)
@@ -344,7 +365,7 @@ def main():
     builds = os.path.join(work, "check")
     unpack(zpath, builds)
     check_versions(builds)
-    check_starts(builds)
+    check_starts(builds, arch)
     shutil.rmtree(builds)
     made = appimage(zpath, outdir, version, arch, work, top) + flatpak(zpath, outdir, top, work, arch)
     shutil.rmtree(work, ignore_errors=True)

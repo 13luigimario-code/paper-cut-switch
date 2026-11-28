@@ -2465,6 +2465,11 @@ void SoundSSSetVolCh(s32 chan, u8 vol) {
 
     if (sound.streams[chan].flags) {
         stream = &sound.streams[chan];
+#ifdef TARGET_PC
+        if (portMusicLogOn() && (int)stream->vol != (int)vol) {
+            portMusicLogVol(chan, (int)stream->vol, (int)vol); /* (tests: $TTYD_MUSIC_LOG, port/music.h) */
+        }
+#endif
         stream->vol = stream->curVol = vol;
         if (stream->flags & SOUND_SS_FLAG_ACTIVE) {
             SoundSSSetPanCh(chan, stream->pan);
@@ -2551,6 +2556,9 @@ static void SoundSSMain(void) {
             portMusicStreamVolume(i, !(stream->flags & SOUND_SS_FLAG_ACTIVE) || (stream->flags & SOUND_SS_FLAG_PAUSED)
                                          ? -1.0f
                                          : (stream->flags & SOUND_SS_FLAG_SILENT) ? 0.0f : stream->curVol / 127.0f);
+            if (stream->flags & SOUND_SS_FLAG_ACTIVE) { /* (its header read: the loop flag is the stream's own) */
+                portMusicStreamGameLoops(i, (stream->flags & SOUND_SS_FLAG_LOOP) != 0);
+            }
         } else {
             portMusicStreamStop(i); // stopped without SoundSSStopCh (SoundExit and the like)
         }

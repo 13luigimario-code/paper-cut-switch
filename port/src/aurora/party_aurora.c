@@ -9,7 +9,11 @@
 #include "port/mod_host.h"
 #include "port/hook_list.h"
 #include "port/platform.h"
+#include "port/text_scale.h"
+#include "port/ui_kit.h"
 #include "battle/battle_monosiri.h"
+#include "driver/camdrv.h"
+#include "driver/dispdrv.h"
 #include "driver/msgdrv.h"
 #include "driver/seqdrv.h"
 #include "driver/swdrv.h"
@@ -22,6 +26,7 @@
 #include "mario/mariost.h"
 #include "win/win_main.h"
 #include <dolphin/gx.h>
+#include <dolphin/mtx.h>
 #include <dolphin/pad.h>
 
 #include <math.h>
@@ -62,12 +67,102 @@ int portPartyFieldReady(void) {
 
 /* --- drawing --------------------------------------------------------------- */
 
+/* the game's menu window (winmgr's white paper, ink text: the role of a board the player reads and picks from,
+   port/ui_kit.h PORT_UI_WIN_MENU), not the navy system window the save prompts use */
 void portPartyWindow(float x, float y, float w, float h) {
-    windowDispGX_System(0, 0xFF, x, y, w, h);
+    portUiWindow(x, y, w, h, PORT_UI_WHITE, 1.0f, 0.0f);
+}
+
+void portPartyWindowTurned(float x, float y, float w, float h, float scale, float turn) {
+    portUiWindow(x, y, w, h, PORT_UI_WHITE, scale, turn);
+}
+
+/* the system windows opened lately: closed (shrinking, turning away) once no longer drawn */
+#define OPEN_MAX 8
+static PortUiOpen* sOpen[OPEN_MAX];
+
+static unsigned frameNow(void) {
+    return gp != NULL ? (unsigned)gp->retraceCount : 0;
+}
+
+int portPartyWindowOpen(PortUiOpen* o, float x, float y, float w, float h) {
+    const unsigned now = frameNow();
+    int age, i, spare = -1;
+    if (!o->live || now - o->last > 2) {
+        portUiOpenStart(o, o->sound); /* (drawn again after a gap: opens again) */
+    }
+    o->last = now;
+    o->x = x;
+    o->y = y;
+    o->w = w;
+    o->h = h;
+    for (i = 0; i < OPEN_MAX && sOpen[i] != o; i++) {
+        if (sOpen[i] == NULL && spare < 0) {
+            spare = i;
+        }
+    }
+    if (i == OPEN_MAX && spare >= 0) {
+        sOpen[spare] = o;
+    }
+    age = portUiOpenAge(o);
+    portPartyWindowTurned(x, y, w, h, portUiOpenScale(age, 0), portUiOpenTurn(age, 0));
+    return portUiOpenStill(age, 0);
+}
+
+static void closingDisp(CameraId camId, void* param) {
+    const PortUiOpen* o = (const PortUiOpen*)param;
+    const int age = (int)(frameNow() - o->start);
+    (void)camId;
+    if (!o->live && o->w > 0.0f) {
+        portPartyWindowTurned(o->x, o->y, o->w, o->h, portUiOpenScale(age, 1), portUiOpenTurn(age, 1));
+    }
+}
+
+void portPartyWindowsTick(void) {
+    static unsigned sTicked = 0xFFFFFFFFu;
+    const unsigned now = frameNow();
+    int i;
+    if (now == sTicked) {
+        return; /* (once a frame, whoever calls first) */
+    }
+    sTicked = now;
+    for (i = 0; i < OPEN_MAX; i++) {
+        PortUiOpen* o = sOpen[i];
+        if (o == NULL) {
+            continue;
+        }
+        if (o->live && now - o->last >= 2) {
+            o->live = 0; /* no longer drawn: it closes */
+            o->start = now;
+            if (o->sound) {
+                portUiSfx(PORT_UI_SFX_CLOSE);
+            }
+        }
+        if (o->live) {
+            continue;
+        }
+        if (o->w > 0.0f && now - o->start < PORT_UI_OPEN_FRAMES) {
+            dispEntry(CAMERA_2D, 904.0f, 1, closingDisp, o);
+        } else {
+            o->w = 0.0f;
+            sOpen[i] = NULL;
+        }
+    }
+}
+
+/* The party games' letters at their size times Large text and a phone's floor (port/include/port/text_scale.h),
+ * to a fifth larger: measured, wrapped and drawn alike, so a game's own lists (laid out from
+ * portPartyTextWidth and portPartyTextLines) follow, and its fixed row steps still hold them. */
+static float grown(float scale) {
+    return portUiGameScale(scale, scale * 1.2f);
+}
+
+static float widthAt(const char* text, float scale) {
+    return (float)FontGetMessageWidth(text) * scale;
 }
 
 float portPartyTextWidth(const char* text, float scale) {
-    return (float)FontGetMessageWidth(text) * scale;
+    return widthAt(text, grown(scale));
 }
 
 static GXColor colour(unsigned rgba) {
@@ -98,15 +193,16 @@ int portPartyTextLines(float scale, float width, const char* text) {
 
 int portPartyTextAbove(float x, float y, float scale, unsigned rgba, float width, const char* text) {
     const int lines = portPartyTextLines(scale, width, text);
-    return portPartyText(x, y + (float)(lines > 0 ? lines - 1 : 0) * 24.0f * scale, scale, rgba, width, text);
+    return portPartyText(x, y + (float)(lines > 0 ? lines - 1 : 0) * 24.0f * grown(scale), scale, rgba, width, text);
 }
 
 int portPartyText(float x, float y, float scale, unsigned rgba, float width, const char* text) {
     char line[256];
     const char* p = text;
     int lines = 0;
+    const float textWas = portButtonsGameTextScale(grown(scale));
     /* a {A} in it: centred on the capitals at this text's size (button_markup.h; measured and drawn alike) */
-    const float textWas = portButtonsGameTextScale(scale);
+    scale = grown(scale); /* (Large text: above) */
     if (!sMeasure) {
         winFontInit();
     }
@@ -117,12 +213,12 @@ int portPartyText(float x, float y, float scale, unsigned rgba, float width, con
         }
         memcpy(line, p, len);
         line[len] = '\0';
-        if (width > 0.0f && portPartyTextWidth(line, scale) > width) {
+        if (width > 0.0f && widthAt(line, scale) > width) {
             fit = 0;
             for (k = 1; k <= len; k++) {
                 if (p[k] == ' ' || p[k] == '\0') {
                     line[k] = '\0';
-                    if (portPartyTextWidth(line, scale) <= width) {
+                    if (widthAt(line, scale) <= width) {
                         fit = k;
                     }
                     memcpy(line, p, len);
@@ -266,6 +362,7 @@ const char* portPartyEnemyName(int unit) {
 /* --- the frame ------------------------------------------------------------------ */
 
 static void frameHook(void) {
+    portPartyWindowsTick(); /* (the system windows no longer drawn close) */
     portModeRunPartyFrame(); /* (tests: $TTYD_MODERUN's party runs, port/include/port/moderun.h) */
     portBingoFrame();
     portQuizFrame();
@@ -280,4 +377,5 @@ void portPartyInit(void) {
     }
     sDone = 1;
     portModHostAddHook(1, kSlot_marioStMain, (void*)frameHook);
+    portCardsStageInit(); /* (Tattle cards 2.0's stage map and battle hooks) */
 }

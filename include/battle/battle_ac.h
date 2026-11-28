@@ -85,3 +85,10 @@ void BattleAcGaugeSeDelete(void);
 s32 BattleActionCommandCheckDefence(BattleUnit* unit, BattleWeapon* weapon);
 u16 BattleACGetButtonIcon(s32 button, s32 pressed);
 void BattleAcDrawGauge(s32 x, s32 y, s32 width, f32 ratio, s32 level, s32 a, s32 b, s32 c, s32 flags);
+
+#ifdef TARGET_PC
+/* Frame rates above 60 (battle_ac.c): the command's state and a Star Special's work drawn in the frames between
+ * the game's as the game frame shown had them, so its gauges and cursors move on the game's frames. One call at
+ * the top of each of their draw callbacks. */
+void portBattleAcHold(BattleWork* wp);
+#endif

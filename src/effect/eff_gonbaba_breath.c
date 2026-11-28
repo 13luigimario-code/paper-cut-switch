@@ -16,6 +16,7 @@
 #include "libc_decls.h"
 #ifdef TARGET_PC
 #include "port/vfx_trace.h"
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
 #endif
 // US effect texture ids are 0x1C lower for these entries.
 #define EFF_TEX(id) ((id) - VERSION_PICK(0, 0x1C))
@@ -235,7 +236,26 @@ EffectEntry* effGonbabaBreathEntry(s32 type, s32 life, f32 x, f32 y, f32 z, f32 
     s32 count;
     s32 i;
 
+#ifdef TARGET_PC
+    {
+        /* tests only: $TTYD_TEST_BOSS_BREATH=N (0-6) draws every boss breath (Hooktail's, Gloomtail's, Bonetail's,
+         * types 0-6) as type N, so a capture reaches the Mega Breath and each of Bonetail's four without waiting on
+         * the boss's charge or its roll. The look only: the attack, its damage and status stay the boss's own. Not
+         * Play as Bowser's (fire_breath_pc.c picks its own) */
+        static int force = -2;
+        if (force == -2) {
+            const char* v = getenv("TTYD_TEST_BOSS_BREATH");
+            force = v != NULL && v[0] >= '0' && v[0] <= '6' && v[1] == '\0' ? v[0] - '0' : -1;
+        }
+        if (force >= 0 && type >= 0 && type <= 6 && gPortRemakeFxTypeAs < 0 && !gPortRemakeFxKeepGc) {
+            printf("[breath] test: boss breath type %d drawn as %d ($TTYD_TEST_BOSS_BREATH)\n", (int)type, force);
+            fflush(stdout);
+            type = force;
+        }
+    }
+#endif
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     switch (type) {
         case 0:
         case 1:
@@ -305,6 +325,10 @@ static void effGonbabaBreathMain(EffectEntry* effect) {
     v.y = work->position.y;
     v.z = work->position.z;
     position = v;
+    /* the remake set turned as the disp turns the breath (yaw less the camera's, mirrored in z from 90 to 270): it
+     * blows -x at yaw 0 (the bosses', toward the party), where Hooktail's and Bonetail's sets blow +x as authored */
+    PORT_REMAKE_FX_ORIENT(effect, work->yaw - camGetPtr(CAMERA_3D)->viewYaw, 0.0f, 0.0f, 0, 0,
+                          work->yaw > 90.0f && work->yaw < 270.0f, -1);
     if (effect->flags & EFFECT_FLAG_DELETE_REQUESTED) {
         effect->flags &= ~EFFECT_FLAG_DELETE_REQUESTED;
         work->life = 32;
@@ -570,3 +594,24 @@ static void effGonbabaBreathDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffGonbabaBreathWork[] = {
+    {offsetof(EffGonbabaBreathWork, position), PORT_EFF_WORDS(EffGonbabaBreathWork, position), 1, 0},
+    {offsetof(EffGonbabaBreathWork, velX), PORT_EFF_WORDS(EffGonbabaBreathWork, velX), 1, 0},
+    {offsetof(EffGonbabaBreathWork, velY), PORT_EFF_WORDS(EffGonbabaBreathWork, velY), 1, 0},
+    {offsetof(EffGonbabaBreathWork, pad_18), PORT_EFF_WORDS(EffGonbabaBreathWork, pad_18), 1, 0},
+    {offsetof(EffGonbabaBreathWork, scale), PORT_EFF_WORDS(EffGonbabaBreathWork, scale), 1, 0},
+    {offsetof(EffGonbabaBreathWork, yaw), PORT_EFF_WORDS(EffGonbabaBreathWork, yaw), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effGonbabaBreathMain, sizeof(EffGonbabaBreathWork), PORT_EFF_ELEMS_BLOCK, sEffRuns_EffGonbabaBreathWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

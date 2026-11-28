@@ -50,6 +50,10 @@ enum CloudFlags {
 static CloudWork cloud[16];
 static u8 cloud_once_flag;
 static CloudWork* cloud_p;
+#ifdef TARGET_PC
+/* Pixls v2 (portCloudGust): the piece a Pixl's gust blows away whole, with no Flurrie mid-gust; NULL none */
+static CloudWork* sPixlGust;
+#endif
 
 static USER_FUNC(evt_cloud_main);
 /**
@@ -94,6 +98,22 @@ static USER_FUNC(evt_cloud_main) {
     hit1 = cloudGetHitBreathout(1);
     hit2 = cloudGetHitBreathout(2);
     hit3 = cloudGetHitBreathout(3);
+#ifdef TARGET_PC
+    if (sPixlGust == wp) {
+        /* a Pixl's gust: its ray stays on this piece until it is blown away (no Gale Force motion to keep up) */
+        hit0 = hitNameToPtr(wp->hitName);
+        if (wp->state == 4 && wp->counter <= wp->limit) {
+            wp->counter += 2;
+            if (wp->counter > wp->limit) {
+                wp->state = 20;
+            }
+            return EVT_RETURN_BLOCK;
+        }
+        if (wp->state == 99 || wp->state == 10) {
+            sPixlGust = NULL;
+        }
+    }
+#endif
     switch (wp->state) {
         case 0:
             if ((s32)cloud_once_flag == 1) {
@@ -279,6 +299,30 @@ static USER_FUNC(evt_cloud_main) {
     return EVT_RETURN_BLOCK;
 }
 
+#ifdef TARGET_PC
+/* Pixls v2 (port/src/common/pixl_mario_pc.c): the hit object of blow-away piece i (0..15) still waiting for a
+   gust, else NULL; a Pixl's honest gust and Piccolo's hint read them. */
+struct HitEntry* portCloudPendingHit(s32 i) {
+    if (i < 0 || i >= 16 || !(cloud[i].flags & CLOUD_FLAG_USED) || cloud[i].state != 0 || cloud_once_flag == 1) {
+        return NULL;
+    }
+    return hitNameToPtr(cloud[i].hitName);
+}
+
+/* Pixls v2: a Pixl's gust blows the pending piece whose hit object is hit away, whole (its end event, flag and all);
+   1 started */
+s32 portCloudGust(struct HitEntry* hit) {
+    s32 i;
+    for (i = 0; i < 16; i++) {
+        if (hit != NULL && portCloudPendingHit(i) == hit) {
+            sPixlGust = &cloud[i];
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
 /** Frees all 16 blow-away slots and names their image and offscreen buffers; run at map setup. */
 USER_FUNC(evt_cloud_init) {
     s32 i;
@@ -290,6 +334,9 @@ USER_FUNC(evt_cloud_init) {
     }
     cloud_p = NULL;
     cloud_once_flag = 0;
+#ifdef TARGET_PC
+    sPixlGust = NULL;
+#endif
     return EVT_RETURN_DONE;
 }
 

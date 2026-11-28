@@ -749,6 +749,7 @@ static int handleFrames(Conn* c) {
                 setError(PORT_WS_RESTARTED);
             } else {
                 setError(code == 4001   ? "Removed: the host removed you from the room."
+                         : code == 4000 ? PORT_WS_REPLACED /* (another took this place with its ticket) */
                          : code == 1008 ? "The relay closed the connection: this game sent too much at once."
                                         : "The relay closed the room.");
             }

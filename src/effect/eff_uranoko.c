@@ -38,6 +38,7 @@ EffectEntry* effUranokoEntry(s32 type, s32 duration, f32 x, f32 y, f32 z) {
     }
     work->alpha = 255;
     work->poseId = -1;
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -104,3 +105,21 @@ static void effUranokoDisp(CameraId cameraId, EffectEntry* effect) {
         animPoseDrawMtx(work->poseId, mtx, 3, 0.0f, 6.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffUranokoWork[] = {
+    {offsetof(EffUranokoWork, position), PORT_EFF_WORDS(EffUranokoWork, position), 1, 0},
+    {offsetof(EffUranokoWork, scale), PORT_EFF_WORDS(EffUranokoWork, scale), 1, 0},
+    {offsetof(EffUranokoWork, baseScale), PORT_EFF_WORDS(EffUranokoWork, baseScale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effUranokoMain, sizeof(EffUranokoWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffUranokoWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

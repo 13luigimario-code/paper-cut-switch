@@ -295,11 +295,6 @@ void PORT_HOOKABLE(mot_stay)(void) {
     if (lowHP()) {
         return;
     }
-#ifdef TARGET_PC
-    if (portLedgeTeeter()) {
-        return; /* remake: teetering at a ledge (field_remake_pc.c) */
-    }
-#endif
     switch ((s32)mario->currSubMotionId) {
         case 0:
             if ((s32)++mario->multiTimer >= sysMsec2Frame(50000)) {

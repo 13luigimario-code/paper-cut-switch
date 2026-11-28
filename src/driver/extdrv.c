@@ -437,10 +437,21 @@ void extLoadVertex(void) {
     GXClearVtxDesc();
     GXSetVtxDesc(GX_VA_POS, GX_INDEX16);
     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+#ifdef TTYD_BACKEND_AURORA
+    /* PC port: the arrays' own sizes (a pointer gives Aurora none): the texture coordinates are a static table
+     * in the executable, and the 64 KiB guess ran off its section's end (the Great Tree's Puni crowd crashed
+     * Aurora's thread, mri_00..mri_20) */
+    portGXSetArraySized(GX_VA_POS, wp->vtx, 12, (unsigned int)(wp->texNum * 12 * sizeof(f32)));
+#else
     GXSetArray(GX_VA_POS, wp->vtx, 12);
+#endif
     GXSetVtxDesc(GX_VA_TEX0, GX_INDEX16);
     GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+#ifdef TTYD_BACKEND_AURORA
+    portGXSetArraySized(GX_VA_TEX0, wp->uvs, 8, 8 * sizeof(f32)); /* (UVs in the entry function) */
+#else
     GXSetArray(GX_VA_TEX0, wp->uvs, 8);
+#endif
     GXSetCullMode(GX_CULL_NONE);
 }
 

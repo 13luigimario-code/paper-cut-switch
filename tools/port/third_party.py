@@ -156,12 +156,30 @@ COMPONENTS = [
      "The author disclaims copyright to this source code. In place of a legal notice, here is a blessing:\n\n"
      "    May you do good and not evil.\n    May you find forgiveness for yourself and forgive others.\n"
      "    May you share freely, never taking more than you give.\n", None),
-    ("MusyX", "the game's sound library, from the MusyX decompilation by Axiomatic Data Laboratories",
-     "MIT", ["@/libs/musyx/LICENSE"], None, None),
+    ("MusyX", "the game's sound library, from the community MusyX decompilation by Axiomatic Data Laboratories "
+     "(https://github.com/AxioDL/musyx); its licence covers the reconstruction work, the original library's rights "
+     "stay with its owners", "MIT", ["@/libs/musyx/LICENSE"], None, None),
+    ("ArchipelagoTTYD apworld", "the Archipelago items, locations and logic (port/archipelago/), generated from "
+     "jamesbrq's TTYD apworld (https://github.com/jamesbrq/ArchipelagoTTYD)", "MIT", [],
+     "Copyright (c) 2025 jamesbrq\n\n" + MIT, None),
+    ("SDL_GameControllerDB", "controller mappings (gamecontrollerdb.txt), by its community "
+     "(https://github.com/mdqinc/SDL_GameControllerDB)", "zlib", ["@/port/assets/controllers/LICENSE"], None, None),
     ("SGI GLU tessellator", "in the European release's tst.rel (rels/tst/src/glu)",
      "SGI Free Software License B 2.0", [], None, None),
     ("Fredoka", "the launcher's typeface, by The Fredoka Project Authors (also in OFL.txt)",
      "SIL Open Font License 1.1", ["@/port/assets/fonts/OFL.txt"], None, None),
+    ("Atkinson Hyperlegible", "Readable text's typeface (Accessibility), by the Braille Institute of America "
+     "(also in OFL-AtkinsonHyperlegible.txt)", "SIL Open Font License 1.1",
+     ["@/port/assets/fonts/OFL-AtkinsonHyperlegible.txt"], None, None),
+    ("Noto Sans", "Paper Cut's own menus in Russian, Polish and other languages Fredoka can't write, by the Noto "
+     "Project Authors (Medium, cut down to the letters used; also in OFL-NotoSans.txt)", "SIL Open Font License 1.1",
+     ["@/port/assets/fonts/OFL-NotoSans.txt"], None, None),
+    ("Noto Sans CJK", "Paper Cut's own menus in Korean and Chinese, by Adobe (Noto Sans SC and KR Medium, cut down to "
+     "the letters used; also in OFL-NotoSansCJK.txt)", "SIL Open Font License 1.1",
+     ["@/port/assets/fonts/OFL-NotoSansCJK.txt"], None, None),
+    ("Real-ESRGAN realesr-animevideov3 weights", "HD textures' upscaling network's weights, by Xintao Wang, in "
+     "Paper Cut's own format (Paper Cut's own code runs them)", "BSD 3-Clause License",
+     ["@/port/assets/hd/LICENSE-Real-ESRGAN.txt"], None, None),
     ("Mbed TLS", "online play's secure connection to its relay and its rooms' sealing", "Apache License 2.0",
      ["_deps/mbedtls-src/LICENSE"], None, None),
     ("libjuice", "online play's direct connection between players (ICE over UDP), by Paul-Louis Ageneau; its "
@@ -171,6 +189,12 @@ COMPONENTS = [
      "https://github.com/nayuki/QR-Code-generator (v1.8.0, unchanged)", "MIT", ["@/libs/qrcodegen/LICENSE"], None, None),
     ("Lua", "the language of Lua mods, by Lua.org, PUC-Rio; its source: https://www.lua.org (5.4.8, unchanged)",
      "MIT", ["@/libs/lua/LICENSE"], None, None),
+    ("libvpx", "the VP9 decoder for the remake's movies from the player's own dump, by the WebM Project "
+     "authors; its source: https://chromium.googlesource.com/webm/libvpx (v1.15.2, the decoder's files unchanged)",
+     "BSD 3-Clause, with the WebM Project's patent grant", ["@/libs/libvpx/LICENSE", "@/libs/libvpx/PATENTS"],
+     None, None),
+    ("Opus", "the Opus decoder for the remake's music and movies, from RFC 6716's reference implementation",
+     "BSD 3-Clause", ["@/libs/opus_rfc6716/COPYING"], None, None),
     ("stb_vorbis, dr_mp3, dr_flac", "the players' own music files (OGG, MP3, FLAC), by Sean Barrett and David Reid",
      "public domain, or MIT No Attribution", [],
      "Public domain where that's recognised; elsewhere MIT No Attribution (each file's end, "
@@ -207,13 +231,15 @@ def dep_path(build, f):
 def text(build):
     out = ["Paper Cut: third-party notices",
            "",
-           "Paper Cut is under the MIT licence (LICENSE.txt). It embeds or links the",
-           "components below, each under its own licence, whose text follows. The",
-           "game's other libraries (the Dolphin SDK, the Metrowerks runtime, MSL and",
-           "TRK) are reconstructions in Paper Cut's source; docs/THIRD_PARTY.md in",
-           "the source repository says where each comes from. On Windows the package",
-           "also carries Microsoft's Visual C++ runtime, redistributed under the",
-           "Visual Studio licence terms.",
+           "Paper Cut's own code is under the MIT licence (LICENSE.txt). It embeds or",
+           "links the components below, each under its own licence, whose text",
+           "follows. The game and its other libraries (the Dolphin SDK, the",
+           "Metrowerks runtime, MSL and TRK) are reconstructions from community",
+           "decompilation projects; the MIT licence covers that reconstruction work",
+           "only, and the rights in the original code stay with its owners.",
+           "docs/THIRD_PARTY.md in the source repository says where each part comes",
+           "from. On Windows the package also carries Microsoft's Visual C++",
+           "runtime, redistributed under the Visual Studio licence terms.",
            ""]
     bodies = []
     for name, what, licence, files, fallback, needs in COMPONENTS:

@@ -32,6 +32,7 @@
 #include "libc_decls.h"
 #ifdef TARGET_PC
 #include "port/open_world.h"
+#include "port/ap_native.h"
 #include "port/statesync.h" /* (a scene's text boxes shown to the players pulled into it) */
 #endif
 #ifdef PORT_MODS
@@ -52,6 +53,7 @@
 #ifdef TARGET_PC
 #include "port/port_text.h"
 #include "port/qol.h"
+#include "port/special_places.h"
 /* an item's name from Paper Cut (Director's Cut's badges...) makes the box's text Paper Cut's:
  * drawn with the game's random numbers put back (port/include/port/port_text.h) */
 #define ITEM_NAME_COPIED(buffer, name) portTextCopied((buffer), (name), NULL)
@@ -190,6 +192,22 @@ ItemWork* portItemGetWork(void); /* PC port: for the input scripts' where items 
 ItemWork* portItemGetWork(void) {
     return itemGetWork();
 }
+
+/* PC port: TRUE while a field item's get sequence (mode 2: the "You got ...!" banner, its description, a full
+   pouch's throw-away list) is running; achievements_pc.c holds its toast until it is over */
+int portItemGetShowing(void);
+int portItemGetShowing(void) {
+    ItemWork* wp = &work[0];
+    s32 i;
+    if (gp->inBattle || wp->entries == NULL)
+        return 0;
+    for (i = 0; i < wp->count; i++) {
+        ItemEntry* entry = &wp->entries[i];
+        if ((entry->flags & ITEM_FLAG_USED) && entry->mode == 2 && !(entry->status & ITEM_STATUS_GET_ENDED))
+            return 1;
+    }
+    return 0;
+}
 #endif
 
 #if VERSION <= VERSION_DEMO_JP
@@ -226,11 +244,40 @@ static void itemseq_Bound(ItemEntry* entry);
 static inline BOOL itemGetPouch(ItemEntry* entry) {
     EventEntry* evt;
 
+#ifdef TARGET_PC
+    portApItemPickup(entry); /* Archipelago: the place this pickup is (port/include/port/ap_native.h) */
+    if (!pouchGetItem(entry->itemId)) {
+        portApItemPickup(NULL);
+        return FALSE;
+    }
+    portApItemPickup(NULL);
+    if (entry->itemId == ITEM_COIN) {
+        /* Paper Cut's open world: the apworld's "10 Coins" is the game's coin in the words; its place
+           gives the other nine (port/include/port/open_world.h): by the coin's saved flag, or a script's
+           coin marked worth ten when it was made (evt_item.c evt_item_entry: often no flag of its own) */
+        int coins = entry->pad_34[0] > 1 ? entry->pad_34[0] : 1;
+        if (coins == 1 && (entry->flags & ITEM_FLAG_COLLECT_GSWF)) {
+            coins = portOpenCoinsAt(entry->collectFlag);
+        }
+        if (coins == 1 && portOpenTenCoinsNext()) {
+            coins = 10; /* (a partner's place's or a black chest's scene: the coin its variables hold) */
+        }
+        if (coins > 1) {
+            printf("[open] a coin worth %d (the apworld's 10 Coins)\n", coins);
+            fflush(stdout);
+            pouchAddCoin(coins - 1);
+        }
+    }
+#else
     if (!pouchGetItem(entry->itemId)) {
         return FALSE;
     }
+#endif
     if (entry->flags & ITEM_FLAG_COLLECT_GSWF) {
         swSet(entry->collectFlag);
+#ifdef TARGET_PC
+        portSpecialPickup(entry->itemId, entry->collectFlag); /* (a find on a visit is kept: special_places.h) */
+#endif
     } else if (entry->flags & ITEM_FLAG_COLLECT_LSWF) {
         _swSet(entry->collectFlag);
     }
@@ -854,6 +901,7 @@ ItemEntry* PORT_HOOKABLE(itemEntry)(f32 x, f32 y, f32 z, const char* name, s32 i
             iconEntry(entry->name, (entry->flags & ITEM_FLAG_COLLECT_GSWF) && portOpenMystery()
                                        ? itemDataTable[ITEM_MYSTERY].icon_id
                                        : itemDataTable[itemId].icon_id);
+            portIconItemPicture(entry->name); /* (an item's own picture: Remake models may draw its model) */
 #else
             iconEntry(entry->name, itemDataTable[itemId].icon_id);
 #endif
@@ -948,6 +996,7 @@ ItemEntry* PORT_HOOKABLE(itemEntry)(f32 x, f32 y, f32 z, const char* name, s32 i
     }
 #ifdef TARGET_PC
     itemKeepEntered(entry);
+    portApItemMade(entry); /* Archipelago: the place this item stands for (port/include/port/ap_native.h) */
 #endif
     return entry;
 }
@@ -1107,6 +1156,66 @@ ItemEntry* PORT_HOOKABLE(itemNearDistCheck)(f32 x, f32 y, f32 z, f32 range) {
     return found;
 }
 
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_icons.h"
+#include "port/view.h" /* portViewMirrored */
+/* Remake mode (port/src/aurora/remake_battle2d_aurora.c): the item get's name plate is the remake's Info_GetItem and
+ * the got item stands on its Info_GetItem_Icon burst. The window's frame is left out (winMgrDisp asks
+ * portItemRemakeFrame); the text stays the game's. Returns FALSE for the game's own window. */
+static BOOL portGetItemRemake(WinMgrEntry* win, ItemEntry* entry, u16 width, u16 lines, BOOL burst, f32* top,
+                              BOOL* ready) {
+    const s32 id = entry->itemId;
+    const BOOL badge = id >= BADGE_MIN && id < BADGE_MAX;
+    if (!portRemakeGetItemOn()) {
+        return FALSE;
+    }
+    *ready = portRemakeGetItemDisp(win, badge, win->alpha, (f32)width, lines, top);
+    if (burst) {
+        IconEntry* icon = iconNameToPtr(entry->name);
+        if (icon != NULL) {
+            /* the item's middle on screen (its icon stands on its place), through the camera that draws it: an
+             * item held up is drawn by an effect camera (ICON_FLAG_EFFECT_A/B, itemseq_GetItem), not the field's;
+             * projected as btlGetScreenPoint does (its clip space times the 2D camera's half size) */
+            Vec at = icon->position;
+            Vec screen;
+            s32 kind = 0;
+            CameraEntry* cam = camGetPtr((icon->flags & ICON_FLAG_EFFECT_B)   ? CAMERA_3D_EFFECTB
+                                         : (icon->flags & ICON_FLAG_EFFECT_A) ? CAMERA_3D_EFFECTA
+                                                                              : CAMERA_3D);
+            at.y += 0.5f * (f32)icon->height * icon->scale;
+            PSMTXMultVec(cam->view, &at, &screen);
+            PSMTX44MultVec(cam->projection, &screen, &screen);
+            screen.x *= 304.0f;
+            screen.y *= 240.0f;
+            if (portViewMirrored()) {
+                screen.x = -screen.x; /* (mirror mode: the flipped 3D on the unflipped 2D layer) */
+            }
+            if (badge) {
+                kind = 1;
+            } else if (id == ITEM_MAGICAL_MAP || id == ITEM_MAGICAL_MAP_LARGE) {
+                kind = 3;
+            } else if (id == ITEM_SHINE_SPRITE) {
+                kind = 4;
+            } else if (id == ITEM_STAR_PIECE) {
+                kind = 5;
+            } else if (id < ITEM_MIN) {
+                kind = 2;
+            }
+            portRemakeGetItemIconDisp(win, kind, screen.x, screen.y, icon->iconId, win->alpha);
+        }
+    }
+    return TRUE;
+}
+
+/* winMgrDisp: the windows whose frame the remake's plate replaces (the got item's name, the let-go item's name) */
+int portItemRemakeFrame(WinMgrEntry* win) {
+    if (win == NULL || !portRemakeGetItemOn()) {
+        return 0;
+    }
+    return win->description == &itemdrv_window_desc[0] || win->description == &itemdrv_window_desc[3];
+}
+#endif
+
 // US and PAL format the message per language and size the window by its line count
 #if VERSION >= VERSION_US
 
@@ -1122,6 +1231,11 @@ static void winNameDisp(WinMgrEntry* win) {
     char buffer[1024];
 
     name = msgSearch(itemDataTable[entry->itemId].name);
+#ifdef TARGET_PC
+    if (portApItemRemoteName(entry) != NULL) {
+        name = portApItemRemoteName(entry); /* Archipelago: another world's item, by name and whose */
+    }
+#endif
     if ((u32)gp->language == 0) {
         if (entry->itemId >= BADGE_MIN && entry->itemId < BADGE_MAX) {
             sprintf(buffer, msgSearch("msg_window_badge_get"), name);
@@ -1143,6 +1257,20 @@ static void winNameDisp(WinMgrEntry* win) {
         win->x = -win->width / 2;
     }
     win->height = win->description->height + lines * 24;
+#ifdef TTYD_BACKEND_AURORA
+    {
+        f32 top;
+        BOOL ready;
+        if (portGetItemRemake(win, entry, width, lines, TRUE, &top, &ready)) {
+            if (ready && !winMgrAction(entry->winId[0])) {
+                FontDrawStart();
+                FontDrawColor((GXColor){0x00, 0x00, 0x00, 0xFF});
+                FontDrawMessage(-width / 2, (s32)top, buffer);
+            }
+            return;
+        }
+    }
+#endif
     if (!winMgrAction(entry->winId[0])) {
         FontDrawStart();
         FontDrawColor((GXColor){0x00, 0x00, 0x00, 0xFF});
@@ -1159,6 +1287,11 @@ static void winNameDisp(WinMgrEntry* win) {
     char buffer[1024];
 
     name = msgSearch(itemDataTable[entry->itemId].name);
+#ifdef TARGET_PC
+    if (portApItemRemoteName(entry) != NULL) {
+        name = portApItemRemoteName(entry); /* Archipelago: another world's item, by name and whose */
+    }
+#endif
     if (entry->itemId >= BADGE_MIN && entry->itemId < BADGE_MAX) {
         sprintf(buffer, msgSearch("msg_window_badge_get"), name);
     } else {
@@ -1170,6 +1303,20 @@ static void winNameDisp(WinMgrEntry* win) {
         win->width = width + 20;
         win->x = -win->width / 2;
     }
+#ifdef TTYD_BACKEND_AURORA
+    {
+        f32 top;
+        BOOL ready;
+        if (portGetItemRemake(win, entry, width, 1, TRUE, &top, &ready)) {
+            if (ready && !winMgrAction(entry->winId[0])) {
+                FontDrawStart();
+                FontDrawColor((GXColor){0x00, 0x00, 0x00, 0xFF});
+                FontDrawMessage(-width / 2, (s32)top, buffer);
+            }
+            return;
+        }
+    }
+#endif
     if (!winMgrAction(entry->winId[0])) {
         FontDrawStart();
         FontDrawColor((GXColor){0x00, 0x00, 0x00, 0xFF});
@@ -1202,6 +1349,20 @@ static void winNameDisp2(WinMgrEntry* win) {
         win->x = -win->width / 2;
     }
     win->height = win->description->height + lines * 24;
+#ifdef TTYD_BACKEND_AURORA
+    {
+        f32 top;
+        BOOL ready;
+        if (portGetItemRemake(win, entry, width, lines, FALSE, &top, &ready)) {
+            if (ready && !winMgrAction(entry->winId[0])) {
+                FontDrawStart();
+                FontDrawColor((GXColor){0x00, 0x00, 0x00, 0xFF});
+                FontDrawMessage(-width / 2, (s32)top, buffer);
+            }
+            return;
+        }
+    }
+#endif
     if (!winMgrAction(entry->winId[0])) {
         FontDrawStart();
         FontDrawColor((GXColor){0x00, 0x00, 0x00, 0xFF});
@@ -1225,6 +1386,20 @@ static void winNameDisp2(WinMgrEntry* win) {
         win->width = width + 20;
         win->x = -win->width / 2;
     }
+#ifdef TTYD_BACKEND_AURORA
+    {
+        f32 top;
+        BOOL ready;
+        if (portGetItemRemake(win, entry, width, 1, FALSE, &top, &ready)) {
+            if (ready && !winMgrAction(entry->winId[0])) {
+                FontDrawStart();
+                FontDrawColor((GXColor){0x00, 0x00, 0x00, 0xFF});
+                FontDrawMessage(-width / 2, (s32)top, buffer);
+            }
+            return;
+        }
+    }
+#endif
     if (!winMgrAction(entry->winId[0])) {
         FontDrawStart();
         FontDrawColor((GXColor){0x00, 0x00, 0x00, 0xFF});
@@ -1245,6 +1420,11 @@ static void winHelpDisp(WinMgrEntry* win) {
 
     if (!winMgrAction(entry->winId[1])) {
         win->msg = msgSearch(itemDataTable[entry->itemId].description);
+#ifdef TARGET_PC
+        if (portApItemRemoteHelp(entry) != NULL) {
+            win->msg = portApItemRemoteHelp(entry); /* Archipelago: whose world it goes to */
+        }
+#endif
         winMgrHelpDraw(win);
     }
 }

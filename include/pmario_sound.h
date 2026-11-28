@@ -259,6 +259,10 @@ s32 psndSFXOnVol(const char* name, u8 vol);
 void psndSFX_dist(s32 id, u16 dist);
 void psndSFX_pit(s32 id, s16 pitch);
 s32 psndSFXChk(s32 id);
+#ifdef TARGET_PC
+int portSfxPlaying(char* out, int size); /* tests: the effects playing, by name */
+int portSfxLive(s32* ids, const char** names, int max); /* tests: the effects playing, by id and name */
+#endif
 u8 psndSFX_get_vol(s32 id);
 s32 psndBGMChk(s32 id);
 BOOL psndENV_LPF(s32 id, u16 freq);

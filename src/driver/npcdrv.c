@@ -2,6 +2,7 @@
 // encounter, talk and first-strike checks.
 #ifdef TARGET_PC
 #include "port/platform.h"
+#include "port/split_screen.h"
 #include "port/statesync.h"
 #include "port/players.h"
 #include "port/gameplus.h"
@@ -10,8 +11,15 @@
 #include "port/directors_cut.h"
 #include "port/port_text.h"
 #include "port/field_remake.h"
+#include "port/fire_breath.h"
 #include "port/pm64_spin.h"
+#include "port/pixl.h"
+#include "port/ap_enemies.h"
+#include "port/remake_npc_tribe.h"
 #include <stdio.h>
+#endif
+#ifndef TARGET_PC /* (the remake look's tribe states: PC only) */
+#define portRemakeTribeAnim(tribe, slot, name, poseId) (name)
 #endif
 #include "port_hook.h"
 #include "wide_x.h"
@@ -57,9 +65,20 @@
 #ifdef TARGET_PC /* Play as Luigi: Luigi's NPCs drawn as Mario and Mario's as Luigi, through a stand-in that follows
                   * the NPC's own pose (port/include/port/luigi.h); the NPC itself is unchanged */
 #include "port/luigi.h"
-#define animPoseDrawMtx portLuigiDrawMtx
+#include "port/remake_look.h"
+/* (Remake characters' Custom tells enemies from the rest: an NPC with a battle is an enemy's draw) */
+#define NPC_DRAW_MTX(id, m, x, r, s)                                                                                  (portRemakeDrawAsEnemy(entry->battleInfo.groupSetup != NULL), portLuigiDrawMtx(id, m, x, r, s),                      portRemakeDrawAsEnemy(0))
 #define animPoseRelease portLuigiRelease
 #define NPC_LUIGI_STEP(id) portLuigiNpcUpdate(id)
+/* Flip to 3D: an NPC's pose updated and drawn as one (port/flip3d.h), so it keeps its 2D facing, edge-on */
+#include "port/flip3d.h"
+static inline void npcFlipPoseMain(s32 poseId) {
+    portFlip3dNpcPose = 1;
+    animPoseMain(poseId);
+    portFlip3dNpcPose = 0;
+}
+#define animPoseDrawMtx(id, m, x, r, s) (portFlip3dNpcPose = 1, NPC_DRAW_MTX(id, m, x, r, s), portFlip3dNpcPose = 0)
+#define animPoseMain npcFlipPoseMain
 #else
 #define NPC_LUIGI_STEP(id)
 #endif
@@ -1002,17 +1021,17 @@ void PORT_HOOKABLE(npcMain)(void) {
                                 f32 spd = sqrtf(dv.x * dv.x + dv.z * dv.z) / entry->moveDt;
                                 if (spd < 0.1f) {
                                     if (entry->moveAnimState != 1) {
-                                        animPoseSetAnim(entry->poseId, entry->tribe->stayAnim, TRUE);
+                                        animPoseSetAnim(entry->poseId, portRemakeTribeAnim(entry->tribe, PORT_TRIBE_STAY, entry->tribe->stayAnim, entry->poseId), TRUE);
                                         entry->moveAnimState = 1;
                                     }
                                 } else if (spd < entry->tribe->runStartSpeed * f30v) {
                                     if (entry->moveAnimState != 2) {
-                                        animPoseSetAnim(entry->poseId, entry->tribe->walkAnimation, TRUE);
+                                        animPoseSetAnim(entry->poseId, portRemakeTribeAnim(entry->tribe, PORT_TRIBE_WALK, entry->tribe->walkAnimation, entry->poseId), TRUE);
                                         entry->moveAnimState = 2;
                                     }
                                 } else {
                                     if (entry->moveAnimState != 3) {
-                                        animPoseSetAnim(entry->poseId, entry->tribe->runAnimation, TRUE);
+                                        animPoseSetAnim(entry->poseId, portRemakeTribeAnim(entry->tribe, PORT_TRIBE_RUN, entry->tribe->runAnimation, entry->poseId), TRUE);
                                         entry->moveAnimState = 3;
                                     }
                                 }
@@ -1219,6 +1238,9 @@ void PORT_HOOKABLE(npcMain)(void) {
                     cam = camGetPtr((CameraId)4);
                     PSMTX44MultVec(cam->projection, &dv, &dv);
                     if ((dv.z > -1.0f && dv.z < 0.0f && dv.x >= -WIDE_X(2.0f) && dv.x <= WIDE_X(2.0f) && dv.y >= -2.0f && dv.y <= 2.0f) ||
+#ifdef TARGET_PC
+                        portSplitScreenSees(&entry->position, 2.0f, 1) || /* (split screen's other view) */
+#endif
                         (entry->flags & NPC_FLAG_ALWAYS_VISIBLE)) {
                         if (entry->color.r != 0xFF || entry->color.g != 0xFF || entry->color.b != 0xFF ||
                             entry->color.a != 0xFF) {
@@ -1441,7 +1463,7 @@ void PORT_HOOKABLE(npcSetTalkPose)(char* name) {
     } else {
         npc = npcNameToPtr(name);
         if (npc->flags & NPC_FLAG_TALK_ANIM) {
-            animPoseSetAnim(npc->poseId, npc->talkAnim, TRUE);
+            animPoseSetAnim(npc->poseId, portRemakeTribeAnim(npc->tribe, PORT_TRIBE_TALK, npc->talkAnim, npc->poseId), TRUE);
         }
     }
 }
@@ -1475,7 +1497,7 @@ void PORT_HOOKABLE(npcSetStayPose)(char* name) {
     } else {
         npc = npcNameToPtr(name);
         if (npc->flags & NPC_FLAG_TALK_ANIM) {
-            animPoseSetAnim(npc->poseId, npc->stayAnim, TRUE);
+            animPoseSetAnim(npc->poseId, portRemakeTribeAnim(npc->tribe, PORT_TRIBE_STAY, npc->stayAnim, npc->poseId), TRUE);
         }
     }
 }
@@ -2015,7 +2037,13 @@ void fbatEncountCheck(void) {
         return;
     }
     if (!(wp->flags & NPC_WORK_FLAG_CTRL_OFF_OK)) {
-        if (marioKeyOffChk() || marioCtrlOffChk()) {
+        if ((marioKeyOffChk() || marioCtrlOffChk())
+#ifdef TARGET_PC
+            /* a Pixl's field strike lands while its own ability holds Mario's keys (Cudge's swing, Fleep's flip,
+               Thudley's thud: port/pixl.h; it never did, and Cudge's swing waited for it for good) */
+            && !pixlStrikePending()
+#endif
+        ) {
             return;
         }
     }
@@ -2034,6 +2062,8 @@ void fbatEncountCheck(void) {
     /* Paper Mario 64's Spin Dash: a spin into an enemy, with Spin Attack a first strike, with Dizzy Attack its
        dizzy (port/include/port/pm64_spin.h) */
     npc = portSpinDashHit(npc, kind);
+    /* a Super Paper Mario Pixl's own field strike (port/include/port/pixl.h): its first strike, or its guard's */
+    npc = pixlFieldTouch(npc, kind);
 #endif
     if (npc && (data->mode == 1)) {
         AnimationPose* pose;
@@ -2061,7 +2091,7 @@ void fbatEncountCheck(void) {
             case FBAT_HIT_JUMP_UNUSED:
                 marioChgMotJump2();
                 if (dbg_battleskip != 1) {
-                    animPoseSetAnim(npc->poseId, npc->tribe->damageAnimation, 1);
+                    animPoseSetAnim(npc->poseId, portRemakeTribeAnim(npc->tribe, PORT_TRIBE_DAMAGE, npc->tribe->damageAnimation, npc->poseId), 1);
                 }
                 break;
 
@@ -2069,19 +2099,19 @@ void fbatEncountCheck(void) {
             case FBAT_HIT_SPIN_HAMMER:
             case FBAT_HIT_ULTRA_SPIN_HAMMER:
                 if (dbg_battleskip != 1) {
-                    animPoseSetAnim(npc->poseId, npc->tribe->damageAnimation, 1);
+                    animPoseSetAnim(npc->poseId, portRemakeTribeAnim(npc->tribe, PORT_TRIBE_DAMAGE, npc->tribe->damageAnimation, npc->poseId), 1);
                 }
                 break;
 
             case FBAT_HIT_SHELL:
                 if (dbg_battleskip != 1) {
-                    animPoseSetAnim(npc->poseId, npc->tribe->damageAnimation, 1);
+                    animPoseSetAnim(npc->poseId, portRemakeTribeAnim(npc->tribe, PORT_TRIBE_DAMAGE, npc->tribe->damageAnimation, npc->poseId), 1);
                 }
                 break;
 
             case FBAT_HIT_BOMB:
                 if (dbg_battleskip != 1) {
-                    animPoseSetAnim(npc->poseId, npc->tribe->damageAnimation, 1);
+                    animPoseSetAnim(npc->poseId, portRemakeTribeAnim(npc->tribe, PORT_TRIBE_DAMAGE, npc->tribe->damageAnimation, npc->poseId), 1);
                 }
                 break;
         }
@@ -2681,6 +2711,8 @@ void fbatBattleMode(void) {
                     cur->interruptFlags |= NPC_INTERRUPT_MOVE;
                     marioSetMutekiTime(3000);
 #ifdef TARGET_PC
+                    portRuleTrace("rules_flee_coins", portGameplus("rules_flee_coins"), "fled a battle: %s",
+                                  portGameplus("rules_flee_coins") ? "no coins dropped" : "coins dropped");
                     if (!portGameplus("rules_flee_coins")) // remake rules: running away drops no coins
 #endif
                     {
@@ -3087,6 +3119,28 @@ NpcEntry* PORT_HOOKABLE(fbatHitCheck)(u32 flags, void* unused) {
                         if (!soft)
                             fbatSetAttackAnnounce(FBAT_HIT_HAMMER);
                         break;
+                    }
+                }
+                /* Play as Bowser: his flame reaches past the hammer's head, and burns what it touches as his
+                 * intermissions' does (koopa.c kpaFireMain tests each flame puff; port/include/port/fire_breath.h) */
+                {
+                    s32 k;
+                    f32 rad;
+                    for (k = 0; hit == NULL && portFireBreathFlamePoint(k, &x, &y, &z, &rad); k++) {
+                        npc = wp->entries;
+                        for (i = 0; i < total; i++, npc++) {
+                            FH_NPC_FILTER2(flags & FBAT_CHECK_ENEMIES, 2)
+                            if (!_npcHitCheckSphere(npc, &dist, x, y, z, rad))
+                                continue;
+                            if (dist >= res.dist)
+                                continue;
+                            res.dist = dist;
+                            hit = npc;
+                            res.kind = FBAT_HIT_HAMMER;
+                            if (!soft)
+                                fbatSetAttackAnnounce(FBAT_HIT_HAMMER);
+                            break;
+                        }
                     }
                 }
 #endif
@@ -3501,6 +3555,9 @@ void PORT_HOOKABLE(npcSetupBattleInfo)(NpcEntry* npc, NpcSetupBattleInfo* setup)
 #endif
             }
         }
+#ifdef TARGET_PC /* an Archipelago seed's lineup for this fight, before its held items (port/include/port/ap_enemies.h) */
+        info->groupSetup = portApEnemiesGroup(info->groupSetup);
+#endif
         if (info->groupSetup) {
             num = info->groupSetup->numEnemies;
             unit = info->groupSetup->enemyData;

@@ -469,6 +469,16 @@ void PORT_HOOKABLE(mot_damageToge)(void) {
                 mario->baseSpeed = 8.0f;
                 d = distABf(dest.x, dest.z, mario->position.x, mario->position.z);
                 mario->multiTimer = (s16)(d / 8);
+#ifdef TARGET_PC
+                if ((s32)mario->multiTimer == 0) {
+                    /* the hit's return place within 8 units of where the spikes threw Mario up: the camera's step
+                       below was 0/0, a NaN the 3D camera's follow height then kept (camdrv marioPos.y), so nothing
+                       was drawn until a battle or the next room set it again (las_03's spikes, Mario on their
+                       return place: the screen black). One step there instead, as mot_damage's own JP fix does */
+                    mario->multiTimer = 1;
+                    mario->baseSpeed = d;
+                }
+#endif
                 mario->directionView = angleABf(mario->position.x, mario->position.z, dest.x, dest.z);
                 mario->mot.damage.camStepY = (dest.y - mario->mot.damage.rootY) / (f32)(s32)mario->multiTimer;
                 mario->currSubMotionId = 12;

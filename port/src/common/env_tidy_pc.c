@@ -23,6 +23,12 @@ extern char** environ;
 
 /* values that are a word from a list, compared lower-case */
 static const EnvChar* const kLowerNames[] = {ENV_T("TTYD_GPU")};
+/* values that are a folder or a file: blank is none, as unset (file_pc.c portUtf8EnvInit's list). A blank kept as
+   one space (below) was a folder named " ": $TTYD_CACHE_DIR set empty put the caches at " \dawn_cache.db", which
+   didn't open, instead of the user folder's (gfx_pipeline_cache_damaged) */
+static const EnvChar* const kPathNames[] = {ENV_T("TTYD_USER_DIR"), ENV_T("TTYD_CACHE_DIR"), ENV_T("TTYD_LOAD_SAVE"),
+                                            ENV_T("TTYD_DISC"),     ENV_T("TTYD_SHOT_DIR"),  ENV_T("TTYD_DATA_DIR"),
+                                            ENV_T("TTYD_ISO")};
 
 static int isSpace(EnvChar c) {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
@@ -46,9 +52,19 @@ static int envEq(const EnvChar* a, const EnvChar* b, size_t n) {
     return 1;
 }
 
+static int inList(const EnvChar* const* list, size_t count, const EnvChar* name, size_t nameLen) {
+    size_t k;
+    for (k = 0; k < count; k++) {
+        if (envLen(list[k]) == nameLen && envEq(list[k], name, nameLen)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* value (len n) tidied into out; 1 when it changed */
 static int tidyValue(const EnvChar* name, size_t nameLen, const EnvChar* v, size_t n, EnvChar* out) {
-    size_t b = 0, e = n, i, k;
+    size_t b = 0, e = n, i;
     int lower = 0;
     for (;;) {
         while (b < e && isSpace(v[b])) {
@@ -64,11 +80,19 @@ static int tidyValue(const EnvChar* name, size_t nameLen, const EnvChar* v, size
         }
         break;
     }
-    for (k = 0; k < sizeof(kLowerNames) / sizeof(kLowerNames[0]); k++) {
-        if (envLen(kLowerNames[k]) == nameLen && envEq(kLowerNames[k], name, nameLen)) {
-            lower = 1;
-        }
+    if (e == b && inList(kPathNames, sizeof(kPathNames) / sizeof(kPathNames[0]), name, nameLen)) {
+        out[0] = 0; /* (a path's blank: unset, below) */
+        return 1;
     }
+    if (e == b) {
+        /* nothing left (" ", or ""): a blank, one space. Set to nothing, Windows' variable would be gone
+           (_wputenv_s with an empty value removes it), and a blank that means "none" (TTYD_ONLINE_RELAY=" ": no
+           relay) would read as unset: the build's own default */
+        out[0] = ' ';
+        out[1] = 0;
+        return n != 1 || v[0] != ' ';
+    }
+    lower = inList(kLowerNames, sizeof(kLowerNames) / sizeof(kLowerNames[0]), name, nameLen);
     for (i = b; i < e; i++) {
         EnvChar c = v[i];
         if (lower && c >= 'A' && c <= 'Z') {
@@ -127,12 +151,21 @@ static void tidyEnvironment(void) {
 #endif
     for (i = 0; i < count; i++) {
 #if defined(_WIN32)
-        /* (both the C library's copy and Windows' own, which SDL reads) */
+        /* (both the C library's copy and Windows' own, which SDL reads; an empty value removes it) */
         _wputenv_s(names[i], values[i]);
-        printf("[env] %ls read as \"%ls\"\n", names[i], values[i]);
+        if (values[i][0] == 0) {
+            printf("[env] %ls blank: unset (no folder or file named)\n", names[i]);
+        } else {
+            printf("[env] %ls read as \"%ls\"\n", names[i], values[i]);
+        }
 #else
-        setenv(names[i], values[i], 1);
-        printf("[env] %s read as \"%s\"\n", names[i], values[i]);
+        if (values[i][0] == 0) {
+            unsetenv(names[i]);
+            printf("[env] %s blank: unset (no folder or file named)\n", names[i]);
+        } else {
+            setenv(names[i], values[i], 1);
+            printf("[env] %s read as \"%s\"\n", names[i], values[i]);
+        }
 #endif
     }
     if (count > 0) {

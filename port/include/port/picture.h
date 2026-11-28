@@ -37,6 +37,10 @@ int portPictureResampleFilter(int postFilter);
 void portPictureSetPaper(int paper);
 /* Photo mode's look while it is on (on 0: none); the focus 0-1 from the picture's top left. */
 void portPictureSetPhoto(int on, int filter, int frame, int dof, float focusX, float focusY);
+/* Photo mode's depth of field now (0 off or not in photo mode, 1 soft, 2 strong) and its focus, for Remaster's
+ * depth of field (port/src/aurora/remaster_aurora.c), which draws it from the scene's depth in place of this
+ * one's (portRemasterPhotoDof). */
+int portPicturePhotoDof(float* focusX, float* focusY);
 /* Once a frame (portDisplayFrame): what changed, to Aurora. */
 void portPictureFrame(void);
 

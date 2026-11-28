@@ -1871,10 +1871,13 @@ static NpcSetupBattleInfo dc_jin_setups[] = {
     },
 };
 
+/* (jin_03's stairs climb along z 0 from x 50 (a step at y 25) to x -200 (y 200): mapdump. Each Swooper hangs
+   a Swooper's drop over a step, so Mario climbing passes under it; the first one stood at y 150 inside the
+   step at x -100 (y 150), the second beside the stairs' foot, and the climb never met either) */
 static const PortDirectorsCutEnemy dc_jin_enemies[] = {
-    {"jin_03", "バサバサ１", "バサバサ", "バサバサ（天井）", {-100.0f, 150.0f, 0.0f}, {150.0f, 50.0f, 40.0f},
+    {"jin_03", "バサバサ１", "バサバサ", "バサバサ（天井）", {-100.0f, 250.0f, 0.0f}, {150.0f, 50.0f, 40.0f},
      {150.0f, 200.0f, 40.0f}, &dc_jin_setups[0]},
-    {"jin_03", "バサバサ２", "バサバサ", "バサバサ（天井）", {100.0f, 150.0f, 0.0f}, {150.0f, 50.0f, 40.0f},
+    {"jin_03", "バサバサ２", "バサバサ", "バサバサ（天井）", {25.0f, 140.0f, 0.0f}, {150.0f, 50.0f, 40.0f},
      {150.0f, 200.0f, 40.0f}, &dc_jin_setups[1]},
     {"jin_07", "テレサ１", "テレサ", "テレサ", {-200.0f, 50.0f, 0.0f}, {150.0f, 50.0f, 100.0f},
      {150.0f, 100.0f, 100.0f}, &dc_jin_setups[2]},

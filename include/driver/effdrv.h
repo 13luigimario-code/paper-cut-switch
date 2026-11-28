@@ -100,3 +100,21 @@ void effDeleteMayaAnim(MayaAnim* anim);
 void effPlayMayaAnim(MayaAnim* anim);
 void effCalcMayaAnim(MayaAnim* anim);
 void effDrawMayaPoly(MayaPoly* poly);
+
+// Remake effects: each GameCube effect entry function says it started, right after effEntry (port/remake_fx_entry.h)
+// (PORT_REMAKE_FX_RET: an entry function that only returns another's effect, that call wrapped). The other
+// PORT_REMAKE_FX_* calls: the file using one includes port/remake_fx.h itself under #ifdef TARGET_PC (this header
+// reaches ~1,270 files, so it includes only the entry line's header); their no-op twins below are for the matching build.
+#ifdef TARGET_PC
+#include "port/remake_fx_entry.h"
+#define PORT_REMAKE_FX_RET(type, x, y, z, scale, call)     ((EffectEntry*)portRemakeFxEntryRet(__func__, (type), (x), (y), (z), (scale), (call)))
+#else
+#define PORT_REMAKE_FX(type, x, y, z, scale, effect) ((void)0)
+#define PORT_REMAKE_FX_RET(type, x, y, z, scale, call) (call)
+#define PORT_REMAKE_FX_NUMBER(effect, number) ((void)0)
+#define PORT_REMAKE_FX_POS(effect, x, y, z) ((void)0)
+#define PORT_REMAKE_FX_STATUS(status) ((void)0)
+#define PORT_REMAKE_FX_STATUS_MISS(status, x, y, z) ((void)0)
+#define PORT_REMAKE_FX_ORIENT(effect, yaw, pitch, roll, mx, my, mz, axis) ((void)0)
+#define PORT_REMAKE_FX_AIM(effect, dx, dy, dz) ((void)0)
+#endif

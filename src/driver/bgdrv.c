@@ -13,6 +13,8 @@
 #ifdef TARGET_PC
 #include "port/tpl_pc.h"
 #include "wide_x.h"
+#include "port/remake_3d.h"
+#include "port/flip3d.h"
 #endif
 #include "driver/mapdrv.h"
 #include <string.h>
@@ -187,6 +189,12 @@ void PORT_HOOKABLE(bgMain)(void) {
         bgwork->trans_x = v8;
         dispEntry(CAMERA_BACKGROUND, 0.0f, 3, bgDisp, NULL);
     }
+#ifdef TARGET_PC
+    /* Flip to 3D: the room's sky behind the flipped set, where no backdrop picture fills the screen (port/flip3d.h) */
+    if (!gp->inBattle) {
+        portFlip3dBackdrop((bgwork->flags & BG_RENDERING) && !portRemakeBgSkip() && !portAnimMaskOn());
+    }
+#endif
 }
 
 /**
@@ -201,6 +209,11 @@ static void bgDisp(CameraId camId, void* param) {
     GXTexObj texobj;
     Mtx trans, scale;
     f32 sy;
+#ifdef TARGET_PC
+    if ((!gp->inBattle && portRemakeBgSkip()) || portAnimMaskOn()) {
+        return; /* the remake room's own sky stands for the backdrop (remake_3d.cpp's kept-GameCube sweep) */
+    }
+#endif
     if (bgwork->flags & BG_RENDERING) {
         GXSetAlphaUpdate(GX_FALSE);
         GXSetCullMode(GX_CULL_BACK);

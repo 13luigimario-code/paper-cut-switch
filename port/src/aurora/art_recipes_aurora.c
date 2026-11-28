@@ -11,6 +11,7 @@
  * the game's own where it has none. An image not made yet (Preparing skipped:
  * $TTYD_ART=lazy) is made at its first use. */
 #include "port/art_recipe.h"
+#include "port/hd_textures.h"
 
 #include <dolphin/dvd.h>
 #include <aurora/dvd.h>
@@ -303,8 +304,13 @@ int portArtMakeFolder(const char* userPath, const char* discPath, const char* fo
     const size_t n = strlen(folder);
     const char* mode = SDL_getenv("TTYD_ART");
     int i, ready = 0;
-    if (userPath == NULL || !userPath[0] || (mode != NULL && strcmp(mode, "off") == 0) || sCacheDir[0] ||
-        !aurora_dvd_open(discPath)) {
+    if (userPath == NULL || !userPath[0] || (mode != NULL && strcmp(mode, "off") == 0) || sCacheDir[0]) {
+        return 0; /* (sCacheDir set: the game's disc is open, and its Preparing graphics did this) */
+    }
+    /* (HD textures reading the launcher's disc: lent to this one, theirs opened again on its next step; only when
+       this one opens the disc, not on every call) */
+    portHdDiscYield();
+    if (!aurora_dvd_open(discPath)) {
         return 0; /* (sCacheDir set: the game's disc is open, and its Preparing graphics did this) */
     }
     sGameId[0] = 0;

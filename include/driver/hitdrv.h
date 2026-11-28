@@ -75,6 +75,9 @@ typedef struct HitDamageReturn {
 #define HIT_FLAG_MTX_DIRTY 0x40     // world matrix and triangles are recomputed by the next hitReCalcMatrix2
 #define HIT_FLAG_DELETED 0x80       // removed by hitDelete: every check and name lookup skips it
 #define HIT_FLAG_NO_GEOMETRY 0x8000 // demo: an object without triangles (partCount 0); the checks skip it
+#ifdef TARGET_PC
+#define HIT_FLAG_PORT_REMAKE_OFF 0x4000 // PC port: replaced by the remake's surfaces (port/remake_collision.h)
+#endif
 struct HitEntry {
     u16 flags;               // 0x0
     u8 pad_02[0x4 - 0x2];    // 0x2, never accessed

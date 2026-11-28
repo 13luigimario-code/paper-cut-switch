@@ -1,6 +1,7 @@
 // rsh: Excess Express (ressha, train), shared code for the whole area: car door open/close, window scenery, random passenger NPCs and their talk events, REL prolog/epilog.
 #ifdef TARGET_PC
 #include "port/platform.h"
+#include "port/remake_subparams.h"
 #endif
 #include "battle/battle_unit.h"
 #include "evt/evt_cmd.h"
@@ -295,6 +296,9 @@ EVT_BEGIN(evt_rsh_door_open)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, LW(1), MAPOBJ_FLAG_HIDE)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, LW(2), MAPOBJ_FLAG_HIDE)
     CALL_CHILD(kami_check)
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubCabin, LW(1), 1) /* remake look: the cabin's own light (port/remake_subparams.h) */
+#endif
     CALL(evt_hit_get_position, LW(4), LW(10), LW(11), LW(12))
     CALL(evt_snd_sfxon_3d, STRING("SFX_DOOR_OPEN_SLIDE1"), LW(10), LW(11), LW(12), 0)
     CALL(evt_map_playanim, LW(5), 0, 0)
@@ -615,6 +619,9 @@ EVT_BEGIN(evt_rsh_door_close)
 #endif
     CALL(evt_img_set_paper_anim, STRING("capture_img"), STRING("A_2"))
     CALL(evt_img_onoff, STRING("capture_img"), 1)
+#ifdef TARGET_PC
+    CALL(portEvtRemakeSubCabin, LW(1), 0) /* remake look: the corridor's light again under the turning page */
+#endif
     BEGIN_INLINE_EVENT
         CALL(evt_mario_get_pos, 0, LW(10), LW(11), LW(12))
         CALL(evt_hit_get_position, LW(6), LW(13), LW(14), LW(15))

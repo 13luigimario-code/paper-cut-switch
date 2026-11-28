@@ -3,6 +3,9 @@
 #include "battle/battle_unit.h"
 #include "evt/evt_cmd.h"
 #include "driver/animdrv.h"
+#ifdef TARGET_PC
+#include "port/remake_movie.h"
+#endif
 
 #include "driver/camdrv.h"
 #include "win/win_main.h"
@@ -28,6 +31,10 @@
 #ifdef TARGET_PC
 #include "port/gameplus.h"
 #include "port/special_places.h"
+#include "driver/casedrv.h"
+#include "evt/evt_case.h"
+#include "evt/evt_pouch.h"
+#include "mario/mario.h"
 #include "wide_x.h"
 #include "sdk/texPalette.h"
 #endif
@@ -792,6 +799,20 @@ static EVT_BEGIN(epilogue_evt2)
     CALL(evt_fade_set_spot_pos, LW(0), LW(1), LW(2))
     CALL(evt_fade_entry, FADE_OUT_SPOT, 3000, 0, 0, 0)
     CALL(evt_fade_end_wait)
+#ifdef TARGET_PC
+    // Paper Cut: with the remake's look on, its ending movie plays here, as in the remake: the story's last
+    // picture and the book closing on it (port/remake_movie.h). The spotlight's black (the fade layer, over the
+    // movie's) is lifted while the movie covers the room with its own; its last picture is held while the
+    // screen fades to black over it, as the remake's does.
+    CALL(evt_port_movie_start, STRING("ending"), PORT_MOVIE_HOLD, LW(10))
+    IF_INT_EQUAL(LW(10), 1)
+        CALL(evt_fade_entry, FADE_IN_BLACK, 1, 0, 0, 0)
+        CALL(evt_port_movie_wait)
+        CALL(evt_fade_entry, FADE_OUT_BLACK, 500, 0, 0, 0)
+        CALL(evt_fade_end_wait)
+        CALL(evt_port_movie_stop)
+    END_IF
+#endif
     WAIT_MS(3000)
     SET_VALUE(GSW(GSW_STORY_PROGRESS), STORY_STG9_00_EPILOGUE)
     CALL(evt_fade_set_mapchange_type, 1, FADE_OUT_BLACK, 1, FADE_IN_BLACK, 300)
@@ -841,6 +862,73 @@ static BeroEntry bero_entry_data[] = {
     {0},
 };
 
+#ifdef TARGET_PC
+/* Paper Cut, Mario's top bunk (GitHub #81, port/include/port/special_places.h): on a Special places visit, {A} at
+   the bunk bed asks; a yes plays an inn's rest (evt_kinopio.c's): Mario jumps up onto the top bunk (the middle of
+   its mattress, y 98-105 over x -150..-110, z -400..-360 in the collision), with the inn's jump flags, lies
+   flat, the sleep tune and a spotlight close in, HP, FP and the partners are restored in the dark, and he wakes on
+   his feet before the bed, in the inside camera's view */
+static EVT_BEGIN(aaa_00_top_bunk)
+    CALL(evt_mario_key_onoff, 0)
+    CALL(portEvtBunkText, 0, LW(12))
+    CALL(evt_msg_print, MSG_PRINT_DIRECT, LW(12), 0, 0)
+    CALL(portEvtBunkText, 1, LW(12))
+    CALL(evt_msg_select, MSG_PRINT_DIRECT, LW(12))
+    CALL(evt_msg_continue)
+    IF_INT_NOT_EQUAL(LW(0), 0)
+        CALL(evt_mario_key_onoff, 1)
+        RETURN
+    END_IF
+    /* the partners step away first, as an inn's (evt_kinopio.c): one close behind followed Mario's jump and stood
+       on the top bunk beside him (grad_e_bunk_en's lying still); back at his side once he is up */
+    CALL(evt_mario_get_party, LW(13))
+    CALL(evt_mario_get_exparty, LW(14))
+    CALL(evt_mario_goodbye_party, 1)
+    CALL(evt_mario_goodbye_party, 0)
+    CALL(evt_mario_get_pos, 0, LW(0), LW(1), LW(2))
+    CALL(evt_snd_sfxon_3d, STRING("SFX_VOICE_MARIO_FLD_JUMP2"), LW(0), LW(1), LW(2), 0)
+    CALL(evt_mario_flag_onoff, 1, 1792)
+    CALL(evt_mario_jump_pos, -135, 103, -380, FLOAT(400.0f), 0, -1000)
+    CALL(evt_mario_set_pos, -135, 103, -380)
+    WAIT_MS(200)
+    CALL(evt_mario_dispflag_onoff, 1, MARIO_DISP_FLAG_NO_SHADOW)
+    BEGIN_INLINE_EVENT_GET_ID(LW(10))
+        /* (an inn's bedDeg, -30, as 330: the room's own camera, no inn shot; a raised camera only shows the
+           ceiling's beams over the bunk) */
+        CALL(portEvtBunkLie, FLOAT(330.0f))
+    END_INLINE_EVENT
+    CALL(evt_snd_sfxon_3d, STRING("SFX_OFF_MARIO_SLEEP1"), -135, 103, -380, 0)
+    CALL(evt_snd_bgmoff, PSND_FADE_HOLD)
+    CALL(evt_snd_bgmon, PSND_CH(1), STRING("BGM_FF_GO_SLEEPING1"))
+    CALL(evt_fade_entry, FADE_OUT_SPOT, 3000, 0, 0, 0)
+    CALL(evt_fade_set_spot_pos, -135, 103, -380)
+    CALL(evt_fade_end_wait)
+    CALL(evt_fade_entry, FADE_OUT_BLACK_2D, 0, 0, 0, 0)
+    CALL(evt_fade_end_wait)
+    CALL(evt_pouch_mario_recovery)
+    CALL(evt_pouch_all_party_recovery)
+    WAIT_MS(2000)
+    DELETE_EVENT(LW(10))
+    CALL(portEvtBunkLie, FLOAT(-1.0f))
+    CALL(evt_mario_dispflag_onoff, 0, MARIO_DISP_FLAG_NO_SHADOW)
+    CALL(evt_mario_set_pos, -165, 30, -318)
+    CALL(evt_mario_set_dir, 270, 0, 0)
+    IF_INT_NOT_EQUAL(LW(13), 0)
+        CALL(evt_mario_set_party_pos, 0, LW(13), -135, 30, -300)
+    END_IF
+    IF_INT_NOT_EQUAL(LW(14), 0)
+        CALL(evt_mario_set_party_pos, 1, LW(14), -140, 30, -280)
+    END_IF
+    CALL(evt_mario_flag_onoff, 0, 1792)
+    CALL(evt_snd_bgmoff, PSND_FADE_OUT | PSND_CH(1))
+    CALL(evt_snd_bgmon, PSND_FADE_RESUME | PSND_FADE_IN, 0)
+    CALL(evt_fade_entry, FADE_IN_BLACK_2D, 1000, 0, 0, 0)
+    CALL(evt_fade_end_wait)
+    CALL(evt_mario_key_onoff, 1)
+    RETURN
+EVT_END()
+#endif
+
 /**
  * Init script for Mario's house: sets up the exits, NPCs and door,
  * then starts the prologue (entered as "prologue" or "prologue2") or, after the final battle,
@@ -866,6 +954,15 @@ EVT_BEGIN(aaa_00_init_evt)
         CALL(evt_npc_flag_onoff, 1, STRING("ルイージ"), NPC_FLAG_INTANGIBLE)
         CALL(evt_snd_bgmon, PSND_FADE_OUT, STRING("BGM_EVT_MARIO_HOUSE1"))
         CALL(evt_snd_envon, PSND_FADE_RESTART | PSND_FADE_IN, STRING("ENV_OPN_AAA1"))
+        /* the top bunk (GitHub #81): {A} at the bunk bed's front (its ladder side, A_y_bed021) */
+        CALL(portEvtBunkOn, LW(2))
+        IF_INT_EQUAL(LW(2), 1)
+            CALL(evt_run_case_evt, CASE_COND_FRONT_A, 1, STRING("A_y_bed021"), 0, PTR(aaa_00_top_bunk), 0)
+        END_IF
+        /* the two trees the prologue's camera looks through (its "curtains", sai_ki1/2 at z ~370-450) stand
+           where the field camera goes as Mario walks up to the porch: off, so the walk isn't seen through leaves */
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("sai_ki1"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("sai_ki2"), MAPOBJ_FLAG_HIDE)
     END_IF
 #endif
     SET_VALUE(LW(0), PTR(&door_1))

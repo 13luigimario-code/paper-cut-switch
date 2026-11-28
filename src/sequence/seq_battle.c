@@ -140,6 +140,11 @@ void PORT_HOOKABLE(seq_battleInit)(SequenceWork* work) {
 #endif
     fbat = fbatGetPointer();
     npc = fbat->target;
+#ifdef TARGET_PC
+    /* PC port: no target (seqBattleRefuse above turns such a battle back at state 3, but this ran first): the
+       battle's music read through NULL, which the GameCube read from address 0. The field's music plays on. */
+    if (npc != NULL) {
+#endif
     if (evtGetValue(NULL, GSW(GSW_STORY_PROGRESS)) < STORY_STG2_23_TIME_BOMB_ACTIVATED || evtGetValue(NULL, GSW(GSW_STORY_PROGRESS)) >= STORY_STG2_24_BOSS_BATTLE) {
         if (evtGetValue(NULL, GSW(GSW_STORY_PROGRESS)) != STORY_STG8_END_AFTER_THE_BATTLE) {
             psndBGMOff(PSND_FADE_HOLD);
@@ -148,6 +153,7 @@ void PORT_HOOKABLE(seq_battleInit)(SequenceWork* work) {
     }
 #ifdef TARGET_PC
     portMusicBattleCheck(npc->battleInfo.bgmName, npc->battleInfo.battleFlags); // no fight is silent (port/music.h)
+    }
 #endif
     psndENVOff(PSND_FADE_HOLD);
     padRumbleOff(0);
@@ -446,6 +452,17 @@ static BOOL PORT_HOOKABLE(battle_init)(void) {
     BattleInformationInit(info);
     BattleInformationSetMode(info, 0);
     party = partyGetPtr(marioGetPartyId());
+#ifdef TARGET_PC
+    /* only one of the seven partners fights (pouch->partyData has eight places, BattleTransPartyIdToUnitKind
+       knows the seven): an entry in the partner's slot that is none of them (a follower's form left there by an
+       online swap or a mod) would read past the pouch and give the battle a unit kind from nowhere (GitHub #59) */
+    if (party != NULL && (party->currentMemberId <= PARTY_MEMBER_NONE ||
+                          party->currentMemberId >= MAIN_PARTY_MEMBER_MAX)) {
+        printf("[battle] the partner's slot holds member %d, no partner: the battle without one\n",
+               (int)party->currentMemberId);
+        party = NULL;
+    }
+#endif
     if (party) {
         s32 id = party->currentMemberId;
         BattleUnitType kind = BattleTransPartyIdToUnitKind(id);

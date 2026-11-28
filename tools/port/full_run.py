@@ -39,6 +39,7 @@ Exit 0 when every segment run passed.
 import argparse
 import datetime
 import glob
+import hashlib
 import json
 import os
 import re
@@ -62,6 +63,7 @@ CARD_FILE = "mariost_save_file"
 
 PM64_DIR = os.path.join(SEG_DIR, "pm64")
 PM64 = False  # --pm64: the chain with Paper Mario 64's content on (set by main)
+HANDS = False  # --hands: the same chain with the battles fought for real (set by main)
 
 
 def segments(pm64=None):
@@ -79,8 +81,9 @@ def segments(pm64=None):
 
 
 def set_suffix():
-    """the PM64 set's own expected values and checkpoints: expected_<region>_pm64.json, checkpoints/<region>_pm64"""
-    return "_pm64" if PM64 else ""
+    """the PM64 set's own expected values and checkpoints: expected_<region>_pm64.json, checkpoints/<region>_pm64;
+    the hands set's: expected_<region>_hands.json, checkpoints/<region>_hands"""
+    return "_pm64" if PM64 else "_hands" if HANDS else ""
 
 
 def checkpoint(region, name, script):
@@ -95,6 +98,201 @@ def checkpoint(region, name, script):
         if after:
             cks.append(os.path.join(ttyd, after[0][1] + ".sav"))
     return next((ck for ck in cks if os.path.exists(ck)), None)
+
+
+# --hands: a normal player's state for that point of the story (hands_kit). The hands set falls back to the TTYD
+# set's checkpoints, recorded with god mode: every level-up taken as HP (BP 3 and FP 5 at chapter 8), no badge
+# picked up off the story path, none worn, every partner at Normal rank, and HP as god mode left it (1 at 45:
+# the Glitz Pit's majors at 1 HP). The hands fought chapter 1's Bald Clefts (defence 2) with 1-damage hits and
+# Sir Grodus with rank-1 partners and no badges, and lost (Game Overs from 07 on, stalls in the Glitz Pit).
+# What a player who plays the story path has by each story value, cumulative: badges found or bought along it
+# (worn in KIT_WEAR order while the BP lasts), the partners Merlon ranked (the 42 Shine Sprites at most: Super 3,
+# Ultra 6 and the Ultra Stone, ch5's Keelhaul Key), healing (and a few attack) items, the bag topped up to 6 at
+# most: room left for what the script picks up (a full bag's throw-away menu stalled 39b's walk at gor_00).
+KIT_BADGES = [  # (story at least, badges)
+    (26, ["ITEM_POWER_SMASH"]), (30, ["ITEM_MULTIBOUNCE"]), (42, ["ITEM_POWER_JUMP"]),
+    (57, ["ITEM_POWER_BOUNCE", "ITEM_HP_PLUS"]), (79, ["ITEM_QUAKE_HAMMER", "ITEM_DAMAGE_DODGE", "ITEM_CHARGE"]),
+    (125, ["ITEM_FP_PLUS", "ITEM_HAMMER_THROW"]), (176, ["ITEM_POWER_PLUS", "ITEM_DEFEND_PLUS"]),
+    (222, ["ITEM_FIRE_DRIVE", "ITEM_HP_PLUS", "ITEM_POWER_PLUS_P"]),
+    (274, ["ITEM_FLOWER_SAVER", "ITEM_FP_PLUS", "ITEM_CHARGE_P"]), (350, ["ITEM_HP_PLUS", "ITEM_ICE_SMASH"])]
+KIT_WEAR = ["ITEM_POWER_PLUS", "ITEM_POWER_BOUNCE", "ITEM_MULTIBOUNCE", "ITEM_POWER_SMASH", "ITEM_POWER_JUMP",
+            "ITEM_HP_PLUS", "ITEM_FP_PLUS", "ITEM_DEFEND_PLUS", "ITEM_QUAKE_HAMMER", "ITEM_DAMAGE_DODGE",
+            "ITEM_CHARGE", "ITEM_POWER_PLUS_P", "ITEM_FLOWER_SAVER", "ITEM_FIRE_DRIVE", "ITEM_HAMMER_THROW",
+            "ITEM_CHARGE_P", "ITEM_ICE_SMASH"]
+KIT_BP = {"ITEM_POWER_SMASH": 1, "ITEM_MULTIBOUNCE": 1, "ITEM_POWER_JUMP": 1, "ITEM_POWER_BOUNCE": 3,
+          "ITEM_HP_PLUS": 3, "ITEM_QUAKE_HAMMER": 2, "ITEM_DAMAGE_DODGE": 2, "ITEM_CHARGE": 1, "ITEM_FP_PLUS": 3,
+          "ITEM_HAMMER_THROW": 1, "ITEM_POWER_PLUS": 6, "ITEM_DEFEND_PLUS": 5, "ITEM_FIRE_DRIVE": 3,
+          "ITEM_POWER_PLUS_P": 6, "ITEM_FLOWER_SAVER": 4, "ITEM_CHARGE_P": 1, "ITEM_ICE_SMASH": 1}  # (item_data.c)
+KIT_RANK = [  # (story at least, partner id, rank): 1 Goombella 2 Koops 3 Bobbery 4 Yoshi 5 Flurrie 6 Vivian
+    (62, 1, 1), (62, 2, 1), (113, 5, 1), (150, 4, 1), (210, 6, 1), (250, 3, 1), (250, 4, 2), (310, 2, 2),
+    (360, 3, 2), (382, 5, 2)]
+KIT_ITEMS = [(26, ["ITEM_MUSHROOM", "ITEM_MUSHROOM", "ITEM_HONEY_SYRUP", "ITEM_FIRE_FLOWER"]),
+             (62, ["ITEM_SUPER_SHROOM", "ITEM_SUPER_SHROOM", "ITEM_MUSHROOM", "ITEM_HONEY_SYRUP", "ITEM_FIRE_FLOWER",
+                   "ITEM_THUNDER_RAGE"]),
+             (176, ["ITEM_SUPER_SHROOM", "ITEM_SUPER_SHROOM", "ITEM_MAPLE_SYRUP", "ITEM_HONEY_SYRUP",
+                    "ITEM_THUNDER_RAGE", "ITEM_FIRE_FLOWER", "ITEM_LIFE_SHROOM", "ITEM_MUSHROOM"]),
+             (274, ["ITEM_ULTRA_SHROOM", "ITEM_ULTRA_SHROOM", "ITEM_SUPER_SHROOM", "ITEM_JAMMIN_JELLY",
+                    "ITEM_MAPLE_SYRUP", "ITEM_LIFE_SHROOM", "ITEM_THUNDER_RAGE", "ITEM_SHOOTING_STAR"]),
+             (350, ["ITEM_ULTRA_SHROOM", "ITEM_ULTRA_SHROOM", "ITEM_ULTRA_SHROOM", "ITEM_JAMMIN_JELLY",
+                    "ITEM_JAMMIN_JELLY", "ITEM_LIFE_SHROOM", "ITEM_LIFE_SHROOM", "ITEM_SHOOTING_STAR",
+                    "ITEM_SHOOTING_STAR", "ITEM_MAPLE_SYRUP"])]  # (the latest kit, in order, while the bag has under 6)
+PARTY_MAX_HP = [(0, 0, 0), (10, 20, 30), (10, 15, 25), (20, 30, 40), (10, 20, 30), (15, 25, 35), (15, 20, 30),
+                (15, 20, 25)]  # (mario_pouch.c's _party_max_hp_table)
+
+
+def hands_kit(slot):
+    """A checkpoint's slot (TTYD set, god mode) as a normal player has it at its story value (KIT_*, above): the
+    level-ups taken in turn as HP, BP and FP when every one went to HP (its BP still 3); the kit's badges added to
+    the bag and worn while the BP lasts; the partners' ranks; the bag topped up from its kit (to 6); HP and FP full.
+    A slot that already has a player's choices (BP above 3, badges worn) keeps them. The slot's checksum again."""
+    if slot is None:
+        return None
+    import save_diff
+    items = {v: k for k, v in save_diff.enum_names("include/mario/mario_pouch.h", "ITEM_").items()}
+    names = {v: k for k, v in items.items()}
+    s = bytearray(slot)
+    P = 0x13E0
+    story = struct.unpack_from(">i", s, 0x8 + 0x174)[0]
+    level = struct.unpack_from(">h", s, P + 0x8A)[0]
+    max_bp = struct.unpack_from(">h", s, P + 0x94)[0]
+    badges = list(struct.unpack_from(">200h", s, P + 0x1FA))
+    worn = list(struct.unpack_from(">200h", s, P + 0x38A))
+    if max_bp <= 3 and level > 1:
+        ups = [0, 0, 0]  # HP, BP, FP
+        for i in range(level - 1):
+            ups[i % 3] += 1
+        max_bp = 3 + 3 * ups[1]
+        struct.pack_into(">h", s, P + 0x8E, 10 + 5 * ups[0])  # baseMaxHP
+        struct.pack_into(">h", s, P + 0x90, 5 + 5 * ups[2])  # baseMaxFP
+        struct.pack_into(">h", s, P + 0x94, max_bp)
+    if not any(worn):
+        want = [b for at, bs in KIT_BADGES if story >= at for b in bs]
+        have = [names.get(b, b) for b in badges if b]
+        for b in want:
+            if b in have:
+                have.remove(b)
+            elif 0 in badges:
+                badges[badges.index(0)] = items[b]
+        bp = max_bp
+        for b in KIT_WEAR:
+            for i, x in enumerate(badges):
+                if x == items[b] and not worn[i] and KIT_BP[b] <= bp:
+                    worn[i] = x
+                    bp -= KIT_BP[b]
+        struct.pack_into(">200h", s, P + 0x1FA, *badges)
+        struct.pack_into(">200h", s, P + 0x38A, *worn)
+    bp = struct.unpack_from(">h", s, P + 0x94)[0] - sum(KIT_BP.get(names.get(x), 0) for x in worn if x)
+    struct.pack_into(">h", s, P + 0x92, bp)  # availableBP
+    hp_plus = worn.count(items["ITEM_HP_PLUS"])
+    fp_plus = worn.count(items["ITEM_FP_PLUS"])
+    max_hp = struct.unpack_from(">h", s, P + 0x8E)[0] + 5 * hp_plus
+    max_fp = struct.unpack_from(">h", s, P + 0x90)[0] + 5 * fp_plus
+    struct.pack_into(">4h", s, P + 0x70, max_hp, max_hp, max_fp, max_fp)  # current and maximum HP, FP
+    for at, pid, rank in KIT_RANK:
+        o = P + pid * 14
+        if story >= at and struct.unpack_from(">h", s, o + 8)[0] < rank:
+            struct.pack_into(">hhh", s, o + 8, rank, rank, rank)  # HP, attack and technique level
+    for pid in range(1, 8):
+        o = P + pid * 14
+        hp = PARTY_MAX_HP[pid][min(2, struct.unpack_from(">h", s, o + 8)[0])]
+        struct.pack_into(">hhh", s, o + 2, hp, hp, hp)  # maximum, base and current (no HP Plus P in the kit)
+    held = list(struct.unpack_from(">20h", s, P + 0x192))
+    kit = ([[items[i] for i in its] for at, its in KIT_ITEMS if story >= at] or [[]])[-1]
+    for i in kit:
+        if held.count(i) < kit.count(i) and 0 in held and len([x for x in held if x]) < 6:
+            held[held.index(0)] = i
+    held = [x for x in held if x] + [0] * held.count(0)
+    struct.pack_into(">20h", s, P + 0x192, *held)
+    total = sum(s[:0x3FF0]) & 0xFFFFFFFF
+    struct.pack_into(">II", s, 0x3FF8, total, total ^ 0xFFFFFFFF)
+    return bytes(s)
+
+
+def inputs_hash(script, start):
+    """What a segment's expected entry was recorded from: its script (line ends as LF, so a checkout's CRLF
+    doesn't count) and its start save's slot bytes (None: a new file). Kept as the entry's 'inputs'."""
+    with open(script, "rb") as f:
+        text = f.read().replace(b"\r\n", b"\n")
+    return hashlib.sha256(b"script\0" + text + b"\0start\0" + (start or b"")).hexdigest()[:16]
+
+
+def stale_entries(region="us"):
+    """Expected entries whose script or start save changed after they were recorded: ([(set file, segment,
+    why)], [(set file, segment)] recorded before 'inputs' was kept, so not judged). The start save is the one
+    a run of that segment alone reads (checkpoint()): a chained --record writes each next segment's checkpoint
+    from the very end save it chains, so it is the same bytes the entry was recorded from."""
+    global PM64, HANDS
+    keep = PM64, HANDS
+    stale, unhashed = [], []
+    try:
+        for PM64, HANDS in ((False, False), (False, True), (True, False)):
+            path = os.path.join(SEG_DIR, f"expected_{region}{set_suffix()}.json")
+            if not os.path.exists(path):
+                continue
+            with open(path) as f:
+                expected = json.load(f)
+            scripts = {name: (idx, script) for idx, name, script in segments()}
+            for name, exp in sorted(expected.items()):
+                if name not in scripts:
+                    stale.append((os.path.basename(path), name, "no script of that name any more"))
+                    continue
+                if "inputs" not in exp:
+                    unhashed.append((os.path.basename(path), name))
+                    continue
+                idx, script = scripts[name]
+                ck = checkpoint(region, name, script) if idx > 0 else None
+                start = None
+                if ck:
+                    with open(ck, "rb") as f:
+                        start = f.read()
+                now = inputs_hash(script, start)
+                if now != exp["inputs"]:
+                    where = os.path.relpath(ck, ROOT).replace("\\", "/") if ck else "(a new file)"
+                    stale.append((os.path.basename(path), name,
+                                  f"recorded from inputs {exp['inputs']}, now {now}: its script or its start save "
+                                  f"{where} changed since (re-record it)"))
+    finally:
+        PM64, HANDS = keep
+    return stale, unhashed
+
+
+def chain_breaks(region="us", lost_flags=40):
+    """Where the recorded chain is not one play: ([(segment, why)] breaks, [segment] generated starts).
+    Each NN.sav is the end of the segment before it, so two neighbours' recorded starts are one play apart; a
+    lower level or max HP, or more than lost_flags saved flags gone, means one of them was recorded from another
+    line of play (a generated start: its #start bundles set what the real chain never did, e.g. Gus beaten in
+    gor_02, tik_04's switch; 60 and 85b stopped on those). A generated start mid-chain (a segment with only its
+    .gen.sav after one with a recorded .sav) is listed too: everything recorded after it inherits its state."""
+    import save_diff
+    here = os.getcwd()
+    os.chdir(ROOT)  # (save_diff reads the headers by relative path)
+    breaks, gens = [], []
+    try:
+        ck_dir = os.path.join(SEG_DIR, "checkpoints", region)
+        prev = None
+        for _, name, _ in segments(False):
+            rec = os.path.join(ck_dir, name + ".sav")
+            if not os.path.exists(rec):
+                if prev is not None:
+                    gens.append(name)
+                prev = None
+                continue
+            cur = save_diff.fields(save_diff.load(rec))
+            if prev is not None:
+                pname, p = prev
+                why = []
+                for k in ("pouch.level", "pouch.maximumHP"):
+                    if cur[k] < p[k]:
+                        why.append(f"{k[6:]} {p[k]} -> {cur[k]}")
+                lost = [k for k in p if k.startswith("GSWF(") and k not in cur]
+                if len(lost) > lost_flags:
+                    why.append(f"{len(lost)} flags gone (e.g. {', '.join(lost[:3])})")
+                if why:
+                    breaks.append((name, f"its start vs {pname}'s: " + "; ".join(why)))
+            prev = (name, cur)
+    finally:
+        os.chdir(here)
+    return breaks, gens
 
 
 def card_path(user, region):
@@ -177,7 +375,7 @@ def directives(script):
     '#must REGEX' and '#must_not REGEX' lines: what its log must (not) say (a join, a partner's move), each a
     list; '#gap WHY': in a chained run it starts from its own checkpoint, not the save before it (the chain
     doesn't reach it yet: WHY is reported)."""
-    out = {"start": {}, "end": {}, "env": {}, "setting": {}, "must": [], "must_not": [], "gap": ""}
+    out = {"start": {}, "end": {}, "env": {}, "env_hands": {}, "setting": {}, "must": [], "must_not": [], "gap": ""}
     with open(script, encoding="utf-8") as f:
         for line in f:
             g = line.strip().split(None, 1)
@@ -189,7 +387,7 @@ def directives(script):
                 elif PM64:  # (#must_pm64: checked in the PM64 set's run of a TTYD segment only)
                     out[g[0][1:-5]].append(g[1].strip())
                 continue
-            m = re.match(r"#(start|end|env|setting)\s+(.*)$", line.strip())
+            m = re.match(r"#(start|end|env_hands|env|setting)\s+(.*)$", line.strip())
             if m:
                 for kv in m.group(2).split():
                     k, _, v = kv.partition("=")
@@ -202,11 +400,52 @@ def directives(script):
 # them or, with NAME=0, switches one off for that segment.
 DEFAULT_ENV = {"TTYD_AUTO_BATTLE": "1", "TTYD_GOD": "1", "TTYD_AUTO_TEXT": "1", "TTYD_STORY_WATCH": "120"}
 
+# --hands: the battles fought as a player fights them (story_test.h's TTYD_HANDS): no god mode, no damage boost,
+# no automatic action commands; the menus entered press by press, the action commands and guards pressed on
+# their cue (a jump's or guard's window: A; a held stick let go at the gauge's mark). The god set's crutches in a
+# segment's '#env' line are dropped (HANDS_DROPPED); '#env_hands NAME=VALUE ...' lines add to this set only.
+HANDS_ENV = {"TTYD_HANDS": "1", "TTYD_P1_PRESS": "a@ac,left+full@acstart..zone", "TTYD_AUTO_TEXT": "1",
+             "TTYD_STORY_WATCH": "120", "TTYD_AUTO_BATTLE_TURNS": "120", "TTYD_AUTO_BATTLE_FRAMES": "7200",
+             # as a normal player plays: most hits guarded with A (70 in a hundred, the same ones each run), an item
+             # when someone is at a third of their HP; with neither, chapter 1's field fights wore Mario down
+             # one into the next (08, 09, 12: Game Overs at 5 of 15 HP after runs away from Bristles)
+             "TTYD_HANDS_GUARD": "1", "TTYD_HANDS_GUARD_PCT": "70", "TTYD_HANDS_HEAL": "35"}
+# --guard N / --heal PCT (with --hands): the hands' guard (TTYD_HANDS_GUARD: 0 none, 1 A, 2 B where a Superguard is
+# allowed; every hit) and heal (TTYD_HANDS_HEAL: Mario or the partner at or under PCT% of their HP: an item, or
+# Sweet Treat / Sweet Feast; 0 off) over HANDS_ENV's. A segment's '#env_hands' can set its own.
+HANDS_EXTRA = {}
+# (TTYD_VERSUS_CPU_SAC too: the god set's Earth Tremor at every turn for 90's Grodus X; the hands focus the boss,
+# versus_cpu_aurora.c's summonedAdd)
+HANDS_DROPPED = ("TTYD_AUTO_BATTLE", "TTYD_GOD", "TTYD_GOD_POWER", "TTYD_FOE_HP", "TTYD_AUTO_BATTLE_ASSIST",
+                 "TTYD_VERSUS_CPU_SAC")
+
 
 def segment_env(script):
-    """The hooks' variables a segment plays with: the defaults, then its '#env' line."""
+    """The hooks' variables a segment plays with: the defaults, then its '#env' line (with --hands: the hands'
+    set, the '#env' line less the god set's crutches, then '#env_hands')."""
+    d = directives(script)
+    if HANDS:
+        env = dict(HANDS_ENV)
+        env.update(HANDS_EXTRA)
+        env.update({k: v for k, v in d["env"].items() if k not in HANDS_DROPPED})
+        env.update(d["env_hands"])
+        return with_story_choices(env)
     env = dict(DEFAULT_ENV)
-    env.update(directives(script)["env"])
+    env.update(d["env"])
+    return with_story_choices(env)
+
+
+# choices every segment answers the story's way, after the segment's own TTYD_AUTO_CHOICE: a Tattle cards player
+# who is also a story NPC (cards_journey_aurora.c, the Tattle cards mode) first asks "Play cards / Just talk"; the
+# auto's default (the first) played cards, so the NPC's own talk never came (interp_audit_80_cannon: Goldbob's
+# cannon approval at story 354, flag 3874 still 0, the run stuck at bom_01). "Just talk" lets the story talk play
+STORY_CHOICES = "pc_cj_rows:1"
+
+
+def with_story_choices(env):
+    own = [p for p in str(env.get("TTYD_AUTO_CHOICE", "")).split(",") if p]
+    names = {p.split(":")[0] for p in own}
+    env["TTYD_AUTO_CHOICE"] = ",".join(own + [p for p in STORY_CHOICES.split(",") if p.split(":")[0] not in names])
     return env
 
 
@@ -229,6 +468,11 @@ def game_env(a, out_dir, script):
     # Shift-JIS, as the game's own strings are; the files here are UTF-8
     with open(script, encoding="utf-8") as f:
         text = f.read()
+    if a.backend == "headless":
+        # no pictures here: a `shot` step only holds the script a frame for its capture (input_pc.c's sShotHold, as
+        # Aurora's), and those frames shift every later step; the chain's start saves and expected frames are the
+        # headless play without them (00..05's stills moved the whole Great Tree crowd: 36 and 38b failed)
+        text = "".join(l for l in text.splitlines(True) if not re.match(r"\s*shot\b", l))
     game_script = os.path.join(out_dir, "script.txt")
     with open(game_script, "wb") as f:
         f.write(text.encode("cp932", errors="replace"))
@@ -240,6 +484,8 @@ def game_env(a, out_dir, script):
     if a.backend == "aurora":
         env.update(TTYD_SHOT_DIR=shots, TTYD_CACHE_DIR=a.cache, TTYD_NO_LAUNCHER="1", TTYD_WINDOW_POS="-5000,-5000",
                    SDL_WINDOW_ACTIVATE_WHEN_SHOWN="0", TTYD_OFFSCREEN="1")
+    if HANDS and a.backend == "aurora":  # the story in pictures: each story step and every fight (story_test.h)
+        env.update(TTYD_STORY_SHOTS="1", TTYD_BATTLE_SHOTS="900")
     if PM64:  # the player's own ROM, read where it is (docs/ROM_LINK.md), never copied
         env.update(TTYD_PM64_ROM=a.pm64_rom, TTYD_PM64_LOG="1")
         if a.backend == "aurora":
@@ -464,15 +710,22 @@ def check(res, exp):
                       f"(expected frame {exp.get('frames')} {exp.get('fingerprint')})")
         if "env" in exp and exp["env"] != res.get("env"):
             res["why"] += f"; recorded with the hooks {exp['env']}, played with {res.get('env')}"
+        if "inputs" in exp and exp["inputs"] != res.get("inputs"):
+            res["why"] += f"; recorded from other inputs ({exp['inputs']}; played {res.get('inputs')}): a changed " \
+                          "script or start save, not the game"
 
 
 def write_summary(a, results, started):
     with open(os.path.join(a.out, "summary.json"), "w") as f:
         json.dump(results, f, indent=1)
     total = sum(r["seconds"] for r in results)
-    lines = [f"# Full run ({a.region.upper()}{', PM64 on' if PM64 else ''}, {a.backend}), {started:%Y-%m-%d %H:%M}", "",
+    jumps = [r["segment"] for r in results if r.get("jump")]
+    lines = [f"# Full run ({a.region.upper()}{', PM64 on' if PM64 else ''}{', battles fought (hands)' if HANDS else ''}, "
+             f"{a.backend}), {started:%Y-%m-%d %H:%M}", "",
              f"{sum(r['status'] == 'PASS' for r in results)} of {len(results)} segments passed, "
              f"{total / 60:.1f} min in all.", "",
+             (f"Jumps (a segment started from its own checkpoint, not the chain's save): {len(jumps)}: "
+              + ", ".join(jumps) if jumps else "No jumps: one save carried through every segment run."), "",
              "| segment | status | story | map | frames | time | why |", "|---|---|---|---|---|---|---|"]
     for r in results:
         lines.append(f"| {r['segment']} | {r['status']} | {r.get('story', '-')} | {r.get('map', '-')} | "
@@ -511,9 +764,24 @@ def main():
                          "(the PM64 bosses are Aurora's)")
     ap.add_argument("--pm64-rom", default=os.environ.get("PAPERCUT_PM64_ROM", ""))
     ap.add_argument("--list", action="store_true", help="list the segments (index, name, gap) and stop")
+    ap.add_argument("--hands", action="store_true",
+                    help="the battles fought for real (TTYD_HANDS: no god mode, no auto-battle, no assist; the menus "
+                         "and the action commands pressed), its own expected values and checkpoints (<region>_hands); "
+                         "a #gap segment reached in a chained run is a jump and the summary says so")
+    ap.add_argument("--guard", type=int,
+                    help="with --hands: the hands guard every enemy hit (1: A, a Guard; 2: B, a Superguard where the "
+                         "attack allows one; 0: only the timed a@ac presses); default HANDS_ENV's, 70 hits in 100 with A")
+    ap.add_argument("--heal", type=int,
+                    help="with --hands: Mario or the partner at or under this percent of their HP is healed first "
+                         "(an item of the bag, or Sweet Treat / Sweet Feast; 0: off); default HANDS_ENV's, 35")
     a = ap.parse_args()
-    global PM64
+    global PM64, HANDS
     PM64 = a.pm64
+    HANDS = a.hands and not a.pm64
+    if HANDS and a.guard is not None:
+        HANDS_EXTRA.update(TTYD_HANDS_GUARD=str(a.guard), TTYD_HANDS_GUARD_PCT="100")
+    if HANDS and a.heal is not None:
+        HANDS_EXTRA["TTYD_HANDS_HEAL"] = str(a.heal)
     if a.list:
         for idx, name, script in segments():
             d = directives(script)
@@ -564,11 +832,11 @@ def main():
             continue
         if a.script:
             script = os.path.abspath(a.script)
-        start = None
+        start = raw = None
         gap = directives(script)["gap"]
         if idx > 0:
             if prev is not None and not gap:
-                start = prev  # the chain: the save the segment before just wrote
+                start = raw = prev  # the chain: the save the segment before just wrote
             else:
                 if gap and prev is not None:
                     print(f"[full_run] {name}: a gap in the chain ({gap}): from its checkpoint", flush=True)
@@ -577,9 +845,15 @@ def main():
                     sys.exit(f"full_run: {name} has no checkpoint: run from an earlier segment, or --gen {idx}")
                 with open(ck, "rb") as f:
                     start = f.read()
+                if HANDS:  # (a normal player's state there: hands_kit; the inputs hash still of the checkpoint's
+                    raw = start  # own bytes, as stale_entries reads it)
+                    start = hands_kit(start)
                 print(f"[full_run] {name}: from {os.path.relpath(ck, ROOT)}", flush=True)
         print(f"[full_run] {name} ...", flush=True)
         res = run_segment(a, name, script, start, os.path.join(a.out, name))
+        res["inputs"] = inputs_hash(script, raw if raw is not None else start)
+        if gap and prev is not None:
+            res["jump"] = gap  # (started from its checkpoint, not the chain's save: the summary counts these)
         check(res, expected.get(name))
         print(f"[full_run] {name}: {res['status']} story {res.get('story', '-')} map {res.get('map', '-')} "
               f"frame {res.get('frames', '-')} {res['seconds']:.0f} s {res.get('why', '')}", flush=True)
@@ -598,6 +872,7 @@ def main():
                 prev = f.read()
         if a.record:
             expected[name] = {k: res[k] for k in ("story", "map", "frames", "fingerprint", "env") if k in res}
+            expected[name]["inputs"] = inputs_hash(script, raw if raw is not None else start)  # (testpass.py lint: stale when these change)
             nxt = [s for s in segments() if s[0] > idx and not (
                 PM64 and directives(s[2])["gap"] and os.path.dirname(os.path.abspath(s[2])) == os.path.abspath(PM64_DIR))]
             if nxt and not directives(nxt[0][2])["gap"] and not side_trip:  # the next one's checkpoint: this end save

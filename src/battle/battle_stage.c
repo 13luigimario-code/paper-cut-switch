@@ -2,6 +2,7 @@
 #pragma optimize_for_size on
 #ifdef TARGET_PC
 #include "port/platform.h"
+#include "port/remake_theatre.h"
 #include "wide_x.h"
 #endif
 #include "port_hook.h"
@@ -150,6 +151,9 @@ void PORT_HOOKABLE(BattleStageMain)(void) {
     BattleStage* s = STG;
 
     batSpotMain();
+#ifdef TARGET_PC
+    portRemake3dStageStep(); /* the remake theatre pieces' own clips (seat pop-ups) age */
+#endif
     for (i = 0; i < 12; i++) {
         l = &s->lights[i];
         if (l->flags & STAGE_LIGHT_ACTIVE) {

@@ -11,6 +11,9 @@
 #include "system.h"
 #ifdef TARGET_PC
 #include "wide_x.h" /* mirror mode: the words read as they are */
+#include "port/remake_icons.h" /* portRemakeGuardDraw: a guard's rating in the remake's guard colours */
+#include "port/remake_fx_nice.h" /* the remake's motion for the ratings */
+#include "port/remake_fx_acrobat.h" /* and for Stylish! */
 #endif
 #include <dolphin/gx.h>
 #include "version.h"
@@ -253,6 +256,21 @@ static void effNiceMain(EffectEntry* effect) {
         return;
     }
     if (wp->poseId != -1) {
+#ifdef TARGET_PC
+        /* remake menus: the word in the remake's motion, its scale in scaleX (unused by the ratings' own draw) */
+        switch (portRemakeFxNiceMain(wp->poseId, type, &wp->timer, &wp->scaleX)) {
+            case 2:
+                animPoseRelease(wp->poseId);
+                effDelete(effect);
+                return;
+            case 1:
+                animPoseMain(wp->poseId);
+                dispEntry(CAMERA_3D, dispCalcZ(&pos), 8, effNiceDisp, effect);
+                return;
+            default:
+                break;
+        }
+#endif
         pose = animPoseGetAnimPosePtr(wp->poseId);
         data = animPoseGetAnimDataPtr(wp->poseId);
         animPoseMain(wp->poseId);
@@ -379,11 +397,17 @@ static void effNiceDisp(CameraId cameraId, void* param) {
     }
 #endif
 #ifdef TARGET_PC
+    /* (the remake's motion's size: 1 on the game's, remake_fx_nice.h) */
+    PSMTXScale(scale, wp->scaleX, wp->scaleX, wp->scaleX);
+    PSMTXConcat(mtx, scale, mtx);
+    portRemakeFxNiceDrawn(animPoseGetAnimPosePtr(wp->poseId)->localFrame, wp->scaleX);
     {
         const int readable = portMirrorReadable(mtx); /* mirror mode: "Nice!" reads as it is (include/wide_x.h) */
+        portRemakeGuardDraw(NICE_WORK_GUARD(wp)); /* (a guard's: the remake's guard colours, remake_icons.h) */
         animPoseDrawMtx(wp->poseId, mtx, 1, 0.0f, 1.0f);
         animPoseDrawMtx(wp->poseId, mtx, 2, 0.0f, 1.0f);
         animPoseDrawMtx(wp->poseId, mtx, 3, 0.0f, 1.0f);
+        portRemakeGuardDraw(0);
         portMirrorReadableEnd(readable);
     }
 #else
@@ -412,6 +436,33 @@ static void acrobatMain(EffectEntry* effect) {
     tmp.y = wp->position.y;
     tmp.z = wp->position.z;
     pos = tmp;
+#ifdef TARGET_PC
+    /* remake menus: the word whole in the remake's motion (remake_fx_acrobat.h), its size in the first work's
+     * scaleX/scaleY (1 on the game's) and its frames in that work's timer (both unused by the game's Stylish!) */
+    switch (portRemakeFxAcrobat(effect->count - 1, &wp->timer, &wp->scaleX, &wp->scaleY)) {
+        case 2:
+            effDelete(effect);
+            return;
+        case 1: {
+            NiceEffectWork* p = wp + 1;
+            if (wp->timer == 1) {
+                psndSFXOn(SFX_NAME_WORD("SFX_SYSTEM_ACROBAT1"));
+            }
+            for (i = 1; i < effect->count; i++, p++) {
+                /* (each letter at rest where the game's settle) */
+                p->position.x = (f32)(i * 12);
+                p->position.y = 0.0f;
+                p->position.z = 0.0f;
+                p->scaleX = p->scaleY = p->scaleZ = 1.0f;
+                p->state = 6;
+            }
+            dispEntry(CAMERA_3D, dispCalcZ(&pos), 8, effAcrobatDisp, effect);
+            return;
+        }
+        default:
+            break;
+    }
+#endif
     for (i = 1, wp++; i < effect->count; i++, wp++) {
         // FAKE: integer cast makes the literal a CSE/loop-invariant @ temp (numbers below the SR temps)
         const char* sfx2 = SFX_NAME_WORD("SFX_SYSTEM_ACROBAT1");
@@ -531,6 +582,19 @@ static void effAcrobatDisp(CameraId cameraId, void* param) {
     PSMTXConcat(trans, rot, mtx);
     PSMTXConcat(mtx, scale, mtx);
 #ifdef TARGET_PC
+    {
+        /* remake menus: the word's size (remake_fx_acrobat.h; 1 on the game's) about its middle (the letters at
+         * 12 apart from 12) */
+        const f32 cx = 6.0f * (f32)effect->count;
+        Mtx m;
+        PSMTXTrans(m, cx, 0.0f, 0.0f);
+        PSMTXConcat(mtx, m, mtx);
+        PSMTXScale(m, wp->scaleX, wp->scaleY, 1.0f);
+        PSMTXConcat(mtx, m, mtx);
+        PSMTXTrans(m, -cx, 0.0f, 0.0f);
+        PSMTXConcat(mtx, m, mtx);
+        portRemakeFxAcrobatDrawn(wp->scaleX, wp->scaleY);
+    }
     readable = portMirrorReadable(mtx); /* mirror mode: "Stylish!" reads as it is (include/wide_x.h) */
 #endif
     GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
@@ -638,3 +702,23 @@ static void effAcrobatDisp(CameraId cameraId, void* param) {
     portMirrorReadableEnd(readable);
 #endif
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_NiceEffectWork[] = {
+    {offsetof(NiceEffectWork, position), PORT_EFF_WORDS(NiceEffectWork, position), 1, 0},
+    {offsetof(NiceEffectWork, scaleX), PORT_EFF_WORDS(NiceEffectWork, scaleX), 1, 0},
+    {offsetof(NiceEffectWork, scaleY), PORT_EFF_WORDS(NiceEffectWork, scaleY), 1, 0},
+    {offsetof(NiceEffectWork, scaleZ), PORT_EFF_WORDS(NiceEffectWork, scaleZ), 1, 0},
+    {offsetof(NiceEffectWork, overallScale), PORT_EFF_WORDS(NiceEffectWork, overallScale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effNiceMain, sizeof(NiceEffectWork), PORT_EFF_ELEMS_BLOCK, sEffRuns_NiceEffectWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

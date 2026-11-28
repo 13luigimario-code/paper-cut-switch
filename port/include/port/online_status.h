@@ -81,8 +81,9 @@ int portOnlineBusyLine(char* out, size_t cap);
 /* the refusal says the friend's Paper Cut is newer (this one should update) */
 int portOnlineRefusedNewer(void);
 
-/* Copy diagnostics: to the clipboard (the headless build: the log); 1 done. The join's window and the wait
-   for a lost host's both use it. */
+/* Copy diagnostics: to the clipboard (the headless build: the log); 1 done. Every Copy diagnostics uses it:
+   the join's window, the wait for a lost host's, the Multiplayer page's row and Settings > Multiplayer's
+   button. Tests: $TTYD_DIAG_ECHO logs what was copied, a "diag:" line each. */
 int portOnlineCopyDiagnostics(void);
 
 /* The one window for an online wait (Aurora only): the join's that takes long or failed, and online_end_pc.c's
@@ -93,6 +94,9 @@ int portOnlineCopyDiagnostics(void);
 void portOnlineNoticeShow(const char* line, const char* advice, const char* const* rows, const char* const* values,
                           int count, int row, const char* answer);
 unsigned portOnlineNoticePointer(int count, int* row);
+/* that window is on the screen (drawn in the last few frames, opening or closing included): the HUD's D-pad
+   menu hints stay off under it */
+int portOnlineNoticeUp(void);
 
 #ifdef __cplusplus
 }

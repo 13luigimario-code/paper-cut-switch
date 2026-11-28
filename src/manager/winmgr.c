@@ -3,8 +3,10 @@
 #ifdef TARGET_PC
 #include "port/menu_tap.h"
 #include "port/gameplus.h"
+#include "port/rules.h" /* $TTYD_RULE_TRACE: the sell list's marks */
 #include "port/speech.h" /* Read text aloud's "Messages and menus": the row under the cursor and its help */
 #include "port/scene_skip.h"
+#include "port/legend_rank.h" /* Legend rank: Merlon's list for it, the Legend stars */
 #endif
 #include "port_hook.h"
 #include "version.h"
@@ -41,6 +43,10 @@
 #ifdef TARGET_PC
 #include "port/battlex.h"
 #include "port/remake_maps.h"
+#include "port/spm.h"
+#include "evt/evt_shop.h" /* portShopRemakeFrame: the shop windows whose frame is the remake's */
+#include "port/remake_shop.h" /* the item lists and the coin counter as the remake's */
+extern WinMgrDesc coin_desc; /* (evt_window.c's coin counter) */
 #endif
 // FAKE: winmgr.c calls L_pouchEquipBadge through this prototype (the types it was compiled with) instead of the one in mario/mario_pouch.h; same registers, behaviour-identical.
 typedef u16 (*L_pouchEquipBadgeRetU16Fn)(s32);
@@ -336,6 +342,29 @@ static void winMgrDisp(CameraId camId, void* param) {
     Mtx rot;
     Mtx scale;
 
+#ifdef TARGET_PC
+    /* remake menus: the shop's name and points windows draw the remake's banner and plate themselves, the item lists
+     * the remake's Wdw_Select_Item and the coin counter its plate */
+    if (portShopRemakeFrame(entry) || (entry->description == &coin_desc && portRemakeCoinWinOwns()) ||
+        (entry->description->disp == select_disp && portRemakeItemListOwns())) {
+        if (entry->description->disp) {
+            entry->description->disp(entry);
+        }
+        return;
+    }
+#endif
+#ifdef TTYD_BACKEND_AURORA
+    /* remake mode: the item get's name window draws the remake's plate itself (src/driver/itemdrv.c) */
+    {
+        extern int portItemRemakeFrame(struct WinMgrEntry * win);
+        if (portItemRemakeFrame(entry)) {
+            if (entry->description->disp) {
+                entry->description->disp(entry);
+            }
+            return;
+        }
+    }
+#endif
     PSMTXRotRad(rot, 'z', 0.017453292f * entry->rotation);
     PSMTXScale(scale, entry->scale, entry->scale, entry->scale);
     PSMTXConcat(rot, scale, scale);
@@ -599,6 +628,11 @@ WinMgrEntry* PORT_HOOKABLE(winMgrGetPtr)(s32 id) {
     return &wp->entries[id];
 }
 
+#ifdef TARGET_PC
+#include "port/large_text.h" /* portHelpBoxWrap */
+#define WINMGR_HELP_ROOM 430.0f /* a help window's line at 100 %: rewrapped past 30 more (port/large_text.h) */
+#endif
+
 /** Resets a help window: scroll back to the top, no line count, no message. */
 void PORT_HOOKABLE(winMgrHelpInit)(WinMgrEntry* entry) {
     entry->scroll = 0;
@@ -619,6 +653,16 @@ void PORT_HOOKABLE(winMgrHelpMain)(WinMgrEntry* entry) {
         if (entry->msg) {
             FontGetMessageWidthLine(entry->msg, &lines);
             entry->lines = lines + 1;
+#ifdef TARGET_PC
+            {
+                /* a line of Paper Cut's past the box: drawn rewrapped (winMgrHelpDraw), paged by its lines */
+                int wrapped;
+                if (portHelpBoxWrap(PORT_HELP_BOX_LIST, entry->msg, WINMGR_HELP_ROOM, WINMGR_HELP_ROOM + 30.0f, 0,
+                                    &wrapped) != NULL) {
+                    entry->lines = wrapped;
+                }
+            }
+#endif
         }
         if (entry->lines > 2) {
             if (keyGetDirTrg(0) & DEMO_SUBSTICK_UP) {
@@ -656,8 +700,16 @@ void PORT_HOOKABLE(winMgrHelpDraw)(WinMgrEntry* entry) {
             FontDrawStart();
             FontDrawMessage(-210, -144.0f + 28.0f * entry->scroll, buf);
         } else {
+#ifdef TARGET_PC
+            /* (its text room: from -210 to the arrows at the box's right, 500 from -240) */
+            const char* wrapped =
+                portHelpBoxWrap(PORT_HELP_BOX_LIST, entry->msg, WINMGR_HELP_ROOM, WINMGR_HELP_ROOM + 30.0f, 0, NULL);
+            FontDrawStart();
+            FontDrawMessage(-210, -144.0f + 28.0f * entry->scroll, wrapped != NULL ? wrapped : entry->msg);
+#else
             FontDrawStart();
             FontDrawMessage(-210, -144.0f + 28.0f * entry->scroll, entry->msg);
+#endif
         }
         GXSetScissor(0, 0, 608, 480);
         if (entry->lines > 2) {
@@ -868,6 +920,15 @@ WinMgrSelect* PORT_HOOKABLE(winMgrSelectEntry)(EvtWord type, s32 newItem, BOOL c
                             sel->items[sel->numItems].flags |= (WINMGR_ITEM_GRAY | WINMGR_ITEM_DISABLED);
                         }
                     }
+#ifdef TARGET_PC
+                    /* Merlon's Legend rank (port/include/port/legend_rank.h): the Ultra partners not Legend yet */
+                    if (type == 6 && portLegendPicking()) {
+                        sel->items[sel->numItems].flags &= ~(WINMGR_ITEM_GRAY | WINMGR_ITEM_DISABLED);
+                        if (!portLegendCanRaise(party_id_table[i])) {
+                            sel->items[sel->numItems].flags |= (WINMGR_ITEM_GRAY | WINMGR_ITEM_DISABLED);
+                        }
+                    }
+#endif
                     sel->numItems++;
                 }
             }
@@ -905,7 +966,12 @@ WinMgrSelect* PORT_HOOKABLE(winMgrSelectEntry)(EvtWord type, s32 newItem, BOOL c
                         }
                     }
 #if VERSION >= VERSION_JP
+#ifdef TARGET_PC
+                    /* Higher stat caps (port/include/port/gameplus.h): Chet Rippo's ceilings are the level-up's */
+                    else if (*mario_status_point_table[j] + mario_status_henka_table[j] > portStatCap(j)) {
+#else
                     else if (*mario_status_point_table[j] + mario_status_henka_table[j] > mario_status_max_table[j]) {
+#endif
                         over = 1;
                     }
 #endif
@@ -1412,13 +1478,17 @@ static void select_main(WinMgrEntry* entry) {
 static s32 portSellSpares(WinMgrSelect* sel, s32 i) {
     s32 j, n = 0;
     if ((sel->type != 3 && sel->type != 12) || (sel->items[i].flags & WINMGR_ITEM_EQUIPPED) ||
-        !portGameplus("sell_helper")) {
+        (!portGameplus("sell_helper") && !portRuleTracing())) {
         return 0;
     }
     for (j = 0; j < sel->numItems; j++) {
         n += sel->items[j].id == sel->items[i].id;
     }
-    return n > 1 ? n : 0;
+    if (n > 1) {
+        portRuleTrace("sell_helper", portGameplus("sell_helper"), "a sell list's item 0x%x: %d held, %s",
+                      (unsigned)sel->items[i].id, (int)n, portGameplus("sell_helper") ? "marked" : "not marked");
+    }
+    return n > 1 && portGameplus("sell_helper") ? n : 0;
 }
 #endif
 
@@ -1444,6 +1514,16 @@ static void select_disp(WinMgrEntry* entry) {
     Mtx scale;
     tmp = white;
     iconcol = tmp;
+#ifdef TARGET_PC
+    /* remake menus: the remake's Wdw_Select_Item window (winMgrDisp leaves the game's frame out), sized so its rows
+     * lie on the game's (24 apart, the first 44 under the window's top, across its middle); each row's button under
+     * the game's icon and name, the price after the remake's coin, the title in the window's tab */
+    const f32 rowX = entry->x + entry->width / 2.0f;
+    f32 nameRoom = 185.0f; /* (a name's room: the game's, or up to the remake's coin) */
+    f32 titleX = 0.0f, titleY = 0.0f;
+    const f32 rk = portRemakeItemListDisp(rowX, (f32)(entry->y - 44), 24.0f, entry->scale, entry->alpha, &titleX,
+                                          &titleY);
+#endif
 
     if (!(wp->entries[sel->descriptorId[0]].flags & WINMGR_ENTRY_ANIMATING)) {
         GXSetFog(GX_FOG_NONE, 0.0f, 0.0f, 0.0f, 0.0f, (GXColor){0xFF, 0xFF, 0xFF, 0xFF});
@@ -1463,6 +1543,11 @@ static void select_disp(WinMgrEntry* entry) {
             if (sel->newItem == 0) {
                 ofs = ofs + 0.0f;
             }
+#ifdef TARGET_PC
+            if (rk > 0.0f) {
+                portRemakeItemListRow(rowX, py, i == sel->cursor, (sel->items[i].flags & WINMGR_ITEM_GRAY) != 0);
+            }
+#endif
 #if VERSION >= VERSION_US
             if (sel->items[i].flags & WINMGR_ITEM_EQUIPPED) {
                 if (sel->items[i].flags & WINMGR_ITEM_GRAY) {
@@ -1483,12 +1568,24 @@ static void select_disp(WinMgrEntry* entry) {
             }
 #endif
             winIconSet(item->icon_id, (Vec){entry->x + 35, sel->scrollY + (ofs + (entry->y - 44 - i * 24)), 0.0f}, (Vec){0.5f, 0.5f, 0.5f}, iconcol);
+#ifdef TARGET_PC
+            {
+                /* remake menus: a long name ends before the price's coin (r2d9c: "Shooting St(coin)36"); the game's
+                   room otherwise */
+                f32 coinLeft;
+                nameRoom = spare ? 150.0f : 185.0f;
+                if (rk > 0.0f && (sel->type == 3 || (sel->type >= 11 && sel->type <= 16)) &&
+                    portRemakeItemListCoinLeft(rowX, py, &coinLeft) && coinLeft - 4.0f - (entry->x + 60) < nameRoom) {
+                    nameRoom = coinLeft - 4.0f - (f32)(entry->x + 60);
+                }
+            }
+#endif
             winFontInit();
 #if VERSION >= VERSION_US
             winFontSetWidth((Vec){entry->x + 60, sel->scrollY + (ofs + (entry->y - 32 - i * 24)), 0.0f}, (Vec){1.0f, 1.0f, 1.0f},
 #ifdef TARGET_PC
-                            *((sel->items[i].flags & WINMGR_ITEM_GRAY) ? &gray : &black), spare ? 150.0f : 185.0f,
-                            msgSearch(item->name)); /* Enhancements: room for the spares mark */
+                            *((sel->items[i].flags & WINMGR_ITEM_GRAY) ? &gray : &black), nameRoom,
+                            msgSearch(item->name)); /* Enhancements: room for the spares mark; the remake's coin */
 #else
                             *((sel->items[i].flags & WINMGR_ITEM_GRAY) ? &gray : &black), 185.0f, msgSearch(item->name));
 #endif
@@ -1499,9 +1596,10 @@ static void select_disp(WinMgrEntry* entry) {
 #ifdef TARGET_PC
             {
                 /* Enhancements: room for the spares mark, a long name narrowed to 140 (JP has no winFontSetWidth) */
-                const f32 nameW = spare ? (f32)FontGetMessageWidth(msgSearch(item->name)) : 0.0f;
+                const f32 nameW = (f32)FontGetMessageWidth(msgSearch(item->name));
+                const f32 jpRoom = spare ? (nameRoom < 140.0f ? nameRoom : 140.0f) : nameRoom < 185.0f ? nameRoom : 1.0e9f;
                 winFontSet((Vec){entry->x + 60, sel->scrollY + (ofs + (entry->y - 32 - i * 24)), 0.0f},
-                           (Vec){nameW > 140.0f ? 140.0f / nameW : 1.0f, 1.0f, 1.0f},
+                           (Vec){nameW > jpRoom ? jpRoom / nameW : 1.0f, 1.0f, 1.0f},
                            *((sel->items[i].flags & WINMGR_ITEM_GRAY) ? &gray : &black), msgSearch(item->name));
             }
 #else
@@ -1541,6 +1639,27 @@ static void select_disp(WinMgrEntry* entry) {
                 continue;
             }
             sprintf(buf, "%d", price);
+#ifdef TARGET_PC
+            {
+                f32 right, room;
+                if (rk > 0.0f && portRemakeItemListPrice(rowX, py, sel->type == 13 ? 1 : sel->type == 16 ? 2 : 0,
+                                                         &right, &room)) {
+                    tw = FontGetMessageWidth(buf);
+                    if (tw > room) {
+                        tw = room;
+                    }
+                    winFontInit();
+                    {
+                        /* (narrowed to its room by its x scale: JP has no winFontSetWidth) */
+                        const f32 full = (f32)FontGetMessageWidth(buf);
+                        const f32 sx = full > room && full > 0.0f ? room / full : 1.0f;
+                        winFontSet((Vec){right - tw, py + 12.0f, 0.0f}, (Vec){sx, 1.0f, 1.0f},
+                                   *((sel->items[i].flags & WINMGR_ITEM_GRAY) ? &gray : &black), "%s", buf);
+                    }
+                    goto remake_price;
+                }
+            }
+#endif
 #if VERSION >= VERSION_US
             tw = FontGetMessageWidth(buf);
             if (tw > 30.0) {
@@ -1561,6 +1680,7 @@ static void select_disp(WinMgrEntry* entry) {
                                    *((sel->items[i].flags & WINMGR_ITEM_GRAY) ? &gray : &black), buf);
 #endif
 #ifdef TARGET_PC
+        remake_price:
             if (spare) { /* the Enhancements tab's junk-item helper: "x2" left of the price */
                 sprintf(buf, "x%d", spare);
                 winFontInit();
@@ -1570,6 +1690,11 @@ static void select_disp(WinMgrEntry* entry) {
             }
 #endif
         }
+#ifdef TARGET_PC
+        if (sel->newItem && rk > 0.0f) {
+            portRemakeItemListLine(rowX, (entry->y - 56) + sel->scrollY);
+        } else
+#endif
         if (sel->newItem) {
             winIconInit();
             for (k = 2; k < 30; k++) {
@@ -1608,6 +1733,23 @@ static void select_disp(WinMgrEntry* entry) {
             (sel->items[0].id < BADGE_MIN || portItemIsHeld(sel->items[0].id) ||
              portItemIsHeld(sel->items[sel->numItems - 1].id))) {
             msg = msgSearch("msg_window_title_1"); /* (Rowf's: his badges, then Tayce T.'s ingredients) */
+        }
+        if (rk > 0.0f) {
+            /* remake menus: the title on the window's tab (Txt_Title's middle), no column icons (each row has its
+             * coin) */
+            tw = FontGetMessageWidth(msg);
+            if (tw > 120.0f) {
+                tw = 120.0f;
+            }
+            winFontInit();
+            {
+                /* (narrowed to 120 by its x scale: JP has no winFontSetEdgeWidth) */
+                const f32 full = (f32)FontGetMessageWidth(msg);
+                const f32 sx = full > 120.0f ? 120.0f / full : 1.0f;
+                winFontSetEdge((Vec){titleX - tw / 2.0f, titleY + 12.0f, 0.0f}, (Vec){sx, 1.0f, 1.0f}, white, "%s",
+                               msg);
+            }
+            goto remake_title;
         }
 #endif
 #if VERSION >= VERSION_US
@@ -1655,6 +1797,9 @@ static void select_disp(WinMgrEntry* entry) {
                 iconDispGx(&(Vec){entry->x + 268, entry->y - 12, 0.0f}, ICON_DISP_2D, ICON_13F, 0.6f);
                 break;
         }
+#ifdef TARGET_PC
+    remake_title:
+#endif
         iconDispGx(&(Vec){sel->cursorX, sel->cursorY, 1.0f}, (ICON_DISP_2D | ICON_DISP_FLIP_X), ICON_1F0, 1.0f);
         if (sel->numItems > 8 && (gp->retraceCount & 31) < 20) {
             if (sel->scrollTop != 0) {
@@ -1747,6 +1892,15 @@ static void select_disp_party(WinMgrEntry* entry) {
                     winIconGrayInit();
                 } else {
                     winIconInit();
+                }
+#endif
+#ifdef TARGET_PC
+                /* a Legend partner's stars in the Legend colour (port/include/port/legend_rank.h) */
+                if (portLegendRank(party_id_table[sel->items[i].id])) {
+                    GXColor legend = {0xFF, 0xFF, 0xFF, 0xFF};
+                    portLegendColor(&legend.r, &legend.g, &legend.b);
+                    winIconSet(ICON_102, (Vec){entry->x + 253 + j * 27, sel->scrollY + (ofs + (entry->y - 44 - i * 24)), 0.0f}, (Vec){0.55f, 0.55f, 0.55f}, legend);
+                    continue;
                 }
 #endif
                 winIconSet(ICON_102, (Vec){entry->x + 253 + j * 27, sel->scrollY + (ofs + (entry->y - 44 - i * 24)), 0.0f}, (Vec){0.55f, 0.55f, 0.55f}, iconcol);
@@ -2183,8 +2337,16 @@ static void select_disp3_party(WinMgrEntry* entry) {
         id = sel->items[sel->cursor].id;
         sprintf(buf, "%s_%s_lank%d%s", help, lank, pouch->partyData[party_id_table[id]].techLevel + 1,
                 party_labelname_table[id]);
+#ifdef TARGET_PC
+        if (sel->type == 6 && portLegendPicking()) {
+            /* Merlon's Legend rank (port/include/port/legend_rank.h) */
+            sprintf(buf, "pc_legend_%s", help);
+        }
+#endif
         entry->msg = msgSearch(buf);
 #ifdef TARGET_PC
+        /* (a Pixl in the partner's place: its name where the line names the partner; the rank is the place's) */
+        entry->msg = portSpmPixlMenuText(party_id_table[id], entry->msg);
         portSpeechMenu(entry->msg); /* the partner row's help, read when it changes */
 #endif
         winMgrHelpDraw(entry);
@@ -2311,6 +2473,15 @@ static inline const char* party_name_table_rtn(u16 id) {
             name = msgSearch(name_party6);
             break;
     }
+#ifdef TARGET_PC
+    { /* a Super Paper Mario Pixl in the partner's place (the Pixl party, port/spm.h): its name in the lists */
+        static const s8 kHost[7] = {1, 2, 5, 4, 6, 3, 7}; /* (this list's order -> party.h's ids) */
+        const char* pixl = id < 7 ? portSpmPixlMenuName(kHost[id]) : NULL;
+        if (pixl != NULL) {
+            name = pixl;
+        }
+    }
+#endif
     return name;
 }
 

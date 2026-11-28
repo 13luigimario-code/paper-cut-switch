@@ -4,6 +4,7 @@
 #include "eff/eff_fukidashi.h"
 #ifdef TARGET_PC
 #include "port/platform.h"
+#include "port/remake_icons.h"
 #endif
 #include "eff/eff_puniballoon.h"
 #include "version.h"
@@ -39,6 +40,7 @@
 #include "driver/envdrv.h"
 #include "evt/evt_story.h"
 #ifdef TARGET_PC
+#include <stdio.h>
 #include <stdlib.h>
 #include "port/statesync.h"
 #endif
@@ -6046,19 +6048,93 @@ static void puni_puni_dispent(void) {
     dispEntry(CAMERA_3D, 0.0f, 1, evt_icon_disp_func, NULL);
 }
 
+#ifdef TARGET_PC
+/* `where punies` (input_pc.c, tests): the Punies on this map (slots 1..102 but the little Jabbi's, active), how
+ * many of them are strays and how many are blown by a gust (mode 13), and how many stand within r of x, z at
+ * heights y +- band: mri_13's yuka_check counts them so, and its platform goes down at all 101 */
+static int puniPortReport(char* out, int size, float x, float z, float r, float y, float band) {
+    int here = 0, strays = 0, wind = 0, inside = 0, i;
+    if (Punidat == NULL) {
+        snprintf(out, size, "no Puni tables");
+        return 0;
+    }
+    for (i = 1; i <= PUNI_ALLY_LAST; i++) {
+        const PuniData* p = &Punidat[i];
+        float dx, dz, dy;
+        if (!(p->flags & PUNI_FLAG_ACTIVE) || (p->flags & PUNI_FLAG_NPC_JABBI)) {
+            continue;
+        }
+        here++;
+        strays += (p->flags & PUNI_FLAG_STRAY) != 0;
+        wind += p->mode == PUNI_MODE_WIND;
+        if (r < 0.0f) {
+            /* `where punies list`: each stray, trapped or trap-marked Puni with its slot, mode and place */
+            s32 mark;
+            puniswTrapGetindex(i, &mark);
+            if ((p->flags & PUNI_FLAG_STRAY) || p->mode == PUNI_MODE_TRAP || mark) {
+                printf("[input] where punies #%d: mode %d%s%s at %.0f %.0f %.0f\n", i, (int)p->mode,
+                       (p->flags & PUNI_FLAG_STRAY) ? " stray" : "", mark ? " marked" : "", p->pos.x, p->pos.y,
+                       p->pos.z);
+            }
+            continue;
+        }
+        dx = p->pos.x - x;
+        dz = p->pos.z - z;
+        dy = p->pos.y - y;
+        if (p->mode != PUNI_MODE_WIND && dx * dx + dz * dz <= r * r && dy >= -band && dy <= band) {
+            inside++;
+        }
+    }
+    if (r < 0.0f) {
+        snprintf(out, size, "%d here (of 101), %d strays, %d in a gust (listed above)", here, strays, wind);
+    } else {
+        snprintf(out, size, "%d here (of 101), %d strays, %d in a gust; %d within %.0f of %.0f %.0f at y %.0f +-%.0f",
+                 here, strays, wind, inside, r, x, z, y, band);
+    }
+    return here - strays;
+}
+
+/* the input script's `save` (tests): what a Save Block's save runs first here (mri.c's mri_puni_save) */
+static void puniPortSave(void) {
+    evt_puni_all_save(NULL, TRUE);
+}
+#endif
+
 /**
  * Allocates and clears the Puni work area, the Puni data (211 slots) and the Puni texture-frame table.
  * Called at the start of every map's init script.
  */
 USER_FUNC(evt_puni_mem_init) {
+#ifdef TARGET_PC
+    portInputSetPuniReport(puniPortReport);
+    portInputSetPuniSave(puniPortSave);
+#endif
     Punigp = _mapAlloc(sizeof(PuniWork));
     memset(Punigp, 0, sizeof(PuniWork));
     Punidat = _mapAlloc(sizeof(PuniData) * PUNI_DATA_MAX);
     memset(Punidat, 0, sizeof(PuniData) * PUNI_DATA_MAX);
     Punitex = _mapAlloc(sizeof(PuniTexInfo) * PUNI_TEX_INFO_MAX);
     memset(Punitex, 0, sizeof(PuniTexInfo) * PUNI_TEX_INFO_MAX);
+#ifdef TARGET_PC
+    /* PC port: the maze record is made by puniInit (evt_puni_init), which mri_puni_init skips outside chapter 2's
+     * Puni story (before STG2_10, from STG2_26 on): the last map's, or none, stays named here (see evt_puni_set_maze) */
+    Punimap = NULL;
+#endif
     return EVT_RETURN_DONE;
 }
+
+#ifdef TARGET_PC
+/* PC port: a map with no Puni system this visit (mri_01 during Bowser's interlude) forgets the last one's: the
+ * three areas came from the previous map's heap (another Great Tree room, the REL kept loaded), freed by now.
+ * NULL is "no system", which the Puni functions' PC guards take as such. */
+USER_FUNC(evt_puni_mem_off) {
+    Punigp = NULL;
+    Punidat = NULL;
+    Punitex = NULL;
+    Punimap = NULL;
+    return EVT_RETURN_DONE;
+}
+#endif
 
 void puniAnimationInit2(void);
 // FAKE: second copy of puniAnimationInit in its natural form (puniAnimCount for both tables); evt_puni_init
@@ -6141,6 +6217,17 @@ USER_FUNC(evt_puni_set_hamari) {
  * and mri_16 (11 by 9, only after the water has been drained).
  */
 USER_FUNC(evt_puni_set_maze) {
+#ifdef TARGET_PC
+    /* PC port: mri_16's drain switch calls this after the Puni story too (the water can be left for later), when
+     * mri_puni_init skipped evt_puni_init and no maze record was made this visit (the game's own call wrote through
+     * the last one's pointer: NULL after a boot, low memory the GameCube lets be written, an access violation here).
+     * No Punies run then, so there is no maze to load: the next visit's evt_puni_init loads it as the switch left it. */
+    if (Punigp == NULL || Punimap == NULL) {
+        printf("[puni] maze: no Puni system this visit (no maze record): none loaded\n");
+        fflush(stdout);
+        return EVT_RETURN_DONE;
+    }
+#endif
     switch (Punigp->mapKind) {
         case 0:
             break;
@@ -6326,6 +6413,14 @@ static USER_FUNC(evt_puni_set_systemmode) {
  */
 USER_FUNC(evt_puni_wait_systemmode) {
     s32 mode = evtGetValue(event, event->args[0]);
+#ifdef TARGET_PC
+    /* PC port: no Puni system on this map (mri_01 during Bowser's visit skips evt_puni_mem_init, but still spawns
+       puni_mario_wait when chapter 2 left GSW_MRI_PUNI_CUR_MAP/PREV_MAP at 2/1): the GameCube read the mode from
+       address 0 (the disc ID, never a mode) and waited for good; the PC crashed (a Steam Deck report). Wait. */
+    if (Punigp == NULL) {
+        return EVT_RETURN_BLOCK;
+    }
+#endif
     return Punigp->systemMode != mode ? EVT_RETURN_BLOCK : EVT_RETURN_DONE;
 }
 
@@ -7817,6 +7912,12 @@ static void puniCountDisp(CameraId unused, void* param) {
     if (evtShopIsActive()) {
         return;
     }
+#ifdef TARGET_PC
+    /* the game's white bar is drawn at 60%; the remake's counter scroll (remake_ui_table.inc) is solid */
+    if (portRemakeUiHasIcon(VERSION_PICK(0x203, 0x20A))) {
+        c1.a = 0xFF;
+    }
+#endif
     c1.a = c1.a * Punigp->puniCounterAlpha / 255;
     c2.a = c2.a * Punigp->puniCounterAlpha / 255;
     c3.a = c3.a * Punigp->puniCounterAlpha / 255;

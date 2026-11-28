@@ -8,10 +8,14 @@
 #include "wide_x.h"
 #include "port/platform.h"
 #include "port/settings.h"
+#include "port/spm.h" /* portSpmPixlSpreadCarryOver */
 #include "battle/battle_unit.h"
 #include "port/directors_cut.h"
 #include "port/dungeon_master.h"
 #include "port/open_world.h"
+#include "evt/evt_cmd.h"
+#include "manager/evtmgr.h"
+#include "manager/evtmgr_cmd.h"
 
 void portPlatformInit(void) {}
 
@@ -30,10 +34,18 @@ BOOL portPlatformReadPad(s32 chan, PADStatus* status) {
  * script's end after a shot step leaves at the same frame on both backends. */
 #define SHOT_FRAMES 3
 static int sShotLeft;
+static int sShotUncopied; /* asked for, its frame not over yet (portShotQueued: the input script's shot waits) */
 
 void portShotRequest(const char* name) {
     (void)name;
     sShotLeft = SHOT_FRAMES;
+    sShotUncopied = 1;
+}
+
+/* as Aurora's: the shot step waits for the frame it was asked in to be over, so both backends count the same */
+int portShotQueued(const char* name) {
+    (void)name;
+    return sShotUncopied;
 }
 
 void portShotRequestIn(const char* name, int frames) {
@@ -44,11 +56,16 @@ BOOL portShotPending(void) {
     return sShotLeft > 0;
 }
 
+int portShotUserPending(void) {
+    return 0;
+}
+
 void portShotSavesWait(int ms) {
     (void)ms; /* (no pictures saved here) */
 }
 
 void portShotFrame(void) {
+    sShotUncopied = 0;
     if (sShotLeft > 0) {
         sShotLeft--;
     }
@@ -110,6 +127,16 @@ void portInterpKeep(void* p, unsigned int n) {
     (void)n;
 }
 
+void portInterpHold(void* p, unsigned int n) {
+    (void)p;
+    (void)n;
+}
+
+const void* portInterpHeld(const void* p) {
+    (void)p;
+    return NULL;
+}
+
 /* Play as Luigi's faces (port/src/aurora/luigi_faces_aurora.c): none headless, the game's own icons */
 int portIconTexOverride(unsigned int iconId, void* texObj) {
     (void)iconId;
@@ -131,6 +158,11 @@ int portFunCoolTexture(void* texObj) {
  * costumes' and skins' choices (costume_pc.c, skin_pc.c) stay for the run */
 void portSettingsSave(void) {
 }
+int portSettingsSaveIfChanged(void) {
+    return 0;
+}
+void portSettingsAutoSaveTick(void) {
+}
 /* a setting changed by key (the dojo's suggestions, dojo_pc.c): the declared ones only */
 int portSettingsSetKey(const char* key, const char* value) {
     return portSettingsExtraSet(key, value);
@@ -146,6 +178,10 @@ int portMenuFrames(int frames) {
     return frames;
 }
 
+float portMenuEase(float n) {
+    return n;
+}
+
 /* Confirm and back in Paper Cut's menus (port/settings/features/menu_buttons.cpp): the game's
  * buttons as they are headless (no controller of a kind) */
 unsigned portMenuButtons(int port, unsigned buttons) {
@@ -158,27 +194,37 @@ unsigned portMenuButtonsAsOwn(int port, unsigned buttons) {
     return buttons;
 }
 
-/* Paper Cut's open world (port/include/port/open_world.h): its seed side
- * (port/archipelago/open_world.cpp) is built headless too; a new file is
- * armed by the settings (Aurora), a test's by $TTYD_OPEN_SEED */
-int portOpenArmNewFile(char* seed, int seedMax, unsigned* pools, int* goal) {
-    (void)seed;
-    (void)seedMax;
-    (void)pools;
-    (void)goal;
+/* Levels (port/src/aurora/levels_aurora.c): no level holds the file headless, so coins are the pouch's */
+int portLevelCoinsKept(int coins) {
+    (void)coins;
     return 0;
 }
-void portOpenArmRules(PortOpenRules* out) {
-    out->level = out->tricks = out->extra = out->entrances = 0;
+
+/* Paper Cut's open world (port/include/port/open_world.h): its seed side (port/archipelago/open_world.cpp) and
+ * the randomizer's settings that arm a new file (ttyd_rando.cpp: portOpenArmNewFile, portOpenArmRules,
+ * portRandoRunMystery) are built headless too, with Archipelago's client (ttyd_ap_headless) */
+/* hub lobbies' name tags and balloons (port/src/aurora/hub_aurora.c): none drawn headless */
+void portHubBalloonsFrame(void) {
 }
-int portRandoRunMystery(void) {
-    return 0;
+/* paper notes' lists (port/settings/features/notes.cpp) as the hub lobbies' set phrases check them: the sizes of
+   tools/port/notes_lists.txt (18 phrases, 72 words); phrases 12-14 take no word */
+int portNotePhraseCount(void) {
+    return 18;
+}
+int portNoteWordCount(void) {
+    return 72;
+}
+int portNotePhraseTakesWord(int phrase) {
+    return phrase >= 0 && phrase < 18 && (phrase < 12 || phrase > 14);
 }
 /* The port's translations (port/settings/tr.cpp): none headless, its English */
 const char* portTr(const char* english) {
     return english;
 }
 const char* portTrGame(const char* english) {
+    return english;
+}
+const char* portTrMessage(const char* english) { /* (Remix v2's Tattle lines, remix2_pc.c) */
     return english;
 }
 void portTextForGame(const char* utf8, char* out, size_t size) { /* its ASCII */
@@ -190,6 +236,22 @@ void portTextForGame(const char* utf8, char* out, size_t size) { /* its ASCII */
     }
     if (size != 0) {
         out[n] = '\0';
+    }
+}
+void portTextFromGame(const char* game, char* out, size_t size) { /* its ASCII */
+    size_t n = 0;
+    for (; game != NULL && *game != '\0' && n + 1 < size; game++) {
+        if ((unsigned char)*game < 0x80) {
+            out[n++] = *game;
+        }
+    }
+    if (size != 0) {
+        out[n] = '\0';
+    }
+}
+void portTextSjis(const char* utf8, char* out, size_t size) { /* (no font map headless: as it is) */
+    if (size != 0) {
+        snprintf(out, size, "%s", utf8 != NULL ? utf8 : "");
     }
 }
 int portTrLanguage(void) { /* English */
@@ -224,6 +286,13 @@ int portLuaCostumeChoice(void) {
     return -1;
 }
 
+/* Practice's developer view and noclip (port/include/port/dev_view.h, dev_view_aurora.c): none headless */
+struct MarioWork;
+int portNoclipStep(struct MarioWork* wp) {
+    (void)wp;
+    return 0;
+}
+
 /* Director's Cut (port/src/aurora/directors_cut_aurora.c): off headless */
 int portDirectorsCut(void) {
     return 0;
@@ -238,12 +307,22 @@ int portDirectorsCutDazzle(void) {
 int portDirectorsCutDazzleCount(void) {
     return 0;
 }
+int portDirectorsCutCoinStock(int* out, int max) {
+    (void)out;
+    (void)max;
+    return 0;
+}
 int portDirectorsCutBadge(int item) {
     (void)item;
     return 0;
 }
 /* Tattle cards (port/src/aurora/cards_aurora.c): gor_02's card players only talk headless */
 struct EventEntry;
+int portEvtCardsAsk(struct EventEntry* event, int isFirstCall) {
+    (void)isFirstCall;
+    (void)event;
+    return 2; /* EVT_RETURN_DONE (LW 15 left 0: the talk only) */
+}
 int portEvtCardsTalk(struct EventEntry* event, int isFirstCall) {
     (void)event;
     (void)isFirstCall;
@@ -279,6 +358,11 @@ void portDirectorsCutSetupDone(const char* map) {
 }
 int portDirectorsCutLevelUpConfirm(void) {
     return 0;
+}
+int portEvtDirectorsCutOn(struct EventEntry* event, int isFirstCall) {
+    (void)isFirstCall;
+    evtSetValue(event, event->args[0], 0);
+    return 2; /* EVT_RETURN_DONE */
 }
 int portEvtDirectorsCutBero(struct EventEntry* event, int isFirstCall) {
     (void)event;
@@ -482,6 +566,22 @@ void portBattlexVariantTexts(int kind, const char* name, const char* tattle) {
     (void)tattle;
 }
 
+/* a stylish turn's instant replay (port/include/port/turn_replay.h): Aurora's save states only */
+struct PADStatus;
+void portTurnReplayNote(int what, int amount) {
+    (void)what;
+    (void)amount;
+}
+void portTurnReplayPad(struct PADStatus* pads) {
+    (void)pads;
+}
+void portTurnReplayMenu(int opened) {
+    (void)opened;
+}
+int portTurnReplayPlaying(void) {
+    return 0;
+}
+
 /* the user folder (settings_aurora.c on Aurora): $TTYD_USER_DIR, else here */
 const char* portSettingsUserPath(void) {
     /* without a trailing separator, as on Aurora: "<user>/<name>" joins have exactly one */
@@ -510,6 +610,7 @@ const char* portSettingsUserPath(void) {
 #include "port/ac_cue.h"
 #include "port/widescreen.h"
 #include "port/pause_settings.h"
+#include "port/labs.h"
 #include "port/pm64_media.h"
 #include "port/tr.h"
 #include "driver/msgdrv.h"
@@ -587,6 +688,12 @@ void portSettingsApply(void) {
     headlessGlobals();
 }
 
+/* settings.txt was there at start (port/include/port/settings.h; a default changed since: settings_layout.cpp) */
+static int sFileFound;
+int portSettingsFileFound(void) {
+    return sFileFound;
+}
+
 void portHeadlessSettingsLoad(void) {
     char path[1100], line[512];
     FILE* f;
@@ -594,6 +701,7 @@ void portHeadlessSettingsLoad(void) {
     snprintf(path, sizeof(path), "%s/settings.txt", portSettingsUserPath());
     f = portFopen(path, "r");
     if (f != NULL) {
+        sFileFound = 1;
         while (fgets(line, sizeof(line), f) != NULL) {
             char* eq = strchr(line, '=');
             line[strcspn(line, "\r\n")] = '\0';
@@ -604,6 +712,8 @@ void portHeadlessSettingsLoad(void) {
         }
         fclose(f);
     }
+    portLabsCarryOver(); /* (a graduated feature's one switch: port/include/port/labs.h) */
+    portSpmPixlSpreadCarryOver(); /* (the Pixls spread from Koops' place: spm_pixl_party_pc.c) */
     for (i = 0; i < HEADLESS_FIELDS; i++) {
         char env[64];
         const char* over;
@@ -618,11 +728,52 @@ void portHeadlessSettingsLoad(void) {
 /* the pause menu's tab row (port/src/aurora/pause_settings_aurora.c): Aurora's places, Paper Cut's
  * three tabs included (src/window/win_root.c), so the menu moves as on Aurora */
 float portPauseTabX(int n, int i) {
-    return n >= 8 ? i * 70.0f - 245.0f : n >= 7 ? i * 78.0f - 234.0f : n >= 6 ? i * 90.0f - 225.0f : i * 105.0f - 205.0f;
+    return n >= 8 ? i * 74.0f - 259.0f : n >= 7 ? i * 78.0f - 234.0f : n >= 6 ? i * 90.0f - 225.0f : i * 105.0f - 205.0f;
+}
+
+/* (Quit's small X at the row's end: as pause_settings_aurora.c's, the same places on both backends) */
+static int rowHasQuit(WindowWork* w) {
+    return w->tabNum > 1 && w->tabNum <= 9 && w->tab[w->tabNum - 1].id == PORT_PAUSE_QUIT_TAB;
+}
+
+static float quitRowScale(int m) {
+    return m >= 8 ? 0.62f : portPauseTabScale(m);
+}
+
+static float quitRowX(int m, int i) {
+    return m >= 8 ? i * 70.0f - 265.0f : portPauseTabX(m, i);
+}
+
+float portPauseRowTabScale(WindowWork* w, int i) {
+    if (!rowHasQuit(w)) {
+        return portPauseTabScale(w->tabNum);
+    }
+    return i == w->tabNum - 1 ? quitRowScale(w->tabNum - 1) * 0.5f : quitRowScale(w->tabNum - 1);
+}
+
+float portPauseRowTabX(WindowWork* w, int i) {
+    int m;
+    float s, right, shift;
+    if (!rowHasQuit(w)) {
+        return portPauseTabX(w->tabNum, i);
+    }
+    m = w->tabNum - 1;
+    s = quitRowScale(m);
+    right = quitRowX(m, m - 1) + 54.0f * s;
+    shift = right > 256.0f ? right - 256.0f : 0.0f;
+    if (i < m) {
+        return quitRowX(m, i) - shift;
+    }
+    return right - shift + 4.0f + 27.0f * s;
+}
+
+/* Quit's tab: a desktop's, as on Aurora (headless is one) */
+int portPauseQuitShown(void) {
+    return 1;
 }
 
 float portPauseTabScale(int n) {
-    return n >= 8 ? 0.7f : n >= 7 ? 0.76f : n >= 6 ? 0.86f : 1.0f;
+    return n >= 8 ? 0.64f : n >= 7 ? 0.76f : n >= 6 ? 0.86f : 1.0f;
 }
 
 /* Paper Cut's tags its shared code asks for here that only Aurora's sources answer
@@ -639,10 +790,14 @@ const char* portHeadlessMsg(const char* tag) {
         return portTrGame("Change Paper Cut's settings here.");
     }
     if (strcmp(tag, "pc_menu_wardrobe") == 0) {
-        return portTrGame("Change how Mario, his partners and the status bar look.");
+        /* (the Modes tab's, in the place the Wardrobe's tab had: its tag kept, src/window/win_root.c msg_help) */
+        return portTrGame("Extra things to play: party games, battles, runs and more.");
     }
     if (strcmp(tag, "pc_menu_online") == 0) {
         return portTrGame("Play together, on this screen or online: the adventure, party games, who's who.");
+    }
+    if (strcmp(tag, "pc_menu_quit") == 0) {
+        return portTrGame("Quit Paper Cut. It asks first, and says if there is progress since your last save.");
     }
     if (strcmp(tag, "pc_pm64_dizzy_stomp") == 0) {
         return portPm64BadgeEnglish(PORT_PM64_BADGE_DIZZY_STOMP);
@@ -659,6 +814,15 @@ const char* portHeadlessMsg(const char* tag) {
 /* $TTYD_OFFSCREEN: only Aurora has a window to keep hidden (main_aurora.c) */
 int portOffscreen(void) {
     return 0;
+}
+
+/* finding features (port/include/port/discover.h): the registry and its notice are both backends' (the notice's
+   window drawn by Aurora alone); the other notices it waits for and the settings side's polls are Aurora's */
+int portDiscoverOthersUp(void) {
+    return 0;
+}
+
+void portDiscoverPoll(void) {
 }
 
 /* first-time tips (port/include/port/tips.h): Aurora's only */
@@ -681,4 +845,31 @@ int portCompanionPortTap(int kind, unsigned value) {
     (void)kind;
     (void)value;
     return 0;
+}
+
+/* The curtain call after the credits (port/include/port/wrapped.h): Aurora's alone; here the title follows the
+ * credits as the game has it (rels/end/src/end_00.c's end_return_title_evt). */
+USER_FUNC(evt_curtain_after_credits);
+USER_FUNC(evt_curtain_after_credits) {
+    (void)isFirstCall;
+    evtSetValue(event, event->args[0], 0);
+    return EVT_RETURN_DONE;
+}
+
+/* split screen's picture (port/include/port/split_screen.h, split_aurora.c): there is none here, so the picture is
+ * never split (the game's side, when to split, runs as on Aurora) */
+int portSplitScreenDrawAllowed(void) {
+    return 0;
+}
+
+int portSplitScreenShown(void) {
+    return 0;
+}
+
+/* Labs' switches before settings.txt is read (port/include/port/labs.h, portLabOnAtStart): headless has no
+ * launcher fonts to make, so nothing asks before the start; a setting peeked is its default */
+int portSettingsPeek(const char* userPath, const char* key, int def) {
+    (void)userPath;
+    (void)key;
+    return def;
 }

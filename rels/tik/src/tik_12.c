@@ -28,6 +28,7 @@
 #include "mario/mario.h"
 #ifdef TARGET_PC
 #include "port/gameplus.h"
+#include "port/remake_subparams.h"
 #endif
 
 static USER_FUNC(effect_stardust);
@@ -149,6 +150,10 @@ EVT_BEGIN(majinaisi_table_talk)
     CALL(evt_msg_print_add, 0, STRING("majinaisi_07"))
     LABEL(100)
     CALL(evt_npc_set_anim, STRING("me"), STRING("T_2"))
+#ifdef TARGET_PC
+    /* remake look: the charm's light as Mario steps into place */
+    CALL(portEvtRemakeSubSwitch, STRING("charm_start"))
+#endif
     CALL(evt_pouch_majinai_set, LW(2))
     BEGIN_INLINE_EVENT
         CALL(evt_party_move_pos2, 0, 75, 0, 60)
@@ -165,6 +170,9 @@ EVT_BEGIN(majinaisi_table_talk)
     /* Skip repeated scenes (port/include/port/gameplus.h): once seen on this file, the charm is cast at once */
     CALL(portEvtSceneSkip, PORT_SCENE_CHARM, LW(15))
     IF_INT_EQUAL(LW(15), 1)
+        /* remake look: the room's own light back, as the remake's skip does (there at once under its fade; no fade
+         * here, so over our own half second) */
+        CALL(portEvtRemakeSubParams, STRING("default"), 500, 0)
         CALL(evt_msg_print, 0, STRING("majinaisi_08"), 0, STRING("me"))
         CALL(evt_party_run, 0)
         CALL(evt_party_run, 1)
@@ -182,6 +190,10 @@ EVT_BEGIN(majinaisi_table_talk)
     CALL(evt_mario_get_pos, 0, LW(0), LW(1), LW(2))
     CALL(evt_snd_sfxon_3d, STRING("SFX_EVT_INCANT_LIGHT1"), LW(0), LW(1), LW(2), GW(1))
     SPAWN_EVENT_GET_ID(PTR(suisyou_kirakira), GW(0))
+#ifdef TARGET_PC
+    /* remake look: the crystal ball lights */
+    CALL(portEvtRemakeSubSwitch, STRING("charm_ball"))
+#endif
     CALL(evt_mario_get_pos, 0, LW(0), LW(1), LW(2))
     CALL(evt_snd_sfxon_3d, STRING("SFX_EVT_INCANT_CUBE1"), LW(0), LW(1), LW(2), 0)
     CALL(evt_map_playanim, STRING("anm_sen"), 0, 0)
@@ -309,6 +321,11 @@ EVT_BEGIN(majinaisi_table_talk)
     DELETE_EVENT(GW(0))
     CALL(evt_eff_softdelete, STRING("aaax"))
     CALL(evt_snd_sfxoff, GW(1))
+#ifdef TARGET_PC
+    /* remake look: the crystal ball goes out and the charm's light comes back after the script's wait as the cube
+     * lands */
+    CALL(portEvtRemakeSubSwitch, STRING("charm_land"))
+#endif
     BEGIN_INLINE_EVENT
         CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("group4"), MAPOBJ_FLAG_NO_BLEND)
         CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("senn"), MAPOBJ_FLAG_NO_BLEND)
@@ -354,6 +371,10 @@ EVT_BEGIN(majinaisi_table_talk)
     CALL(evt_mario_set_motion, 0)
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("majinai_BOX"), MAPOBJ_FLAG_HIDE)
     CALL(evt_map_blend_off, 0)
+#ifdef TARGET_PC
+    /* remake look: the room's own light back as the room comes back */
+    CALL(portEvtRemakeSubSwitch, STRING("charm_end"))
+#endif
     CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("majinai_BOX"), MAPOBJ_FLAG_NO_BLEND)
     CALL(evt_map_blend_set_flag, 0, STRING("mario"), ANIM_MATERIAL_FLAG_NO_BLEND)
     CALL(evt_map_blend_set_flag, 0, STRING("party"), ANIM_MATERIAL_FLAG_NO_BLEND)

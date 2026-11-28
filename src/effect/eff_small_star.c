@@ -8,7 +8,7 @@
  * `count` stars are emitted with the given position and direction.
  */
 EffectEntry* effSmallStarEntry(s32 type, s32 count, f32 x, f32 y, f32 z, f32 dx, f32 dy, f32 dz) {
-    return effSmallStarN64Entry(type, count, x, y, z, dx, dy, dz);
+    return PORT_REMAKE_FX_RET(type, x, y, z, 1.0f, effSmallStarN64Entry(type, count, x, y, z, dx, dy, dz));
 }
 
 /** Forwards to the N64 effect's camera change, switching which camera the stars are drawn with. */

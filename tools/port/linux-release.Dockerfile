@@ -1,9 +1,14 @@
-# The Linux x86-64 machine for the release's Linux packages and local CI's
-# Linux job (tools/port/linux_container.py runs commands in it): Ubuntu with
-# clang, the build tools and the development packages Aurora's SDL3 build
-# needs (docs/TECHNICAL.md, "Linux"); gcc-multilib for the 32-bit C headers the
-# layout check (gen_bedecode.py --check, a unit test) compiles against. The
-# checkout is mounted at /src.
+# The Linux machine for the release's Linux packages and local CI's Linux job
+# (tools/port/linux_container.py runs commands in it): Ubuntu with clang, the
+# build tools and the development packages Aurora's SDL3 build needs
+# (docs/TECHNICAL.md, "Linux"); on x86-64, gcc-multilib for the 32-bit C headers
+# the layout check (gen_bedecode.py --check, a unit test) compiles against.
+# The checkout is mounted at /src.
+#
+# One file for both architectures (docker build --platform linux/amd64 or
+# linux/arm64; the image's own dpkg architecture says which): x86-64 for
+# the release's linux-x64 packages, ARM64 for linux-arm64 (Raspberry Pi 5,
+# Asahi Linux, Snapdragon Linux), native on an Apple silicon Mac.
 #
 # Ubuntu 22.04, the oldest LTS still in standard support: a program links
 # against the C library it is built on and runs only where that one or a
@@ -31,7 +36,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         > /etc/apt/sources.list.d/llvm-18.list \
     && apt-get update && apt-get install -y --no-install-recommends \
         git clang-18 lld-18 llvm-18 libstdc++-13-dev ninja-build python3.12 pkg-config binutils \
-        gcc-multilib \
+        $(if [ "$(dpkg --print-architecture)" = amd64 ]; then echo gcc-multilib; fi) \
         libasound2-dev libpulse-dev libaudio-dev libfribidi-dev libjack-dev libsndio-dev \
         libx11-dev libxext-dev libx11-xcb-dev libxrandr-dev libxcursor-dev libxfixes-dev \
         libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev \
@@ -42,18 +47,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # clang, clang++, ld.lld, llvm-ar... by their plain names; python3 is 3.12 for
 # the tools (the system's 3.10 stays /usr/bin/python3, for apt's own scripts)
 ENV PATH=/usr/lib/llvm-18/bin:$PATH
-RUN ln -s /usr/bin/python3.12 /usr/local/bin/python3 \
-    && curl -fsSL https://github.com/Kitware/CMake/releases/download/v3.28.6/cmake-3.28.6-linux-x86_64.tar.gz \
+# (Kitware's and the AppImage tool's names for the architecture)
+RUN if [ "$(dpkg --print-architecture)" = arm64 ]; then echo aarch64; else echo x86_64; fi > /etc/papercut-arch
+RUN A=$(cat /etc/papercut-arch) \
+    && ln -s /usr/bin/python3.12 /usr/local/bin/python3 \
+    && curl -fsSL https://github.com/Kitware/CMake/releases/download/v3.28.6/cmake-3.28.6-linux-$A.tar.gz \
         | tar -xz -C /opt \
-    && ln -s /opt/cmake-3.28.6-linux-x86_64/bin/cmake /opt/cmake-3.28.6-linux-x86_64/bin/ctest /usr/local/bin/
+    && ln -s /opt/cmake-3.28.6-linux-$A/bin/cmake /opt/cmake-3.28.6-linux-$A/bin/ctest /usr/local/bin/
 # clang must take GCC 13's C++ library (the newest GCC installed), not 22.04's own
-RUN clang++ -v 2>&1 | grep -q "Selected GCC installation: /usr/lib/gcc/x86_64-linux-gnu/13$"
+RUN clang++ -v 2>&1 | grep -q "Selected GCC installation: /usr/lib/gcc/$(cat /etc/papercut-arch)-linux-gnu/13$"
 # the AppImage's tool (tools/port/linux_packages.py), a fixed release; run
 # extracted (APPIMAGE_EXTRACT_AND_RUN), as a container has no FUSE; it stops
 # without desktop-file-validate (desktop-file-utils, above), and writes the
 # .zsync AppImageUpdate reads only with zsyncmake (zsync, above)
 RUN curl -fsSL -o /usr/local/bin/appimagetool \
-        https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage \
+        https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-$(cat /etc/papercut-arch).AppImage \
     && chmod +x /usr/local/bin/appimagetool
 # the mounted checkout belongs to another user: git (CMake's version lookups,
 # gen_statics) must still read it

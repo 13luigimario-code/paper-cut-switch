@@ -12,7 +12,17 @@
 extern "C" {
 #endif
 
-static inline void OSInitFastCast(void) {}
+/* GQR5 as the game last set it (hwaccess.h HW_SET_GQR5; runtime_pc.c) */
+extern u32 portGQR5;
+
+/* GQR2-5 to their plain types with scale 0, as the GameCube's mtsprs: only GQR5 is kept (OSs16tof32 reads its
+ * load scale). hitdrv and the Maya effects (effdrv) leave their own scale in it, which the N64 effects' vertex
+ * reads after this call must not keep: before, Tornado Jump's twister (eff_kameki_tornade_n64) drew as slivers
+ * 1/64 its size after a stomp's Maya effect, and the other N64 effects that call this (balloon, flame,
+ * horao_spell, opuku_wcurtain, opuku_wgun, sstar) alike */
+static inline void OSInitFastCast(void) {
+    portGQR5 = 0x00070007;
+}
 
 static inline s16 __OSf32tos16(f32 inF) {
     if (inF >= 32767.0f) return 32767;

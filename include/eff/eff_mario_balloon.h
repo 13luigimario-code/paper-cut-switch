@@ -16,3 +16,9 @@ typedef struct MarioBalloonWork {
 } MarioBalloonWork;
 
 EffectEntry* effMarioBalloonEntry(s32 type, struct NpcEntry* npc);
+
+#ifdef TARGET_PC
+#include "driver/camdrv.h"
+/* port: the balloon of type drawn at pos (eff_mario_balloon.c): the paper notes' "!" over a note */
+void portMarioBalloonDraw(CameraId cameraId, s32 type, const Vec* pos, f32 rotation);
+#endif

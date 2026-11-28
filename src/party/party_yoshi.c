@@ -32,6 +32,12 @@
 #include "port/hooks/src_party_party_yoshi.h"
 #endif
 #ifdef TARGET_PC
+/* the ride's floor read through the out Pixl's own attributes, as Mario's are (pixl.h pixlMarioAttr): Carrie in
+   Yoshi's place carries Mario over deep water and spikes unhurt (pv2 carrie_gate_0: she fell in the river) */
+int pixlMarioAttr(int attr, struct HitEntry* hit);
+#define hitGetAttr(hit) pixlMarioAttr(hitGetAttr(hit), (hit))
+#endif
+#ifdef TARGET_PC
 /* the Paper Mario 64 partners' field abilities (port/src/common/pm64_field_pc.c): Parakarry's carry, held on X,
    flies three times as long, up to his reach */
 int portPm64FlutterFrames(int frames);

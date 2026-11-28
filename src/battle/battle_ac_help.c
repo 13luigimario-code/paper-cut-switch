@@ -7,8 +7,27 @@
 #include "driver/msgdrv.h"
 #include "driver/windowdrv.h"
 #include "manager/fontmgr.h"
+#include <dolphin/mtx.h>
 #ifdef TARGET_PC
+#include "mario/mariost.h"
 #include "port/menu_tap.h"
+/* PC port (port/src/common/ui_kit_pc.c): where the hint box was last drawn (2D units, y up: left, bottom, right,
+ * top) and the frame it was, so the port's low notices stand above it while it shows (it is drawn after them: the
+ * crowd-control notice was hidden under the stick's hint) */
+static f32 sPortAcHelpRect[4];
+static u32 sPortAcHelpFrame;
+static int sPortAcHelpDrawn;
+int portAcHelpRect(float out[4]);
+int portAcHelpRect(float out[4]) {
+    if (!sPortAcHelpDrawn || gp == NULL || gp->retraceCount - sPortAcHelpFrame > 2) {
+        return 0;
+    }
+    out[0] = sPortAcHelpRect[0];
+    out[1] = sPortAcHelpRect[1];
+    out[2] = sPortAcHelpRect[2];
+    out[3] = sPortAcHelpRect[3];
+    return 1;
+}
 #endif
 #ifdef PORT_MODS
 #include "port/hooks/src_battle_battle_ac_help.h"
@@ -77,7 +96,46 @@ static void _ac_help_disp(CameraId cameraId, void* param) {
     width = FontGetMessageWidthLine(msgs[1], &lines);
     lines++;
     y = 0.0f;
+#ifdef TARGET_PC
+    {
+        /* a help wider than the picture (a translation, Large text, a team attack's buttons drawn as pictures: "ress
+         * {A} on Mario's turns..." cut at both sides, r_p2d): its text drawn smaller to fit, the box with it, in
+         * the 2D's 4:3 middle every look, screen and HUD size shares */
+        const s32 most = 560;
+        if (width + 40 > most) {
+            const f32 k = (f32)(most - 40) / (f32)width;
+            x = -0.5f * (f32)(most - 40);
+            windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, alpha}, x - 20.0f, (-145.0f) + ((lines - 1) * 29), most,
+                                  (lines * 29) + 1, 10.0f);
+            sPortAcHelpRect[0] = x - 20.0f;
+            sPortAcHelpRect[3] = -145.0f + (f32)((lines - 1) * 29);
+            sPortAcHelpRect[2] = x - 20.0f + (f32)most;
+            sPortAcHelpRect[1] = sPortAcHelpRect[3] - (f32)(lines * 29 + 1);
+            sPortAcHelpFrame = gp != NULL ? gp->retraceCount : 0;
+            sPortAcHelpDrawn = 1;
+            {
+                /* (the text squeezed across only, its height the game's: FontDrawMessage draws at full size
+                 * whatever FontDrawScale says, so through a matrix, as the shops' narrow labels are) */
+                Mtx m, sc;
+                FontDrawStart_alpha(alpha);
+                PSMTXTrans(m, x, -148.0f + (f32)((lines - 1) * 29), 0.0f);
+                PSMTXScale(sc, k, k < 0.8f ? 0.8f : k, 1.0f);
+                PSMTXConcat(m, sc, m);
+                FontDrawMessageMtx(m, msgs[1]);
+            }
+            return;
+        }
+    }
+#endif
     windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, alpha}, (x = y - (width / 2)) - 20.0f, (-145.0f) + ((lines - 1) * 29), width + 40, (lines * 29) + 1, 10.0f);
+#ifdef TARGET_PC
+    sPortAcHelpRect[0] = x - 20.0f;
+    sPortAcHelpRect[3] = -145.0f + (f32)((lines - 1) * 29);
+    sPortAcHelpRect[2] = x - 20.0f + (f32)(width + 40);
+    sPortAcHelpRect[1] = sPortAcHelpRect[3] - (f32)(lines * 29 + 1);
+    sPortAcHelpFrame = gp != NULL ? gp->retraceCount : 0;
+    sPortAcHelpDrawn = 1;
+#endif
     y = -148.0f;
     FontDrawStart_alpha(alpha);
     FontDrawMessage(x, ((s32)y) + ((lines - 1) * 29), msgs[1]);

@@ -6,6 +6,7 @@
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_video.h>
 #include <SDL3/SDL_surface.h>
+#include <SDL3/SDL_timer.h>
 #include <aurora/event.h>
 #include <aurora/dvd.h>
 #include <stdio.h>
@@ -37,6 +38,9 @@
 #include "port/build_id.h"
 #include "port/offscreen.h"
 #include "port/gpu_start.h"
+#include "port/gpu_driver.h"
+#include "port/linux_start.h"
+#include "port/boot_fail.h"
 
 void portOnlineInviteArgs(int* argc, char** argv); /* invite.cpp */
 void portControllersInit(const char* userPath); /* port/settings/features/controllers.cpp */
@@ -69,12 +73,16 @@ static void logCallback(AuroraLogLevel level, const char* module, const char* me
     if (level >= LOG_ERROR) {
         fflush(out);
     }
+    /* no graphics device at all while starting: Paper Cut's message box instead of Aurora's, then its end
+       (port/include/port/boot_fail.h; never returns then) */
+    portBootFailAuroraLog((int)level, message, len);
     {
         /* the crash report's last lines, and its graphics adapter (crash_pc.c) */
         char line[240];
         snprintf(line, sizeof(line), "[%s: %s] %.*s", sNames[level], module, (int)len, message);
         portCrashLogLine(line);
         portFlightLog((int)level, message, len); /* its warnings, the adapter and driver (flight.h) */
+        portLinuxStartAuroraLog((int)level, message, len); /* while starting (linux_start.h) */
         if (len > 16 && strncmp(message, "Graphics adapter", 16) == 0) {
             char full[600], gpu[160];
             const char* device;
@@ -163,12 +171,21 @@ int aurora_main(int argc, char* argv[]) {
             printf("Paper Cut %s\n", portBuildVersion());
             return 0;
         }
-        /* --settings-layout-check: every setting has its place on the settings page (the build's own check
-         * after linking, CMakeLists.txt; port/settings/settings_layout.cpp); fails naming those without */
+        /* --settings-layout-check: every setting has its place on the settings page, no tab has more than 6
+         * pages and no page more than 8 rows (the build's own check after linking, CMakeLists.txt;
+         * port/settings/settings_ui.cpp portSettingsLayoutCheck, which names each on stderr); fails on any */
         if (strcmp(argv[i], "--settings-layout-check") == 0) {
-            const int missing = portSettingsLayoutCheck();
-            printf("settings layout: %d setting(s) without a place\n", missing);
-            return missing == 0 ? 0 : 1;
+            const int problems = portSettingsLayoutCheck();
+            printf("settings layout: %d problem(s) (a setting without a place, a tab with more than 6 pages, "
+                   "a page with more than 8 rows)\n",
+                   problems);
+            return problems == 0 ? 0 : 1;
+        }
+        /* --boot-fail <kind> [pid]: the message box for a start that died before its first frame, shown by this
+         * program started again (port/include/port/boot_fail.h): no window, no GPU */
+        if (strcmp(argv[i], "--boot-fail") == 0) {
+            return portBootFailRun(i + 1 < argc ? argv[i + 1] : "crash",
+                                   i + 2 < argc ? strtoul(argv[i + 2], NULL, 10) : 0, NULL);
         }
     }
     /* an invite link among the arguments (papercut://join/<CODE>): taken out, for
@@ -251,16 +268,30 @@ int aurora_main(int argc, char* argv[]) {
                          &config.windowHeight, &full);
         config.startFullscreen = full != 0 && !config.offscreen;
     }
+    {
+        /* $TTYD_WINDOW_SIZE=<w>x<h> (tests: a set size for full-size captures, $TTYD_SHOT_FINAL; offscreen too) */
+        const char* ws = getenv("TTYD_WINDOW_SIZE");
+        int w = 0, h = 0;
+        if (ws != NULL && sscanf(ws, "%dx%d", &w, &h) == 2 && w >= 320 && h >= 240) {
+            config.windowWidth = (uint32_t)w;
+            config.windowHeight = (uint32_t)h;
+            config.startFullscreen = false;
+        }
+    }
     /* Texture dumps for pack makers ($TTYD_DUMP_TEXTURES, the settings' Mods
      * tab): Aurora takes the option only at its start. */
     config.allowTextureDumps = getenv("TTYD_DUMP_TEXTURES") != NULL ||
                                portSettingsPeek(config.userPath, "dump_textures", 0) != 0;
-    /* 4x anti-aliasing (the msaa setting; $TTYD_MSAA=0/1 overrides): fixed
-     * once Aurora is up, so read now and applied from the next start */
+    /* 4x anti-aliasing (the msaa setting; $TTYD_MSAA=0/1 overrides): the count
+     * at start; a change while playing applies at once (display_aurora.c) */
     {
         const char* msaa = getenv("TTYD_MSAA");
         config.msaa = (msaa != NULL ? atoi(msaa) : portSettingsPeek(config.userPath, "msaa", 0)) ? 4 : 1;
     }
+    /* vsync as set (settings_aurora.c's default, on), so the window's first surface has its present mode: Aurora
+     * took vsync off (the config's zero) and the settings' first apply configured it again, a flash as the game
+     * opened (GitHub #86) */
+    config.vsync = portSettingsPeek(config.userPath, "vsync", 1) != 0;
     /* Safe graphics and the graphics API chosen (port/include/port/safe_graphics.h) */
     portSafeGraphicsConfig(&config);
     /* a Linux handheld (port/include/port/handheld.h): OpenGL ES, smaller graphics buffers, full screen */
@@ -297,9 +328,16 @@ int aurora_main(int argc, char* argv[]) {
     /* the crash report's place known before anything can crash (Aurora's start, a graphics driver's),
      * the last run's report kept for the recovery screen (settings_aurora.c) */
     portCrashReportEarly(config.userPath);
+    /* until the first frame: a crash or a stalled start shows a plain message box (port/include/port/boot_fail.h);
+     * a last start that ended so is noted for the Safe graphics offer */
+    portBootFailStart(config.userPath);
+    portCrashBootBegin();
     portCrashInit();
     /* the flight recorder: on storage as the run goes, the last run's kept (port/include/port/flight.h) */
     portFlightStart(config.userPath);
+    /* Linux: the package, session, display sockets, GPU and Vulkan drivers, to the log and start_linux.txt
+       (port/include/port/linux_start.h) */
+    portLinuxStartBegin(config.userPath);
 #if defined(__APPLE__) && TARGET_OS_OSX
     /* No window restoration: after a crash or a killed run, macOS would ask
      * "reopen windows?" in a modal alert before the game starts (blocking
@@ -336,9 +374,33 @@ int aurora_main(int argc, char* argv[]) {
         }
     }
 #endif
+    /* a GPU driver of the player's own (Android on arm64; port/include/port/gpu_driver.h): decided and loaded
+     * before the graphics start, and before gpu_start reads its record (a crash with that driver is its own) */
+    portGpuDriverConfig(&config);
     /* a graphics API that ended the last start while it started: passed over (port/include/port/gpu_start.h) */
     portGpuStartConfig(&config);
+    {
+        /* tests (port/include/port/boot_fail.h): a start held as in a hung driver, or Aurora's no-device end */
+        const char* test = getenv("TTYD_CRASH_TEST");
+        if (test != NULL && strcmp(test, "boot_stall") == 0) {
+            printf("[crash test] boot_stall: the start held as a graphics driver that never answers\n");
+            fflush(stdout);
+            portCrashSetGpuStarting("Direct3D 12 (test)");
+            for (;;) {
+                SDL_Delay(1000);
+            }
+        }
+        if (test != NULL && strcmp(test, "no_device") == 0) {
+            static const char kText[] = "ttyd found no graphics device it can draw with.\n\n(simulated: "
+                                        "$TTYD_CRASH_TEST=no_device)";
+            printf("[crash test] no_device\n");
+            logCallback(LOG_ERROR, "aurora", kText, (unsigned int)(sizeof(kText) - 1));
+        }
+    }
     info = aurora_initialize(argc, argv, &config);
+    portGpuStartDeviceUp(); /* (until the first frame, nothing here is the driver's: no disc never marks an API) */
+    portGpuDriverAfterInit(); /* (a custom driver that made no Vulkan device: the system driver next start) */
+    portLinuxStartVideo(); /* the video driver SDL picked and the window */
     portFlightMark("phase: graphics up");
     {
         extern uintptr_t OSBaseAddress; /* Aurora's MEM1 (dolphin/os.h) */
@@ -394,7 +456,7 @@ int aurora_main(int argc, char* argv[]) {
      * instead of being skipped while it compiles, so every frame is complete
      * and runs are repeatable. Interactive play: the settings' "no pop-in"
      * (on by default, port/src/aurora/settings_aurora.c). */
-    if (getenv("TTYD_FAST") != NULL) {
+    if (getenv("TTYD_FAST") != NULL && getenv("TTYD_DRAWS_NOWAIT") == NULL) {
         AuroraSetDrawsBlocking(true);
     }
 

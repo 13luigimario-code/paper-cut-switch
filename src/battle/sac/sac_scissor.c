@@ -1,5 +1,9 @@
 // Star-power special move Art Attack (sac_scissor): drawing around enemies with the star to damage them.
 #include "port_hook.h"
+#ifdef TARGET_PC
+#include "battle/battle_ac.h" /* portBattleAcHold */
+#include "port/remake_icons.h" /* the remake's Star Power pieces */
+#endif
 #include "eff/eff_starstone.h"
 #include "icon_ids.h"
 // this unit is size-optimised, as in the original (the object differs without it)
@@ -783,6 +787,9 @@ static s32 star_control(EventEntry* evt, BOOL first) {
 
 /** Draws the drawing cursor with its four fading trail copies. */
 static void star_disp2D(CameraId camera, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     ScissorWork* w = GetScissorPtr();
 #ifdef TARGET_PC
     portInterpKeep(&w->phaseTimer, sizeof(w->phaseTimer)); /* the fade steps in each draw (star_disp2D_sub) */
@@ -840,7 +847,13 @@ static void star_disp2D_sub(s32 idx, s32 alpha) {
     PSMTXConcat(rotX, rotMtx, rotMtx);
     PSMTXConcat(scaleMtx, rotMtx, rotMtx);
     PSMTXConcat(transMtx, rotMtx, rotMtx);
+#ifdef TARGET_PC
+    portRemakeSpIconNext(PORT_REMAKE_SP_ART_STAR); /* (remake on: the remake's own star, not the Crystal Star icon) */
+#endif
     iconDispGxCol(rotMtx, ICON_DISP_2D, ICON_19C, col);
+#ifdef TARGET_PC
+    portRemakeSpIconNext(-1);
+#endif
 }
 #pragma dont_inline reset
 
@@ -1205,6 +1218,9 @@ static void scissor_capture(CameraId camera, void* param) {
 
 /** Draws the player's line in shifting rainbow colours. The demos also outline each enemy's cut box in red. */
 static void PORT_HOOKABLE(scissor_disp_control)(CameraId camera, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     ScissorWork* w = GetScissorPtr();
     f32* pts = (f32*)w->strokePts;
     s32 i;
@@ -1342,6 +1358,9 @@ static s32 scissor_offscreen(void) {
  * image.
  */
 static void scissor_disp_region(CameraId camera, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     ScissorWork* w = GetScissorPtr();
     GXTexObj texObj;
     Mtx mtx;

@@ -4,6 +4,8 @@
 #include "evt/evt_cmd.h"
 #ifdef TARGET_PC
 #include "port/gameplus.h"
+#include "port/inn_chats.h"
+#include "port/open_world.h"
 #endif
 #include "driver/msgdrv.h"
 
@@ -973,6 +975,10 @@ EVT_BEGIN(evt_normal_yado)
     CALL(evt_party_set_dir, 0, 90, 0)
     CALL(evt_party_set_dir, 1, 90, 0)
     WAIT_MS(3000)
+#ifdef TARGET_PC
+    /* Partner chats at inns (port/include/port/inn_chats.h): now and then two partners talk in the dark */
+    PORT_INN_CHAT_EVT
+#endif
     CALL(evt_fade_entry, FADE_IN_BLACK, 1000, 0, 0, 0)
     CALL(evt_fade_end_wait)
     CALL(evt_msg_print, 0, STRING("stg6_yado_01"), 0, 0)
@@ -1171,6 +1177,20 @@ EVT_BEGIN(evt_toron_catch2)
     CALL(evt_msg_print, 0, STRING("stg6_rsh_188"), 0, STRING("サラリーマン"))
     WAIT_MS(500)
     CALL(evt_mario_set_dir_npc, STRING("サラリーマン"))
+#ifdef TARGET_PC
+    // An open-world file (port/include/port/open_world.h): the Briefcase laid out above is a place of the seed's,
+    // which may hold another item, and Archipelago's logic reaches Riverside without the Briefcase. With none in
+    // hand there is nothing to give back, so the scene goes on without the hand-over (LW(9) 0); otherwise as the game.
+    SET_VALUE(LW(9), 1)
+    CALL(portEvtOpenWorld, LW(8))
+    IF_INT_NOT_EQUAL(LW(8), 0)
+        CALL(evt_pouch_check_item, ITEM_BRIEFCASE, LW(8))
+        IF_INT_EQUAL(LW(8), 0)
+            SET_VALUE(LW(9), 0)
+        END_IF
+    END_IF
+    IF_INT_NOT_EQUAL(LW(9), 0)
+#endif
     LOOP(0)
 #if VERSION <= VERSION_DEMO_JP
         CALL(evt_win_item_select, PTR(item_tbl), LW(1))
@@ -1184,11 +1204,17 @@ EVT_BEGIN(evt_toron_catch2)
         CALL(evt_msg_print, 0, STRING("stg6_rsh_190"), 0, STRING("サラリーマン"))
     END_LOOP
     CALL(evt_pouch_remove_item, ITEM_BRIEFCASE, LW(0))
+#ifdef TARGET_PC
+    END_IF
+#endif
     CALL(evt_mario_dispflag_onoff, 0, 4)
     CALL(evt_mario_mov_pos2, -225, -130, FLOAT(60.0f))
     CALL(evt_mario_get_pos, 0, LW(0), LW(1), LW(2))
     ADD(LW(0), -20)
     ADD(LW(1), 20)
+#ifdef TARGET_PC
+    IF_INT_NOT_EQUAL(LW(9), 0)
+#endif
     CALL(evt_item_entry, STRING("kaban"), ITEM_BRIEFCASE, LW(0), LW(1), LW(2), ITEM_ENTRY_FIXED_NO_TOUCH, -1, 0)
     CALL(evt_mario_dispflag_onoff, 1, 2)
     CALL(evt_mario_set_pose, STRING("M_C_3"))
@@ -1196,6 +1222,9 @@ EVT_BEGIN(evt_toron_catch2)
     CALL(evt_mario_set_pose, STRING("M_S_1"))
     CALL(evt_item_delete, STRING("kaban"))
     CALL(evt_msg_print, 0, STRING("stg6_rsh_189_01"), 0, STRING("サラリーマン"))
+#ifdef TARGET_PC
+    END_IF
+#endif
     WAIT_MS(500)
     CALL(evt_mario_set_dir_npc, STRING("ポワン探偵"))
     // Pennington sums up the case.
@@ -1949,6 +1978,15 @@ EVT_BEGIN(rsh_02_init_evt_nidome)
                     CALL(evt_snd_envon, PSND_FADE_RESTART | PSND_FADE_IN, STRING("ENV_STG6_RSH1"))
                 END_IF
                 IF_STR_EQUAL(LW(0), STRING("rsh_02_b"))
+#ifdef TARGET_PC
+                    // PC port: the dusk car on the move (Dusk rides on the Excess Express, port/include/port/
+                    // express_dusk.h; or a file saved on one): chapter 6's dusk music, as the car's "nidome"
+                    // arrival plays it. Standing at Riverside Station it stays as it was (the station's).
+                    IF_INT_EQUAL(GSWF(GSWF_TRAIN_AT_RIVERSIDE), 0)
+                        CALL(evt_snd_bgmon, PSND_FADE_OUT, STRING("BGM_STG6_RSH3"))
+                        CALL(evt_snd_envon, PSND_FADE_RESTART | PSND_FADE_IN, STRING("ENV_STG6_RSH1"))
+                    END_IF
+#endif
                 END_IF
                 IF_STR_EQUAL(LW(0), STRING("rsh_02_c"))
                     CALL(evt_snd_bgmon, PSND_FADE_OUT, STRING("BGM_STG6_RSH2"))
@@ -2082,6 +2120,35 @@ EVT_END()
  */
 EVT_BEGIN(rsh_02_b_init_evt_nidome)
     CALL_CHILD(rsh_02_init_evt_nidome)
+#ifdef TARGET_PC
+    // PC port: boarding at dusk (Dusk rides on the Excess Express, port/include/port/express_dusk.h: the ride
+    // from Rogueport or Poshley Heights, whose "nidome_start" is rsh_02_a's): Mario and the partners in cabin 5
+    // with only that cabin shown, as rsh_02_a and rsh_02_c start a ride, and the controls his; no arrival at
+    // Riverside (the car's "nidome" one), so the dusk train can be walked until a sleep moves it on.
+    CALL(evt_bero_get_entername, LW(0))
+    IF_STR_EQUAL(LW(0), STRING("nidome_start"))
+        SET_VALUE(LW(0), PTR(bero_data_b))
+        CALL(evt_bero_get_info)
+        CALL_CHILD(bero_case_entry)
+        CALL(evt_mario_set_pos, -245, 0, -185)
+        CALL(evt_party_set_pos, 0, -215, 0, -185)
+        CALL(evt_party_set_pos, 1, -230, 0, -195)
+        CALL(evt_mario_set_dir, 90, 0, 0)
+        CALL(evt_party_set_dir, 0, 270, 0)
+        CALL(evt_party_set_dir, 1, 270, 0)
+        CALL(evt_cam_road_reset)
+        CALL(evt_cam_shift_reset)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("heya_3"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("haikei_3"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("heya_4"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("haikei_4"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("heya_5"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 0, STRING("haikei_5"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("rouka"), MAPOBJ_FLAG_HIDE)
+        CALL(evt_mapobj_flag_onoff, MAPOBJ_GROUP, 1, STRING("tobira_5"), MAPOBJ_FLAG_HIDE)
+        RETURN
+    END_IF
+#endif
     SET_VALUE(LF(0), 0)
     CALL(evt_bero_get_entername, LW(0))
     IF_STR_EQUAL(LW(0), STRING("nidome"))
@@ -2216,9 +2283,17 @@ EVT_BEGIN(evt_nidome_bed)
 #ifdef TARGET_PC
     // The remake's map changes (port/remake_maps.h): from the car that stops at Riverside next (rsh_02_a, by
     // hom_11 and rsh_02_b), the train may ride straight past it, on as it would leave Riverside (hom_10).
+    // (and from the dusk car on the move, a dusk ride's first car: port/include/port/express_dusk.h)
     SET_VALUE(LW(15), 0)
+    SET_VALUE(LW(13), 0)
     CALL(evt_sub_get_mapname, LW(14))
     IF_STR_EQUAL(LW(14), STRING("rsh_02_a"))
+        SET_VALUE(LW(13), 1)
+    END_IF
+    IF_STR_EQUAL(LW(14), STRING("rsh_02_b"))
+        SET_VALUE(LW(13), 1)
+    END_IF
+    IF_INT_EQUAL(LW(13), 1)
         IF_INT_EQUAL(GSWF(GSWF_TRAIN_AT_RIVERSIDE), 0)
             CALL(portEvtRemakeOn, PORT_RM_EXPRESS, LW(15))
             IF_INT_EQUAL(LW(15), 1)
@@ -2263,6 +2338,15 @@ EVT_BEGIN(evt_nidome_bed)
     IF_STR_EQUAL(LW(0), STRING("rsh_02_a"))
         CALL(evt_bero_mapchange, STRING("hom_11"), 0)
     END_IF
+#ifdef TARGET_PC
+    // PC port: the dusk car on the move (a dusk ride's first car, port/include/port/express_dusk.h, or a file
+    // saved on one, whatever the setting now): on as from the morning car, past the train (hom_11) to Riverside
+    // Station. The game had no way on from it (only ever entered to pull in at Riverside): the controls stayed
+    // off.
+    IF_STR_EQUAL(LW(0), STRING("rsh_02_b"))
+        CALL(evt_bero_mapchange, STRING("hom_11"), 0)
+    END_IF
+#endif
     IF_STR_EQUAL(LW(0), STRING("rsh_02_c"))
         CALL(evt_bero_mapchange, STRING("hom_12"), 0)
     END_IF

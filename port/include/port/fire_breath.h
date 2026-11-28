@@ -46,8 +46,14 @@ int portFireBreathOn(void);
 void portFireBreathFieldStart(void);
 /* each frame of the swing, t = its timer (0..20): the flame and its sound */
 void portFireBreathFieldFrame(int t);
-/* the flame's sound stops (the swing ended or was cut short, a battle begins) */
+/* the flame's sound stops (the swing ended or was cut short, a battle begins); a held breath ends */
 void portFireBreathFieldStop(void);
+/* each frame of the swing after portFireBreathFieldFrame: 1 holds the swing on this frame (t stays), as B is held
+ * and his breath goes on, as in his intermissions (koopa.c kpaFireAttack) */
+int portFireBreathFieldHold(int t);
+/* the flame's reach for enemies (src/driver/npcdrv.c fbatHitCheck, the hammer's live check): point i (0, 1, ...)
+ * along the flame now and its radius; 0: no more (or no flame out) */
+int portFireBreathFlamePoint(int i, float* x, float* y, float* z, float* radius);
 
 /* --- the stand-in (port/src/common/luigi_pc.c) --- */
 /* Bowser's own animation for this place (PORT_LUIGI_FIELD or _BATTLE) now,

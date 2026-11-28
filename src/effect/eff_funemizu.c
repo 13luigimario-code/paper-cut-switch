@@ -159,6 +159,7 @@ EffectEntry* effFunemizuEntry(s32 type, f32 x, f32 y, f32 z, f32 size, f32 yaw) 
     s32 count;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     count = 1;
     if (type == 1) {
         count = (s32)size * 3 + 1;
@@ -564,3 +565,30 @@ static void effFunemizuShibukiDisp(CameraId cameraId, EffectEntry* effect) {
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffFunemizuWork[] = {
+    {offsetof(EffFunemizuWork, position), PORT_EFF_WORDS(EffFunemizuWork, position), 1, 0},
+    {offsetof(EffFunemizuWork, speed), PORT_EFF_WORDS(EffFunemizuWork, speed), 1, 0},
+    {offsetof(EffFunemizuWork, yaw), PORT_EFF_WORDS(EffFunemizuWork, yaw), 1, 0},
+    {offsetof(EffFunemizuWork, layer1Width), PORT_EFF_WORDS(EffFunemizuWork, layer1Width), 1, 0},
+    {offsetof(EffFunemizuWork, layer2Width), PORT_EFF_WORDS(EffFunemizuWork, layer2Width), 1, 0},
+    {offsetof(EffFunemizuWork, layer1Height), PORT_EFF_WORDS(EffFunemizuWork, layer1Height), 1, 0},
+    {offsetof(EffFunemizuWork, layer2Height), PORT_EFF_WORDS(EffFunemizuWork, layer2Height), 1, 0},
+    {offsetof(EffFunemizuWork, layer1Scroll), PORT_EFF_WORDS(EffFunemizuWork, layer1Scroll), 1, 0},
+    {offsetof(EffFunemizuWork, layer2Scroll), PORT_EFF_WORDS(EffFunemizuWork, layer2Scroll), 1, 0},
+    {offsetof(EffFunemizuWork, velY), PORT_EFF_WORDS(EffFunemizuWork, velY), 1, 0},
+    {offsetof(EffFunemizuWork, gravity), PORT_EFF_WORDS(EffFunemizuWork, gravity), 1, 0},
+    {offsetof(EffFunemizuWork, scale), PORT_EFF_WORDS(EffFunemizuWork, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effFunemizuMain, sizeof(EffFunemizuWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffFunemizuWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

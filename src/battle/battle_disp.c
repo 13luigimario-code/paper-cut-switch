@@ -39,7 +39,8 @@
 #include "port/fire_breath.h" /* Bowser's breath stood off: his shadow with him */
 #include "port/pm64.h" /* Bow's Outta Sight: her veiled body drawn, see-through */
 #include "port/view.h"  /* mirror mode: btlGetScreenPoint */
-#define animPoseDrawMtx portLuigiDrawMtx
+#include "port/remake_look.h" /* Remake characters' Custom: a unit on the enemies' side is an enemy's draw */
+#define animPoseDrawMtx(id, m, x, r, s)                                                                                  (portRemakeDrawAsEnemy(part->owner != NULL && part->owner->alliance == 1), portLuigiDrawMtx(id, m, x, r, s),        portRemakeDrawAsEnemy(0))
 #endif
 
 // FAKE: battle_disp.c calls iconDispGx through this prototype (the types it was compiled with) instead of the one in driver/icondrv.h; same registers, behaviour-identical.
@@ -1020,7 +1021,14 @@ static void btlUnitItemDisp(CameraId camId, BattleUnit* unit) {
         pos.x += unit->heldItemOffset.x;
         pos.y += unit->heldItemOffset.y;
         pos.z += unit->heldItemOffset.z;
-        PCCALL(((IconDispGxArgOrderFn)iconDispGx)(1.0f, &pos, 0, itemDataTable[item].icon_id), iconDispGx(&pos, 0, itemDataTable[item].icon_id, 1.0f));
+        PCCALL(((IconDispGxArgOrderFn)iconDispGx)(1.0f, &pos, 0, itemDataTable[item].icon_id), iconDispGx(&pos, (s16)ICON_FLAG_PORT_ITEM, itemDataTable[item].icon_id, 1.0f));
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+        /* PC port: a solid icon drawn see-through: its depth too, for a pass that reads it (dispdrv.h) */
+        if (portDispDepthPassBegin(camId)) {
+            iconDispGx(&pos, (s16)ICON_FLAG_PORT_ITEM, itemDataTable[item].icon_id, 1.0f);
+            portDispDepthPassEnd();
+        }
+#endif
     }
 }
 #pragma pop
@@ -1057,7 +1065,13 @@ static void btlUnitStolenItemDisp(CameraId camId, void* param) {
 
     BtlUnit_GetPos(unit, &pos.x, &pos.y, &pos.z);
     pos.y += 5.0f + unit->sizeMultiplier * (f32)BtlUnit_GetHeight(unit);
-    PCCALL(((IconDispGxArgOrderFn)iconDispGx)(1.0f, &pos, 0, itemDataTable[item].icon_id), iconDispGx(&pos, 0, itemDataTable[item].icon_id, 1.0f));
+    PCCALL(((IconDispGxArgOrderFn)iconDispGx)(1.0f, &pos, 0, itemDataTable[item].icon_id), iconDispGx(&pos, (s16)ICON_FLAG_PORT_ITEM, itemDataTable[item].icon_id, 1.0f));
+#if defined(TARGET_PC) && defined(TTYD_BACKEND_AURORA)
+    if (portDispDepthPassBegin(camId)) { /* (as btlUnitItemDisp) */
+        iconDispGx(&pos, (s16)ICON_FLAG_PORT_ITEM, itemDataTable[item].icon_id, 1.0f);
+        portDispDepthPassEnd();
+    }
+#endif
 }
 
 /** Records this frame's blur entry for a part, active only for parts with PART_ATTR_BLUR. */

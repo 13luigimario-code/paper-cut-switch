@@ -19,6 +19,9 @@
 #ifdef PORT_MODS
 #include "port/hooks/src_mario_mario_kemuri.h"
 #endif
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* gPortRemakeFxTypeAs (the dust's background-layer rows) */
+#endif
 
 // FAKE: keeps the following function(s) out of line as in the target; removing it changes the code
 #pragma dont_inline on
@@ -246,6 +249,12 @@ static void kemuri(void) {
                 eff = effKemuriEntry(0, x, y, 10.0f + z, 0.0f);
                 ((effKemuriData*)eff->userdata)->scale = kpaGetBaseScale(kpaGetLevel());
             } else {
+#ifdef TARGET_PC
+                /* remake effects: Mario in the background layer lands in the remake's own BG set (type 20) */
+                if (mario->flags & MARIO_FLAG_BG_MODE) {
+                    gPortRemakeFxTypeAs = 20;
+                }
+#endif
                 effKemuriEntry(0, x, y, z, dir);
             }
         }
@@ -259,6 +268,12 @@ static void kemuri(void) {
                 x = mario->position.x + 0.2f * (mario->wPlayerCollisionBox.x * s);
                 y = 1.5f + mario->position.y;
                 z = mario->position.z + 0.2f * (mario->wPlayerCollisionBox.x * c);
+#ifdef TARGET_PC
+                /* remake effects: the background layer's run dust is the remake's Walk_BG_Plain (type 20) */
+                if (mario->flags & MARIO_FLAG_BG_MODE) {
+                    gPortRemakeFxTypeAs = 20;
+                }
+#endif
                 eff = effKemuri2Entry(0, x, y, z, s, c);
             }
             if (mario->flags & MARIO_FLAG_BG_MODE) {

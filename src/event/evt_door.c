@@ -33,7 +33,24 @@
 #include "port/hooks/src_event_evt_door.h"
 #endif
 #ifdef TARGET_PC /* PC port: the header's prototypes are skipped on PC (these are static here) */
+#include "port/remake_music.h"
 static USER_FUNC(door_entry);
+#include "port/players.h"
+/* The port's own party slots past the game's two (the companion, Luigi in Brothers, player 2's lent partner):
+ * the house's dark (the town blended to black, alpha 0) lights only the slots the game knows, so without this
+ * they went black, then unseen, inside every house. */
+#define PORT_DOOR_EXTRA_PARTY(FN)                                    \
+    {                                                                \
+        int slot_;                                                   \
+        for (slot_ = 2; slot_ < PORT_PARTY_SLOTS; slot_++) {         \
+            PartyEntry* extra_ = partyGetPtr(slot_);                 \
+            if (extra_ != NULL && extra_->paperAnimGroup >= 0) {     \
+                FN(extra_->paperAnimGroup, 0x1800);                  \
+            }                                                        \
+        }                                                            \
+    }
+#else
+#define PORT_DOOR_EXTRA_PARTY(FN)
 #endif
 
 static USER_FUNC(snd_door_in);
@@ -1577,6 +1594,7 @@ static USER_FUNC(animation) {
     if (follower) {                                              \
         FN(follower->paperAnimGroup, 0x1800);                    \
     }                                                            \
+    PORT_DOOR_EXTRA_PARTY(FN)                                    \
     list = w->data->npcs;                                        \
     if (list) {                                                  \
         for (; *list; list++) {                                  \
@@ -1750,6 +1768,7 @@ void PORT_HOOKABLE(door_position_sub)(s32 type, const char* map, const char* hit
     if (follower) {                                              \
         FN(follower->paperAnimGroup, 0x1800);                    \
     }                                                            \
+    PORT_DOOR_EXTRA_PARTY(FN)                                    \
     if (npcs) {                                                  \
         for (list = npcs; *list; list++) {                       \
             NpcEntry* npc = npcNameToPtr_NoAssert(*list);        \
@@ -1854,6 +1873,10 @@ USER_FUNC(evt_door_param) {
         case 7:
             evtSetValue(event, args[2], (EvtWord)d->evtOpen);
             evtSetValue(event, args[3], (EvtWord)d->evtClose);
+#ifdef TARGET_PC
+            /* (the door going in or out: the remake's town music follows it) */
+            portRemakeMusicDoor(d->mapobj, d->hitIn != NULL ? d->hitIn : d->hitOut);
+#endif
             break;
         case 8:
             evtSetValue(event, args[2], d->se);

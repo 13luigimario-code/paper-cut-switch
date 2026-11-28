@@ -4,6 +4,8 @@
  * watch on the story value. Each is off unless its variable is set, and none
  * runs in an online session or a replay: normal play never sees them. */
 #include "port/story_test.h"
+#include "port/boss_rush2.h"
+#include "port/cards_journey.h" /* portCardsJourneyOwnTalk (Aurora only: the kicks) */
 #include "port/practice_jump.h"
 #include "port/gameplus.h"
 #include "port/hook_list.h"
@@ -15,6 +17,7 @@
 #include "port/settings.h"
 #include "port/statesync.h"
 #include "port/versus.h"
+#include "port/postgame.h" /* portTrophyGalleryUp */
 #include "battle/battle.h"
 #include "battle/battle_unit.h"
 #include "battle/battle_audience.h"
@@ -36,7 +39,9 @@
 #include "event.h"
 #include "party.h"
 #include "party/party_yoshi.h"
+#include "port/pixl.h" /* pixlFieldRunning */
 #include "statuswindow.h"
+#include "pmario_sound.h" /* portSfxLive, psndSFXChk: the move sweep's sound watch */
 
 #include <dolphin/vi.h>
 #include "driver/hitdrv.h"
@@ -46,6 +51,7 @@
 #include <string.h>
 #include <time.h>
 int portSecondPlayerMessagePad(void); /* second_player_pc.c */
+struct BattleWorkPad* portSecondPlayerGuardPad(BattleUnit* unit); /* second_player_pc.c: whose record a guard reads */
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -66,12 +72,18 @@ int portMsgWaiting(int* sel, int* numSel, const char** tag);    /* msgdrv.c */
 void portMsgDump(void);                                         /* msgdrv.c */
 
 static int sAutoItems, sMaxTurns = 60, sTurnsExit, sTurnsFailed;
+static int sHands; /* $TTYD_HANDS: the battles fought for real (handsCommand, below) */
+static int sStoryShots, sStoryShotOf; /* $TTYD_STORY_SHOTS (storyFrame) */
+static u32 sStoryShotAt;
 /* TTYD_AUTO_BATTLE_ASSIST=<n>: the action-command and guard assist the auto battler plays with (default 2, both
  * automatic; 0: none, a player who never presses for them: the plain fight, tests/port/testpass/pm64_jr_troopa_fair_*) */
 static int sAssist = 2;
 static int sTurns; /* auto-battle: commands chosen this battle */
 static int sQuiet, sMaxQuiet = 3600; /* auto-battle: frames since the last command or battle step, and the cap */
 int portNameEntryOpen(void); /* nameent.c */
+#ifdef TTYD_BACKEND_AURORA
+int portRogueWindowUp(void); /* rogue_aurora.c (port/rogue.h) */
+#endif
 static u32 sQuietSig;
 static int sLectureThink;
 /* tests: $TTYD_TEST_BINGO_PARTNER=1: the BINGO's cards turned in the partner's first turn (commandInputPre),
@@ -88,6 +100,10 @@ static int sRunLogged;
  * damage each) ran to the turn cap, "STUCK" and exit 6, in the online soak; it is a planned Run Away now, as
  * immune foes are (planRun) */
 #define NO_HARM_COMMANDS 16
+/* ... and sooner once every partner joined has been out with nothing that hurts (portVersusCpuAutoPartnersSpent:
+ * storyhands_39b's Cleft and Pale Piranha at win_00, met four times on one walk, 16 commands of hits each: a Game
+ * Over) */
+#define NO_HARM_SPENT 4
 static int sFoeHpLast, sNoHarm;
 
 static int foeHp(const BattleWork* w) {
@@ -108,6 +124,8 @@ static int lecture(const BattleWork* wp) {
 }
 static int sAutoBattle, sGod, sGodPower = 1, sAutoText, sReadFrames, sWatch, sControlWatch, sUntil = -1, sSettle = 300, sKickAfter = 240;
 static int sEventRow = -1;
+static int sHoldFrames; /* $TTYD_AUTO_BATTLE_HOLD (commandInputPre) */
+static u32 sHoldFrom, sHoldLast;
 static int sControl; /* frames Mario has had control and nothing to read */
 static char sUntilMap[32];
 static int sUntilControl; /* TTYD_STORY_UNTIL_CONTROL: the scene over (Mario's control back a while) is the end too */
@@ -120,7 +138,9 @@ static int sKickCount;
 
 /* never in a session or a replay: the other games, or the recording, would play on without it */
 static int blocked(void) {
-    return portReplayActive();
+    /* (the trophy room's gallery view takes the controllers (portTrophyGalleryPad): the auto's A there, Mario
+       keyed off as if a message waited, reopened the exhibit just closed and turned its poses, lab_trophy_gallery_look) */
+    return portReplayActive() || portTrophyGalleryUp();
 }
 
 static int envInt(const char* name, int fallback) {
@@ -273,6 +293,7 @@ static void eventFrame(void) {
 #endif
                prevId, map, bero ? " " : "", bero ? bero : "");
         fflush(stdout);
+        marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
         seqSetSeq(SEQ_MAP_CHANGE, row->mapName, bero);
         state = 1;
     } else if (state == 1 && seqGetSeq() == SEQ_GAME && strcmp(gp->currentMapName, map) == 0) {
@@ -369,12 +390,19 @@ static void kick(int k) {
         NpcWork* wp = npcGetWorkPtr();
         for (i = 0; i < wp->total; i++) {
             NpcEntry* npc = &wp->entries[i];
-            if ((npc->flags & NPC_FLAG_USED) && npc->talkEvt == code) {
+            if ((npc->flags & NPC_FLAG_USED) &&
+                (npc->talkEvt == code
+#ifdef TTYD_BACKEND_AURORA
+                 /* (or its own talk under a card player's offer, Tattle cards' wrapper: Cortez's ferry in muj_00 at
+                    story 280 was "no NPC with it here", scenes_skull_muj; the talk itself, as "Just talk" runs it) */
+                 || ((void*)npc->talkEvt != NULL && portCardsJourneyOwnTalk(npc) == (void*)code)
+#endif
+                     )) {
                 /* as fbatTalkMode does when A is pressed in front of it */
                 evtStopID(npc->regularEvtId);
                 marioKeyOff();
                 partyKeyOff();
-                e = evtEntry(npc->talkEvt, 0, 0);
+                e = evtEntry(code, 0, 0);
                 e->wNpcEventType = 6;
                 e->ownerNPC = npc;
                 marioChgTalkMotion();
@@ -435,9 +463,33 @@ static void storyFrame(void) {
                    gp->currentMapName, (int)seqGetSeq());
             fflush(stdout);
         }
+        if (sStoryShots && last >= 0) {
+            /* $TTYD_STORY_SHOTS (Aurora): each step of the story in pictures, as it changes and 2 s on (the
+               scene it opens): story_NNN, story_NNN_b */
+            char name[32];
+            snprintf(name, sizeof(name), "story_%03d", story);
+            portShotRequest(name);
+            sStoryShotAt = f + 120;
+            sStoryShotOf = story;
+        }
         last = story;
         lastChange = f;
         stuckSaid = 0;
+    }
+    if (sStoryShotAt != 0 && (s32)(f - sStoryShotAt) >= 0) {
+        char name[32];
+        snprintf(name, sizeof(name), "story_%03d_b", sStoryShotOf);
+        portShotRequest(name);
+        sStoryShotAt = 0;
+    }
+    if (seqGetSeq() == SEQ_GAME_OVER && sHands && !exiting) {
+        /* (the hands: a fight lost is the run's failure, said at once, not a wait that runs out later) */
+        printf("[story] FAIL: a Game Over at frame %u, the battles fought for real (story %d, map '%s')\n",
+               (unsigned)f, story, gp->currentMapName);
+        fflush(stdout);
+        portShotRequest("game_over");
+        exiting = 7 + 1;
+        return;
     }
     if (seqGetSeq() == SEQ_GAME_OVER && sUntil >= 0) {
         printf("[story] FAIL: a Game Over at frame %u (story %d, map '%s')\n", (unsigned)f, story, gp->currentMapName);
@@ -522,13 +574,63 @@ static void storyFrame(void) {
     }
 }
 
+/* an input script's `hp N` under TTYD_GOD: Mario's HP left at N until a battle has come and gone (the refill
+ * below took it back before the battle read it: Power Rush's danger, win_danger, win_1hp never met) */
+static int sGodHpHeld; /* 1: held; 2: held, a battle seen */
+
+void portStoryTestHoldHp(void) {
+    sGodHpHeld = 1;
+}
+
+/* $TTYD_FOE_HP=N (tests): every enemy in a battle with less HP raised to N, once, as it comes in, so a long move
+ * plays out whole on a weak foe (a Bros. Attack's six stomps on a 2-HP Goomba ended at the first) */
+static void foeHpFrame(void) {
+    static int sFoeHp = -1;
+    /* (each unit once: the slot's unit and its kind when raised; a later "foe_hp 1" (input_pc.c, to end the fight)
+       is the script's, not raised again. r71_labsb2's team_attacks look/lang rows: 1 HP raised back to 20 every
+       time, so the fight never ended) */
+    static const BattleUnit* sDone[BATTLE_UNIT_MAX];
+    static int sDoneKind[BATTLE_UNIT_MAX];
+    BattleWork* wp = _battleWorkPointer;
+    int i;
+    if (sFoeHp < 0) {
+        const char* v = getenv("TTYD_FOE_HP");
+        sFoeHp = v != NULL ? atoi(v) : 0;
+    }
+    if (sFoeHp <= 0 || wp == NULL || gp == NULL || !gp->inBattle) {
+        memset(sDone, 0, sizeof(sDone));
+        return;
+    }
+    for (i = 0; i < BATTLE_UNIT_MAX; i++) {
+        BattleUnit* u = BattleGetUnitPtr(wp, i);
+        if (u != NULL && sDone[i] == u && sDoneKind[i] == (int)u->currentKind) {
+            continue;
+        }
+        if (u != NULL && u->alliance == 1 && u->currentHp > 0 && u->maxHp < sFoeHp) {
+            sDone[i] = u;
+            sDoneKind[i] = (int)u->currentKind;
+            printf("[story] test: kind %d's HP %d raised to %d ($TTYD_FOE_HP)\n", (int)u->currentKind,
+                   (int)u->maxHp, sFoeHp);
+            fflush(stdout);
+            u->maxHp = (s16)sFoeHp;
+            u->currentHp = (s16)sFoeHp;
+        }
+    }
+}
+
 static void godFrame(void) {
     PouchData* pouch = pouchGetPtr();
     int i;
+    if (sGodHpHeld == 1 && seqGetSeq() == SEQ_BATTLE) {
+        sGodHpHeld = 2;
+    }
     if (seqGetSeq() != SEQ_GAME) {
         return;
     }
-    if (pouch->currentHP < pouch->maximumHP) {
+    if (sGodHpHeld == 2) {
+        sGodHpHeld = 0;
+    }
+    if (!sGodHpHeld && pouch->currentHP < pouch->maximumHP) {
         pouchSetHP(pouch->maximumHP);
     }
     if (pouch->currentFP < pouch->maximumFP) {
@@ -545,6 +647,9 @@ static void godFrame(void) {
  * at start and now and then after, over whatever the settings file says */
 static void forceAssist(void) {
     int *a, *g;
+    if (sAssist < 0) {
+        return; /* ($TTYD_AUTO_BATTLE_ASSIST -1: left as the settings are, a test of the assist rows themselves) */
+    }
     (void)portGameplus("ac_attack_assist"); /* (its settings declared) */
     a = portSettingsFind("ac_attack_assist");
     g = portSettingsFind("ac_guard_assist");
@@ -558,10 +663,122 @@ static void forceAssist(void) {
 
 static int sSweep, sSweepPhase; /* (the move sweep, below) */
 static void sweepMoveOver(const char* how);
+static void sweepSoundWatch(void);
+
+/* $TTYD_BATTLE_SHOTS=<n> (Aurora runs: a story run's fights in pictures): each battle numbered from 1,
+ * "battle_NN_start" as it is up, "battle_NN_tKK" every n frames while it lasts, "battle_NN_end" 180 frames into
+ * its end (the win's poses, the level-up) or as it leaves; a battle that can't be run from (a boss's) also
+ * "boss_start" and "boss_end", the marks a review clip of the fight starts and ends at (testpass.py "clip":
+ * "@boss_start" .. "@boss_end"); in it "boss_turnNN" as Mario's NNth command menu comes up and "boss_won" as
+ * the fight is over, so its review clips are each a readable length: the entry (@boss_start .. @boss_turn01), the
+ * first turns (@boss_turn01 .. @boss_turn03), the finish (@boss_won .. @boss_end) */
+static int sBattleShots, sShotIn, sShotBattle, sShotTick, sShotBoss, sShotEnd, sShotTurn;
+
+/* Mario's command menu coming up (commandInitPre): a boss fight's "boss_turnNN" */
+static void battleShotsTurn(BattleWork* wp) {
+    BattleUnit* unit = wp != NULL ? BattleGetUnitPtr(wp, wp->activeUnitId) : NULL;
+    char name[24];
+    if (!sBattleShots || !sShotIn || !sShotBoss || unit == NULL || unit->currentKind != UNIT_MARIO ||
+        sShotTurn >= 99) {
+        return;
+    }
+    snprintf(name, sizeof(name), "boss_turn%02d", ++sShotTurn);
+    portShotRequest(name);
+}
+
+/* a story boss by its unit's kind, for the fights whose setup lets Mario run (none flagged NPC_BATTLE_NO_ESCAPE) */
+static int bossByKind(const BattleWork* wp) {
+    static const BattleUnitType kBosses[] = {UNIT_RAWK_HAWK};
+    int i;
+    size_t k;
+    for (i = 0; i < BATTLE_UNIT_MAX; i++) {
+        const BattleUnit* u = wp->units[i];
+        for (k = 0; u != NULL && u->alliance == 1 && k < sizeof(kBosses) / sizeof(kBosses[0]); k++) {
+            if (u->currentKind == kBosses[k]) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static void battleShots(void) {
+    BattleWork* wp = _battleWorkPointer;
+    const int inBattle = seqGetSeq() == SEQ_BATTLE && wp != NULL;
+    char name[48];
+    if (inBattle && !sShotIn) {
+        sShotIn = 1;
+        sShotBattle++;
+        sShotTick = 0;
+        sShotEnd = 0;
+        sShotTurn = 0;
+        sShotBoss =wp->fbatInfo != NULL && wp->fbatInfo->setup != NULL &&
+                    (wp->fbatInfo->setup->battleFlags & NPC_BATTLE_NO_ESCAPE);
+        snprintf(name, sizeof(name), "battle_%02d_start", sShotBattle);
+        portShotRequest(name);
+        if (sShotBoss) {
+            portShotRequest("boss_start");
+        }
+        printf("[story] battle %d%s (story %d, map '%s'): pictures every %d frames\n", sShotBattle,
+               sShotBoss ? " (no running away: a boss)" : "", (int)swByteGet(GSW_STORY_PROGRESS), gp->currentMapName,
+               sBattleShots);
+        fflush(stdout);
+        return;
+    }
+    if (inBattle && !sShotBoss && sShotTick < 600 && bossByKind(wp)) {
+        /* a story boss whose fight's setup has no NPC_BATTLE_NO_ESCAPE (Rawk Hawk: the Glitz Pit's ring keeps
+           Mario in): known by its unit once the units are in (its first frames), its marks from then on
+           (storyboss_48d_rawk_hawk never armed, fin060r) */
+        sShotBoss = 1;
+        portShotRequest("boss_start");
+        printf("[story] battle %d (no running away: a boss) (by its kind; story %d, map '%s')\n", sShotBattle,
+               (int)swByteGet(GSW_STORY_PROGRESS), gp->currentMapName);
+        fflush(stdout);
+    }
+    if (inBattle) {
+        if (++sShotTick % sBattleShots == 0) {
+            snprintf(name, sizeof(name), "battle_%02d_t%02d", sShotBattle, sShotTick / sBattleShots);
+            portShotRequest(name);
+        }
+        if (wp->seqEndValue != 0 && sShotEnd == 0 && sShotBoss) {
+            /* the fight won (or lost): "boss_won", and the turn marks a short fight never reached (the clips
+             * that end at them end here) */
+            while (sShotTurn < 3) {
+                snprintf(name, sizeof(name), "boss_turn%02d", ++sShotTurn);
+                portShotRequest(name);
+            }
+            portShotRequest("boss_won");
+        }
+        if (wp->seqEndValue != 0 && ++sShotEnd == 180) {
+            snprintf(name, sizeof(name), "battle_%02d_end", sShotBattle);
+            portShotRequest(name);
+            if (sShotBoss) {
+                portShotRequest("boss_end");
+            }
+        }
+        return;
+    }
+    if (sShotIn && seqGetSeq() != SEQ_BATTLE) {
+        sShotIn = 0;
+        if (sShotEnd < 180) {
+            snprintf(name, sizeof(name), "battle_%02d_end", sShotBattle);
+            portShotRequest(name);
+            if (sShotBoss) {
+                portShotRequest("boss_end");
+            }
+        }
+    }
+}
 
 static void frameHook(void) {
     if (blocked() || gp == NULL) {
         return;
+    }
+    if (sBattleShots > 0) {
+        battleShots();
+    }
+    if (sSweep) {
+        sweepSoundWatch();
     }
     if (seqGetSeq() != SEQ_BATTLE) {
         if (sSweep && sSweepPhase != 0) {
@@ -653,6 +870,7 @@ static void frameHook(void) {
     if (sGod) {
         godFrame();
     }
+    foeHpFrame();
     storyFrame();
 }
 
@@ -703,11 +921,74 @@ static int sweepKey(BattleWork* wp, int* rank) {
     return party * 4 + *rank;
 }
 
+/* The move's sounds: those playing as A went in on its targets are the battle's own; one the move started that is
+ * still playing SWEEP_SND_FRAMES after the move is over is a loop it left on (a looping stand-in started and never
+ * stopped: Water Block's water, 0.6.0 playtest), logged "[movesweep] <move>: a sound left playing: <name>". */
+#define SWEEP_SND 64
+#define SWEEP_SND_FRAMES 300
+static s32 sSndBefore[SWEEP_SND];
+static int sSndBeforeN;
+static struct {
+    s32 id;
+    const char* name;
+    int wait;
+    char move[96];
+} sSndLeft[SWEEP_SND];
+static int sSndLeftN;
+
+static void sweepSoundsBefore(void) {
+    const char* names[SWEEP_SND];
+    sSndBeforeN = portSfxLive(sSndBefore, names, SWEEP_SND);
+}
+
+static void sweepSoundsAfter(void) {
+    s32 ids[SWEEP_SND];
+    const char* names[SWEEP_SND];
+    const int n = portSfxLive(ids, names, SWEEP_SND);
+    int i, k;
+    for (i = 0; i < n && sSndLeftN < SWEEP_SND; i++) {
+        for (k = 0; k < sSndBeforeN && sSndBefore[k] != ids[i]; k++) {
+        }
+        if (k < sSndBeforeN) {
+            continue;
+        }
+        for (k = 0; k < sSndLeftN && sSndLeft[k].id != ids[i]; k++) {
+        }
+        if (k < sSndLeftN) {
+            continue;
+        }
+        sSndLeft[sSndLeftN].id = ids[i];
+        sSndLeft[sSndLeftN].name = names[i];
+        sSndLeft[sSndLeftN].wait = SWEEP_SND_FRAMES;
+        snprintf(sSndLeft[sSndLeftN].move, sizeof(sSndLeft[sSndLeftN].move), "%s", sSweepName);
+        sSndLeftN++;
+    }
+    sSndBeforeN = 0;
+}
+
+/* each frame: the move's sounds that ended are let go; one still on after its wait is said once */
+static void sweepSoundWatch(void) {
+    int i = 0;
+    while (i < sSndLeftN) {
+        if (psndSFXChk(sSndLeft[i].id) == 0 && --sSndLeft[i].wait > 0) {
+            i++;
+            continue;
+        }
+        if (sSndLeft[i].wait <= 0) {
+            printf("[movesweep] %s: a sound left playing: %s\n", sSndLeft[i].move,
+                   sSndLeft[i].name != NULL ? sSndLeft[i].name : "?");
+            fflush(stdout);
+        }
+        sSndLeft[i] = sSndLeft[--sSndLeftN];
+    }
+}
+
 /* the move under way is over (the menu back, or the battle): the next row */
 static void sweepMoveOver(const char* how) {
     if (sSweepPhase == 3) {
         printf("[movesweep] %s: %s\n", sSweepName, how);
         fflush(stdout);
+        sweepSoundsAfter();
         sSweepIndex++;
     }
     sSweepPhase = 0;
@@ -840,6 +1121,7 @@ static void sweepCommandInput(BattleWork* wp, BattleUnit* unit) {
             if ((cmd->state == 10 || cmd->state == 11) && sSweepWait >= 40 && sSweepWait % 4 == 0) {
                 printf("[movesweep] %s: used\n", sSweepName);
                 fflush(stdout);
+                sweepSoundsBefore();
                 sSweepPad = PAD_BUTTON_A;
                 sSweepPhase = 3;
             }
@@ -852,7 +1134,351 @@ static void sweepCommandInput(BattleWork* wp, BattleUnit* unit) {
     }
 }
 
+/* --- the hands ($TTYD_HANDS=1): battles played through the menus by controller 1's presses ---
+ * No god mode and no automatic action commands: what to do is the hard computer's choice (a thinking player's:
+ * portVersusCpuPlanAuto, items when Mario or the partner is near a knock-out), and the hands enter it as a player
+ * does, a press at a time: the act ring turned to its command and A, the list's cursor down to its row and A, the
+ * target picked with the stick and A (Tactics, a change of partner, a Double Dip's count the same way). The
+ * action commands and guards are the run's own timed presses ($TTYD_P1_PRESS, a@ac and the stick: input_pc.c),
+ * so a missed one costs what it costs a player. The input script's own presses are left out while a battle is
+ * up (input_pc.c). A menu that won't take the plan (a refused row twice, or 900 frames) is the only place the
+ * computer enters it itself, said as "[hands] ... the computer enters it": a run's log can forbid that line.
+ * Lessons, Run Away from foes nothing hurts and the turn cap are the auto-battle's, as with TTYD_AUTO_BATTLE. */
+static PortVersusPlan sHandPlan;
+int (*gPortHandsPlanHook)(BattleWork* wp, BattleUnit* unit, PortVersusPlan* out);
+static int sHandHave, sHandWait, sHandFrames, sHandErrors, sHandMoves, sHandLastState;
+static int sHandIdle; /* frames of a command with no plan yet (handsCommand's watch) */
+static u32 sHandPad;   /* buttons on the next pad read (portStoryTestPad) */
+static s8 sHandStickX, sHandStickY;
+/* the pad read the hands last chose on (handsCommand ran): while they choose, controller 1 is theirs alone, so a
+ * timed hold still on from the last attack ($TTYD_P1_PRESS's "left+full@acstart..zone", let go only when its
+ * command's cue ends) can't turn the act ring under their presses */
+static u32 sHandPadReads, sHandOwnRead;
+/* $TTYD_HANDS_GUARD (0, the default: no guards but $TTYD_P1_PRESS's own a@ac; 1: A, a Guard; 2: B, a Superguard,
+ * where the attack allows one, else A) and $TTYD_HANDS_GUARD_PCT (how many of the hits in a hundred are guarded,
+ * default 100: the same ones every run). $TTYD_HANDS_HEAL=<percent> (0, the default: off): Mario or the partner at
+ * or under that share of their HP is healed before anything else (handsHealLow). */
+static int sHandGuard, sHandGuardPct = 100, sHandHeal;
+static unsigned sHandGuardRng = 12345;
+static int sHandSac; /* the plan entered is a healing Star Power: its game is the computer's to play (the pad, below) */
+
+/* A guard, as the game judges it (battle_ac.c's BattleActionCommandCheckDefence: B within the Superguard's
+ * frames, A within the Guard's, two presses in the last 15 a failure): the hands' press is written into the
+ * guarding player's pad record just before the judgement, one press and nothing else in those 15 frames, so the
+ * game's own windows (Simplifier and Unsimplifier, the settings' assists, the battle's speed) and its rules (no
+ * Superguard at 0 HP or where the attack allows none) decide what it is worth. Written there and not pressed on
+ * the controller because only an enemy's jump says its hit's frame beforehand (ac_cue_pc.c); a press that came
+ * in time by itself ($TTYD_P1_PRESS's a@ac) is left as it is. */
+static int handsGuardPre(s32* r, BattleUnit** unit, BattleWeapon** weapon) {
+    BattleWork* wp = _battleWorkPointer;
+    BattleUnit* u = *unit;
+    BattleWorkPad* pad;
+    int i, a = 0, b = 0, inTime = 0, super;
+    (void)r;
+    if (!sHands || sHandGuard <= 0 || blocked() || portVersusOn() || wp == NULL || u == NULL || u->alliance != 0) {
+        return 0;
+    }
+    if (u->currentHp <= 0 || BtlUnit_CheckStatus(u, STATUS_SLEEP) || BtlUnit_CheckStatus(u, STATUS_STOP) ||
+        BtlUnit_CheckStatus(u, STATUS_FREEZE)) {
+        return 0; /* (nobody to press) */
+    }
+    sHandGuardRng = sHandGuardRng * 1103515245u + 12345u;
+    if ((int)((sHandGuardRng >> 16) % 100u) >= sHandGuardPct) {
+        printf("[hands] guard: none this hit (TTYD_HANDS_GUARD_PCT %d)\n", sHandGuardPct);
+        fflush(stdout);
+        return 0;
+    }
+    pad = (BattleWorkPad*)portSecondPlayerGuardPad(u);
+    if (pad == NULL) {
+        pad = (BattleWorkPad*)&wp->actionCommands.pad;
+    }
+    for (i = 0; i < 15; i++) {
+        a += (pad->buttonsPressedHistory[i] & PAD_BUTTON_A) != 0;
+        b += (pad->buttonsPressedHistory[i] & PAD_BUTTON_B) != 0;
+        inTime |= i < 5 && (pad->buttonsPressedHistory[i] & PAD_BUTTON_A) != 0;
+    }
+    if (a == 1 && b == 0 && inTime) {
+        printf("[hands] guard: the timed A stands (unit kind %d)\n", (int)u->currentKind);
+        fflush(stdout);
+        return 0;
+    }
+    super = sHandGuard >= 2 && *weapon != NULL && (*weapon)->superguardsAllowed;
+    for (i = 0; i < 15; i++) {
+        pad->buttonsPressedHistory[i] &= ~(u32)(PAD_BUTTON_A | PAD_BUTTON_B);
+    }
+    /* (B on the hit's own frame: a Superguard's window is one frame at its narrowest; A the frame before) */
+    pad->buttonsPressedHistory[super ? 0 : 1] |= super ? PAD_BUTTON_B : PAD_BUTTON_A;
+    printf("[hands] guard: %s (unit kind %d, HP %d/%d)\n", super ? "B on the hit's frame" : "A a frame before the hit",
+           (int)u->currentKind, (int)u->currentHp, (int)u->maxHp);
+    fflush(stdout);
+    return 0;
+}
+
+/* $TTYD_HANDS_HEAL: Mario or the partner (not knocked out) at or under that percent of their HP */
+static int handsHealLow(BattleWork* wp) {
+    BattleUnit* mario = BattleGetMarioPtr(wp);
+    BattleUnit* party = mario != NULL ? BattleGetPartnerPtr(wp, mario) : NULL;
+    /* (a fight's first two commands: under 60%, as a player heals between fights from the menu; a Glitz Pit match
+       after a hard one began at 1 HP of 30, and the next hit lost it: storyhands_48a) */
+    const int pct = sHandHeal > 0 && sTurns <= 2 && sHandHeal < 60 ? 60 : sHandHeal;
+    if (pct <= 0) {
+        return 0;
+    }
+    return (mario != NULL && mario->currentHp * 100 <= mario->maxHp * pct) ||
+                   (party != NULL && party->currentHp > 0 && party->currentHp * 100 <= party->maxHp * pct)
+               ? pct
+               : 0; /* (the share it heals at, for the computer's own check) */
+}
+
+int portStoryTestHands(void) {
+    return sHands && !blocked();
+}
+
+/* the list cursor of an act type (battle_seq_command.c's _btlcmd_GetCursorPtr) */
+static BattleCursor* handsListCursor(BattleCommand* cmd, int type, int mario) {
+    switch (type) {
+        case 0:
+            return &cmd->cursor[2];
+        case 1:
+            return &cmd->cursor[3];
+        case 2:
+            return &cmd->cursor[11];
+        case 4:
+            return &cmd->cursor[7];
+        case 5:
+            return &cmd->cursor[mario ? 8 : 9];
+        case 7:
+            return &cmd->cursor[5];
+        case 8:
+            return &cmd->cursor[6];
+        default:
+            return &cmd->cursor[4]; /* (6: the partner's moves) */
+    }
+}
+
+static void handsPress(u32 button, int stickX, int stickY) {
+    sHandPad = button;
+    sHandStickX = (s8)stickX;
+    sHandStickY = (s8)stickY;
+}
+
+/* down or up a list towards row want (wraps at the ends, as the lists do); A once there */
+static void handsListTo(BattleCursor* cursor, int want, int state) {
+    const char* what;
+    if (want < 0 || want >= cursor->count) {
+        /* (not a row this list has: B back to the ring, never A on whatever row the cursor is on, which picked
+         * Run Away in a boss fight: "Can't flee this fight!") */
+        handsPress(PAD_BUTTON_B, 0, 0);
+        what = "B (not in this list)";
+    } else if (cursor->absPos == want || ++sHandMoves > 40) {
+        handsPress(PAD_BUTTON_A, 0, 0);
+        what = "A";
+    } else {
+        handsPress(0, 0, cursor->absPos < want ? -100 : 100); /* (the stick: BTL_PAD_STICK_DOWN moves down a row) */
+        what = cursor->absPos < want ? "down" : "up";
+    }
+    printf("[hands] list (menu state %d): at %d, the plan's %d of %d: %s\n", state, (int)cursor->absPos, want,
+           (int)cursor->count, what);
+    fflush(stdout);
+}
+
+static void handsGiveUp(BattleWork* wp, BattleUnit* unit, const char* why) {
+    if (gPortHandsPlanHook != NULL) {
+        /* (a written plan the menu won't take: said as a failure, and Defend in its place, entered as before) */
+        printf("[hands] FAIL: %s: %s; Defend instead\n", sHandPlan.name != NULL ? sHandPlan.name : "?", why);
+        fflush(stdout);
+        memset(&sHandPlan, 0, sizeof(sHandPlan));
+        sHandPlan.type = 5;
+        sHandPlan.operation = 6;
+        sHandPlan.targetUnit = sHandPlan.targetPart = -1;
+        sHandPlan.name = "defend (in place of a refused step)";
+        sHandFrames = sHandErrors = sHandMoves = 0;
+        if (wp->commandMenu.state != 2) {
+            handsPress(PAD_BUTTON_B, 0, 0);
+        }
+        return;
+    }
+    printf("[hands] %s: %s; the computer enters it\n", sHandPlan.name != NULL ? sHandPlan.name : "?", why);
+    fflush(stdout);
+    portVersusCpuDecidePlan(wp, unit);
+    sHandHave = 0;
+}
+
+static void handsCommand(BattleWork* wp, BattleUnit* unit, int items) {
+    BattleCommand* cmd = &wp->commandMenu;
+    const int mario = unit->currentKind == UNIT_MARIO;
+    int i, want = -1;
+    sHandOwnRead = sHandPadReads + 1; /* (this read and the next: controller 1 is the hands') */
+    if (!sHandHave) {
+        if (cmd->state != 2 ||
+            !(gPortHandsPlanHook != NULL ? gPortHandsPlanHook(wp, unit, &sHandPlan)
+                                         : portVersusCpuPlanAuto(wp, unit, items, &sHandPlan))) {
+            /* (the act ring first, and a moment to think. A command with no plan for 600 frames (85c, las_02: the
+               menu up, no plan, no press, 7200 frames) is said, with where the menu is, and the computer enters
+               it as without the hands) */
+            if (++sHandIdle >= 60 && sHandIdle < 600 && cmd->state != 2 && sHandIdle % 30 == 0) {
+                /* (a list left open with no plan for it, as base5's 85c (menu state 7, Koops): B back to the ring,
+                   as a player would, where the plan is made) */
+                printf("[hands] no plan, menu state %d: B back to the ring\n", (int)cmd->state);
+                fflush(stdout);
+                handsPress(PAD_BUTTON_B, 0, 0);
+            }
+            if (sHandIdle == 600) {
+                printf("[hands] no plan in 600 frames (menu state %d, unit kind %d, HP %d, FP %d): the computer "
+                       "enters it\n", (int)cmd->state, (int)unit->currentKind, (int)unit->currentHp,
+                       (int)BtlUnit_GetFp(unit));
+                fflush(stdout);
+            }
+            if (sHandIdle >= 600) {
+                sHandOwnRead = 0;
+                portVersusCpuCommandAuto(wp, unit, items);
+            }
+            return;
+        }
+        sHandIdle = 0;
+        sHandHave = 1;
+        sHandSac = sHandHeal > 0 && sHandPlan.type == 4; /* (Sweet Treat, Sweet Feast: handsHealLow's) */
+        sHandWait = 0;
+        sHandFrames = 0;
+        sHandErrors = 0;
+        sHandMoves = 0;
+        sHandLastState = cmd->state;
+        printf("[hands] %s: %s\n", mario ? "Mario" : "the partner", sHandPlan.name != NULL ? sHandPlan.name : "?");
+        fflush(stdout);
+    }
+    if (cmd->state != sHandLastState) {
+        if (cmd->state == 3 || cmd->state == 8 || cmd->state == 17 || cmd->state == 22) {
+            sHandErrors++; /* (a row the menu refused: its message, then back) */
+        }
+        sHandLastState = cmd->state;
+        sHandMoves = 0;
+    }
+    if (sHandErrors >= 2) {
+        handsGiveUp(wp, unit, "the menu refused it twice");
+        return;
+    }
+    if (++sHandFrames > 900) {
+        char why[64];
+        snprintf(why, sizeof(why), "not taken in 900 frames (menu state %d)", (int)cmd->state);
+        handsGiveUp(wp, unit, why);
+        return;
+    }
+    if (++sHandWait < 10) {
+        return; /* (a press every 10 frames: each menu slides in before it takes keys) */
+    }
+    sHandWait = 0;
+    switch (cmd->state) {
+        case 2: { /* the act ring: right turns it on a command */
+            BattleCursor* ring = &cmd->cursor[mario ? 0 : 1];
+            for (i = 0; i < ring->count && i < 6; i++) {
+                if (cmd->act[i].type == sHandPlan.type) {
+                    want = i;
+                    break;
+                }
+            }
+            if (want < 0) {
+                handsGiveUp(wp, unit, "not on the act ring");
+                return;
+            }
+            if (ring->absPos != want && ++sHandMoves <= 12) {
+                handsPress(0, 100, 0);
+            } else {
+                handsPress(PAD_BUTTON_A, 0, 0);
+            }
+            /* (a trace of each press on the ring: where it is, where the plan's command is) */
+            printf("[hands] ring (%s): at %d, the plan's %d (type %d) of %d: %s\n", mario ? "Mario" : "the partner",
+                   (int)ring->absPos, want, (int)sHandPlan.type, (int)ring->count,
+                   sHandPad == PAD_BUTTON_A ? "A" : "right");
+            fflush(stdout);
+            return;
+        }
+        case 7: { /* a move or item list */
+            BattleCursor* list = handsListCursor(cmd, cmd->actType, mario);
+            if (sHandPlan.row > 0 && cmd->actType == sHandPlan.type) {
+                handsListTo(list, sHandPlan.row - 1, 7); /* (a written plan's row) */
+                return;
+            }
+            for (i = 0; i < list->count && i < 21; i++) {
+                if (cmd->weapon[i].weapon == sHandPlan.weapon &&
+                    (sHandPlan.type != 2 || cmd->weapon[i].itemId == sHandPlan.itemId)) {
+                    want = i;
+                    break;
+                }
+            }
+            if (want < 0 && sHandPlan.type == 2) {
+                for (i = 0; i < list->count && i < 21; i++) {
+                    if (cmd->weapon[i].itemId == sHandPlan.itemId) {
+                        want = i;
+                        break;
+                    }
+                }
+            }
+            if (want < 0 && cmd->actType == sHandPlan.type) {
+                handsGiveUp(wp, unit, "not in the list");
+                return;
+            }
+            handsListTo(list, cmd->actType == sHandPlan.type ? want : -1, 7); /* (another act's list: B back) */
+            return;
+        }
+        case 9: /* a move on every target: its targets shown, A */
+            handsPress(PAD_BUTTON_A, 0, 0);
+            return;
+        case 16: /* a Double/Triple Dip's count: one item */
+            handsListTo(&cmd->cursor[12], 0, 16);
+            return;
+        case 11: { /* the targets: right to the planned one, then A */
+            BattleWorkWeaponTargets* targets = &wp->weaponTargets;
+            if (sHandPlan.targetNth > 0 && targets->numTargets > 1 && sHandMoves <= targets->numTargets &&
+                targets->currentTarget != (sHandPlan.targetNth - 1) % targets->numTargets) {
+                sHandMoves++;
+                handsPress(0, 100, 0); /* (a written plan's target: the menu's Nth) */
+                return;
+            }
+            if (sHandPlan.targetNth == 0 && sHandPlan.targetUnit >= 0 && targets->numTargets > 1 && sHandMoves <= targets->numTargets) {
+                const BattleWorkTarget* t = &targets->targets[targets->targetIndices[targets->currentTarget]];
+                if (t->unitIdx != sHandPlan.targetUnit ||
+                    (sHandPlan.targetPart >= 0 && t->partIdx != sHandPlan.targetPart)) {
+                    sHandMoves++;
+                    handsPress(0, 100, 0);
+                    return;
+                }
+            }
+            handsPress(PAD_BUTTON_A, 0, 0);
+            return;
+        }
+        case 21: { /* Tactics: only its rows (the table keeps an earlier battle's rows past its count) */
+            BattleCursor* list = handsListCursor(cmd, 5, mario);
+            for (i = 0; sHandPlan.type == 5 && i < list->count && i < 7; i++) {
+                if (cmd->operation[i].type == sHandPlan.operation) {
+                    want = i;
+                    break;
+                }
+            }
+            handsListTo(list, want, 21);
+            return;
+        }
+        case 26: /* the partners */
+            for (i = 0; i < cmd->cursor[10].count && i < (int)(sizeof(cmd->party) / sizeof(cmd->party[0])); i++) {
+                if (cmd->party[i].kind == sHandPlan.partyKind) {
+                    want = i;
+                    break;
+                }
+            }
+            handsListTo(&cmd->cursor[10], want, 26);
+            return;
+        default:
+            return; /* (a menu sliding, an error message: the text's A) */
+    }
+}
+
 static int commandInitPre(BattleWork** wp) {
+    if (sHands) {
+        sHandHave = 0; /* (a new command: a new plan) */
+        sHandIdle = 0;
+        sHandPad = 0;
+        sHandSac = 0;
+    }
+    battleShotsTurn(*wp);
     if (sSweep && !blocked()) {
         sweepCommandInit(*wp);
     }
@@ -879,6 +1505,30 @@ static int commandInitPre(BattleWork** wp) {
                         u->maxHp = u->currentHp = (s16)foeHp;
                     }
                 }
+            }
+            if (sHands && strcmp(gp->currentMapName, "tou_03") == 0) {
+                /* (the hands, a Glitz Pit match: HP and FP full, as a player rests and shops in Glitzville between
+                   matches; a row's matches one after another emptied the bag in the first, the next began at 1 HP
+                   of 30 (storyhands_48a) or with no FP for the Gulp only it allows (46's Bristles: running away
+                   forfeits)) */
+                PouchData* pouch = pouchGetPtr();
+                for (i = 0; i < BATTLE_UNIT_MAX; i++) {
+                    BattleUnit* u = w->units[i];
+                    if (u != NULL && u->alliance == 0 && u->currentKind != UNIT_SYSTEM && u->maxHp > 0) {
+                        u->currentHp = u->maxHp;
+                        if (u->currentKind == UNIT_MARIO) {
+                            u->currentFp = u->maxFp;
+                        }
+                    }
+                }
+                for (i = 1; pouch != NULL && i < 8; i++) {
+                    pouch->partyData[i].currentHP = pouch->partyData[i].maximumHP;
+                }
+                if (pouch != NULL) {
+                    pouch->currentHP = pouch->maximumHP;
+                    pouch->currentFP = pouch->maximumFP;
+                }
+                printf("[hands] a Glitz Pit match: HP and FP full (a player's rest between matches)\n");
             }
             printf("[story] battle (story %d, map '%s'):", (int)swByteGet(GSW_STORY_PROGRESS), gp->currentMapName);
             for (i = 0; i < BATTLE_UNIT_MAX; i++) {
@@ -915,6 +1565,9 @@ static int commandInitPre(BattleWork** wp) {
  * Mario's side has hurts any foe (NO_HARM_COMMANDS commands running, and no foe's HP down meanwhile) */
 static int planRun(const BattleWork* wp) {
     int i, foes = 0;
+    if (gPortHandsPlanHook != NULL) {
+        return 0; /* (a written plan: a battle puzzle's solution decides, never a Run Away) */
+    }
     if (wp->fbatInfo != NULL && wp->fbatInfo->setup != NULL &&
         (wp->fbatInfo->setup->battleFlags & NPC_BATTLE_NO_ESCAPE)) {
         return 0; /* (a boss: the turn cap still says when it never ends) */
@@ -924,6 +1577,9 @@ static int planRun(const BattleWork* wp) {
     }
     if (sNoHarm >= NO_HARM_COMMANDS && portVersusCpuAutoHarmless() >= NO_HARM_COMMANDS) {
         return 3;
+    }
+    if (portVersusCpuAutoPartnersSpent() && sNoHarm >= NO_HARM_SPENT && portVersusCpuAutoHarmless() >= NO_HARM_SPENT) {
+        return 3; /* (every partner tried with nothing that hurts: no 16 commands more of being hit) */
     }
     for (i = 0; i < BATTLE_UNIT_MAX; i++) {
         const BattleUnit* u = wp->units[i];
@@ -948,6 +1604,17 @@ static int commandInputPre(s32* r, void** work) {
     (void)r;
     if (!sAutoBattle || blocked() || portVersusOn()) {
         return 0;
+    }
+    if (sHoldFrames > 0) {
+        /* $TTYD_AUTO_BATTLE_HOLD=N: each command menu left up N frames before the pick (a still of the menu) */
+        const u32 now = VIGetRetraceCount();
+        if (now - sHoldLast > 2) {
+            sHoldFrom = now; /* (a menu that just opened) */
+        }
+        sHoldLast = now;
+        if (now - sHoldFrom < (u32)sHoldFrames) {
+            return 0;
+        }
     }
     unit = BattleGetUnitPtr(wp, wp->activeUnitId);
     if (sSweep && unit != NULL && unit->alliance == 0 && !lecture(wp)) {
@@ -1006,7 +1673,15 @@ static int commandInputPre(s32* r, void** work) {
                     (party != NULL && party->currentHp > 0 && party->currentHp * 4 <= party->maxHp);
         }
         portVersusCpuAutoBoost(sGod ? sGodPower : 1);
-        portVersusCpuCommandAuto(wp, unit, items); /* (once it has chosen, the menu's own last step makes the attack) */
+        if (sHands) {
+            /* ($TTYD_HANDS_HEAL: someone low: a healing item from the bag, or Sweet Treat / Sweet Feast, first) */
+            const int low = handsHealLow(wp);
+            portVersusCpuAutoHeal(low);
+            handsCommand(wp, unit, items || low); /* (the plan entered press by press, above) */
+            portVersusCpuAutoHeal(0);
+        } else {
+            portVersusCpuCommandAuto(wp, unit, items); /* (once it has chosen, the menu's own last step makes the attack) */
+        }
     }
     return 0;
 }
@@ -1041,7 +1716,13 @@ static int damagePre(s32* unitId, BattleUnit** target, BattleUnitPart** part, s3
                                           (pt->defenseAttr != NULL && pt->defenseAttr->defenseAttrs[0] >= 2) ||
                                           ((*target)->attributeFlags & UNIT_ATTR_HP_LOCKED));
         if (attacker != NULL && attacker->alliance == 0 && !immune) {
-            *damage = (*damage > 0 ? *damage : 1) * sGodPower;
+            /* (Boss Rush 2.0's remixed boss: scaled within its phases, a held hit kept: port/boss_rush2.h) */
+#ifdef TTYD_BACKEND_AURORA
+            const int remix = portBossRush2GodHit(*target, *damage, sGodPower);
+#else
+            const int remix = -1; /* (headless: no Boss Rush 2.0, boss_rush2_aurora.c is Aurora's) */
+#endif
+            *damage = remix >= 0 ? remix : (*damage > 0 ? *damage : 1) * sGodPower;
         }
     }
     return 0;
@@ -1049,9 +1730,11 @@ static int damagePre(s32* unitId, BattleUnit** target, BattleUnitPart** part, s3
 
 /* --- the pads: the text advance, A now and then in battle --- */
 
+#define CHOICE_PLAYERS (-1000) /* choiceFor: a choice the auto leaves alone */
+
 static int choiceFor(const char* tag, const char* before, int num, int* listed) {
     const char* p = sChoice;
-    int fallback = 0;
+    int fallback = 0, players = 0;
     *listed = 0;
     while (p != NULL && *p) {
         const char* colon = strchr(p, ':');
@@ -1061,16 +1744,28 @@ static int choiceFor(const char* tag, const char* before, int num, int* listed) 
             break;
         }
         n = (size_t)(colon - p);
-        if (n == 1 && p[0] == '*') {
+        if (n == 1 && p[0] == '*' && colon[1] == 'p') {
+            /* ("*:p": every choice the player's own. Read as atoi's 0, it was the auto's Yes 7 frames after the
+               choice opened, gone before a row's click or tap reached it: grad_e_moon_cannon_es, _phone) */
+            players = 1;
+            *listed = 0;
+        } else if (n == 1 && p[0] == '*') {
             fallback = atoi(colon + 1);
+            players = 0;
             *listed = 1; /* ("*": every choice the auto's) */
         } else if ((tag != NULL && strlen(tag) == n && strncmp(tag, p, n) == 0) ||
                    (before[0] && strlen(before) == n && strncmp(before, p, n) == 0)) {
             const int v = atoi(colon + 1);
+            if (colon[1] == 'p') {
+                return CHOICE_PLAYERS; /* ("p": the player's own: the input script's presses answer it) */
+            }
             *listed = 1;
             return v < 0 ? num + v : v;
         }
         p = comma != NULL ? comma + 1 : NULL;
+    }
+    if (players) {
+        return CHOICE_PLAYERS;
     }
     return fallback < 0 ? num + fallback : fallback;
 }
@@ -1085,6 +1780,53 @@ void portStoryTestPad(PADStatus* pads) {
         return;
     }
     n++;
+    sHandPadReads++;
+    if (sHands && sHandOwnRead >= sHandPadReads) {
+        /* (the hands choosing: controller 1 is theirs alone, nothing else held on it) */
+        pads[0].err = PAD_ERR_NONE;
+        pads[0].button = 0;
+        pads[0].stickX = pads[0].stickY = pads[0].substickX = pads[0].substickY = 0;
+        pads[0].triggerLeft = pads[0].triggerRight = 0;
+    }
+    if (sHandPad != 0 || sHandStickX != 0 || sHandStickY != 0) {
+        /* (the hands' press in the battle menus: one pad read, A or the stick, which the menus read as
+         * battle_pad.c's BTL_PAD_STICK_* directions) */
+        /* (on the controller the menu reads: with a second player seated, co-op's partner's turn is that
+         * player's controller, second_player_pc.c's route; else the first) */
+        const int seat = seqGetSeq() == SEQ_BATTLE ? portSecondPlayerMessagePad() : 0;
+        const int p = seat > 0 && seat < PAD_MAX_CONTROLLERS ? seat : 0;
+        pads[p].err = PAD_ERR_NONE;
+        pads[p].button |= (u16)sHandPad;
+        pads[p].stickX = sHandStickX;
+        pads[p].stickY = sHandStickY;
+        if (p != 0 && sHandPad == PAD_BUTTON_A && sHandFrames < 30) {
+            printf("[hands] the partner's menu is controller %d's (a second player seated): pressed there\n", p + 1);
+            fflush(stdout);
+        }
+        sHandPad = 0;
+        sHandStickX = 0;
+        sHandStickY = 0;
+        return;
+    }
+    if (sHandSac && _battleWorkPointer != NULL && BattleGetSeq(_battleWorkPointer, SEQ_ACT) >= 0x600000A) {
+        /* the act is over (its audience, BINGO, status messages and end: second_player_pc.c's partnerHasTurn):
+         * the Star Power's game too. Held on, the pad stayed the computer's until the next command, and a boss's
+         * phase message in between never got its A (the Shadow Queen's stg8_las_144 after an Earth Tremor,
+         * storyboss_91: the script's and the auto-text's A both overwritten here) */
+        sHandSac = 0;
+    }
+    if (sHands && sHandSac && seqGetSeq() == SEQ_BATTLE && _battleWorkPointer != NULL &&
+        !(_battleWorkPointer->flags & BATTLE_FLAG_COMMAND_INPUT)) {
+        /* ($TTYD_HANDS_HEAL's Sweet Treat or Sweet Feast: its game played by the hard computer's stick, as in a
+         * versus fight (versus_cpu_aurora.c: pulled left to aim, let go to throw); nothing else on the pad) */
+        PortVersusCpuPad sac;
+        portVersusCpuSacPad(&sac);
+        pads[0].err = PAD_ERR_NONE;
+        pads[0].button = (u16)sac.press;
+        pads[0].stickX = (s8)sac.stickX;
+        pads[0].stickY = (s8)sac.stickY;
+        return;
+    }
     if (sSweepPad != 0) {
         /* (the move sweep's press in the battle menu; up and down as the stick, which the battle's lists
          * read: battle_pad.c's BTL_PAD_STICK_UP/DOWN) */
@@ -1219,6 +1961,10 @@ void portStoryTestPad(PADStatus* pads) {
     if (kind == 2) {
         int listed = 0;
         const int want = choiceFor(tag, before, num, &listed);
+        if (want == CHOICE_PLAYERS) {
+            idle = 0;
+            return; /* (TTYD_AUTO_CHOICE's "p": a player's choice, made by the scenario's own presses) */
+        }
         if (listed) {
             /* a choice TTYD_AUTO_CHOICE names is the auto's alone: the input script's own presses meanwhile
              * (press_until_story's A every 30 frames) picked whatever the cursor was on before the auto's
@@ -1264,6 +2010,9 @@ void portStoryTestPad(PADStatus* pads) {
          * one stomp of two, "Stylish"), so fights took several times the turns */
         static int lvups, lvupSeen; /* level-ups so far, and whether this one is counted */
         const s32 end = _battleWorkPointer->seqEndValue;
+        if ((end == 0x7000011 || end == 0x7000012 || end == 0x7000013) && getenv("TTYD_AUTO_LVUP_OFF") != NULL) {
+            return; /* (the level-up left to the test's own devices: the mouse's or a finger's pick) */
+        }
         if (end == 0x7000011 || end == 0x7000012) {
             /* the level-up (battle_seq_end.c): the curtain's "select one to upgrade" waits for the stick (left:
              * BP, right: HP; US and later), then the choice takes left/right and A. A alone waited for ever
@@ -1337,7 +2086,23 @@ void portStoryTestPad(PADStatus* pads) {
         idle = 0;
         return;
     }
-    if (sAutoText && seqGetSeq() == SEQ_GAME && (sAutoText >= 2 || !marioChkKey()) && yoshiGetStatus() == 0) {
+#ifdef TTYD_BACKEND_AURORA
+    if (sAutoText && portRogueWindowUp()) {
+        /* a roguelike run's draft, shop or event: Mario's keys are off while it's up, but it is the player's
+           choice (the scenario's presses, or $TTYD_ROGUE_PICK), never an idle A on whatever the cursor is on */
+        idle = 0;
+        return;
+    }
+#endif
+    if (sAutoText && portInputDanceQuiet()) {
+        /* Peach's waltz (aji_17): its prompts read A, B and X, so an idle A is a wrong step whenever one wants
+           B or X (the dance came out under 10 of 16 and TEC asked for it again, for ever) */
+        idle = 0;
+        return;
+    }
+    /* (nor while a Pixl's field ability runs: its keys are the ability's, and an idle A ended Slim's turn mid-walk) */
+    if (sAutoText && seqGetSeq() == SEQ_GAME && (sAutoText >= 2 || !marioChkKey()) && yoshiGetStatus() == 0 &&
+        pixlFieldRunning() == 0) {
         /* nothing to read: A now and then for a list to pick from or a screen that waits for a
          * button; with control too only with TTYD_AUTO_TEXT=2 (a chapter's title card waits with
          * Mario's keys on; a jump would spoil an input script's walk), and rarely, after the kicks
@@ -1359,11 +2124,13 @@ void portStoryTestPad(PADStatus* pads) {
 /* Builds without code mods (headless): no mods' host, so the hooks are
  * called straight from the game's functions (port/include/port/story_test.h),
  * each only once set up here, as the host would run them. */
-static void* sDirect[4]; /* the command menu's start, its input, damage, the frame */
+static void* sDirect[5]; /* the command menu's start, its input, damage, the frame, the guard's judgement */
 
 static void addDirect(int slot, void* fn) {
+    /* (the guard had no place here and fell on the frame's, which frameHook then took back: the hands' guards
+       never ran headless) */
     sDirect[slot == kSlot_BattleCommandInit ? 0 : slot == kSlot_BattleCommandInput ? 1
-            : slot == kSlot_BattleDamageDirect ? 2 : 3] = fn;
+            : slot == kSlot_BattleDamageDirect ? 2 : slot == kSlot_BattleActionCommandCheckDefence ? 4 : 3] = fn;
 }
 #define portModHostAddHook(kind, slot, fn) addDirect(slot, fn)
 
@@ -1392,20 +2159,36 @@ void portStoryTestFramePost(void) {
         frameHook();
     }
 }
+
+void portStoryTestGuardPre(void** unit, void** weapon) {
+    if (sDirect[4] != NULL) {
+        s32 r = 0;
+        handsGuardPre(&r, (BattleUnit**)unit, (BattleWeapon**)weapon);
+    }
+}
 #endif
 
 void portStoryTestInit(void) {
     const char* v;
     int any;
     sAutoBattle = envInt("TTYD_AUTO_BATTLE", 0);
+    sHands = envInt("TTYD_HANDS", 0) && !sAutoBattle;
     sSweep = sAutoBattle && envInt("TTYD_MOVE_SWEEP", 0);
     sSweepImmune = envInt("TTYD_MOVE_SWEEP_IMMUNE", 0);
     sSweepOnly = getenv("TTYD_MOVE_SWEEP_ONLY");
+    if (sHands) {
+        sAutoBattle = 1; /* (the auto-battle's watch: its turn cap, lessons, the battle's end; the choice is entered
+                            by the hands: handsCommand) */
+    }
+    sHandGuard = sHands ? envInt("TTYD_HANDS_GUARD", 0) : 0;
+    sHandGuardPct = envInt("TTYD_HANDS_GUARD_PCT", 100);
+    sHandHeal = sHands ? envInt("TTYD_HANDS_HEAL", 0) : 0;
     sAutoItems = envInt("TTYD_AUTO_BATTLE_ITEMS", 0);
-    sAssist = envInt("TTYD_AUTO_BATTLE_ASSIST", 2);
+    sAssist = envInt("TTYD_AUTO_BATTLE_ASSIST", sHands ? 0 : 2); /* (the hands: no assist, their own presses) */
     sMaxTurns = envInt("TTYD_AUTO_BATTLE_TURNS", 60);
     sRunFrom = envInt("TTYD_AUTO_BATTLE_RUN", 0);
     sMaxQuiet = envInt("TTYD_AUTO_BATTLE_FRAMES", 3600);
+    sHoldFrames = envInt("TTYD_AUTO_BATTLE_HOLD", 0);
     sGod = envInt("TTYD_GOD", 0);
     sGodPower = envInt("TTYD_GOD_POWER", 1);
     sBingoPartner = envInt("TTYD_TEST_BINGO_PARTNER", 0) ? 1 : 0;
@@ -1423,7 +2206,9 @@ void portStoryTestInit(void) {
     if ((v = getenv("TTYD_STORY_UNTIL_MAP")) != NULL) {
         snprintf(sUntilMap, sizeof(sUntilMap), "%s", v);
     }
-    any = sAutoBattle || sGod || sAutoText || sWatch > 0 || sControlWatch > 0 || sUntil >= 0 || sEventRow >= 0 || sUntilMap[0] ||
+    sBattleShots = envInt("TTYD_BATTLE_SHOTS", 0);
+    sStoryShots = envInt("TTYD_STORY_SHOTS", 0);
+    any = sAutoBattle || sGod || sAutoText || sBattleShots > 0 || sStoryShots || sWatch > 0 || sControlWatch > 0 || sUntil >= 0 || sEventRow >= 0 || sUntilMap[0] ||
           getenv("TTYD_STORY_KICK") != NULL;
     if (!any) {
         return; /* normal play: no hooks at all */
@@ -1451,12 +2236,19 @@ void portStoryTestInit(void) {
         forceAssist();
         portModHostAddHook(0, kSlot_BattleCommandInit, (void*)commandInitPre);
         portModHostAddHook(0, kSlot_BattleCommandInput, (void*)commandInputPre);
+        if (sHandGuard > 0) {
+            portModHostAddHook(0, kSlot_BattleActionCommandCheckDefence, (void*)handsGuardPre);
+        }
+        if (sHandGuard > 0 || sHandHeal > 0) {
+            printf("[hands] guard %d (%d%% of the hits), heal at %d%% of the HP\n", sHandGuard, sHandGuardPct, sHandHeal);
+        }
     }
     if (sGod) {
         portModHostAddHook(0, kSlot_BattleDamageDirect, (void*)damagePre);
     }
     portModHostAddHook(1, kSlot_marioStMain, (void*)frameHook);
-    printf("[story] test hooks:%s%s%s%s%s%s%s%s\n", sAutoBattle ? " auto-battle" : "", sSweep ? " move-sweep" : "",
+    printf("[story] test hooks:%s%s%s%s%s%s%s%s\n", sHands ? " hands" : sAutoBattle ? " auto-battle" : "",
+           sSweep ? " move-sweep" : "",
            sGod ? " god" : "",
            sAutoText ? " auto-text" : "", sWatch > 0 ? " watch" : "", sControlWatch > 0 ? " control-watch" : "",
            sEventRow >= 0 ? " event" : "",
@@ -1469,12 +2261,26 @@ void portStoryTestInit(void) {
 #ifdef TTYD_BACKEND_AURORA
 #include <SDL3/SDL.h>
 
+static unsigned char sTestKeyHeld[SDL_SCANCODE_COUNT];
+
+int portStoryTestKeyHeld(int scancode) {
+    return scancode > 0 && scancode < SDL_SCANCODE_COUNT && sTestKeyHeld[scancode];
+}
+
 int portStoryTestKey(const char* name, int down) {
     SDL_Event e;
-    const SDL_Scancode sc = SDL_GetScancodeFromName(name);
+    char spaced[32]; /* ("Left_Shift": a script's words end at a space, SDL's names have them) */
+    SDL_Scancode sc;
+    size_t i;
+    for (i = 0; i + 1 < sizeof(spaced) && name[i] != '\0'; i++) {
+        spaced[i] = name[i] == '_' ? ' ' : name[i];
+    }
+    spaced[i] = '\0';
+    sc = SDL_GetScancodeFromName(spaced);
     if (sc == SDL_SCANCODE_UNKNOWN) {
         return 0;
     }
+    sTestKeyHeld[sc] = down != 0;
     SDL_zero(e);
     e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
     e.key.timestamp = SDL_GetTicksNS();

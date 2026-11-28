@@ -4,11 +4,15 @@
 #ifdef TARGET_PC
 #include "port/gameplus.h"
 #include "port/duo.h"
+#include "port/bros_attacks.h"
 #include "port/fire_breath.h"
+#include "port/pixl.h"
 #include "port/rules.h"
+#include "port/remake_icons.h"
 #include "port/battlex.h"
 #include "port/pm64_spin.h"
 #include "port/statesync.h" /* a shared online battle: player 1's steps, each player's choices */
+#include "port/turn_replay.h" /* a stylish turn's instant replay: a command made starts a turn */
 #endif
 #include <dolphin/pad.h>
 #include "battle/battle_seq.h"
@@ -398,6 +402,17 @@ static BattleWeapon* _GetFirstAttackWeapon(s32 type) {
         case 6:
             return &marioDefaultWeapon_FirstAttackUltraHammer;
         case 7:
+#ifdef TARGET_PC
+        {
+            /* a Pixl's own field strike (port/include/port/pixl.h). Asked once: it hands its weapon over and forgets
+               it, so a second ask read NULL and the first act crashed on its script (pv2 barry_gate_2: Barry's
+               guard touched by a foe) */
+            BattleWeapon* const pw = pixlFirstAttackWeapon();
+            if (pw != NULL) {
+                return pw;
+            }
+        }
+#endif
             return &partyWeapon_NokotarouFirstAttack;
         case 8:
             return &partyWeapon_SandersFirstAttack;
@@ -430,6 +445,9 @@ static void PORT_HOOKABLE(btlseqFirstAct)(BattleWork* wp) {
 
     switch (BattleGetSeq(wp, SEQ_FIRST_ACT)) {
         case 0x2000000:
+#ifdef TARGET_PC
+            pixlFirstAct(wp, NULL, NULL); /* (no Pixl's first strike until one is given below) */
+#endif
             switch (type) {
                 case 0: {
                     wp->ruleDispTimer = 0;
@@ -485,7 +503,16 @@ static void PORT_HOOKABLE(btlseqFirstAct)(BattleWork* wp) {
             }
             a->flags |= UNIT_FLAG_TURN_SKIPPED;
             if (type < 9) {
+#ifdef TARGET_PC
+                BattleWeapon* const fw = _GetFirstAttackWeapon(type);
+                a->attackEventCode = (void*)fw->attackEvtScript;
+                if (type == 7 && fw != &partyWeapon_NokotarouFirstAttack) {
+                    /* a Pixl's: its move's script, given the struck foe and the field weapon (port/pixl.h) */
+                    pixlFirstAct(wp, fw, b);
+                }
+#else
                 a->attackEventCode = (void*)_GetFirstAttackWeapon(type)->attackEvtScript;
+#endif
                 a->attackEventFlags = 0;
                 BattleStatusWindowEventOff();
             }
@@ -2063,6 +2090,13 @@ static void _rule_disp(CameraId cameraId, void* param) {
     if (param != NULL) { // Enhancements: kept on screen during the match, higher up
         y = 210.0f;
     }
+    /* the remake's arena banner round its blue panel (remake_ui_table.inc), the rule in white on it */
+    if (portRemakeArenaRuleDisp((x - (u16)width / 2) - 10.0f, y - 26.0f, width + 20, lines * 29 + 3)) {
+        FontDrawStart();
+        FontDrawColor((GXColor){0xFF, 0xFF, 0xFF, 0xFF});
+        FontDrawMessage(x - (u16)width / 2, (s32)y - 29, buf);
+        return;
+    }
     windowDispGX_Waku_col(0, color, (x - (u16)width / 2) - 10.0f, y - 26.0f, width + 20, lines * 29 + 3, 10.0f);
 #else
     windowDispGX_Waku_col(0, color, (x - (u16)width / 2) - 10.0f, 94.0f, width + 20, lines * 29 + 3, 10.0f);
@@ -2195,6 +2229,11 @@ static void btlseqMove(BattleWork* wp) {
                     }
                 }
                 if (i < BATTLE_UNIT_MAX) {
+#ifdef TARGET_PC
+                    /* a shared online battle: the phase event's own random numbers (the Shadow Queen's hand swap,
+                       port/statesync.h) */
+                    portStateSyncBattlePhaseEvt(unit);
+#endif
                     BattleRunPhaseEvent(unit, FALSE);
                     wp->phaseEvtTable[i].unitId = -1;
                     BattleIncSeq(wp, SEQ_MOVE);
@@ -2514,6 +2553,9 @@ static void btlseqAct(BattleWork* wp) {
             }
 #endif
             wp->flags &= ~BATTLE_FLAG_COMMAND_INPUT;
+#ifdef TARGET_PC
+            portTurnReplayMenu(0);
+#endif
             BattleSetSeq(wp, SEQ_ACT, 0x6000006);
             break;
         case 0x6000005:
@@ -2546,6 +2588,12 @@ static void btlseqAct(BattleWork* wp) {
             }
             unit = BattleGetUnitPtr(wp, wp->activeUnitId);
             evt = NULL;
+#ifdef TARGET_PC
+            /* a Super Paper Mario Pixl fighting may stop an enemy's attack (port/include/port/pixl.h btlEnemyAttack) */
+            if (!(unit->attackEventFlags & ATTACK_EVENT_ALWAYS_RUN) && pixlBtlEnemyAttack(wp->activeUnitId)) {
+                evt = evtEntry(btldefaultevt_Wait, 10, 0);
+            } else
+#endif
             if ((wp->flags & BATTLE_FLAG_ZERO_GRAVITY) && !(unit->attributeFlags & UNIT_ATTR_ACTS_IN_ZERO_GRAVITY) &&
                 !(unit->attackEventFlags & ATTACK_EVENT_ZERO_GRAVITY_OK) && !(unit->attackEventFlags & ATTACK_EVENT_ALWAYS_RUN)) {
                 evt = evtEntry(btldefaultevt_CantMoveZeroGravity, 10, 0);
@@ -2661,6 +2709,7 @@ static void btlseqAct(BattleWork* wp) {
 #ifdef TARGET_PC
                 /* a duo move's other one: dimmed now with the actor, not while it acts (port/include/port/duo.h) */
                 portDuoActEnd(wp, unit, !BattlePhaseEndCheck());
+                portBrosAttacksActEnd(wp, unit, !BattlePhaseEndCheck()); /* (a Bros. Attack's other brother) */
 #endif
             }
             BattleConsumeReserveItem();

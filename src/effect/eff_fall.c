@@ -17,6 +17,9 @@
 #include "evt/evt_cam.h"
 #include "libc_decls.h"
 #include <dolphin/os.h>
+#ifdef TARGET_PC
+#include "port/remake_fx.h" /* the PORT_REMAKE_FX_* calls past the entry line (effdrv.h has only that) */
+#endif
 
 typedef struct EffFallVtx {
     f32 x, y, z;
@@ -125,6 +128,69 @@ static void effFallDisp(CameraId cameraId, EffectEntry* effect);
 static void effFallDispInseki(CameraId cameraId, EffectEntry* effect);
 static void effFallDispWater(CameraId cameraId, EffectEntry* effect);
 
+#ifdef TARGET_PC
+#include <string.h>
+#include "port/remake_theatre.h"
+/* Remake theatre (packet B1): the props that fall on the stage as the remake's own models (mobj/battle), drawn where
+ * the GameCube's poses are (their matrix, the pose's 10x), once, with the GameCube's black outline and shadow passes
+ * left out (a 3D model hides behind a larger black copy of itself). 4 tub (StgDeviceTubA), 5 bucket
+ * (StgDeviceBucketA), 6 Bowser's cutout (StgMonumentKPA: a guess by name), 7 meteor (StgMeteorite; the GameCube's
+ * second pose, its glow Z_2, left out: a guess), 8 light (StgDeviceLightA: falling C1, its landing swing A_1 the
+ * remake's C1_Hit_C2). The sprite ones too, each as one model where the GameCube draws its picture: 0 and 1 the
+ * caterpillars (StgWormA, the big one StgWormB: C1 falling, C1_Hit_C2 once landed), 2 the fork (StgForkA: C1, then
+ * C1_Hit_C2 as it sticks, its quiver as a lean), 3 the water (StgDeviceWaterA where the column pours: C1, then
+ * C1_Hit_C2 while it pours, C2_Delete as it dries up). Sizes: the props at the pose's 10x (the remake's map units);
+ * the sprite ones as tall as the GameCube's picture (guess: their rest height is the body's), the water at 10x.
+ * 0: the GameCube's draws. */
+static const char* fallRemakeModel(s32 type) {
+    switch (type) {
+        case 0: return "mobj/battle/Mobj_StgWormA_btl";
+        case 1: return "mobj/battle/Mobj_StgWormB_btl";
+        case 2: return "mobj/battle/Mobj_StgForkA_btl";
+        case 3: return "mobj/battle/Mobj_StgDeviceWaterA_btl";
+        case 4: return "mobj/battle/Mobj_StgDeviceTubA_btl";
+        case 5: return "mobj/battle/Mobj_StgDeviceBucketA_btl";
+        case 6: return "mobj/battle/Mobj_StgMonumentKPA_btl";
+        case 7: return "mobj/battle/Mobj_StgMeteorite_btl";
+        case 8: return "mobj/battle/Mobj_StgDeviceLightA_btl";
+    }
+    return NULL;
+}
+/* type's model at m (model to world), anim at frame, times scale; tall > 0: scaled to that height instead */
+static int fallRemakeDrawAt(s32 type, const char* anim, f32 frame, Mtx m, CameraEntry* cam, s32 alpha, f32 scale,
+                            f32 tall) {
+    const char* model = fallRemakeModel(type);
+    unsigned char tint[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+    if (model == NULL || cam == NULL || !portRemake3dTheatreOn()) {
+        return 0;
+    }
+    if (tall > 0.0f) {
+        const f32 h = portRemake3dTheatreHeight(model);
+        if (h <= 0.0f) {
+            return 0;
+        }
+        scale = tall / h;
+    }
+    tint[3] = (unsigned char)(alpha < 0 ? 0 : alpha > 0xFF ? 0xFF : alpha);
+    return portRemake3dTheatreDraw(model, anim, frame, m, cam->view, scale, tint,
+                                   REMAKE_THEATRE_LIT | REMAKE_THEATRE_HOLD);
+}
+static int fallRemakeDraw(s32 type, s32 poseId, Mtx m, CameraEntry* cam, s32 alpha) {
+    const char* anim = "C1";
+    AnimTableEntry* cur;
+    AnimationPose* pose;
+    if (poseId < 0) {
+        return 0;
+    }
+    pose = animPoseGetAnimPosePtr(poseId);
+    cur = animPoseGetCurrentAnim(poseId);
+    if (type == 8 && cur != NULL && strcmp(cur->name, "A_1") == 0) {
+        anim = "C1_Hit_C2";
+    }
+    return fallRemakeDrawAt(type, anim, pose != NULL ? pose->localFrame : 0.0f, m, cam, alpha, 10.0f, 0.0f);
+}
+#endif
+
 /** Polynomial sine approximation (radians). */
 static inline f32 fall_sinf(f32 x) {
     f32 a = 0.00761f;
@@ -216,6 +282,7 @@ EffectEntry* effFallEntry(s32 type, f32 x, f32 y, f32 z, f32 width, f32 drop, f3
     f32 r;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     count = num + 1;
     switch (type) {
         case 0:
@@ -876,6 +943,43 @@ static void effFallMain(EffectEntry* effect) {
         effDelete(effect);
         return;
     }
+#ifdef TARGET_PC
+    /* PC port: the remake's own stage props (remake_3d_fx.inc's PROP rows: Mobj_StgWormB_btl, Mobj_StgForkA_btl,
+     * Mobj_StgDeviceTubA_btl, Mobj_StgDeviceBucketA_btl) take the falling piece's place: where the GameCube draws
+     * it (the effect's point, turned to the camera, plus the piece's own place), facing the camera, its alpha. The
+     * remake's animations by the piece's state: C1 while it falls, C1_Hit_C2 from the landing (it bounces and rolls
+     * the model from where it landed, so the model stays there; then C2), C2_Delete while it fades. The model's +x
+     * (the tub's and bucket's roll; the caterpillar crawls along its -x) points the way the GameCube piece drifts */
+    /* The meteor (7: Mobj_StgMeteorite_btl) and Bowser (6: Mobj_StgMonumentKPA_btl) are one long animation each in
+     * the remake (C1: the meteor's four bounces across the stage, x 30 to -37 remake units; Bowser's drop and
+     * topple), played once from the effect's point, square to the camera */
+    if (type == 6 || type == 7) {
+        PORT_REMAKE_FX_POSE(effect, sndPos.x, sndPos.y, sndPos.z, -camGetPtr(CAMERA_3D)->viewYaw, 255, 1, 1);
+        PORT_REMAKE_FX_PROP_ANIM(effect, "C1", NULL, 1);
+    }
+    /* The spotlight (8: Mobj_StgDeviceLightA_btl) lands as the others do; its C1_Hit_C2 from its landing (state 3) */
+    if (type == 1 || type == 2 || type == 4 || type == 5 || type == 8) {
+        EffFallElem* p = (EffFallElem*)effect->userdata + 1;
+        f32 camYaw = -camGetPtr(CAMERA_3D)->viewYaw;
+        f32 r = 0.017453292f * camYaw;
+        f32 px = sndPos.x + p->pos.x * (f32)cos(r) + p->pos.z * (f32)sin(r);
+        f32 pz = sndPos.z - p->pos.x * (f32)sin(r) + p->pos.z * (f32)cos(r);
+        s32 hitAt = type == 2 ? 1 : type == 8 ? 3 : 2; /* the first landed state */
+        s32 fadeAt = type == 2 ? 3 : 4;                 /* the fading state */
+        f32 yaw = camYaw;
+        if (type != 2 && type != 8) {
+            yaw += (type == 1 ? -90.0f : 90.0f) - rotY;
+        }
+        PORT_REMAKE_FX_POSE(effect, px, sndPos.y + p->pos.y, pz, yaw, p->alpha, 1, 1);
+        if (p->state >= fadeAt) {
+            PORT_REMAKE_FX_PROP_ANIM(effect, "C2_Delete", NULL, 1);
+        } else if (p->state >= hitAt) {
+            PORT_REMAKE_FX_PROP_ANIM(effect, "C1_Hit_C2", "C2", 1);
+        } else {
+            PORT_REMAKE_FX_PROP_ANIM(effect, "C1", NULL, 0);
+        }
+    }
+#endif
     switch (type) {
         case 3:
             dispEntry(CAMERA_3D, dispCalcZ(&sndPos), 2, (DispCallback)effFallDispWater, effect);
@@ -965,6 +1069,13 @@ static void effFallDisp(CameraId cameraId, EffectEntry* effect) {
                 PSMTXScale(scl, e->scale, e->scale, e->scale);
                 PSMTXConcat(trans, scl, trans);
                 PSMTXConcat(mtx, trans, trans);
+#ifdef TARGET_PC
+                /* (the caterpillar as tall as its picture; the scale is in trans already) */
+                if (fallRemakeDrawAt(type, e->state >= 2 ? "C1_Hit_C2" : "C1", e->state >= 3 ? (f32)e->timer : 0.0f,
+                                     trans, cam, e->alpha, 1.0f, hh)) {
+                    break;
+                }
+#endif
                 PSMTXConcat(cam->view, trans, trans);
                 GXLoadPosMtxImm(trans, 0);
                 GXSetCurrentMtx(0);
@@ -988,6 +1099,19 @@ static void effFallDisp(CameraId cameraId, EffectEntry* effect) {
                 PSMTXScale(scl, e->scale, e->scale, e->scale);
                 PSMTXConcat(trans, scl, trans);
                 PSMTXConcat(mtx, trans, trans);
+#ifdef TARGET_PC
+                {
+                    /* the fork, 128 tall as its strip, its quiver (the strip's bend: x += bend * y * y / 600) as a lean
+                       of the whole fork from its tip in the floor (|bend| <= 1: a small angle, its tangent) */
+                    Mtx lean;
+                    PSMTXRotRad(lean, 'z', -e->bend * 128.0f / 600.0f);
+                    PSMTXConcat(trans, lean, lean);
+                    if (fallRemakeDrawAt(2, e->state >= 1 ? "C1_Hit_C2" : "C1", e->state >= 1 ? (f32)e->timer : 0.0f,
+                                         lean, cam, e->alpha, 1.0f, 128.0f)) {
+                        break;
+                    }
+                }
+#endif
                 PSMTXConcat(cam->view, trans, trans);
                 GXLoadPosMtxImm(trans, 0);
                 GXSetCurrentMtx(0);
@@ -1024,6 +1148,11 @@ static void effFallDisp(CameraId cameraId, EffectEntry* effect) {
                 PSMTXConcat(trans, scl, trans);
                 PSMTXConcat(mtx, trans, trans);
                 if (e->pose0 != -1) {
+#ifdef TARGET_PC
+                    if (fallRemakeDraw(type, e->pose0, trans, cam, 0xFF)) {
+                        break;
+                    }
+#endif
                     animPoseDrawMtx(e->pose0, trans, 1, 0.0f, 10.0f);
                     animPoseDrawMtx(e->pose0, trans, 2, 0.0f, 10.0f);
                     animPoseDrawMtx(e->pose0, trans, 3, 0.0f, 10.0f);
@@ -1059,6 +1188,11 @@ static void effFallDisp(CameraId cameraId, EffectEntry* effect) {
                 PSMTXConcat(scl, rot, rot);
                 PSMTXTrans(scl, 82.655f, -88.8f, 0.0f);
                 PSMTXConcat(rot, scl, scl);
+#ifdef TARGET_PC
+                if (fallRemakeDraw(type, e->pose0, trans, cam, 0xFF)) {
+                    break; /* (no black outline copy) */
+                }
+#endif
                 animPoseSetMaterialFlagOn(e->pose0, ANIM_MATERIAL_FLAG_EVT_COLOR);
                 animPoseSetMaterialEvtColor(e->pose0, (GXColor){0, 0, 0, 255});
                 animPoseDrawMtx(e->pose0, scl, 1, 0.0f, 10.0f);
@@ -1078,6 +1212,11 @@ static void effFallDisp(CameraId cameraId, EffectEntry* effect) {
                 PSMTXScale(scl, e->scale, e->scale, e->scale);
                 PSMTXConcat(trans, scl, trans);
                 PSMTXConcat(mtx, trans, trans);
+#ifdef TARGET_PC
+                if (fallRemakeDraw(type, e->pose0, trans, cam, e->alpha)) {
+                    break;
+                }
+#endif
                 animPoseSetMaterialFlagOn(e->pose0, ANIM_MATERIAL_FLAG_EVT_COLOR);
                 animPoseSetMaterialEvtColor(e->pose0, (GXColor){255, 255, 255, e->alpha});
                 animPoseDrawMtx(e->pose0, trans, 1, 0.0f, 10.0f);
@@ -1108,6 +1247,21 @@ static void effFallDispInseki(CameraId cameraId, EffectEntry* effect) {
         v.x = (f32)cos(6.2831855f * w->angle / 360.0f);
         v.z = (f32)sin(6.2831855f * w->angle / 360.0f);
         axis = v;
+#ifdef TARGET_PC
+        {
+            /* the remake's meteorite at the white pass's place, turning as it does; no outline, no glow pose */
+            Mtx pm;
+            PSMTXTrans(trans, w->pos2.x, w->pos2.y, w->pos2.z);
+            PSMTXRotAxisRad(rot, &axis, -w->rotation * 0.017453292f);
+            PSMTXScale(scl, 2.0f * w->scale, 2.0f * w->scale, 2.0f * w->scale);
+            PSMTXConcat(mtx, trans, pm);
+            PSMTXConcat(pm, rot, pm);
+            PSMTXConcat(pm, scl, pm);
+            if (fallRemakeDraw(7, w->pose0, pm, camGetPtr(cameraId), 0xFF)) {
+                return;
+            }
+        }
+#endif
         for (i = 0; i < 2; i++) {
             if (i == 0) {
                 PSMTXTrans(trans, w->pos2.x, w->pos2.y, w->pos2.z);
@@ -1162,6 +1316,20 @@ static void effFallDispWater(CameraId cameraId, EffectEntry* effect) {
     PSMTXTrans(trans, w->position.x, w->position.y, w->position.z);
     PSMTXRotRad(rot, 'y', (-camGetPtr(cameraId)->viewYaw) * 0.017453292f);
     PSMTXConcat(trans, rot, mtx);
+#ifdef TARGET_PC
+    {
+        /* the remake's water device where the column pours (its splash is the effect's, Butai_Splash); it narrows as
+           the GameCube's column does */
+        Mtx pm;
+        const char* anim = w->state == 0 ? "C1" : w->state == 1 ? "C1_Hit_C2" : "C2_Delete";
+        PSMTXTrans(pm, w->pos2.x, w->pos2.y, w->pos2.z);
+        PSMTXConcat(mtx, pm, pm);
+        if (fallRemakeDrawAt(3, anim, w->state == 1 ? (f32)w->timer : 0.0f, pm, cam, (s32)w->alpha,
+                             10.0f * (w->scale < 1.0f ? w->scale : 1.0f), 0.0f)) {
+            return;
+        }
+    }
+#endif
     PSMTXConcat(cam->view, mtx, mtx);
     GXSetNumTevStages(2);
     GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
@@ -1316,3 +1484,29 @@ s32 effFallCheckHit(EffectEntry* effect) {
     }
     return 0;
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffFallElem[] = {
+    {offsetof(EffFallElem, pos), PORT_EFF_WORDS(EffFallElem, pos), 1, 0},
+    {offsetof(EffFallElem, width), PORT_EFF_WORDS(EffFallElem, width), 1, 0},
+    {offsetof(EffFallElem, drop), PORT_EFF_WORDS(EffFallElem, drop), 1, 0},
+    {offsetof(EffFallElem, rotY), PORT_EFF_WORDS(EffFallElem, rotY), 1, 0},
+    {offsetof(EffFallElem, scale), PORT_EFF_WORDS(EffFallElem, scale), 1, 0},
+    {offsetof(EffFallElem, bounceGravity), PORT_EFF_WORDS(EffFallElem, bounceGravity), 1, 0},
+    {offsetof(EffFallElem, bounceVelY), PORT_EFF_WORDS(EffFallElem, bounceVelY), 1, 0},
+    {offsetof(EffFallElem, bend), PORT_EFF_WORDS(EffFallElem, bend), 1, 0},
+    {offsetof(EffFallElem, rot2), PORT_EFF_WORDS(EffFallElem, rot2), 1, 0},
+    {offsetof(EffFallElem, rot3), PORT_EFF_WORDS(EffFallElem, rot3), 1, 0},
+    {offsetof(EffFallElem, vel), PORT_EFF_WORDS(EffFallElem, vel), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effFallMain, sizeof(EffFallElem), PORT_EFF_ELEMS_COUNT, sEffRuns_EffFallElem},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

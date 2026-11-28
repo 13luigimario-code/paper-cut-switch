@@ -24,6 +24,9 @@
 #include "version.h"
 #include "driver/lightdrv.h"
 #include "eff/n64/eff_kemuri9_n64.h"
+#ifdef TARGET_PC
+#include "port/remake_subparams.h"
+#endif
 
 // Unit work slots of Hooktail.
 enum {
@@ -1034,6 +1037,10 @@ static USER_FUNC(_set_gonbaba_light) {
     light->position = (Vec){-200.0f, 50.0f, 500.0f};
     PSMTXScale(mtx, 3.0f, 3.0f, 3.0f);
     PSMTXMultVec(mtx, &light->position, &light->position);
+#ifdef TARGET_PC
+    /* remake look: the battle light changes here as she moves over the audience */
+    portRemakeSubParamsFrom("hooktail_audience");
+#endif
     return EVT_RETURN_DONE;
 }
 

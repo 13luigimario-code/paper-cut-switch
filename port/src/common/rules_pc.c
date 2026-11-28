@@ -2,9 +2,11 @@
  * (port/include/port/rules.h): every one its own setting, off by default.
  * Where the remake's exact numbers aren't published, the values here are
  * judged to its feel and noted. */
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "port/rules.h"
+#include "port/labs.h"
 #include "port/crowd.h"
 #include <dolphin/pad.h>
 #include "port/gameplus.h"
@@ -48,7 +50,10 @@
 #include "eff/eff_small_star.h"
 #include "port/statesync.h"
 #include "port/master_quest.h"
+#include "port/versus.h"
+#include "port/toggles.h"
 #include "port/tr.h"
+#include "port/battle_order.h"
 
 static const struct {
     const char* key;
@@ -95,6 +100,7 @@ static const struct {
     {"less_shake", 0, 0, 1},         /* screen shakes at a third of their size */
     {"spring_jump_standing", 0, 0, 1}, /* the Spring Jump only from standing, not out of a landing */
     {"auto_win_weak", 0, 0, 1},      /* touching a field enemy 10 levels below Mario wins at once */
+    {"story_mode", 0, 0, 2},         /* battles play themselves (2: ordinary field fights won at once too) */
 };
 
 static int sDeclared;
@@ -114,6 +120,50 @@ static int on(const char* key) {
     return portGameplus(key) != 0;
 }
 
+/* tests ($TTYD_RULE_TRACE=1): port/include/port/rules.h */
+int portRuleTracing(void) {
+    static int sTrace = -1;
+    if (sTrace < 0) {
+        const char* v = getenv("TTYD_RULE_TRACE");
+        sTrace = v != NULL && v[0] == '1';
+    }
+    return sTrace;
+}
+
+void portRuleTrace(const char* key, int isOn, const char* fmt, ...) {
+    static struct {
+        const char* key;
+        int told[2];
+    } sKeys[160];
+    static int sKeyCount;
+    char what[160];
+    va_list ap;
+    int i;
+    if (!portRuleTracing() || key == NULL) {
+        return;
+    }
+    isOn = isOn != 0;
+    for (i = 0; i < sKeyCount && strcmp(sKeys[i].key, key) != 0; i++) {
+    }
+    if (i == sKeyCount) {
+        if (sKeyCount == (int)(sizeof(sKeys) / sizeof(sKeys[0]))) {
+            return;
+        }
+        sKeys[sKeyCount].key = key; /* (the callers' string literals) */
+        sKeys[sKeyCount].told[0] = sKeys[sKeyCount].told[1] = 0;
+        sKeyCount++;
+    }
+    if (sKeys[i].told[isOn] >= 4) {
+        return;
+    }
+    sKeys[i].told[isOn]++;
+    va_start(ap, fmt);
+    vsnprintf(what, sizeof(what), fmt, ap);
+    va_end(ap);
+    printf("[rule] %s %s: %s\n", key, isOn ? "on" : "off", what);
+    fflush(stdout);
+}
+
 static int crystalStars(void) {
     int i, n = 0;
     if (pouchGetPtr() == NULL) {
@@ -128,11 +178,15 @@ static int crystalStars(void) {
 /* --- Remake item and badge data --- */
 
 float portRulesPowerLiftStep(float step) {
-    return on("rules_power_lift") ? 0.25f : step;
+    const int r = on("rules_power_lift");
+    portRuleTrace("rules_power_lift", r, "a Power Lift arrow worth %.2f of a point", r ? 0.25f : step);
+    return r ? 0.25f : step;
 }
 
 int portRulesSweetTreatPoisons(int count) {
-    return on("rules_sweet_treat") && count > 2 ? 2 : count;
+    const int r = on("rules_sweet_treat");
+    portRuleTrace("rules_sweet_treat", r, "Sweet Treat throws %d Poison Mushrooms", r && count > 2 ? 2 : count);
+    return r && count > 2 ? 2 : count;
 }
 
 /* Mystery's roulette: no Dried Shroom; Thunder Bolt, Fire Flower and the
@@ -150,15 +204,22 @@ static const int kMysteryLate[] = {
 
 const int* portRulesMysteryTable(const int* original) {
     if (!on("rules_mystery_box")) {
+        portRuleTrace("rules_mystery_box", 0, "Mystery's own roulette");
         return original;
     }
+    portRuleTrace("rules_mystery_box", 1, "the remake's roulette (%s)", crystalStars() >= 4 ? "late" : "early");
     return crystalStars() >= 4 ? kMysteryLate : kMysteryEarly;
 }
 
 int portRulesLotteryPrize(int rank, int item) {
     if (!on("rules_lottery")) {
+        portRuleTrace("rules_lottery", 0, "rank %d's prize item %d", rank, item);
         return item;
     }
+    portRuleTrace("rules_lottery", 1, "rank %d's prize item %d", rank,
+                  item == ITEM_POWER_PLUS && rank == 0   ? ITEM_LUCKY_DAY
+                  : item == ITEM_LUCKY_DAY && rank == 1 ? ITEM_POWER_PLUS
+                                                         : item);
     if (item == ITEM_POWER_PLUS && rank == 0) {
         return ITEM_LUCKY_DAY;
     }
@@ -169,17 +230,29 @@ int portRulesLotteryPrize(int rank, int item) {
 }
 
 int portRulesHazardPierces(struct BattleUnit* attacker) {
-    return attacker != NULL && attacker->currentKind == UNIT_SYSTEM && on("rules_hazard_pierce");
+    if (attacker == NULL || attacker->currentKind != UNIT_SYSTEM) {
+        return 0;
+    }
+    portRuleTrace("rules_hazard_pierce", on("rules_hazard_pierce"), "a stage hazard's hit %s defense",
+                  on("rules_hazard_pierce") ? "goes through" : "meets");
+    return on("rules_hazard_pierce");
 }
 
 int portRulesWakeChance(int percent) {
-    return on("rules_deep_sleep") ? 20 : percent;
+    const int r = on("rules_deep_sleep");
+    portRuleTrace("rules_deep_sleep", r, "a hit wakes a sleeper %d%% of the time", r ? 20 : percent);
+    return r ? 20 : percent;
 }
 
 /* the data tables the rules change, kept as the game had them */
 static void sleepySheep(int want) {
-    static int sApplied;
+    static int sApplied, sSaid = -1;
     static s8 sTime;
+    if (want != sSaid) { /* (tests: the first frame's, and each change) */
+        sSaid = want;
+        portRuleTrace("rules_sleepy_sheep", want, "Sleepy Sheep puts foes to sleep for %d turns",
+                      want ? 3 : (sApplied ? sTime : ItemWeaponData_Nemure_Yoikoyo.sleepTime));
+    }
     if (want == sApplied) {
         return;
     }
@@ -195,8 +268,13 @@ static void sleepySheep(int want) {
 /* Charlieton's Pit stock: the remake adds Ultra Shroom and Jammin' Jelly
  * (evt_badgeshop.c leaves two slots for them past the zero end) */
 static void pitShop(int want) {
-    static int sApplied;
+    static int sApplied, sSaid = -1;
     int n = 0;
+    if (want != sSaid) {
+        sSaid = want;
+        portRuleTrace("rules_pit_shop", want, "the Pit's Charlieton %s Ultra Shrooms and Jammin' Jellies",
+                      want ? "sells" : "has no");
+    }
     if (want == sApplied) {
         return;
     }
@@ -220,6 +298,10 @@ static void pitShop(int want) {
  * window shows the 30 too. Before, a 20-coin gain within 10 s of any Trouble solved paid 10 more (an item
  * reward, then a sale for 20), and a real one was missed with the coins near the cap. */
 int portRulesTroubleCoins(int coins) {
+    if (coins == 20) {
+        portRuleTrace("rules_trouble_coins", on("rules_trouble_coins"), "a Trouble's reward of %d coins",
+                      on("rules_trouble_coins") ? 30 : 20);
+    }
     return coins == 20 && on("rules_trouble_coins") ? 30 : coins; /* (asked on each of the window's frames) */
 }
 
@@ -253,6 +335,7 @@ static int bossCoins(int kind) {
 }
 
 static int sBossCoins; /* the most a boss in this battle pays */
+static int sBossCoinsPaid; /* what the last battle won paid (the results screen shows it) */
 
 static void bossSeen(void) {
     BattleWork* wp = _battleWorkPointer;
@@ -271,6 +354,7 @@ static void bossSeen(void) {
 
 void portRulesBattleWon(struct BattleWork* wp) {
     (void)wp;
+    sBossCoinsPaid = 0;
     bossSeen();
 #ifdef TTYD_BACKEND_AURORA
     if (portModeLending() != 0) {
@@ -280,31 +364,44 @@ void portRulesBattleWon(struct BattleWork* wp) {
         return;
     }
 #endif
+    if (sBossCoins > 0) {
+        portRuleTrace("rules_boss_coins", on("rules_boss_coins"), "a boss beaten: %d coins of bounty",
+                      on("rules_boss_coins") ? sBossCoins : 0);
+    }
     if (sBossCoins > 0 && on("rules_boss_coins")) {
         printf("[rules] boss coins: %d\n", sBossCoins);
         fflush(stdout);
         pouchAddCoin(sBossCoins);
+        sBossCoinsPaid = sBossCoins;
     }
     sBossCoins = 0;
+}
+
+int portRulesBossCoinsPaid(void) {
+    return sBossCoinsPaid;
 }
 
 /* --- The remake's enemy rules --- */
 
 int portRulesExp(struct BattleUnit* unit, int exp) {
-    if (unit == NULL || !on("rules_bomb_no_sp")) {
+    if (unit == NULL) {
         return exp;
     }
     switch (unit->currentKind) {
         case UNIT_BOB_OMB:
         case UNIT_BULKY_BOB_OMB:
         case UNIT_BOB_ULK:
-            return unit->currentHp > 0 ? 0 : exp; /* blew up (its own blast or a chain), not knocked out */
+            if (unit->currentHp > 0) { /* blew up (its own blast or a chain), not knocked out */
+                portRuleTrace("rules_bomb_no_sp", on("rules_bomb_no_sp"), "a Bob-omb kind %d blew up: %d Star Points",
+                              (int)unit->currentKind, on("rules_bomb_no_sp") ? 0 : exp);
+                return on("rules_bomb_no_sp") ? 0 : exp;
+            }
     }
     return exp;
 }
 
 int portRulesDefenseAttr(struct BattleUnit* target, int element, int attr) {
-    if (target == NULL || element != ELEMENT_EXPLOSION || !on("rules_buzzy_blast")) {
+    if (target == NULL || element != ELEMENT_EXPLOSION) {
         return attr;
     }
     switch (target->currentKind) {
@@ -313,7 +410,9 @@ int portRulesDefenseAttr(struct BattleUnit* target, int element, int attr) {
         case UNIT_PARABUZZY:
         case UNIT_SPIKY_PARABUZZY:
         case UNIT_RED_SPIKY_BUZZY:
-            return 2; /* immune */
+            portRuleTrace("rules_buzzy_blast", on("rules_buzzy_blast"), "a blast on a Buzzy kind %d: %s",
+                          (int)target->currentKind, on("rules_buzzy_blast") ? "immune" : "as the game has it");
+            return on("rules_buzzy_blast") ? 2 : attr; /* immune */
     }
     return attr;
 }
@@ -325,7 +424,7 @@ void portRulesTargets(BattleWorkWeaponTargets* d) {
     BattleUnit* attacker;
     int i, n = 0, mario = 0;
     stagehandTargets(d);
-    if (wp == NULL || d->numTargets <= 0 || !on("rules_flower_fuzzy")) {
+    if (wp == NULL || d->numTargets <= 0) {
         return;
     }
     attacker = BattleGetUnitPtr(wp, d->unitId);
@@ -338,6 +437,11 @@ void portRulesTargets(BattleWorkWeaponTargets* d) {
     }
     if (!mario) {
         return; /* Mario out of reach: as the game had it */
+    }
+    portRuleTrace("rules_flower_fuzzy", on("rules_flower_fuzzy"), "a Flower Fuzzy's targets: %s",
+                  on("rules_flower_fuzzy") ? "Mario only" : "Mario and the partner");
+    if (!on("rules_flower_fuzzy")) {
+        return;
     }
     for (i = 0; i < d->numTargets; i++) {
         BattleUnit* u = BattleGetUnitPtr(wp, d->targets[d->targetIndices[i]].unitIdx);
@@ -352,7 +456,12 @@ int portRulesStolenBack(struct BattleUnit* unit) {
     BattleWork* wp = _battleWorkPointer;
     NpcBattleInfo* info;
     int i;
-    if (!on("rules_bandit_returns") || unit == NULL || unit->heldItem == 0 || wp == NULL || wp->fbatInfo == NULL) {
+    if (unit == NULL || unit->heldItem == 0 || wp == NULL || wp->fbatInfo == NULL) {
+        return 0;
+    }
+    portRuleTrace("rules_bandit_returns", on("rules_bandit_returns"), "a thief leaves with item %d: %s",
+                  (int)unit->heldItem, on("rules_bandit_returns") ? "given back" : "kept");
+    if (!on("rules_bandit_returns")) {
         return 0;
     }
     if (unit->heldItem == ITEM_COIN) {
@@ -375,11 +484,14 @@ int portRulesStolenBack(struct BattleUnit* unit) {
 }
 
 float portRulesFirstStrikeReach(struct NpcEntry* npc, float r) {
-    if (npc == NULL || npc->tribe == NULL || npc->tribe->modelName == NULL || !on("rules_spider_strike")) {
+    if (npc == NULL || npc->tribe == NULL || npc->tribe->modelName == NULL ||
+        strncmp(npc->tribe->modelName, "c_paid", 6) != 0) {
         return r;
     }
     /* Pider (c_paid) and Arantula (c_paid_b): they hang high, so a wider reach */
-    return strncmp(npc->tribe->modelName, "c_paid", 6) == 0 ? r + 20.0f : r;
+    portRuleTrace("rules_spider_strike", on("rules_spider_strike"), "a hit's reach on %s: %.0f",
+                  npc->tribe->modelName, on("rules_spider_strike") ? r + 20.0f : r);
+    return on("rules_spider_strike") ? r + 20.0f : r;
 }
 
 /* the remake's Swoop: the bite's own data, without piercing (its power as
@@ -395,6 +507,9 @@ int portEvtRuleSwoop(EventEntry* event, int isFirstCall) {
         out = &sSwoop;
         printf("[rules] Swoopula: Swoop\n");
         fflush(stdout);
+        portRuleTrace("rules_swoopula_swoop", 1, "a Swoop instead of the bite");
+    } else if (bite != NULL) {
+        portRuleTrace("rules_swoopula_swoop", on("rules_swoopula_swoop"), "the bite (its drain)");
     }
     evtSetValue(event, event->args[1], (EvtWord)out);
     return EVT_RETURN_DONE;
@@ -404,17 +519,39 @@ int portEvtRuleChompHold(EventEntry* event, int isFirstCall) {
     BattleWork* wp = _battleWorkPointer;
     int hold = 0;
     (void)isFirstCall;
-    if (wp != NULL && on("rules_chomp_still")) {
+    if (wp != NULL) {
         BattleWorkWeaponTargets* d = &wp->weaponTargets;
         BattleUnit* actor = BattleGetUnitPtr(wp, wp->activeUnitId);
         int self = BattleTransID(event, evtGetValue(event, event->args[0]));
         if (actor != NULL && actor->alliance == 0 && d->unitId == wp->activeUnitId && d->weapon != NULL &&
             (d->weapon->targetPropertyFlags & TARGET_PROP_JUMPLIKE) && d->numTargets > 0 && d->currentTarget >= 0 &&
-            d->currentTarget < d->numTargets) {
-            hold = d->targets[d->targetIndices[d->currentTarget]].unitIdx == self;
+            d->currentTarget < d->numTargets && d->targets[d->targetIndices[d->currentTarget]].unitIdx == self) {
+            hold = on("rules_chomp_still");
+            portRuleTrace("rules_chomp_still", hold, "a jump aimed at a Chain Chomp: it %s",
+                          hold ? "holds still" : "hops on");
         }
     }
     evtSetValue(event, event->args[1], hold);
+    return EVT_RETURN_DONE;
+}
+
+/* the prologue's fight with Lord Crump is at STORY_STG0_05_1000_X_NAUTS_BEFORE (gor_00); after it, or in a mode's
+   fight with him, Goombella's first-battle lessons aren't said again */
+int portEvtCrumpTutorialDone(EventEntry* event, int isFirstCall) {
+    int done = swStoryPeek() >= STORY_STG0_06_1000_X_NAUTS_AFTER;
+    (void)isFirstCall;
+#ifdef TTYD_BACKEND_AURORA
+    if (!done && portModeLending() != 0) {
+        static unsigned sSaid;
+        done = 1;
+        if (sSaid++ < 4) {
+            /* (the tests' proof: a mode's Crump fight says none of the prologue's lessons) */
+            printf("[rules] Lord Crump in a mode's fight: Goombella's prologue lessons left out\n");
+            fflush(stdout);
+        }
+    }
+#endif
+    evtSetValue(event, event->args[0], done);
     return EVT_RETURN_DONE;
 }
 
@@ -428,6 +565,8 @@ int portRulesRetattle(int kind) {
         case UNIT_MARILYN_CHAPTER8:
         case UNIT_BOWSER_CHAPTER8:
         case UNIT_SHADOW_QUEEN_DEMON:
+            portRuleTrace("rules_retattle", on("rules_retattle"), "boss kind %d's HP %s", kind,
+                          on("rules_retattle") ? "hidden until tattled again" : "shown from the first fight's Tattle");
             return on("rules_retattle");
     }
     return 0;
@@ -436,10 +575,18 @@ int portRulesRetattle(int kind) {
 /* --- Players' wishes --- */
 
 int portRulesBadgeStack(int count) {
+    if (count > 1) {
+        portRuleTrace("balanced_badges", on("balanced_badges"), "%d Power Rush or Mega Rush badges count as %d", count,
+                      on("balanced_badges") ? 1 : count);
+    }
     return on("balanced_badges") && count > 1 ? 1 : count;
 }
 
 int portRulesChargeCap(int strength) {
+    if (strength > 5) {
+        portRuleTrace("balanced_badges", on("balanced_badges"), "a Charge of %d hits for %d", strength,
+                      on("balanced_badges") ? 5 : strength);
+    }
     return on("balanced_badges") && strength > 5 ? 5 : strength;
 }
 
@@ -449,6 +596,8 @@ float portRulesPowerLiftMax(float max) {
 
 int portRulesNoStageHazards(void) {
     static int told;
+    portRuleTrace("no_stage_hazards", on("no_stage_hazards"), "an attack's aftereffect on the stage %s",
+                  on("no_stage_hazards") ? "skipped" : "played");
     if (!on("no_stage_hazards")) {
         return 0;
     }
@@ -467,8 +616,10 @@ int portRulesNoAudienceThrows(void) {
      * the menu, so a mushroom or a rock landed on one screen only: player 1's snapshot then corrected
      * the HP on the others (a versus fight's 23 -> 25). */
     if (!on("no_audience_throws") && !portStateSyncSharedBattle()) {
+        portRuleTrace("no_audience_throws", 0, "the audience may throw");
         return 0;
     }
+    portRuleTrace("no_audience_throws", on("no_audience_throws"), "a throw held back");
     /* Frankly's lessons still throw what they teach with */
     if (wp != NULL && (wp->flags & (BATTLE_FLAG_LECTURE_LOCK_ALL | BATTLE_FLAG_LECTURE_JUMP |
                                     BATTLE_FLAG_LECTURE_HAMMER | BATTLE_FLAG_LECTURE_SPECIAL |
@@ -544,7 +695,7 @@ int portRulesSpringLanding(void) {
 int portRulesSpecialsShort(void) {
     PouchData* pouch = pouchGetPtr();
     int j;
-    if (!on("battle_sp_grey") || pouch == NULL) {
+    if (pouch == NULL) {
         return 0;
     }
     for (j = 0; j < 16; j++) {
@@ -553,13 +704,15 @@ int portRulesSpecialsShort(void) {
             return 0;
         }
     }
-    return 1;
+    portRuleTrace("battle_sp_grey", on("battle_sp_grey"), "no Special affordable: the command %s",
+                  on("battle_sp_grey") ? "greyed" : "as ever");
+    return on("battle_sp_grey");
 }
 
 void portRulesAcWindow(void* unit, int kind, int toJudge, int window) {
     static unsigned sCuedAt;
     BattleWork* wp = _battleWorkPointer;
-    if (kind != 1 || toJudge < 0 || toJudge > window || wp == NULL || !on("spring_jump_cue")) {
+    if (kind != 1 || toJudge < 0 || toJudge > window || wp == NULL) {
         return;
     }
     if (unit != (void*)BattleGetMarioPtr(wp) || wp->weaponTargets.weapon != &marioWeapon_JyabaraJump) {
@@ -569,6 +722,11 @@ void portRulesAcWindow(void* unit, int kind, int toJudge, int window) {
         return; /* once a window */
     }
     sCuedAt = VIGetRetraceCount();
+    portRuleTrace("spring_jump_cue", on("spring_jump_cue"), "Spring Jump's window opens: %s",
+                  on("spring_jump_cue") ? "the cue played" : "no cue");
+    if (!on("spring_jump_cue")) {
+        return;
+    }
     psndSFXOn("SFX_BTL_CURSOR_OK1");
 }
 
@@ -576,7 +734,7 @@ void portRulesAcWindow(void* unit, int kind, int toJudge, int window) {
 static void fpPreview(void) {
     BattleWork* wp = _battleWorkPointer;
     BattleSubMenu* menu;
-    if (seqGetSeq() != SEQ_BATTLE || wp == NULL || !on("battle_fp_preview")) {
+    if (seqGetSeq() != SEQ_BATTLE || wp == NULL) {
         return;
     }
     menu = wp->commandMenu.subMenu;
@@ -587,7 +745,11 @@ static void fpPreview(void) {
     {
         const BattleWeapon* w = menu->weapons[menu->cursor->absPos].weapon;
         if (w != NULL && w->baseFpCost > 0) {
-            statusFPBlink(2);
+            portRuleTrace("battle_fp_preview", on("battle_fp_preview"), "the cursor on a %d FP move: the gauge %s",
+                          (int)w->baseFpCost, on("battle_fp_preview") ? "blinks" : "still");
+            if (on("battle_fp_preview")) {
+                statusFPBlink(2);
+            }
         }
     }
 }
@@ -697,8 +859,17 @@ static void immuneDisp(CameraId camId, void* param) {
 
 static void immuneCross(void) {
     BattleWorkTarget* t[1];
-    if (seqGetSeq() == SEQ_BATTLE && on("battle_immune_cross") && cursorTargets(_battleWorkPointer, t, 1) > 0) {
-        dispEntry(CAMERA_2D, 903.0f, 1, immuneDisp, NULL);
+    if (seqGetSeq() == SEQ_BATTLE && cursorTargets(_battleWorkPointer, t, 1) > 0) {
+        BattleWork* wp = _battleWorkPointer;
+        BattleUnit* u = BattleGetUnitPtr(wp, t[0]->unitIdx);
+        int st[6];
+        if (immuneStatuses(wp->weaponTargets.weapon, u, st) > 0) {
+            portRuleTrace("battle_immune_cross", on("battle_immune_cross"), "a target immune to the move's status: %s",
+                          on("battle_immune_cross") ? "crossed out" : "nothing shown");
+        }
+        if (on("battle_immune_cross")) {
+            dispEntry(CAMERA_2D, 903.0f, 1, immuneDisp, NULL);
+        }
     }
 }
 
@@ -708,11 +879,16 @@ void portRulesCommandInputPre(void) {
     BattleWork* wp = _battleWorkPointer;
     BattleAudience* aud;
     int i;
-    if (wp == NULL || !on("rules_audience_pause") || (aud = BattleAudienceBaseGetPtr()) == NULL) {
+    if (wp == NULL || (aud = BattleAudienceBaseGetPtr()) == NULL) {
         return;
     }
     for (i = 0; i < AUDIENCE_ITEM_MAX; i++) {
         if (aud->items[i].flags & AUDIENCE_ITEM_FLAG_ACTIVE) {
+            portRuleTrace("rules_audience_pause", on("rules_audience_pause"), "a throw in the air: the menu %s",
+                          on("rules_audience_pause") ? "waits" : "takes presses");
+            if (!on("rules_audience_pause")) {
+                return;
+            }
             /* this frame's presses dropped: the menu waits for the throw; but X, while the thrower can still be
                stopped (the game's own way to stop a throw, BattleCommandAttackAudienceCheck: dropped too, it
                couldn't be stopped at all) */
@@ -729,12 +905,18 @@ void portRulesCommandInputPre(void) {
 int portRulesWaitStarPower(void) {
     BattleAudience* aud;
     int i;
-    if (!on("rules_sp_fill_wait") || (aud = BattleAudienceBaseGetPtr()) == NULL) {
+    if ((aud = BattleAudienceBaseGetPtr()) == NULL) {
         return 0;
     }
+    /* (tests, $TTYD_RULE_TRACE: asked as every enemies' phase begins; the sparkles still in the air at that moment
+       came in one fight of many, so the rows never met the rule, fin35 gm_sp_wait_*) */
+    portRuleTrace("rules_sp_fill_wait", on("rules_sp_fill_wait"), "the enemies' phase begins: %s",
+                  on("rules_sp_fill_wait") ? "after any Star Power still filling" : "at once");
     for (i = 0; i < AUDIENCE_ITEM_MAX; i++) {
         if (aud->starpower[i].flags & AUDIENCE_STAR_FLAG_ACTIVE) {
-            return 1;
+            portRuleTrace("rules_sp_fill_wait", on("rules_sp_fill_wait"), "Star Power still filling: the phase %s",
+                          on("rules_sp_fill_wait") ? "waits" : "goes on");
+            return on("rules_sp_fill_wait");
         }
     }
     return 0;
@@ -750,13 +932,15 @@ static int isDoopliss(int kind) {
 int portRulesEscapeRate(int rate) {
     BattleWork* wp = _battleWorkPointer;
     int i;
-    if (wp == NULL || !on("rules_doopliss")) {
+    if (wp == NULL) {
         return rate;
     }
     for (i = 0; i < BATTLE_UNIT_MAX; i++) {
         BattleUnit* u = wp->units[i];
         if (u != NULL && u->alliance == 1 && isDoopliss(u->currentKind)) {
-            return rate < 90 ? 90 : rate; /* the gauge starts nearly full */
+            portRuleTrace("rules_doopliss", on("rules_doopliss"), "Run Away from Doopliss: the gauge starts at %d",
+                          on("rules_doopliss") && rate < 90 ? 90 : rate);
+            return on("rules_doopliss") && rate < 90 ? 90 : rate; /* the gauge starts nearly full */
         }
     }
     return rate;
@@ -772,12 +956,18 @@ static void dooplissShroom(void) {
         sGiven = 0;
         return;
     }
-    if (sGiven || !on("rules_doopliss")) {
+    if (sGiven) {
         return;
     }
     for (i = 0; i < BATTLE_UNIT_MAX; i++) {
         BattleUnit* u = wp->units[i];
-        if (u != NULL && u->alliance == 1 && u->currentKind == UNIT_DOOPLISS_CHAPTER4_FIGHT2 && u->heldItem == 0) {
+        if (u != NULL && u->alliance == 1 && u->currentKind == UNIT_DOOPLISS_CHAPTER4_FIGHT2 && u->heldItem == 0 &&
+            !on("rules_doopliss")) {
+            portRuleTrace("rules_doopliss", 0, "Doopliss's second fight holds nothing");
+        }
+        if (u != NULL && u->alliance == 1 && u->currentKind == UNIT_DOOPLISS_CHAPTER4_FIGHT2 && u->heldItem == 0 &&
+            on("rules_doopliss")) {
+            portRuleTrace("rules_doopliss", 1, "Doopliss's second fight holds a Life Shroom");
             u->heldItem = ITEM_LIFE_SHROOM;
             sGiven = 1;
             printf("[rules] Doopliss holds a Life Shroom\n");
@@ -792,6 +982,8 @@ int portEvtRuleShedHit(EventEntry* event, int isFirstCall) {
     MarioWork* mario = marioGetPtr();
     int hit = 0;
     (void)isFirstCall;
+    portRuleTrace("rules_doopliss_shed", on("rules_doopliss_shed"), "Doopliss's surprise attack in the shed %s",
+                  on("rules_doopliss_shed") ? "hurts" : "only startles");
     if (on("rules_doopliss_shed") && mario != NULL && pouchGetHP() > 1) {
         pouchAddHP(-1);
         psndSFXOn_3D("SFX_BTL_FLD_MARIO_DAMAGED1", &mario->position);
@@ -834,6 +1026,13 @@ int portRulesGlitzRule(int mode, int after, const char** speech, int* id, int* p
         *param2 = 255;
         return 1;
     }
+    if (mode == TOU_RAWK_HAWK || mode == TOU_ARMORED_HARRIERS) {
+        portRuleTrace("rules_glitz_conditions", on("rules_glitz_conditions"), "%s's match: %s",
+                      mode == TOU_RAWK_HAWK ? "Rawk Hawk" : "the Iron Adonises",
+                      !on("rules_glitz_conditions")  ? "the game's own condition"
+                      : mode == TOU_RAWK_HAWK ? "no condition"
+                                              : "a partner's FP move");
+    }
     if (!on("rules_glitz_conditions")) {
         return 0;
     }
@@ -868,6 +1067,8 @@ int portEvtRuleCakeSp(EventEntry* event, int isFirstCall) {
     static int sAp = -1;
     (void)isFirstCall;
     if (evtGetValue(event, event->args[0]) == 0) {
+        portRuleTrace("rules_glitz_conditions", on("rules_glitz_conditions"), "the cake %s Star Power",
+                      on("rules_glitz_conditions") ? "gives no" : "gives");
         sAp = on("rules_glitz_conditions") ? pouchGetAP() : -1;
     } else if (sAp >= 0) {
         pouchSetAP((s16)sAp);
@@ -985,7 +1186,15 @@ static void stagehandTargets(BattleWorkWeaponTargets* d) {
     BattleUnit* attacker;
     BattleUnit* partner;
     int i, n = 0, aimed = 0;
-    if (wp == NULL || d->numTargets <= 0 || !on("rules_tremor_stagehand")) {
+    if (wp == NULL || d->numTargets <= 0) {
+        return;
+    }
+    if (!on("rules_tremor_stagehand")) {
+        attacker = BattleGetUnitPtr(wp, d->unitId);
+        partner = BattleGetPartyPtr(wp);
+        if (attacker != NULL && attacker->alliance == 1 && isQuake(d->weapon) && helpless(partner)) {
+            portRuleTrace("rules_tremor_stagehand", 0, "a quake at a helpless partner: no stagehand");
+        }
         return;
     }
     attacker = BattleGetUnitPtr(wp, d->unitId);
@@ -1015,6 +1224,7 @@ static void stagehandTargets(BattleWorkWeaponTargets* d) {
         handRun(1);
         printf("[rules] stagehand: the partner carried off before the quake\n");
         fflush(stdout);
+        portRuleTrace("rules_tremor_stagehand", 1, "a quake at a helpless partner: the stagehand carries them off");
     } else if (sHand.partner != partner || sHand.state == HAND_BACK_OUT) {
         return;
     }
@@ -1207,11 +1417,17 @@ int portRulesAutoWin(NpcEntry* npc, FieldBattleInfo* info) {
     PouchData* pouch = pouchGetPtr();
     MarioWork* mario = marioGetPtr();
     BattleGroupSetup* group;
-    int i, top = 0, coins = 0;
+    int i, top = 0, coins = 0, exp = 0, foes = 0;
+    /* story mode's own (portStoryMode 2): any ordinary fight, with its Star Points */
+    const int story = portStoryMode() == 2;
     sTouched = NULL;
+    if (npc != NULL && npc == touched) { /* (tests, $TTYD_RULE_TRACE: the rule asked at a field enemy's touch) */
+        portRuleTrace("auto_win_weak", on("auto_win_weak"), "a field enemy touched: %s",
+                      on("auto_win_weak") ? "won at once when it is weak" : "the battle");
+    }
     /* only a field enemy Mario ran into (no scripted fight), only Mario, and
      * never in the Pit, Master Quest, a challenge or online */
-    if (!on("auto_win_weak") || npc == NULL || npc != touched || pouch == NULL || mario == NULL ||
+    if ((!on("auto_win_weak") && !story) || npc == NULL || npc != touched || pouch == NULL || mario == NULL ||
         mario->characterId != 0 || (group = npc->battleInfo.groupSetup) == NULL || group->enemyData == NULL) {
         return 0;
     }
@@ -1233,8 +1449,28 @@ int portRulesAutoWin(NpcEntry* npc, FieldBattleInfo* info) {
             return 0; /* a boss */
         }
         top = u->unitKindParams->level > top ? u->unitKindParams->level : top;
+        foes++;
     }
-    if (top + AUTO_WIN_GAP > pouch->level) {
+    if (story) {
+        /* the Star Points the fight would give (BtlUnit_GetExp for each enemy: half the levels it is over
+         * Mario's, by the group's size, and its kind's bonus); a fight that would level Mario up plays itself
+         * instead, so the level-up comes as ever */
+        const float scale = foes <= 2 ? 1.0f : foes == 3 ? 1.1f : foes == 4 ? 1.3f : 1.5f;
+        for (i = 0; i < group->numEnemies; i++) {
+            const BattleUnitKind* k = group->enemyData[i].unitKindParams;
+            if (k == NULL || group->enemyData[i].alliance != 1) {
+                continue;
+            }
+            /* (level sync's own floor too: port/toggles.h) */
+            exp += portLevelSyncExp(
+                pouch->level > k->level ? 0 : (int)(scale * (float)(k->level - pouch->level) / 2.0f) + k->bonusExp,
+                k->bonusExp, group->numEnemies);
+        }
+        if (pouch->starPoints + exp >= 100) {
+            return 0;
+        }
+    } else if (top + AUTO_WIN_GAP > pouch->level || portLevelSyncOn()) {
+        /* (level sync on: the enemies are raised to Mario's level and pay, so not much weaker) */
         return 0;
     }
     /* a won battle's coins (BtlUnit_GetCoin for each enemy; the field's
@@ -1256,9 +1492,28 @@ int portRulesAutoWin(NpcEntry* npc, FieldBattleInfo* info) {
     BattleInfomationSetBattleSetupInfo(info, &npc->battleInfo);
     info->coins = (u32)coins;
     autoWinDrops(&npc->battleInfo);
-    printf("[rules] auto-win: group level %d, Mario %d, %d coins\n", top, pouch->level, coins);
+    pouch->starPoints = (s16)(pouch->starPoints + exp);
+    printf("[rules] auto-win%s: group level %d, Mario %d, %d coins, %d Star Points\n", story ? " (story mode)" : "",
+           top, pouch->level, coins, exp);
     fflush(stdout);
     return 1;
+}
+
+/* --- Story mode ("story_mode", port/include/port/rules.h) --- */
+
+int portStoryMode(void) {
+    const int mode = portLabOn("story_mode") ? portGameplus("story_mode") : 0;
+    if (mode == 0 || gp == NULL || portStateSyncOn() || portMasterQuestOn() ||
+        strncmp(gp->currentMapName, "jon", 3) == 0 || portChallenge("challenge_ohko") ||
+        portChallenge("challenge_guard") || portChallenge("challenge_commands") ||
+        portChallenge("challenge_no_battle_items")) {
+        return 0;
+    }
+    return mode;
+}
+
+int portStoryModeBattle(void) {
+    return gp != NULL && gp->inBattle && _battleWorkPointer != NULL && !portVersusOn() && portStoryMode() != 0;
 }
 
 /* --- Less flashing ("less_flashing") --- */
@@ -1274,6 +1529,7 @@ void portRulesFrame(void) {
     stagehandFrame();
     fpPreview();
     immuneCross();
+    portBattleOrderFrame(); /* battle_order_pc.c: turn order and enemy intent */
     sleepySheep(on("rules_sleepy_sheep"));
     pitShop(on("rules_pit_shop"));
     bossSeen();

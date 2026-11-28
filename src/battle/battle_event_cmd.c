@@ -3,9 +3,11 @@
 #ifdef TARGET_PC
 #include "port/ac_cue.h"
 #include "port/pm64.h"
+#include "port/pixl.h" /* pixlBtlMoveCut */
 #include "port/rules.h"
 #include "port/statesync.h"
 #include "port/together.h"
+#include "port/toggles.h"
 #endif
 #include "driver/itemdrv.h"
 #include "pc_call.h"
@@ -2978,6 +2980,12 @@ USER_FUNC(btlevtcmd_GetExp) {
     unit = BattleGetUnitPtr(_battleWorkPointer, id);
     val = BtlUnit_GetExp(unit);
 #ifdef TARGET_PC
+    if (unit != NULL && unit->alliance == 1 && unit->kindParams != NULL && _battleWorkPointer->fbatInfo != NULL &&
+        _battleWorkPointer->fbatInfo->setup != NULL && _battleWorkPointer->fbatInfo->setup->groupSetup != NULL) {
+        // level sync: a fight at Mario's level pays as one (port/toggles.h, #113)
+        val = portLevelSyncExp(val, unit->kindParams->bonusExp,
+                               *(s32*)_battleWorkPointer->fbatInfo->setup->groupSetup);
+    }
     val = portRulesExp(unit, val); // remake rules: a Bob-omb that blew up gives none
 #endif
     evtSetValue(event, index, val);
@@ -4284,9 +4292,10 @@ USER_FUNC(btlevtcmd_CheckDamage) {
         const s32 hpBefore = target->currentHp;
         const s32 totalBefore = target->totalHpDamageTaken;
         res = BattleCheckDamage(attacker, target, part, weapon, flags);
-        portPm64HitLog(attacker, target, hpBefore, totalBefore, res); /* (tests: a PM64 move's hit, logged) */
+        portPm64HitLog(attacker, target, hpBefore, totalBefore, res, weapon != NULL ? weapon->element : -1); /* (tests: a PM64 move's hit, logged) */
         if (res < 0 || !evtCheckID(event->eventId)) {
             portPm64MoveCut(attacker); /* (countered: a PM64 move's own end won't run) */
+            pixlBtlMoveCut(attacker);  /* (a Pixl's: its held foe let go, port/pixl.h) */
         }
     }
 #else
@@ -4340,9 +4349,10 @@ USER_FUNC(btlevtcmd_CommandCheckDamage) {
         const s32 hpBefore = target->currentHp;
         const s32 totalBefore = target->totalHpDamageTaken;
         res = BattleCheckDamage(attacker, target, part, weapon, flags);
-        portPm64HitLog(attacker, target, hpBefore, totalBefore, res); /* (tests: a PM64 move's hit, logged) */
+        portPm64HitLog(attacker, target, hpBefore, totalBefore, res, weapon != NULL ? weapon->element : -1); /* (tests: a PM64 move's hit, logged) */
         if (res < 0 || !evtCheckID(event->eventId)) {
             portPm64MoveCut(attacker); /* (countered: a PM64 move's own end won't run) */
+            pixlBtlMoveCut(attacker);  /* (a Pixl's: its held foe let go, port/pixl.h) */
         }
     }
 #else
@@ -4506,6 +4516,7 @@ USER_FUNC(btlevtcmd_StartWaitEvent) {
     unit = BattleGetUnitPtr(_battleWorkPointer, id);
 #ifdef TARGET_PC
     PC_UNIT_OR_DONE(unit);
+    pixlBtlAfterMove(unit); /* (a Pixl's turn over: back home, shown and plain? port/pixl.h) */
 #endif
     if (unit->waitEventCode) {
         BattleRunWaitEvent(unit);
@@ -5447,9 +5458,21 @@ USER_FUNC(btlevtcmd_SetupAC) {
 USER_FUNC(btlevtcmd_StartAC) {
     BattleWork* wp = _battleWorkPointer;
     s32 help = evtGetValue(event, event->args[0]);
+#ifdef TARGET_PC
+    if (pixlBtlAcStartWait(wp, isFirstCall)) {
+        return EVT_RETURN_BLOCK; /* (a Pixl's start right after its setup: the setup's frames first, port/pixl.h) */
+    }
+#endif
     BattleActionCommandStart(wp);
     if (help && !(wp->actionCommands.acUnit->tokenFlags & TOKEN_FLAG_CONFUSED_ACTION)) {
         BattleAcHelpSetDispType(2);
+#ifdef TARGET_PC
+        {
+            /* the help shown names the command that runs (port/src/common/ac_help_check_pc.c) */
+            extern void portAcHelpCheck(BattleWork * wp);
+            portAcHelpCheck(wp);
+        }
+#endif
     }
     return EVT_RETURN_DONE;
 }
@@ -5473,7 +5496,11 @@ USER_FUNC(btlevtcmd_ResultAC) {
         return EVT_RETURN_BLOCK; /* (a shared online battle: the acting player's own outcome, port/statesync.h) */
     }
 #endif
-    if (wp->actionCommands.result & 1) {
+    if ((wp->actionCommands.result & 1)
+#ifdef TARGET_PC
+        && !pixlBtlAcStuck(wp, isFirstCall) /* (a Pixl's command that never ends: let go, port/pixl.h) */
+#endif
+    ) {
         return EVT_RETURN_BLOCK;
     }
 #ifdef TARGET_PC

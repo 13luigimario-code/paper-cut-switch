@@ -4835,7 +4835,13 @@ static USER_FUNC(_throw_item_icon) {
 /** Draws the thrown item's icon at its current position. */
 static void _disp_item_icon(CameraId cameraId, void* param) {
     EventEntry* event = param;
+#ifdef TARGET_PC
+    /* (the thrown item's own picture: Remake models may draw its model) */
+    iconDispGx(&((ThrowWork*)event->userdatap[0])->pos, (s16)ICON_FLAG_PORT_ITEM,
+               itemDataTable[event->userdata[1]].icon_id, 1.0f);
+#else
     iconDispGx(&((ThrowWork*)event->userdatap[0])->pos, 0, itemDataTable[event->userdata[1]].icon_id, 1.0f);
+#endif
 }
 
 /**

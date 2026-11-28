@@ -83,6 +83,7 @@ EffectEntry* effKissEntry(s32 type, f32 x, f32 y, f32 z, f32 angle) {
     f32 deg;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     n = 2;
     if (type == 5) {
         effStampN64Entry(2, x, y, z);
@@ -497,3 +498,25 @@ static void effKissDisp2(CameraId cameraId, EffectEntry* effect) {
         GXTexCoord2f32(0.0f, 1.0f);
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_KissWork[] = {
+    {offsetof(KissWork, position), PORT_EFF_WORDS(KissWork, position), 1, 0},
+    {offsetof(KissWork, vx), PORT_EFF_WORDS(KissWork, vx), 1, 0},
+    {offsetof(KissWork, vy), PORT_EFF_WORDS(KissWork, vy), 1, 0},
+    {offsetof(KissWork, angle), PORT_EFF_WORDS(KissWork, angle), 1, 0},
+    {offsetof(KissWork, rotation), PORT_EFF_WORDS(KissWork, rotation), 1, 0},
+    {offsetof(KissWork, scaleX), PORT_EFF_WORDS(KissWork, scaleX), 1, 0},
+    {offsetof(KissWork, scaleY), PORT_EFF_WORDS(KissWork, scaleY), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effKissMain, sizeof(KissWork), PORT_EFF_ELEMS_COUNT, sEffRuns_KissWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

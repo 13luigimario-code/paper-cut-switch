@@ -9,6 +9,7 @@
 #include "system.h"
 #include <dolphin/gx.h>
 #include <dolphin/mtx.h>
+#include <string.h>
 
 static void effMarioBalloonMain(EffectEntry* effect);
 static void effMarioBalloonDisp(CameraId cameraId, EffectEntry* effect);
@@ -39,6 +40,16 @@ EffectEntry* effMarioBalloonEntry(s32 type, NpcEntry* npc) {
             work->scale = 0.8f;
             break;
     }
+#ifdef TARGET_PC
+    {
+        /* where effMarioBalloonMain will keep it: over Mario's or the NPC's head (its remake sets follow from there) */
+        MarioWork* mario = marioGetPtr();
+        PORT_REMAKE_FX(type, npc != NULL ? npc->position.x : mario->position.x,
+                       npc != NULL ? 10.0f + (npc->position.y + npc->height)
+                                   : 10.0f + (mario->position.y + mario->wPlayerCollisionBox.y),
+                       npc != NULL ? npc->position.z : mario->position.z, 1.0f, effect);
+    }
+#endif
     return effect;
 }
 
@@ -238,3 +249,39 @@ static void effMarioBalloonDisp(CameraId cameraId, EffectEntry* effect) {
             break;
     }
 }
+
+#ifdef TARGET_PC
+/* port: the balloon of type drawn at pos, turned rotation degrees, by the game's own drawing (a dispEntry callback's
+   part, on cameraId): the paper notes' "!" over the note A reads (port/src/aurora/notes_aurora.c) */
+void portMarioBalloonDraw(CameraId cameraId, s32 type, const Vec* pos, f32 rotation) {
+    EffectEntry effect;
+    MarioBalloonWork work;
+    memset(&effect, 0, sizeof(effect));
+    memset(&work, 0, sizeof(work));
+    work.type = type;
+    work.position = *pos;
+    work.rotation = rotation;
+    work.scale = type == 1 ? 0.8f : 0.4f;
+    work.camera = cameraId;
+    effect.userdata = &work;
+    effMarioBalloonDisp(cameraId, &effect);
+}
+#endif
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_MarioBalloonWork[] = {
+    {offsetof(MarioBalloonWork, position), PORT_EFF_WORDS(MarioBalloonWork, position), 1, 0},
+    {offsetof(MarioBalloonWork, rotation), PORT_EFF_WORDS(MarioBalloonWork, rotation), 1, 0},
+    {offsetof(MarioBalloonWork, scale), PORT_EFF_WORDS(MarioBalloonWork, scale), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effMarioBalloonMain, sizeof(MarioBalloonWork), PORT_EFF_ELEMS_COUNT, sEffRuns_MarioBalloonWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

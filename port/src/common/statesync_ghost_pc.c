@@ -21,11 +21,14 @@
 #include "driver/seqdrv.h"
 #include "mario/mario.h"
 #include "mario/mariost.h"
+#include "port/cosmetics.h"
+#include "port/house_light.h"
 #include "port/costume.h"
 #include "port/luigi.h"
 #include "port/pm64.h"
 #include "port/pm64_media.h"
 #include "port/settings.h"
+#include "port/spm.h" /* a companion's Pixl look (portSpmPixlGhostStandIn) */
 #include "port/statesync.h"
 #include "system.h"
 #include <dolphin/mtx.h>
@@ -161,21 +164,56 @@ static void ghostDisp(CameraId camId, void* param) {
            its own walk of its seat's one wears this computer's skin for it (port/costume.h): the host's word of
            them wears it too, so a hold never swaps the look */
         float skinScale = 1.0f;
-        const int skin = helper && g->at.pm64 <= 0 && portStateSyncCoopGuest() ? portSkinStandIn(g->pose1 - 1, &skinScale)
-                                                                                : -1;
+        portPoseLitLikeMario(g->pose1 - 1); /* (in a house with him: lit, not blended away; the skin copies it) */
+        /* (pm64: the host's word of the companion's look, a Paper Mario 64 partner 1-8 or a Pixl, PORT_LOOK_PIXL + i:
+           drawn as it, as the host's game and the guest's own walk draw it) */
+        float pixlLift = 0.0f;
+        const int pixl = helper && g->at.pm64 > PORT_LOOK_PIXL ? g->at.pm64 - PORT_LOOK_PIXL : 0;
+        int skin = -1;
         int xlu;
+        Mtx pixlMtx;
+        if (pixl > 0) {
+            float move[3];
+            skin = portSpmPixlGhostStandIn(g->pose1 - 1, pixl, &skinScale, &pixlLift, move);
+            if (skin == PORT_SPM_PIXL_HIDDEN) {
+                return; /* (its Pixl made next frame: never a frame of the partner for it) */
+            }
+            if (skin >= 0) {
+                Mtx t, turn;
+                skinScale = 1.0f;
+                PSMTXCopy(m, pixlMtx);
+                if (portSpmPixlPartyTurn(g->pose1 - 1, pixlMtx, 0.0f, turn)) {
+                    PSMTXConcat(pixlMtx, turn, pixlMtx); /* (Tippi's and Tiptron's wings to the camera) */
+                }
+                PSMTXTrans(t, 0.0f, pixlLift, 0.0f);
+                PSMTXConcat(pixlMtx, t, pixlMtx);
+            }
+        } else if (helper && g->at.pm64 <= 0 && portStateSyncCoopGuest()) {
+            skin = portSkinStandIn(g->pose1 - 1, &skinScale);
+        }
+#ifdef TTYD_BACKEND_AURORA
+        {
+            /* their Wardrobe colours, not this player's, on what they play (port/cosmetics.h): the player the
+               slot is (statesync_pc.c's order: every player but this one, by number) */
+            int player = w / PER + 1;
+            if (ssNetMe() != 0 && player >= ssNetMe()) {
+                player++;
+            }
+            portCosmeticsWearBegin(player, w % PER == STAND_IN ? g->at.chr : 0);
+        }
+#endif
         for (xlu = 2; xlu >= 1; xlu--) {
             if (skin >= 0) {
                 AnimationPose* own = animPoseGetAnimPosePtr(g->pose1 - 1);
                 AnimationPose* in = animPoseGetAnimPosePtr(skin);
                 in->materialFlag = own->materialFlag; /* (see-through as the ghost is) */
                 in->materialColor = own->materialColor;
-                animPoseDrawMtx(skin, m, xlu, 0.0f, skinScale);
+                animPoseDrawMtx(skin, pixl > 0 ? pixlMtx : m, xlu, 0.0f, skinScale);
                 continue;
             }
             /* their Paper Mario 64 partner in their partner's place (or the host's follower's or companion's,
                a co-op guest's): drawn as it */
-            if (helper && g->at.pm64 > 0 &&
+            if (helper && g->at.pm64 > 0 && g->at.pm64 < PM64_PARTNER_COUNT &&
                 portPm64DrawPoseAs(g->pose1 - 1, m, xlu, 0.0f, 1.0f, g->at.pm64)) {
                 portPm64NoteDrawn(g->pose1 - 1);
                 continue;
@@ -186,6 +224,9 @@ static void ghostDisp(CameraId camId, void* param) {
                 portCostumeDrawOther(g->at.costume, pick, g->pose1 - 1, m, xlu, 0.0f, 1.0f);
             }
         }
+#ifdef TTYD_BACKEND_AURORA
+        portCosmeticsWearEnd();
+#endif
     }
 }
 

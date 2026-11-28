@@ -15,6 +15,9 @@
 #include "port/dtk_pc.h"
 #include "port/music.h"
 #include "port/pm64_sfx.h"
+#include "port/remake_sfx.h"
+#include "port/spm_sound.h"
+#include "port/remake_movie.h"
 
 /* The mixer's output rate (MusyX runs at 32 kHz). */
 #define PORT_AUDIO_RATE 32000
@@ -56,6 +59,9 @@ void portAudioMixExtra(s16* out, u32 frames) {
     portDTKMix(out, frames, PORT_AUDIO_RATE);
     portMusicMix(out, frames);
     portPm64SfxMix(out, frames); /* Paper Mario 64's sound effects (port/include/port/pm64_sfx.h) */
+    portRemakeSfxMix(out, frames); /* the Switch remake's (port/include/port/remake_sfx.h) */
+    portSpmSfxMix(out, frames); /* Super Paper Mario's (port/include/port/spm_sound.h) */
+    portRemakeMovieMix(out, frames); /* a remake movie's sound (port/include/port/remake_movie.h) */
 }
 
 /* ---- AI DMA registers ----

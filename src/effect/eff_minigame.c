@@ -10,6 +10,9 @@
 #include <dolphin/gx.h>
 #include <dolphin/mtx.h>
 #include "version.h"
+#ifdef TARGET_PC
+#include "port/remake_fx_minigame.h" /* the remake's motion for the banners */
+#endif
 
 typedef struct EffMiniGameWork {
     s32 type;        // 0x0
@@ -201,6 +204,7 @@ EffectEntry* effMiniGameEntry(s32 type, f32 x, f32 y, f32 z) {
                 break;
         }
     }
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     return effect;
 }
 
@@ -441,6 +445,9 @@ static void effMiniGameMain(EffectEntry* effect) {
                 n++;
                 break;
         }
+#ifdef TARGET_PC
+        portRemakeFxMiniGameTick(((EffMiniGameWork*)effect->userdata)->type, i, work->state, &work->reserved_2C);
+#endif
     }
     if (n >= effect->count - 1) {
         effDelete(effect);
@@ -502,6 +509,20 @@ static void effMiniGameDisp(CameraId cameraId, EffectEntry* effect) {
     for (s = 0; s < 2; s++) {
         p = effect->userdata;
         for (i = 1, p++; i < effect->count; i++, p++) {
+#ifdef TARGET_PC
+            /* remake menus: the letter where the remake's motion has it (remake_fx_minigame.h); else the game's */
+            EffMiniGameWork q = *p;
+            const EffMiniGameWork* lp = p;
+            {
+                const s32 lead = portRemakeFxMiniGameLead(type, i);
+                const EffMiniGameWork* lw = (EffMiniGameWork*)effect->userdata + (lead < effect->count ? lead : i);
+                if (portRemakeFxMiniGameLetter(type, i, effect->count, lw->reserved_2C, &q.x, &q.y, &q.scaleX,
+                                               &q.scaleY, &q.rotA, &q.rotB, &q.alpha)) {
+                    lp = &q;
+                }
+            }
+#define p lp
+#endif
             PSMTXTrans(mc8, 0.0f, 20.0f, 0.0f);
             PSMTXRotRad(m68, 'z', rad * p->rotB);
             PSMTXConcat(mc8, m68, m68);
@@ -563,6 +584,33 @@ static void effMiniGameDisp(CameraId cameraId, EffectEntry* effect) {
             GXTexCoord2f32(1.0f, 1.0f);
             GXPosition3f32(-size / 2.0f + xoff, yoff, 0.0f);
             GXTexCoord2f32(0.0f, 1.0f);
+#ifdef TARGET_PC
+#undef p
+#endif
         }
     }
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffMiniGameWork[] = {
+    {offsetof(EffMiniGameWork, x), PORT_EFF_WORDS(EffMiniGameWork, x), 1, 0},
+    {offsetof(EffMiniGameWork, y), PORT_EFF_WORDS(EffMiniGameWork, y), 1, 0},
+    {offsetof(EffMiniGameWork, z), PORT_EFF_WORDS(EffMiniGameWork, z), 1, 0},
+    {offsetof(EffMiniGameWork, scaleX), PORT_EFF_WORDS(EffMiniGameWork, scaleX), 1, 0},
+    {offsetof(EffMiniGameWork, scaleY), PORT_EFF_WORDS(EffMiniGameWork, scaleY), 1, 0},
+    {offsetof(EffMiniGameWork, rotA), PORT_EFF_WORDS(EffMiniGameWork, rotA), 1, 0},
+    {offsetof(EffMiniGameWork, rotB), PORT_EFF_WORDS(EffMiniGameWork, rotB), 1, 0},
+    {offsetof(EffMiniGameWork, vel), PORT_EFF_WORDS(EffMiniGameWork, vel), 1, 0},
+    {offsetof(EffMiniGameWork, acc), PORT_EFF_WORDS(EffMiniGameWork, acc), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effMiniGameMain, sizeof(EffMiniGameWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffMiniGameWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

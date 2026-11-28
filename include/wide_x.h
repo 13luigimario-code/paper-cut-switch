@@ -23,6 +23,7 @@ float portWideHudBingoDy(void);
 /* the cards' row drawn this frame, its foot below units under the screen's top: the
  * port's boxes at the top go under it (statuswindow.c, port/overlay_place.h) */
 void portHudCardsDrawn(float below);
+float portHudCardsBottom(void);
 #define WIDE_HUD_DX(xpos) portWideHudDx(xpos)
 #define WIDE_HUD_SP_DX() portWideHudSpDx()
 #define WIDE_HUD_BINGO_DY() portWideHudBingoDy()

@@ -10,7 +10,7 @@
  * Two seconds with nothing from the other game: back on the relay at once (what wasn't acknowledged
  * goes again there), and tried again later. From 0.6 s quiet the messages go both ways meanwhile.
  *
- * The setting online_direct (each player's own, off by default: the other game sees this one's
+ * The setting online_direct (each player's own, on by default since 0.6.0; the other game sees this one's
  * internet address) must be on in both games. $TTYD_SYNC_DIRECT=force|off (tests) overrides it;
  * $TTYD_SYNC_STUN=<host>:<port>|none another STUN server or none; $TTYD_SYNC_UDP_FAULTS (tests):
  * drop:<percent>, dup:<percent>, delay:<min>-<max> (ms, so packets reorder), blackhole_at:<frame>[-<frame>]

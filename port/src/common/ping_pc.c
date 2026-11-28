@@ -25,10 +25,16 @@
 #include "mario/mario_party.h"
 #include "mario/mariost.h"
 #include "party.h"
+#include "port/gameplus.h"
+#include "port/item_wheel.h"
+#include "port/menu_tap.h"
 #include "port/ping.h"
+#include "port/pou.h"
+#include "port/ui_kit.h"
 #include "port/players.h"
 #include "port/replay.h"
 #include "port/settings.h"
+#include "port/statesync.h"
 #include "port/view.h"
 #include "wide_x.h"
 #ifdef TTYD_BACKEND_AURORA
@@ -124,6 +130,105 @@ void portPingClick(float nx, float ny) {
     sClick.ny = ny;
 }
 
+/* --- Options where pings are met (port/include/port/pou.h) ---
+ * Pings have no wheel: a controller aims with the Ping binding held, the mouse clicks and a finger taps. So the
+ * Options window's own prompt stands in the picture's lower left corner while a player of this game aims, and for
+ * a few seconds after this game's own ping lands (a click's and a tap's too). The game's Y (the aiming player's,
+ * or player 1's after a ping), a click or a tap on the prompt opens the pings' Options (the same switch as
+ * Settings' Co-op pings); an aim under way is dropped, no ping placed. Y is kept from the game until let go. */
+#define OPT_FRAMES 240    /* the prompt stays this long after this game's own ping */
+#define OPT_SCALE 0.5f    /* its letters */
+#define OPT_FINGER 16.0f  /* the room round it a tap still counts in (2D units) */
+static struct {
+    int frames;              /* left after this game's own ping */
+    int up;                  /* drawn this frame */
+    float x, y, w, h;        /* its window (2D units: top-left, y up) */
+    float box[4];            /* the same in window points, for the mouse (left, top, right, bottom) */
+    int keepY[PLAYERS];      /* a port's Y opened Options: kept from the game until let go */
+    volatile int clicked;    /* the mouse clicked it (pings.cpp) */
+} sOpt;
+
+/* the Options window is up: the game beneath takes no input, pings neither */
+static int optionsUp(void) {
+#ifdef TTYD_BACKEND_AURORA
+    return portPouShowing();
+#else
+    return 0;
+#endif
+}
+
+static void optionsOpen(const char* how) {
+    memset(sAim, 0, sizeof(sAim)); /* (an aim under way: dropped) */
+    sOpt.frames = 0;
+    sOpt.up = 0;
+    sOpt.clicked = 0;
+    printf("[s3] ping: options (%s)\n", how);
+    fflush(stdout);
+#ifdef TTYD_BACKEND_AURORA
+    portPouOpenFor("pings");
+#endif
+}
+
+int portPingPromptBox(float out[4]) {
+    memcpy(out, sOpt.box, sizeof(sOpt.box));
+    return sOpt.up && sOpt.box[2] > sOpt.box[0];
+}
+
+void portPingOptionsClick(void) {
+    sOpt.clicked = 1;
+}
+
+/* each frame (portPingFrame): the prompt posted while it has a reason to show, its tap taken */
+static void optionsFrame(void) {
+#ifdef TTYD_BACKEND_AURORA
+    static int sSaid; /* the prompt's coming up logged (once each time) */
+    PortItemWheelEntry e[PORT_ITEM_WHEEL_MAX];
+    const char* text;
+    float gx, gy;
+    int i, n = 0, choice = -1, target = 0, aiming = 0;
+    sOpt.up = 0;
+    for (i = 0; i < PLAYERS; i++) {
+        aiming |= sAim[i].held && sAim[i].frames > AIM_SHOWN;
+    }
+    if (sOpt.frames > 0) {
+        sOpt.frames--;
+    }
+    if (!portPingsOn() || !inField() || optionsUp() || (!aiming && sOpt.frames <= 0) || gPortPartnerWheelOpen ||
+        portItemWheelState(e, PORT_ITEM_WHEEL_MAX, &n, &choice, &target)) {
+        sOpt.clicked = 0; /* (and not under a wheel's own prompt, in the same corner) */
+        sSaid = 0;
+        return;
+    }
+    if (!sSaid) { /* (tests: the prompt came up) */
+        sSaid = 1;
+        printf("[s3] ping: prompt (%s)\n", aiming ? "aiming" : "a ping placed");
+        fflush(stdout);
+    }
+    text = portPouPrompt();
+    sOpt.h = 24.0f * OPT_SCALE + 12.0f;
+    sOpt.w = portUiMeasure(text, OPT_SCALE);
+    sOpt.w = (sOpt.w > 220.0f ? 220.0f : sOpt.w) + 24.0f;
+    sOpt.x = -portUiSafeHalfWidth() + 20.0f;
+    sOpt.y = portUiSafeBottom() + 20.0f + sOpt.h;
+    portUiTouchPlace(&sOpt.x, &sOpt.y, sOpt.w, sOpt.h); /* (off the touch controls: they never move) */
+    portUiPostWindow("pingoptions", sOpt.x, sOpt.y, sOpt.w, sOpt.h, PORT_UI_WHITE);
+    portUiPostText("pingoptions", sOpt.x + sOpt.w * 0.5f, sOpt.y - 5.0f, OPT_SCALE, PORT_UI_INK,
+                   PORT_UI_CENTRE | PORT_UI_SQUEEZE, sOpt.w - 24.0f, text);
+    portUiHitRect(sOpt.x, sOpt.y, sOpt.w, sOpt.h, sOpt.box);
+    sOpt.up = 1;
+    /* a tap on it is its own (the touch controls hand it over: never A, never a ping there) */
+    portMenuTapZone(sOpt.x - OPT_FINGER, sOpt.y - sOpt.h - OPT_FINGER, sOpt.x + sOpt.w + OPT_FINGER,
+                    sOpt.y + OPT_FINGER);
+    if (portMenuTapPeek(&gx, &gy) && gx >= sOpt.x - OPT_FINGER && gx <= sOpt.x + sOpt.w + OPT_FINGER &&
+        gy >= sOpt.y - sOpt.h - OPT_FINGER && gy <= sOpt.y + OPT_FINGER) {
+        portMenuTapTake();
+        optionsOpen("a tap");
+    } else if (sOpt.clicked) {
+        optionsOpen("a click");
+    }
+#endif
+}
+
 /* the picture's point (nx, ny) on the ground at height h, through the 3D camera */
 static int unproject(float nx, float ny, float h, Vec* out) {
     CameraEntry* camera = camGetPtr(CAMERA_3D);
@@ -182,15 +287,40 @@ static void encode(PADStatus* pad, float x, float z) {
 void portPingPad(PADStatus* pads) {
     int port;
     const int clicked = sClick.clicked;
+    int options = 0;
     sClick.clicked = 0;
-    if (!portPingsOn() || !inField() || portReplayPlaying()) {
+    for (port = 0; port < PLAYERS; port++) { /* (the Y that opened Options: not the game's until it is let go) */
+        if (sOpt.keepY[port] && (pads[port].button & PAD_BUTTON_Y)) {
+            pads[port].button &= (u16)~PAD_BUTTON_Y;
+        } else {
+            sOpt.keepY[port] = 0;
+        }
+    }
+    if (!portPingsOn() || !inField() || portReplayPlaying() || optionsUp()) {
         memset(sAim, 0, sizeof(sAim));
         return;
     }
     for (port = 0; port < PLAYERS; port++) {
-        const int player = port;
+        /* Options (the prompt up): the aiming player's Y, or player 1's after this game's own ping */
+        if (sOpt.up && (pads[port].button & PAD_BUTTON_Y) && (sAim[port].held || (port == 0 && sOpt.frames > 0))) {
+            pads[port].button &= (u16)~PAD_BUTTON_Y;
+            sOpt.keepY[port] = 1;
+            options = 1;
+        }
+    }
+    if (options) {
+        optionsOpen("Y");
+        return;
+    }
+    for (port = 0; port < PLAYERS; port++) {
+        /* online co-op: this computer's controller plays its seat's character (a guest's partner, or the host
+           in a seat it took), so its aim starts there and the ping is that seat's (coop_pings_online: a guest's
+           ping was "player 1", from Mario) */
+        const int seat = port == 0 ? portStateSyncSeatOf(portStateSyncMe()) : 0;
+        const int player = seat >= 1 && seat <= PLAYERS ? seat - 1 : port;
         PADStatus* pad = &pads[port];
         int held = 0, send = 0;
+        const char* how = "";
         Vec spot;
         /* the second screen's tap rides in pad 0's analogA (0xC0 and up), and a player's partner pick or
            emote in their own pad's (0xE0 and up, player_menu_pc.c): a ping waits a frame, never over one */
@@ -221,18 +351,31 @@ void portPingPad(PADStatus* pads) {
                 const int e = nearestEnemy(at.x, at.z, PING_QUICK);
                 spot = e >= 0 ? npcGetWorkPtr()->entries[e].position : at;
             }
+            how = sAim[port].moved ? "aimed" : "a quick press";
             send = 1;
         }
         if (!send && port == 0 && clicked && busy) {
             sClick.clicked = 1; /* (the tap's frame: the click waits for the next, as a ping does) */
+        } else if (!send && port == 0 && clicked && portFieldPartnerAt(sClick.nx, sClick.ny)) {
+            /* (a click on the partner out is its ability's, menu_tap_pc.c: never a ping too) */
         } else if (!send && port == 0 && clicked) {
             const Vec at = character(player);
             send = unproject(sClick.nx, sClick.ny, at.y, &spot);
+            how = "a click or tap";
         }
         if (send) {
-            encode(pad, spot.x, spot.z);
-            printf("[ping] player %d sent a ping at %.0f, %.0f\n", player + 1, spot.x, spot.z);
+            printf("[ping] player %d sent a ping at %.0f, %.0f (%s)\n", player + 1, spot.x, spot.z, how);
             fflush(stdout);
+            sOpt.frames = OPT_FRAMES; /* (this game's own ping: its Options prompt for a while) */
+            if (port == 0 && portStateSyncPingSend(player + 1, quantize(spot.x), quantize(spot.z))) {
+                /* online: state, not input. The arrow is a message to everyone in this room (through the
+                   host), shown here at once; a co-op guest's controller frames never carried it whole (its
+                   analogA/B are stripped on the way, so the host drew it at 0, 0, and a frame the host played
+                   again drew it again), and the host's never reached the guests at all (coop_pings_online) */
+                portPingShow(player, quantize(spot.x), quantize(spot.z));
+            } else {
+                encode(pad, spot.x, spot.z);
+            }
         }
     }
 }
@@ -248,6 +391,19 @@ typedef struct Arrow {
 } Arrow;
 
 static Arrow sArrows[PLAYERS]; /* one each: a new ping replaces the player's last */
+static unsigned sNewAt[PLAYERS]; /* the frame (retraceCount + 1) a new ping came in, 0 never */
+
+/* a ping that came in this frame from player (0-based): its spot (Pixls v2: Tippi's point, pixl.h pixlPing) */
+int portPingNewest(int player, float xyz[3]) {
+    if (player < 0 || player >= PLAYERS || gp == NULL || sNewAt[player] == 0 || (gp->retraceCount + 1) - sNewAt[player] > 1 ||
+        !sArrows[player].live) {
+        return 0;
+    }
+    xyz[0] = sArrows[player].at.x;
+    xyz[1] = sArrows[player].at.y;
+    xyz[2] = sArrows[player].at.z;
+    return 1;
+}
 static char sMap[16];
 
 void portPingTakePad(PADStatus* pads) {
@@ -274,21 +430,29 @@ void portPingTakePad(PADStatus* pads) {
         }
         qx = (int)(ux ^ 0x200u) - 0x200;
         qz = (int)(uz ^ 0x200u) - 0x200;
-        {
-            Arrow* a = &sArrows[i];
-            const Vec who = character(i);
-            memset(a, 0, sizeof(*a));
-            a->live = 1;
-            a->at.x = qx * PING_STEP;
-            a->at.y = who.y;
-            a->at.z = qz * PING_STEP;
-            a->npc = nearestEnemy(a->at.x, a->at.z, PING_SNAP);
-            a->top = 12.0f;
-            printf("[ping] player %d: %s at %.0f, %.0f\n", i + 1, a->npc >= 0 ? "an enemy" : "a spot", a->at.x,
-                   a->at.z);
-            fflush(stdout);
-        }
+        portPingShow(i, qx, qz);
     }
+}
+
+void portPingShow(int player, int qx, int qz) {
+    Arrow* a;
+    Vec who;
+    if (player < 0 || player >= PLAYERS || !inField()) {
+        return;
+    }
+    a = &sArrows[player];
+    who = character(player);
+    memset(a, 0, sizeof(*a));
+    a->live = 1;
+    a->at.x = qx * PING_STEP;
+    a->at.y = who.y;
+    a->at.z = qz * PING_STEP;
+    a->npc = nearestEnemy(a->at.x, a->at.z, PING_SNAP);
+    a->top = 12.0f;
+    sNewAt[player] = gp != NULL ? gp->retraceCount + 1 : 0; /* (pixlPing: a ping this frame) */
+    printf("[ping] player %d: %s at %.0f, %.0f\n", player + 1, a->npc >= 0 ? "an enemy" : "a spot", a->at.x,
+           a->at.z);
+    fflush(stdout);
 }
 
 /* --- Drawing (the 2D layer) --- */
@@ -452,6 +616,7 @@ void portPingFrame(void) {
     for (i = 0; i < PLAYERS; i++) {
         any |= sAim[i].held && sAim[i].frames > AIM_SHOWN;
     }
+    optionsFrame();
     if (any && portPingsOn() && inField()) {
         dispEntry(CAMERA_2D, 901.0f, 1, pingDisp, NULL);
     }

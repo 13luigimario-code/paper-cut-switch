@@ -6,6 +6,7 @@
 #include "port/assist.h"
 #include "wide_x.h"
 #include "port/platform.h"
+#include "port/remake_icons.h" /* the remake's Star Power pieces */
 #endif
 #include "driver/fadedrv.h"
 #include "eff/eff_starstone.h"
@@ -259,6 +260,9 @@ static s32 main_star(void) {
 
 /** Translucent 3D draw callback for the star; draws nothing (the effect draws it). */
 static void zubaStarDispStar(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
 }
 
 #ifdef TARGET_PC
@@ -993,6 +997,9 @@ static void zubastar_capture(CameraId cam, void* param) {
 
 /** Draws every screen piece as a triangle fan textured with the captured frame, at its falling position and spin. */
 static void zubastar_disp_bomb(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     ZubaStarWork* w = GetZubaStarPtr();
     CameraEntry* camera = camGetPtr((CameraId)CAMERA_2D);
     Mtx tc;
@@ -1066,6 +1073,9 @@ dispA(Mtx m, s32 i) {
  * and the cursor with its trail while it slashes.
  */
 static void zubastar_disp2D(CameraId cam, void* param) {
+#ifdef TARGET_PC
+    portBattleAcHold(_battleWorkPointer); /* as the game frame shown (frame rates above 60) */
+#endif
     ZubaStarWork* w = GetZubaStarPtr();
     ZSCursor* cur = &w->cursor;
     ZSLine* l;
@@ -1102,12 +1112,21 @@ static void zubastar_disp2D(CameraId cam, void* param) {
             a = intplGetValue(0, 255.0f, 128.0f, l->timer - 30, 30);
         }
         if (l->state == 5) {
+#ifdef TARGET_PC
+            /* (remake on: the remake's line, sp8_line, at the game's brightness; all or none of them, the set's) */
+            if (portRemakeSpLineDisp(l->x0, l->y0, l->x1, l->y1, 6.0f, a)) {
+                continue;
+            }
+#endif
             setG(a);
             GXBegin(GX_LINES, GX_VTXFMT0, 2);
             GXPosition3f32(l->x0, l->y0, 0.0f);
             GXPosition3f32(l->x1, l->y1, 0.0f);
         }
     }
+#ifdef TARGET_PC
+    portRemakeSpIconNext(PORT_REMAKE_SP_NOVA_STAR); /* (remake on: the remake's star stone, not the Crystal Star icon) */
+#endif
     iconDispGx(&cur->pos, ICON_DISP_2D, ICON_19D, 1.0f);
     if (cur->timer >= 25 && cur->timer < 30) {
         for (i = 0; i < 4; i++) {
@@ -1116,6 +1135,9 @@ static void zubastar_disp2D(CameraId cam, void* param) {
             dispA(m, i);
         }
     }
+#ifdef TARGET_PC
+    portRemakeSpIconNext(-1);
+#endif
 }
 
 static s32 star_stone_appear(void);

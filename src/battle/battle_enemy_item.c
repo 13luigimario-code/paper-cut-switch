@@ -12,6 +12,32 @@
 #ifdef PORT_MODS
 #include "port/hooks/src_battle_battle_enemy_item.h"
 #endif
+#ifdef TARGET_PC
+#include <stdio.h>
+#include <stdlib.h>
+
+/* PC port, tests only: $TTYD_TEST_ENEMY_ITEM=<item id> (0x8C the Stopwatch) makes the first enemy that checks for an
+ * item this run (its AI's btlevtcmd_EnemyItemUseCheck: most enemies, at the start of their move) hold and use that
+ * item, whatever it held and whether the item's own check would pass. Once per run; unset in play. For captures of
+ * an effect only an enemy's item use shows (an enemy's Stopwatch: its clocks on the party) */
+static void* testEnemyItem(BattleUnit* self) {
+    static int sItem = -1;
+    static int sUsed;
+    if (sItem < 0) {
+        const char* v = getenv("TTYD_TEST_ENEMY_ITEM");
+        sItem = v != NULL ? (int)strtol(v, NULL, 0) : 0;
+    }
+    if (sItem <= 0 || sUsed || self == NULL || self->alliance != 1 || sItem >= ITEM_MAX ||
+        itemDataTable[sItem].battle_params == NULL || itemDataTable[sItem].battle_params->attackEvtScript == NULL) {
+        return NULL;
+    }
+    sUsed = 1;
+    self->heldItem = sItem;
+    printf("[test] enemy unit %d uses item %#x ($TTYD_TEST_ENEMY_ITEM)\n", (int)self->unitId, (unsigned)sItem);
+    fflush(stdout);
+    return itemDataTable[sItem].battle_params->attackEvtScript;
+}
+#endif
 
 static void* _check_status_recover_item(BattleUnit* self);
 static void* _check_status_support_item(BattleUnit* self);
@@ -50,6 +76,12 @@ void* PORT_HOOKABLE(BattleEnemyUseItemCheck)(BattleUnit* self) {
     s32 itemId = self->heldItem;
     BattleWeapon* weapon;
     void* r;
+#ifdef TARGET_PC
+    r = testEnemyItem(self);
+    if (r != NULL) {
+        return r;
+    }
+#endif
     if (itemId == 0) {
         return NULL;
     }
