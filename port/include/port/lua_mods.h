@@ -67,11 +67,48 @@ void portLuaConsoleClear(void);
 const char* portLuaLastError(unsigned long long* ticks);
 /* Every Lua mod started again from its files (the console's Reload). */
 void portLuaReloadAll(void);
+/* Lua dev mode (the Mods tab's "lua_dev" setting, port/settings/features/lua_console.cpp): a folder mod's
+ * lua/ files are watched and a changed mod reloads in place (its ttyd.on_reload carries its state over);
+ * off, nothing is watched. Not online or in a replay. */
+int portLuaDevMode(void);
+/* Dev mode's panel: the mods stopped by an error now, as "id<TAB>error" lines into out (cut to size);
+ * returns how many (0 with dev mode off). */
+int portLuaDevErrors(char* out, int size);
+/* Dev mode: the last mod a reload brought back running (its id) and how many game frames ago; NULL none yet. */
+const char* portLuaDevReloaded(unsigned* framesAgo);
 /* The set's hash ("" without Lua mods): what the online hello carries. */
 const char* portLuaHash(void);
 
 /* Inside the frame's ImGui pass (mod_api.cpp): the HUD the mods drew. */
 void portLuaDraw(void);
+
+/* --- party modes online (docs/LUA_MODDING.md "Party modes online") ---
+ * A mod registers room modes (party.mode{...}: tag, coin rush...). In an online room the host starts one for
+ * everyone (the Multiplayer page's "Mod party modes..."): only while every player's Lua mods hash the same
+ * (portStateSyncLuaSame: the same mods, files and options), and with the players whose games answer that they
+ * have it. The host's game runs the mode's frame and sends its state to every player (statesync's M_LUA,
+ * portStateSyncLuaSend); each game sends the host its own report (where it is, what it has) and draws the mode's
+ * HUD from the state; the host's party.finish ends it with a results card on every screen. */
+int portLuaPartyCount(void);          /* the modes the running mods registered */
+const char* portLuaPartyName(int i);  /* mode i's name and rules: the mod's own words (UTF-8) */
+const char* portLuaPartyRules(int i);
+int portLuaPartyPlayers(int i);       /* the fewest players it takes (2-4) */
+/* the host: mode i (or by its id: tests) asked of everyone; 1, or 0 and why (English) */
+int portLuaPartyStart(int i, const char** why);
+int portLuaPartyStartId(const char* id, const char** why);
+/* the host: the mode stopped for everyone, no results */
+int portLuaPartyStop(const char** why);
+enum { PORT_LUA_PARTY_OFF, PORT_LUA_PARTY_ASKING, PORT_LUA_PARTY_ON };
+/* now: PORT_LUA_PARTY_*, and the mode's name (NULL when off); its index among the modes (-1 none) */
+int portLuaPartyNow(const char** name, int* index);
+/* a mode that keeps each player's progress their own while it runs (party.mode's apart = true) */
+int portLuaPartyHolds(void);
+/* statesync_modes_pc.inc: a mode's word from player `from` */
+void portLuaPartyRel(int from, const unsigned char* p, size_t n);
+/* the last results (the card, the page's "Last results"): their number (0 none yet, +1 each), the mode's name,
+ * stopped by the host (no winner), the rows (best first): the player, the score, the mod's words (UTF-8) */
+unsigned portLuaPartyResults(const char** title, int* stopped, int* rows);
+int portLuaPartyResultRow(int i, int* player, long long* score, const char** text);
 
 /* Save states and rewind (savestate_aurora.c, rewind_aurora.c): what the
  * mods keep at a state (ttyd.keep's save functions, run now), as a number

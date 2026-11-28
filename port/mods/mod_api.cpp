@@ -1,6 +1,19 @@
 // The code-mod host (port/include/port/mod_host.h): hook slots, the API a
-// mod gets (port/include/ttyd_mod/ttyd_mod.h) and its services, and loading
-// mods' libraries.
+// mod gets and its services, and loading mods' libraries.
+//
+// Two APIs. The stable one (tools/mod_sdk/include/papercut_mod_api.h, API 2
+// and up; docs/MOD_SDK.md): function tables and events, no game structs, so
+// one library runs on every game version and every later release. Its game
+// side (the state it reads and writes, the hooks behind some events) is
+// port/src/aurora/mod_sdk_game_aurora.c. The old one (ttyd_mod.h, API 1:
+// built against the game's own headers, a library per version) still loads
+// in this release, with a deprecation note, and goes in the next.
+//
+// Versions: a stable-API mod exports papercut_mod_api_version, the API it
+// needs. A game with that API or a newer one (down to kOldestApi) runs it; a
+// mod that needs a newer API than the game's is refused with a plain message.
+// The tables only grow, each starting with its size, so a mod built for API N
+// runs on N+1 unchanged.
 //
 // Hooks: each hookable game function (port/mods/hooks.spec) dispatches
 // through portHookSlots (port/include/port/hook_slot.h). The host's own
@@ -13,7 +26,10 @@
 #include "port/layout.h"
 #include "port/lua_mods.h"
 #include "port/mod_host.h"
+#include "port/mods.h"
 #include "../archipelago/ttyd_ap.h"
+#include "evt_asm.h"
+#include "papercut_mod_api.h"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -35,7 +51,14 @@
 #include <dlfcn.h>
 #endif
 
-// The mod API as the game provides it: ttyd_mod.h's struct, declared here
+// The oldest stable API this game still runs (a mod needing less is refused:
+// it would miss what it expects). Raise it only when a release drops one, and
+// say so in the release notes.
+constexpr uint32_t kOldestApi = 2;
+// The old API's number (ttyd_mod.h): loaded, with a note, until the next release.
+constexpr int kOldApi = 1;
+
+// The old mod API as the game provides it: ttyd_mod.h's struct, declared here
 // without the game's headers (the same layout: every member a pointer or int).
 struct ModApi {
   int version;
@@ -61,6 +84,8 @@ struct ModApi {
 };
 
 using ModInit = int (*)(const ModApi*);
+using PcModInit = int (*)(const PcModHost*);
+using PcModVersion = uint32_t (*)(void);
 
 #define PORT_HOOK_FILE(file) extern "C" void portHookInit_##file(void);
 PORT_HOOK_FILES
@@ -71,11 +96,14 @@ PortHookSlot portHookSlots[PORT_HOOK_COUNT];
 }
 
 // Mods built into the game (TTYD_BUILTIN_MODS): port/src/aurora/builtin_mods_gen.c.
+// One of init (the old API) or pcInit and pcVersion (the stable one) is set.
 extern "C" {
 struct PortBuiltinMod {
   const char* id;
   ModInit init;
   const char* json;
+  PcModInit pcInit;
+  PcModVersion pcVersion;
 };
 extern const PortBuiltinMod portBuiltinMods[];
 extern const int portBuiltinModCount;
@@ -92,7 +120,10 @@ struct Callback {
 struct Running {
   std::string id;
   std::string dataDir;
-  ModApi api{};
+  int index = 0;
+  int api = 0;     // kOldApi, or the stable API it was built for
+  ModApi oldApi{}; // (the old API's)
+  PcModHost host{};
   bool failed = false; // its init failed: what it registered was taken out, and it can't add more
 };
 
@@ -104,6 +135,16 @@ std::vector<Callback<void (*)(void*, void*)>> sBattle;
 std::vector<int> sReplacedBy(PORT_HOOK_COUNT, -1);
 PortLayout sLayout;
 bool sLayoutValid;
+
+// The stable API's mods' event tables (each a copy, the game's own size, the
+// tail past the mod's left NULL), in the mods' order.
+struct Events {
+  int mod;
+  PcModEvents ev;
+};
+std::vector<Events> sEvents;
+bool sWantMaps, sWantMessages, sWantDraw;
+std::string sMap; // the room the map events last told of
 
 // log and optionInt need their mod also when called from a hook, where no
 // callback scope says which: each running mod gets its own pair, bound to
@@ -122,7 +163,8 @@ void logAt(const char* fmt, ...) {
 
 template <int N>
 int optionAt(const char* key, int fallback) {
-  return N < int(sRunning.size()) ? portModsOptionInt(sRunning[N]->id.c_str(), key, fallback) : fallback;
+  return N < int(sRunning.size()) && key != nullptr ? portModsOptionInt(sRunning[N]->id.c_str(), key, fallback)
+                                                     : fallback;
 }
 
 template <int... N>
@@ -174,6 +216,18 @@ struct HookUse {
 };
 std::vector<HookUse> sHookUses;
 const char* sSlotNames[PORT_HOOK_COUNT];
+
+int slotOf(const char* name) {
+  if (name == nullptr) {
+    return -1;
+  }
+  for (int i = 0; i < PORT_HOOK_COUNT; i++) {
+    if (sSlotNames[i] != nullptr && strcmp(sSlotNames[i], name) == 0) {
+      return i;
+    }
+  }
+  return -1;
+}
 
 int useHook(int mod, int kind, int slot, void* fn) {
   if (mod < int(sRunning.size()) && sRunning[size_t(mod)]->failed) {
@@ -228,24 +282,48 @@ ImU32 color(unsigned int rgba) {
   return IM_COL32((rgba >> 24) & 0xFF, (rgba >> 16) & 0xFF, (rgba >> 8) & 0xFF, rgba & 0xFF);
 }
 
+} // namespace
+
+// the game's look for mods' drawing, set by port/settings/features/game_look.cpp once it can draw it (the font
+// and frame are read from the disc): mods' text and boxes as the game's, not Dear ImGui's debug font and square
+// boxes (UI style sweep, u12_s4)
+extern "C" int (*gPortModGameText)(void* dl, float x, float y, float px, unsigned int rgba, const char* text);
+extern "C" int (*gPortModGameBox)(void* dl, float x0, float y0, float x1, float y1, unsigned int rgba, float curve);
+
+namespace {
+
 void apiDrawText(float x, float y, float size, unsigned int rgba, const char* text) {
   if (text == nullptr || ImGui::GetCurrentContext() == nullptr) {
     return;
   }
   const float scale = sLayoutValid ? sLayout.picH / 480.0f : 1.0f;
-  ImGui::GetBackgroundDrawList()->AddText(ImGui::GetFont(), size * scale, toScreen(x, y), color(rgba), text);
+  const ImVec2 at = toScreen(x, y);
+  if (gPortModGameText != nullptr &&
+      gPortModGameText(ImGui::GetBackgroundDrawList(), at.x, at.y, size * scale, rgba, text)) {
+    return;
+  }
+  ImGui::GetBackgroundDrawList()->AddText(ImGui::GetFont(), size * scale, at, color(rgba), text);
 }
 
 void apiDrawRect(float x, float y, float w, float h, unsigned int rgba) {
   if (ImGui::GetCurrentContext() == nullptr) {
     return;
   }
-  ImGui::GetBackgroundDrawList()->AddRectFilled(toScreen(x, y), toScreen(x + w, y + h), color(rgba));
+  const float scale = sLayoutValid ? sLayout.picH / 480.0f : 1.0f;
+  const ImVec2 a = toScreen(x, y), b = toScreen(x + w, y + h);
+  if (gPortModGameBox != nullptr && gPortModGameBox(ImGui::GetBackgroundDrawList(), a.x, a.y, b.x, b.y, rgba,
+                                                    (std::min)(10.0f * scale, (std::min)(b.x - a.x, b.y - a.y) * 0.5f))) {
+    return;
+  }
+  ImGui::GetBackgroundDrawList()->AddRectFilled(a, b, color(rgba), 6.0f * scale);
 }
 
 void apiSetMessage(const char* tag, const char* text) { portModsSetModMessage(tag, text); } // (a mod's: the budget)
 
 void* apiFind(const char* name) {
+  if (name == nullptr) {
+    return nullptr;
+  }
 #ifdef _WIN32
   // the game executable's exports (CMakeLists.txt: every game symbol)
   return reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(nullptr), name));
@@ -258,6 +336,188 @@ template <typename List, typename... Args>
 void fire(List& list, Args... args) {
   for (auto& c : list) {
     c.fn(c.user, args...);
+  }
+}
+
+// --- the stable API (papercut_mod_api.h) ---
+
+Running* self(const PcModHost* host) { return host != nullptr ? static_cast<Running*>(host->reserved) : nullptr; }
+
+void pcLog(const PcModHost* host, const char* fmt, ...) {
+  char text[1024];
+  if (fmt == nullptr) {
+    return;
+  }
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(text, sizeof(text), fmt, ap);
+  va_end(ap);
+  const Running* r = self(host);
+  SDL_Log("[%s] %s", r != nullptr ? r->id.c_str() : "mod", text);
+}
+
+void installMessageHook();
+
+int pcSetEvents(const PcModHost* host, const PcModEvents* events) {
+  Running* r = self(host);
+  if (r == nullptr || r->failed || events == nullptr || events->size < offsetof(PcModEvents, user) ||
+      events->size > 65536) {
+    return -1;
+  }
+  Events e{r->index, PcModEvents{}};
+  std::memcpy(&e.ev, events, std::min<size_t>(events->size, sizeof(PcModEvents)));
+  e.ev.size = sizeof(PcModEvents);
+  sWantMaps = sWantMaps || e.ev.mapLoad != nullptr || e.ev.mapUnload != nullptr;
+  sWantDraw = sWantDraw || e.ev.renderOverlay != nullptr;
+  if (e.ev.messageLookup != nullptr && !sWantMessages) {
+    sWantMessages = true;
+    installMessageHook(); // (msgSearch is called often: its hook only once a mod asks)
+  }
+  sEvents.push_back(e);
+  return 0;
+}
+
+int pcSetMessage(const PcModHost* host, const char* tag, const char* text) {
+  return self(host) != nullptr && tag != nullptr ? portModsSetModMessage(tag, text) : 0;
+}
+
+void pcDrawText(const PcModHost*, float x, float y, float size, uint32_t rgba, const char* text) {
+  apiDrawText(x, y, size, rgba, text);
+}
+void pcDrawRect(const PcModHost*, float x, float y, float w, float h, uint32_t rgba) {
+  apiDrawRect(x, y, w, h, rgba);
+}
+
+int pcReady(const PcModHost*) { return portModGameReady(); }
+int pcStat(const PcModHost*, int stat) { return portModGameStat(stat); }
+int pcSetStat(const PcModHost*, int stat, int value) { return portModGameSetStat(stat, value); }
+
+// A name of the game's headers' constants ("ITEM_MUSHROOM"), with its prefix checked, in [lo, hi), or -1.
+int constantIn(const char* name, const char* prefix, long long lo, long long hi) {
+  long long v = 0;
+  if (name == nullptr || strncmp(name, prefix, strlen(prefix)) != 0 || !port_evt::constantValue(name, v) ||
+      v < lo || v >= hi) {
+    return -1;
+  }
+  return int(v);
+}
+
+int pcItemId(const PcModHost*, const char* name) { return constantIn(name, "ITEM_", 1, 0x10000); }
+int pcItemCount(const PcModHost*, int item) { return portModGameItemCount(item); }
+int pcItemGive(const PcModHost*, int item) { return portModGameItemGive(item); }
+int pcItemTake(const PcModHost*, int item) { return portModGameItemTake(item); }
+int pcStory(const PcModHost*) { return portModGameWord(0); }
+int pcSetStory(const PcModHost*, int value) { return portModGameSetWord(0, value); }
+int pcFlagId(const PcModHost*, const char* name) { return constantIn(name, "GSWF_", 0, 8192); }
+int pcFlag(const PcModHost*, int id) { return portModGameFlag(id); }
+int pcSetFlag(const PcModHost*, int id, int on) { return portModGameSetFlag(id, on); }
+int pcWordId(const PcModHost*, const char* name) { return constantIn(name, "GSW_", 0, 2048); }
+int pcWord(const PcModHost*, int id) { return portModGameWord(id); }
+int pcSetWord(const PcModHost*, int id, int value) { return portModGameSetWord(id, value); }
+int pcPosition(const PcModHost*, float xyz[3]) { return portModGamePosition(xyz); }
+int pcSetPosition(const PcModHost*, float x, float y, float z) { return portModGameSetPosition(x, y, z); }
+const char* pcMap(const PcModHost*) { return portModGameMap(); }
+const char* pcArea(const PcModHost*) { return portModGameArea(); }
+int pcInBattle(const PcModHost*) { return portModGameInBattle(); }
+
+int pcAddBool(const PcModHost* host, const char* key, const char* label, int fallback) {
+  const Running* r = self(host);
+  return r != nullptr ? portModsAddCodeOption(r->id.c_str(), key, label, PORT_MOD_OPTION_BOOL, 0, 1, fallback != 0,
+                                              nullptr, 0)
+                      : -1;
+}
+int pcAddInt(const PcModHost* host, const char* key, const char* label, int min, int max, int fallback) {
+  const Running* r = self(host);
+  return r != nullptr ? portModsAddCodeOption(r->id.c_str(), key, label, PORT_MOD_OPTION_INT, min, max, fallback,
+                                              nullptr, 0)
+                      : -1;
+}
+int pcAddChoice(const PcModHost* host, const char* key, const char* label, const char* const* choices, int count,
+                int fallback) {
+  const Running* r = self(host);
+  return r != nullptr ? portModsAddCodeOption(r->id.c_str(), key, label, PORT_MOD_OPTION_CHOICE, 0, 0, fallback,
+                                              choices, count)
+                      : -1;
+}
+int pcGet(const PcModHost* host, const char* key, int fallback) {
+  const Running* r = self(host);
+  return r != nullptr && key != nullptr ? portModsOptionInt(r->id.c_str(), key, fallback) : fallback;
+}
+
+void* pcFind(const PcModHost*, const char* name) { return apiFind(name); }
+int pcHook(const PcModHost* host, int kind, const char* function, void* fn) {
+  const Running* r = self(host);
+  const int slot = slotOf(function);
+  if (r == nullptr || slot < 0) {
+    if (r != nullptr) {
+      SDL_Log("[%s] no hook on %s: not a hookable function", r->id.c_str(), function != nullptr ? function : "(null)");
+    }
+    return -1;
+  }
+  return useHook(r->index, kind, slot, fn);
+}
+int pcHookPre(const PcModHost* host, const char* function, void* fn) { return pcHook(host, 0, function, fn); }
+int pcHookPost(const PcModHost* host, const char* function, void* fn) { return pcHook(host, 1, function, fn); }
+int pcHookReplace(const PcModHost* host, const char* function, void* fn) { return pcHook(host, 2, function, fn); }
+void* pcOriginal(const PcModHost*, const char* function) { return apiOriginal(slotOf(function)); }
+
+// The tables, in the header's order (they only grow: new ones at the end).
+const PcModCoreApi kCore = {sizeof(PcModCoreApi), pcLog, pcSetEvents, pcSetMessage};
+const PcModDrawApi kDraw = {sizeof(PcModDrawApi), pcDrawText, pcDrawRect};
+const PcModGameApi kGame = {sizeof(PcModGameApi), pcReady,   pcStat,     pcSetStat, pcItemId,   pcItemCount,
+                            pcItemGive,           pcItemTake, pcStory,   pcSetStory, pcFlagId,  pcFlag,
+                            pcSetFlag,            pcWordId,  pcWord,     pcSetWord, pcPosition, pcSetPosition,
+                            pcMap,                pcArea,    pcInBattle};
+const PcModSettingsApi kSettings = {sizeof(PcModSettingsApi), pcAddBool, pcAddInt, pcAddChoice, pcGet};
+const PcModAdvancedApi kAdvanced = {sizeof(PcModAdvancedApi), pcFind, pcHookPre, pcHookPost, pcHookReplace,
+                                    pcOriginal};
+
+// The stable API's events, to each mod's table in the mods' order.
+template <typename Fn, typename... Args>
+void fireEvents(Fn PcModEvents::*field, Args... args) {
+  for (const Events& e : sEvents) {
+    if (e.ev.*field != nullptr) {
+      (e.ev.*field)(e.ev.user, args...);
+    }
+  }
+}
+
+// msgSearch(tag)'s post hook (const char* msgSearch(const char*)): the first
+// mod with a text for the tag gives it, in the game's encoding.
+void messagePost(const char** result, const char* tag) {
+  if (tag == nullptr) {
+    return;
+  }
+  for (const Events& e : sEvents) {
+    if (e.ev.messageLookup != nullptr) {
+      if (const char* text = e.ev.messageLookup(e.ev.user, tag); text != nullptr) {
+        *result = portModsGameText(text);
+        return;
+      }
+    }
+  }
+}
+
+void installMessageHook() {
+  const int slot = slotOf("msgSearch");
+  if (slot < 0 || addHook(1, slot, reinterpret_cast<void*>(messagePost)) != 0) {
+    SDL_Log("mods: the message lookup event can't be hooked");
+  }
+}
+
+// The room changed (each game frame): the map events.
+void mapEvents() {
+  const char* now = portModGameMap();
+  const std::string map(now, strnlen(now, 16));
+  if (map == sMap) {
+    return;
+  }
+  if (!sMap.empty()) {
+    fireEvents(&PcModEvents::mapUnload, sMap.c_str());
+  }
+  sMap = map;
+  if (!sMap.empty()) {
+    fireEvents(&PcModEvents::mapLoad, sMap.c_str());
   }
 }
 
@@ -295,9 +555,18 @@ int framePreHook() {
 #endif
   portApFrame(); // an Archipelago session's sync
   fire(sFrame);
+  if (!sEvents.empty()) {
+    if (sWantMaps) {
+      mapEvents();
+    }
+    fireEvents(&PcModEvents::frame);
+  }
   return 0;
 }
-void framePost() { fire(sFrameEnd); }
+void framePost() {
+  fire(sFrameEnd);
+  fireEvents(&PcModEvents::frameEnd);
+}
 
 // The host's own drawing (a function-local list: features add theirs from
 // their static initializers, before this file's statics may exist).
@@ -310,11 +579,12 @@ std::vector<Callback<void (*)(void*)>>& hostDraw() {
 // if the init fails (its hooks in sHookUses from there, the callbacks past
 // these sizes: init runs on the main thread, so they are all its own).
 struct Registered {
-  size_t hooks, frame, frameEnd, draw, area, shop, battle;
+  size_t hooks, frame, frameEnd, draw, area, shop, battle, events;
 };
 
 Registered registered() {
-  return {sHookUses.size(), sFrame.size(), sFrameEnd.size(), sDraw.size(), sArea.size(), sShop.size(), sBattle.size()};
+  return {sHookUses.size(), sFrame.size(), sFrameEnd.size(), sDraw.size(), sArea.size(), sShop.size(),
+          sBattle.size(),   sEvents.size()};
 }
 
 void removeHook(const HookUse& u) {
@@ -348,9 +618,13 @@ void rollBack(const Registered& at, int mod) {
   sArea.resize(at.area);
   sShop.resize(at.shop);
   sBattle.resize(at.battle);
+  sEvents.resize(at.events);
 }
 
-Running* start(const char* modId, const char* dataDir, ModInit init, std::string& why) {
+// A mod's code started: the old API (init) or the stable one (pcInit, built
+// for API pcApi), already checked.
+Running* start(const char* modId, const char* dataDir, ModInit init, PcModInit pcInit, uint32_t pcApi,
+               std::string& why) {
   if (sRunning.size() >= kMaxCode) {
     why = "is past the most mods with code at once (" + std::to_string(kMaxCode) + ")";
     return nullptr;
@@ -358,32 +632,50 @@ Running* start(const char* modId, const char* dataDir, ModInit init, std::string
   auto r = std::make_unique<Running>();
   r->id = modId;
   r->dataDir = dataDir;
+  r->index = int(sRunning.size());
   SDL_CreateDirectory(dataDir);
-  ModApi& a = r->api;
-  a.version = 1;
-  a.gameId = PORT_GAME_ID;
-  a.modId = r->id.c_str();
-  a.dataDir = r->dataDir.c_str();
-  a.log = kLog[sRunning.size()];
-  a.hookPre = kHook[sRunning.size()][0];
-  a.hookPost = kHook[sRunning.size()][1];
-  a.hookReplace = kHook[sRunning.size()][2];
-  a.original = apiOriginal;
-  a.onFrame = apiOnFrame;
-  a.onFrameEnd = apiOnFrameEnd;
-  a.onDraw = apiOnDraw;
-  a.drawText = apiDrawText;
-  a.drawRect = apiDrawRect;
-  a.setMessage = apiSetMessage;
-  a.onArea = apiOnArea;
-  a.onShop = apiOnShop;
-  a.onBattleStart = apiOnBattle;
-  a.optionInt = kOption[sRunning.size()];
-  a.find = apiFind;
+  if (pcInit != nullptr) {
+    r->api = int(pcApi);
+    PcModHost& h = r->host;
+    h.size = sizeof(PcModHost);
+    h.apiVersion = PCMOD_API_VERSION;
+    h.gameId = PORT_GAME_ID;
+    h.modId = r->id.c_str();
+    h.dataDir = r->dataDir.c_str();
+    h.core = &kCore;
+    h.draw = &kDraw;
+    h.game = &kGame;
+    h.settings = &kSettings;
+    h.advanced = &kAdvanced;
+    h.reserved = r.get();
+  } else {
+    r->api = kOldApi;
+    ModApi& a = r->oldApi;
+    a.version = 1;
+    a.gameId = PORT_GAME_ID;
+    a.modId = r->id.c_str();
+    a.dataDir = r->dataDir.c_str();
+    a.log = kLog[sRunning.size()];
+    a.hookPre = kHook[sRunning.size()][0];
+    a.hookPost = kHook[sRunning.size()][1];
+    a.hookReplace = kHook[sRunning.size()][2];
+    a.original = apiOriginal;
+    a.onFrame = apiOnFrame;
+    a.onFrameEnd = apiOnFrameEnd;
+    a.onDraw = apiOnDraw;
+    a.drawText = apiDrawText;
+    a.drawRect = apiDrawRect;
+    a.setMessage = apiSetMessage;
+    a.onArea = apiOnArea;
+    a.onShop = apiOnShop;
+    a.onBattleStart = apiOnBattle;
+    a.optionInt = kOption[sRunning.size()];
+    a.find = apiFind;
+  }
   Running* raw = r.get();
   sRunning.push_back(std::move(r));
   const Registered before = registered();
-  const int result = init(&raw->api);
+  const int result = pcInit != nullptr ? pcInit(&raw->host) : init(&raw->oldApi);
   if (result != 0) {
     // what the half-started mod registered goes again: its hooks would run
     // (and hold a replace slot) though the Mods tab says it isn't running
@@ -392,8 +684,27 @@ Running* start(const char* modId, const char* dataDir, ModInit init, std::string
     why = "its code failed to start (" + std::to_string(result) + ")";
     return nullptr;
   }
-  SDL_Log("mods: %s: code running", modId);
+  SDL_Log("mods: %s: code running (mod API %d)", modId, raw->api);
+  if (raw->api == kOldApi) {
+    SDL_Log("mods: %s: built for the old code-mod API (ttyd_mod.h). It runs in this release and stops loading in "
+            "the next: rebuild it with the mod SDK (docs/MOD_SDK.md)",
+            modId);
+  }
   return raw;
+}
+
+// A stable-API mod's API, checked against the game's: "" if it may run, else why not.
+std::string apiRefusal(uint32_t wanted) {
+  if (wanted > PCMOD_API_VERSION) {
+    return "needs a newer Paper Cut: it was built for mod API " + std::to_string(wanted) + ", and this Paper Cut has " +
+           std::to_string(PCMOD_API_VERSION) + ". Update Paper Cut, or get a build of the mod made for this one";
+  }
+  if (wanted < kOldestApi) {
+    return "was built for mod API " + std::to_string(wanted) + ", which this Paper Cut no longer runs (it runs " +
+           std::to_string(kOldestApi) + " to " + std::to_string(PCMOD_API_VERSION) +
+           "). Get a newer build of the mod";
+  }
+  return {};
 }
 
 } // namespace
@@ -441,13 +752,28 @@ const char* portModHostLoadLibrary(const char* modId, const char* libPath, const
     why = std::string("its code can't be loaded: ") + SDL_GetError();
     return why.c_str();
   }
+  // the stable API first (papercut_mod_api.h's PCMOD_ENTRY), then the old one
+  const auto pcInit = reinterpret_cast<PcModInit>(SDL_LoadFunction(lib, "papercut_mod_init"));
+  const auto pcVersion = reinterpret_cast<PcModVersion>(SDL_LoadFunction(lib, "papercut_mod_api_version"));
   const auto init = reinterpret_cast<ModInit>(SDL_LoadFunction(lib, "ttyd_mod_init"));
+  why.clear();
+  if (pcInit != nullptr || pcVersion != nullptr) {
+    if (pcInit == nullptr || pcVersion == nullptr) {
+      why = "its library has only half of PCMOD_ENTRY (papercut_mod_init and papercut_mod_api_version)";
+      return why.c_str();
+    }
+    const uint32_t wanted = pcVersion();
+    why = apiRefusal(wanted);
+    if (!why.empty()) {
+      return why.c_str(); // (the library stays loaded: harmless, and unloading code that ran nothing gains little)
+    }
+    return start(modId, dataDir, nullptr, pcInit, wanted, why) != nullptr ? nullptr : why.c_str();
+  }
   if (init == nullptr) {
-    why = "its library has no ttyd_mod_init (TTYD_MOD_ENTRY)";
+    why = "its library has no entry point (the mod SDK's PCMOD_ENTRY)";
     return why.c_str();
   }
-  why.clear();
-  return start(modId, dataDir, init, why) != nullptr ? nullptr : why.c_str();
+  return start(modId, dataDir, init, nullptr, 0, why) != nullptr ? nullptr : why.c_str();
 }
 
 int portModHostHasBuiltin(const char* modId) {
@@ -470,12 +796,30 @@ const char* portModHostBuiltinJson(int index) {
 const char* portModHostStartBuiltin(const char* modId, const char* dataDir) {
   static std::string why;
   for (int i = 0; i < portBuiltinModCount; i++) {
-    if (strcmp(portBuiltinMods[i].id, modId) == 0) {
+    const PortBuiltinMod& b = portBuiltinMods[i];
+    if (strcmp(b.id, modId) == 0) {
       why.clear();
-      return start(modId, dataDir, portBuiltinMods[i].init, why) != nullptr ? nullptr : why.c_str();
+      uint32_t wanted = 0;
+      if (b.pcInit != nullptr) {
+        wanted = b.pcVersion();
+        why = apiRefusal(wanted);
+        if (!why.empty()) {
+          return why.c_str();
+        }
+      }
+      return start(modId, dataDir, b.init, b.pcInit, wanted, why) != nullptr ? nullptr : why.c_str();
     }
   }
   return "is not built into this game";
+}
+
+int portModHostApiOf(const char* modId) {
+  for (const auto& r : sRunning) {
+    if (!r->failed && modId != nullptr && r->id == modId) {
+      return r->api;
+    }
+  }
+  return 0;
 }
 
 void portModHostAddDraw(void (*fn)(void*), void* user) { hostDraw().push_back({fn, user}); }
@@ -487,12 +831,13 @@ void portModHostDrawText(float x, float y, float size, unsigned int rgba, const 
 void portModHostDrawRect(float x, float y, float w, float h, unsigned int rgba) { apiDrawRect(x, y, w, h, rgba); }
 
 void portModsDraw(void) {
-  if (sDraw.empty() && hostDraw().empty()) {
+  if (sDraw.empty() && hostDraw().empty() && !sWantDraw) {
     return;
   }
   sLayoutValid = portLayoutGet(&sLayout) != 0;
   fire(hostDraw());
   fire(sDraw);
+  fireEvents(&PcModEvents::renderOverlay);
 }
 
 void portModsAreaEvent(const char* area, int entered) {
@@ -500,11 +845,48 @@ void portModsAreaEvent(const char* area, int entered) {
     portApAreaLinked(area); // an Archipelago seed's items, before the mods see the area
   }
   fire(sArea, area, entered);
+  fireEvents(&PcModEvents::area, area, entered);
   portLuaEvent(entered ? "area_enter" : "area_leave", "s", area); // Lua mods (port/include/port/lua_mods.h)
 }
 
-void portModsShopEvent(const char* map, void* items, int count) { fire(sShop, map, items, count); }
+void portModsShopEvent(const char* map, void* items, int count) {
+  fire(sShop, map, items, count);
+  if (sEvents.empty() || items == nullptr) {
+    return;
+  }
+  // the stable API's goods: a copy of the game's, written back after each mod
+  PcModShopItem goods[16];
+  const int n = std::clamp(count, 0, 16);
+  for (const Events& e : sEvents) {
+    if (e.ev.shop == nullptr) {
+      continue;
+    }
+    for (int i = 0; i < n; i++) {
+      portModGameShopGet(items, i, &goods[i].item, &goods[i].price);
+    }
+    e.ev.shop(e.ev.user, map, goods, n);
+    for (int i = 0; i < n; i++) {
+      portModGameShopSet(items, i, goods[i].item, goods[i].price < 0 ? 0 : goods[i].price);
+    }
+  }
+}
 
-void portModsBattleEvent(void* battleWork) { fire(sBattle, battleWork); }
+void portModsBattleEvent(void* battleWork) {
+  fire(sBattle, battleWork);
+  fireEvents(&PcModEvents::battleStart);
+}
+
+void portModsBattleEndEvent(void) { fireEvents(&PcModEvents::battleEnd); }
+
+int portModsDamageEvent(int damage, int attackerSide, int targetSide) {
+  for (const Events& e : sEvents) {
+    if (e.ev.damage != nullptr) {
+      damage = e.ev.damage(e.ev.user, damage, attackerSide, targetSide);
+    }
+  }
+  return damage;
+}
+
+void portModsItemEvent(int item) { fireEvents(&PcModEvents::itemGet, item); }
 
 } // extern "C"

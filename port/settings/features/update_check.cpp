@@ -39,6 +39,7 @@
 // too, checked even with $TTYD_FAST; $TTYD_UPDATE_INSTALL=1 presses Download
 // and install once a release is found.
 #include "port/detach.h"
+#include "../settings_ui.h"
 #include "port/offscreen.h"
 #include "port/http.h"
 #include "port/json.h"
@@ -84,6 +85,9 @@ std::atomic<bool> sAutoStarted{false}, sPaused{false}; // the automatic download
 std::string sVersion, sUrl;         // set before sFound
 std::string sAssetUrl, sSumsBody;   // the zip's address, the notes (sums in them); set before sFound
 std::vector<std::string> sSumsUrls; // SHA256SUMS*.txt assets
+// smaller downloads (update_install.h): the package's manifest and its delta from this version, when the
+// release has them (set before sFound)
+std::string sManifestUrl, sDeltaUrl;
 
 // --- the download ---
 enum State { Idle, Downloading, Checking, Ready, Failed };
@@ -291,28 +295,54 @@ void checkOnce(bool asked) {
   }
   const char* api = SDL_getenv("TTYD_UPDATE_API"); // tests: a release on this computer
   // (the setting is the start's: a player's ask is checked whatever it says; never in test runs)
-  if ((*sOn == 0 && !asked) || (SDL_getenv("TTYD_FAST") != nullptr && api == nullptr)) {
+  if (SDL_getenv("TTYD_FAST") != nullptr && api == nullptr) {
+    return;
+  }
+  if (*sOn == 0 && !asked) {
+    std::printf("[update] Check for updates at start is off: nothing asked\n");
+    std::fflush(stdout);
     return;
   }
   const char* repo = SDL_getenv("TTYD_UPDATE_REPO"); // tests: another repository's releases
   const std::string url = api != nullptr ? std::string(api)
                                          : std::string("https://api.github.com/repos/") +
                                                (repo != nullptr ? repo : kRepository) + "/releases/latest";
-  if (api != nullptr && !localTest(url)) {
+  // tests: "file:<path>", a release's JSON read from a file (the notice and the prompt, no download: its
+  // assets' addresses are never local, so nothing is offered to install)
+  const bool fileFeed = api != nullptr && url.rfind("file:", 0) == 0;
+  if (api != nullptr && !fileFeed && !localTest(url)) {
     return; // (the test's release is on this computer, or nowhere)
   }
   std::vector<uint8_t> body;
   std::string why;
-  if (!fetchAny(url, body, 1u << 20, why)) {
+  if (fileFeed) {
+    if (FILE* f = std::fopen(url.c_str() + 5, "rb")) {
+      uint8_t buf[4096];
+      size_t n;
+      while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0 && body.size() < (1u << 20)) {
+        body.insert(body.end(), buf, buf + n);
+      }
+      std::fclose(f);
+    } else {
+      why = "no such file";
+    }
+  }
+  if (fileFeed ? body.empty() : !fetchAny(url, body, 1u << 20, why)) {
+    std::printf("[update] the release feed couldn't be reached (%s): no notice\n", why.c_str());
+    std::fflush(stdout);
     return;
   }
   port_json::Json release;
   std::string error;
   if (!port_json::parseJson(body, release, error) || release.type != port_json::Json::Object) {
+    std::printf("[update] the release feed's answer isn't a release: no notice\n");
+    std::fflush(stdout);
     return;
   }
   const std::string tag = release.str("tag_name"), page = release.str("html_url");
   if (!newer(tag, PORT_VERSION) || page.rfind("https://", 0) != 0) {
+    std::printf("[update] no newer release (the newest is %s; this is %s)\n", tag.c_str(), PORT_VERSION);
+    std::fflush(stdout);
     return;
   }
   sVersion = tag[0] == 'v' || tag[0] == 'V' ? tag.substr(1) : tag;
@@ -321,6 +351,8 @@ void checkOnce(bool asked) {
   // this platform's zip, Paper Cut's own build, from Paper Cut's releases
   // (another repository's, $TTYD_UPDATE_REPO, is a notice only)
   const std::string want = port_update::assetName(sVersion);
+  const std::string manifest = port_update::manifestName(sVersion);
+  const std::string delta = port_update::deltaName(sVersion, PORT_VERSION);
   const port_json::Json* assets = release.get("assets");
   if (assets != nullptr && repo == nullptr) {
     for (const port_json::Json& a : assets->items) {
@@ -328,7 +360,11 @@ void checkOnce(bool asked) {
       if (!allowedDownload(link)) {
         continue;
       }
-      if (name == want) {
+      if (name == manifest) {
+        sManifestUrl = link;
+      } else if (name == delta) {
+        sDeltaUrl = link;
+      } else if (name == want) {
         sAssetUrl = link;
       } else if (name.rfind("SHA256SUMS", 0) == 0 && name.size() > 4 &&
                  name.compare(name.size() - 4, 4, ".txt") == 0) {
@@ -371,9 +407,109 @@ void setMessage(int state, const std::string& text, const std::string& hash = st
   sState = state;
 }
 
+// The sum the release lists for name: in its notes, else in its SHA256SUMS*.txt; empty when none
+std::string releaseSum(const std::string& name) {
+  std::string expected = sumIn(sSumsBody, name);
+  for (size_t i = 0; expected.empty() && i < sSumsUrls.size(); i++) {
+    std::vector<uint8_t> text;
+    std::string ignored;
+    if (fetchAny(sSumsUrls[i], text, 1u << 20, ignored)) {
+      expected = sumIn(std::string(text.begin(), text.end()), name);
+    }
+  }
+  return expected;
+}
+
+// The smaller download (port/include/port/update_install.h, tools/port/update_delta.py): the release's
+// manifest and its delta from this version, both checked against the release's sums, the new version put
+// together from this install's unchanged files and the delta's, every file checked against the manifest.
+// true: staged. false (and the reason logged): the whole zip is downloaded instead, as before.
+bool downloadDelta(const std::string& dir) {
+  if (sManifestUrl.empty() || sDeltaUrl.empty()) {
+    return false;
+  }
+  auto fallBack = [](const std::string& why) {
+    std::printf("[update] the smaller download didn't fit (%s): the whole release instead\n", why.c_str());
+    std::fflush(stdout);
+    return false;
+  };
+  const std::string manifestName = port_update::manifestName(sVersion);
+  const std::string deltaName = port_update::deltaName(sVersion, PORT_VERSION);
+  std::vector<uint8_t> manifest;
+  std::string why;
+  if (!fetchAny(sManifestUrl, manifest, 8u << 20, why)) {
+    return fallBack("the file list: " + why);
+  }
+  const std::string manifestText(manifest.begin(), manifest.end());
+  const std::string manifestSum = releaseSum(manifestName);
+  {
+    const std::string list = dir + "/manifest.json";
+    if (!SDL_SaveFile(list.c_str(), manifestText.data(), manifestText.size())) {
+      return fallBack("can't write beside the install");
+    }
+    const std::string hash = port_update::sha256File(list);
+    SDL_RemovePath(list.c_str());
+    if (manifestSum.empty() || hash != manifestSum) {
+      return fallBack("the file list doesn't match the release's checksum");
+    }
+  }
+  const std::string zip = dir + "/delta.zip";
+  SDL_IOStream* out = SDL_IOFromFile(zip.c_str(), "wb");
+  if (out == nullptr) {
+    return fallBack("can't write beside the install");
+  }
+  sProgress.done = 0;
+  sProgress.total = 0;
+  const bool got = getAny(
+      sDeltaUrl, [&](const uint8_t* d, size_t n) { return SDL_WriteIO(out, d, n) == n; }, kMaxZip, &sProgress, why);
+  SDL_CloseIO(out);
+  if (!got) {
+    SDL_RemovePath(zip.c_str());
+    if (sProgress.cancel) {
+      return false; // (stopped: by the player, or for online play or a replay; download() says which)
+    }
+    return fallBack("the download: " + why);
+  }
+  sState = Checking;
+  const std::string hash = port_update::sha256File(zip), expected = releaseSum(deltaName);
+  if (expected.empty() || hash != expected) {
+    SDL_RemovePath(zip.c_str());
+    return fallBack("it doesn't match the release's checksum");
+  }
+  port_update::DeltaResult counts;
+  const bool ok = port_update::stageDelta(manifestText, zip, sVersion, why, &counts);
+  SDL_RemovePath(zip.c_str());
+  if (!ok) {
+    sState = Downloading;
+    return fallBack(why);
+  }
+  std::printf("[update] the smaller download: %d files downloaded, %d kept from this install\n", counts.fromDelta,
+              counts.kept);
+  setMessage(Ready, "The new version is installed at the next start.", hash);
+  return true;
+}
+
 void download() {
   // Android: the APK in the app's cache (an earlier one there removed); elsewhere the zip beside the install
   const bool android = port_update::mode() == port_update::Mode::Android;
+  if (!android && !port_update::stageDir().empty()) {
+    SDL_CreateDirectory(port_update::stageDir().c_str());
+    sProgress.cancel = false;
+    if (downloadDelta(port_update::stageDir())) {
+      return;
+    }
+    if (sPaused && sProgress.cancel) { // stopped for online play or a replay: again once it's over (autoTick)
+      std::printf("[update] the download waits: online play or a replay\n");
+      std::fflush(stdout);
+      sState = Idle;
+      return;
+    }
+    if (sProgress.cancel) { // stopped by the player: as the whole download's stop says it
+      setMessage(Failed, "The download failed:", std::string(), "stopped");
+      return;
+    }
+    sState = Downloading;
+  }
   const std::string dir = android ? apkFolder() : port_update::stageDir();
   const std::string zip = dir + "/" + (android ? port_update::assetName(sVersion) : std::string("download.zip"));
   if (android && !dir.empty()) {
@@ -418,14 +554,7 @@ void download() {
   sState = Checking;
   const std::string name = port_update::assetName(sVersion), hash = port_update::sha256File(zip);
   // the sum the release lists: in its notes, else in its SHA256SUMS*.txt
-  std::string expected = sumIn(sSumsBody, name);
-  for (size_t i = 0; expected.empty() && i < sSumsUrls.size(); i++) {
-    std::vector<uint8_t> text;
-    std::string ignored;
-    if (fetchAny(sSumsUrls[i], text, 1u << 20, ignored)) {
-      expected = sumIn(std::string(text.begin(), text.end()), name);
-    }
-  }
+  const std::string expected = releaseSum(name);
   if (expected.empty()) {
     SDL_RemovePath(zip.c_str());
     setMessage(Failed, "The release lists no checksum for it, so it wasn't installed.", hash);
@@ -502,13 +631,13 @@ void sourceButtons() {
   if (ImGui::SmallButton(portTrLabel("Add to AltStore"))) {
     openSource("altstore", "AltStore");
   }
-  ImGui::SameLine();
+  portui::sameLineOrSmallButton(portTrLabel("Add to SideStore"));
   if (ImGui::SmallButton(portTrLabel("Add to SideStore"))) {
     openSource("sidestore", "SideStore");
   }
   if (!sSourceError.empty()) {
     ImGui::TextWrapped("%s", sSourceError.c_str());
-    ImGui::SameLine();
+    portui::sameLineOrSmallButton(portTrLabel("Copy##source_url"));
     if (ImGui::SmallButton(portTrLabel("Copy##source_url"))) {
       SDL_SetClipboardText(sourceUrl().c_str());
     }
@@ -525,7 +654,7 @@ void systemSection(int) {
   }
   const port_update::Mode mode = port_update::mode();
   if (mode == port_update::Mode::Flatpak) {
-    ImGui::TextDisabled("%s", portTr("Flathub updates this copy: your software centre, or flatpak update."));
+    ImGui::TextDisabled("%s", portTr("Download the new .flatpak from the release page and install it the same way."));
     return;
   }
   if (mode == port_update::Mode::AppImage) {
@@ -551,7 +680,7 @@ void systemSection(int) {
       std::snprintf(text, sizeof(text), "%.1f MB", double(done) / 1048576.0);
     }
     ImGui::ProgressBar(total > 0 ? float(double(done) / double(total)) : 0.f, ImVec2(240.f, 0.f), text);
-    ImGui::SameLine();
+    portui::sameLineOrSmallButton(portTrLabel("Cancel##update"));
     if (ImGui::SmallButton(portTrLabel("Cancel##update"))) {
       sProgress.cancel = true;
     }
@@ -656,7 +785,7 @@ int formRows(PortPauseRow* out, int max) {
   out[n++] = out1;
   const port_update::Mode mode = port_update::mode();
   if (mode == port_update::Mode::Flatpak) {
-    out[n++] = portPauseRow("Flathub updates this copy", "Your software centre, or flatpak update.", nullptr, kNotice,
+    out[n++] = portPauseRow("Update the Flatpak", "Download the new .flatpak from the release page.", nullptr, kNotice,
                             PORT_PAUSE_ROW_DIM);
     return n;
   }
@@ -839,7 +968,7 @@ extern "C" void portUpdateDrawNotice(void) {
     return;
   }
   ImGui::TextColored(ImVec4(0.81f, 0.44f, 0.09f, 1.f), "%s", portTrf("Paper Cut %s is out", sVersion.c_str()));
-  ImGui::SameLine();
+  portui::sameLineOrSmallButton(portTrLabel("Open the release page"));
   if (ImGui::SmallButton(portTrLabel("Open the release page"))) {
     char why[1024];
     sReleaseError = portOpenUrl(sUrl.c_str()) ? "" : portOpenError(why, sizeof(why), sUrl.c_str(), false);

@@ -151,10 +151,10 @@ const PortPauseForm kForm = {"General", "Back to the launcher", formRows, formAc
 
 bool sAsk; // the question to open at the page's next frame (its button, the binding)
 
-// The binding's (and the test's) way in: the page on its General tab, where the question is drawn, whichever
-// tab or search it showed (open already or not), and the question asked there
+// The binding's (and the test's) way in: the page on its General tab's More page, where the row is and the
+// question is drawn, whichever tab or search it showed (open already or not), and the question asked there
 void askOnPage() {
-  portSettingsOpenAt("General");
+  portSettingsOpenAt("General/More");
   portSettingsShowSearch(nullptr); // (a search's results draw only the sections that match)
   sAsk = true;
 }
@@ -216,7 +216,7 @@ void question() {
 void section(int inGame) {
   const bool can = inGame && portLauncherBackAvailable() && !portLauncherBackBusy();
   ImGui::BeginDisabled(!can);
-  if (ImGui::Button(portTrLabel("Back to the launcher...##launcher_back"))) {
+  if (portui::button(portTrLabel("Back to the launcher...##launcher_back"))) {
     sAsk = true;
   }
   ImGui::EndDisabled();

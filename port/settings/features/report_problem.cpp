@@ -226,6 +226,16 @@ std::string systemPart() {
           "\nLast run: " +
           (portCrashReportFound() ? "crashed" : portLastRunStopped() ? "stopped on screen" : "no crash this start") +
           "\n";
+#if defined(__linux__) && !defined(__ANDROID__)
+  // what this start and the one before found (port/include/port/linux_start.h): the package, the session,
+  // the display, the GPU and its Vulkan drivers, the video driver, how far the start got
+  for (const char* name : {"start_linux.txt", "start_linux_last.txt"}) {
+    const std::string start = fileText(userFile(name));
+    if (!start.empty()) {
+      text += std::string("\n") + name + ":\n" + start;
+    }
+  }
+#endif
   return text;
 }
 
@@ -422,7 +432,7 @@ void portReportProblemSection(const char* where) {
   ImGui::PushID("report_problem");
   ImGui::PushID(where);
   const bool here = s.open && s.where == where;
-  bool press = ImGui::Button(portTrLabel("Report a problem...##report"));
+  bool press = portui::button(portTrLabel("Report a problem...##report"));
   if (ImGui::IsItemHovered()) {
     ImGui::SetTooltip("%s", portTr("One zip of what helps a bug report, shown before it is made. Nothing is sent: you "
                                    "attach it on GitHub yourself."));
@@ -458,7 +468,7 @@ void portReportProblemSection(const char* where) {
         makeIt = true;
         s.testAt = 0; // (once)
       }
-      ImGui::SameLine();
+      portui::sameLineOrButton(portTrLabel("Cancel##report_cancel"));
       if (ImGui::Button(portTrLabel("Cancel##report_cancel"))) {
         s.open = false;
       }
@@ -467,7 +477,7 @@ void portReportProblemSection(const char* where) {
       }
     } else {
 #if defined(REPORT_PHONE)
-      if (ImGui::Button(portTrLabel("Save a copy of the zip...##report_copy"))) {
+      if (portui::button(portTrLabel("Save a copy of the zip...##report_copy"))) {
         saveCopy();
       }
 #else
@@ -479,7 +489,7 @@ void portReportProblemSection(const char* where) {
         }
       }
 #endif
-      ImGui::SameLine();
+      portui::sameLineOrButton(portTrLabel("Done##report_done"));
       if (ImGui::Button(portTrLabel("Done##report_done"))) {
         s.open = false;
       }

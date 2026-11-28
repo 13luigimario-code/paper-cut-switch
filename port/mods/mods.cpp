@@ -27,6 +27,8 @@
 // Apply keeps what it replaced alive: the game may hold a message pointer or
 // an open file of the previous set.
 #include "port/mods.h"
+#include "port/translations.h"
+#include "port/char_pack.h"
 #include "port/lua_mods.h"
 #include "port/mod_host.h"
 #include "port/modes.h"
@@ -34,11 +36,15 @@
 #include "port/brothers.h"
 #include "port/story_test.h"
 #include "port/dungeon_master.h"
+#include "port/rules.h"
 #include "port/reflect.h"
 #include "port/json.h"
 #include "port/map_edits.h"
 #include "port/path_link.h"
 #include "port/text_language.h"
+#include "port/hd_textures.h"
+#include "port/remake_icons.h"
+#include "port/texture_packs.h"
 #include "evt_asm.h"
 #include "../archipelago/ttyd_ap.h"
 #include "../archipelago/game_names.h"
@@ -52,6 +58,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cerrno>
 #include <cmath>
@@ -77,6 +84,11 @@
 namespace aurora {
 extern AuroraConfig g_config;
 }
+
+// a game message's UTF-8 in the JP font's Shift-JIS (port/settings/tr.cpp): toGameText's on the JP build
+std::string portTrJaMessage(const std::string& utf8);
+// the same in the US and EU fonts' Latin-1, a letter past it as Paper Cut's bundled font's (port/include/port/font_ext.h)
+std::string portTrUsMessage(const std::string& utf8);
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -139,8 +151,9 @@ public:
       error = "damaged zip file (too big to read)";
       return nullptr;
     }
-    // A zip of a folder: the mod is in its one top-level folder.
-    if (src->mFiles.count("mod.json") == 0) {
+    // A zip of a folder: the mod (or a language pack, zipped with its folder as docs/LANGUAGE_PACKS.md says to
+    // share one) is in its one top-level folder.
+    if (src->mFiles.count("mod.json") == 0 && src->mFiles.count("lang/pack.txt") == 0) {
       std::string top;
       bool single = true;
       for (const auto& [name, size] : src->mFiles) {
@@ -152,7 +165,8 @@ public:
         }
         top = first;
       }
-      if (single && !top.empty() && src->mFiles.count(top + "mod.json") != 0) {
+      if (single && !top.empty() &&
+          (src->mFiles.count(top + "mod.json") != 0 || src->mFiles.count(top + "lang/pack.txt") != 0)) {
         src->mPrefix = top;
       }
     }
@@ -452,12 +466,48 @@ bool sStarted; // the mods' code has been started (once, at the game's start)
 bool sLive;    // portModsInit ran: changes are applied (else a preview: the launcher's)
 std::map<std::string, Code> sCode;        // by mod id
 std::map<std::string, int> sOptionValues; // "id.key" -> value (mods/options.txt)
+// Settings a mod's code added (papercut_mod_api.h's PcModSettingsApi), by mod id: added again to the mod
+// each time the mods folder is read (a key its mod.json has is the mod.json's).
+struct CodeOption {
+  std::string key, label;
+  int type, min, max, fallback;
+  std::vector<std::string> choices;
+};
+std::map<std::string, std::vector<CodeOption>> sCodeOptions;
+
+bool hasOption(const Mod& mod, const std::string& key) {
+  return std::any_of(mod.options.begin(), mod.options.end(), [&](const auto& o) { return o->key == key; });
+}
+
+void addCodeOption(Mod& mod, const CodeOption& c) {
+  if (hasOption(mod, c.key)) {
+    return;
+  }
+  auto opt = std::make_unique<Option>();
+  opt->key = c.key;
+  opt->label = c.label.empty() ? c.key : c.label;
+  opt->type = c.type;
+  opt->min = c.min;
+  opt->max = c.max;
+  opt->fallback = c.fallback;
+  opt->choices = c.choices;
+  mod.options.push_back(std::move(opt));
+}
+
+void addCodeOptions(Mod& mod) {
+  if (const auto it = sCodeOptions.find(mod.id); it != sCodeOptions.end()) {
+    for (const CodeOption& c : it->second) {
+      addCodeOption(mod, c);
+    }
+  }
+}
 
 // The applied set, with what earlier applies left behind (see the top).
 struct OverlayFile {
   const Source* source;
   std::string rel;                            // in the source: "overlay/..."
   const std::vector<uint8_t>* bytes = nullptr; // or the host's own (sHostFiles)
+  std::string host;                            // or a file on this device (a translation's: translations.h)
 };
 // Disc files the host itself adds (an Archipelago seed's), below every mod's.
 std::map<std::string, std::vector<uint8_t>> sHostFiles; // disc path -> contents
@@ -545,6 +595,30 @@ void* overlayOpen(void* userData) {
     handle->data = *file->bytes;
     return handle;
   }
+  if (file->source == nullptr) { // a translation's file (port/include/port/translations.h)
+    handle->io = SDL_IOFromFile(file->host.c_str(), "rb");
+    if (handle->io != nullptr) {
+      return handle;
+    }
+    SDL_Log("translation: can't read %s", file->host.c_str());
+    delete handle;
+    return nullptr;
+  }
+  {
+    // $TTYD_TRACE: each mod file the game opened, once (tests: a disc-file mod's file in use, not only installed)
+    static const bool trace = getenv("TTYD_TRACE") != nullptr;
+    static std::mutex traceLock;
+    static std::unordered_map<std::string, bool> traced;
+    if (trace) {
+      std::lock_guard lock(traceLock);
+      const std::string from = file->source->path();
+      if (bool& seen = traced[from + "|" + file->rel]; !seen) {
+        seen = true;
+        printf("[trace] mod file %s from %s\n", file->rel.c_str(), from.substr(from.find_last_of("/\\") + 1).c_str());
+        fflush(stdout);
+      }
+    }
+  }
   const std::string host = file->source->hostPath(file->rel);
   if (!host.empty()) {
     handle->io = SDL_IOFromFile(host.c_str(), "rb");
@@ -612,33 +686,61 @@ std::string languageCode(const char* langDir) {
   return code;
 }
 
-// UTF-8 to the game's encoding: Latin-1 on the US build (its fonts' upper
-// half), unchanged on the JP build (Shift-JIS: the file must already be).
-std::string toGameText(const std::string& text) {
-  if (strcmp(PORT_GAME_ID, "G8MJ01") == 0) {
-    return text;
-  }
-  std::string out;
+// Strict UTF-8 with at least one letter past ASCII (no overlong forms, no
+// surrogates): Shift-JIS or Latin-1 text is almost never that
+bool utf8Text(const std::string& text) {
+  bool high = false;
   for (size_t i = 0; i < text.size();) {
     const auto c = uint8_t(text[i]);
-    unsigned cp;
-    size_t len;
     if (c < 0x80) {
-      cp = c, len = 1;
-    } else if ((c & 0xE0) == 0xC0) {
-      cp = c & 0x1F, len = 2;
-    } else if ((c & 0xF0) == 0xE0) {
-      cp = c & 0x0F, len = 3;
+      i++;
+      continue;
+    }
+    size_t len;
+    unsigned cp;
+    if (c >= 0xC2 && c <= 0xDF) {
+      len = 2, cp = c & 0x1F;
+    } else if (c >= 0xE0 && c <= 0xEF) {
+      len = 3, cp = c & 0x0F;
+    } else if (c >= 0xF0 && c <= 0xF4) {
+      len = 4, cp = c & 0x07;
     } else {
-      cp = c & 0x07, len = 4;
+      return false;
     }
-    for (size_t k = 1; k < len && i + k < text.size(); k++) {
-      cp = (cp << 6) | (uint8_t(text[i + k]) & 0x3F);
+    if (i + len > text.size()) {
+      return false;
     }
+    for (size_t k = 1; k < len; k++) {
+      const auto t = uint8_t(text[i + k]);
+      if ((t & 0xC0) != 0x80) {
+        return false;
+      }
+      cp = (cp << 6) | (t & 0x3F);
+    }
+    if ((len == 3 && (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF))) || (len == 4 && (cp < 0x10000 || cp > 0x10FFFF))) {
+      return false;
+    }
+    high = true;
     i += len;
-    out += cp < 0x100 ? char(cp) : '?';
   }
-  return out;
+  return high;
+}
+
+// UTF-8 to the game's encoding: Latin-1 on the US and EU builds (their fonts'
+// upper half), the JP font's Shift-JIS on the JP build (tr.cpp). Text that
+// isn't UTF-8 is taken as already in the game's encoding (a mod's Shift-JIS
+// message file on JP, a caller's portTrGame form) and kept as it is. Paper
+// Cut's own texts come here as UTF-8 on every release (0.6.0: they reached the
+// JP font as UTF-8 and showed as garbage, e.g. Goombella's Tattles of its own).
+std::string toGameText(const std::string& text) {
+  if (!utf8Text(text)) {
+    return text;
+  }
+  if (strcmp(PORT_GAME_ID, "G8MJ01") == 0) {
+    return portTrJaMessage(text);
+  }
+  // (Latin-1 where the font has the letter; a letter past it, Cyrillic or Korean, the bundled font's: tr.cpp)
+  return portTrUsMessage(text);
 }
 
 // A mod's message as the game may use it: some messages are printf formats
@@ -1249,7 +1351,9 @@ void readMod(const std::string& path, bool isZip, const std::string& display) {
       }
       mod->description = "A language pack for Paper Cut's own menus.";
     } else if (!isZip) {
-      return; // a folder without mod.json isn't a mod (e.g. one being made)
+      return; // a folder without mod.json isn't a mod (e.g. one being made, or a character pack)
+    } else if (mod->source->has("character.txt")) {
+      return; // a zipped character pack (char_pack_pc.c reads it: Play as's settings list it)
     } else {
       mod->error = "has no mod.json";
     }
@@ -1273,6 +1377,7 @@ void readMod(const std::string& path, bool isZip, const std::string& display) {
       mod->error = "has the same id as " + other->display;
     }
   }
+  addCodeOptions(*mod); // (the settings its code added)
   sMods.push_back(std::move(mod));
 }
 
@@ -1324,6 +1429,7 @@ void scan() {
         mod->name = id;
       }
       mod->display = "(built in)";
+      addCodeOptions(*mod); // (the settings its code added)
       sMods.push_back(std::move(mod));
     }
   }
@@ -1603,6 +1709,49 @@ std::string mapTexPattern(const std::string& rel) {
   return pattern;
 }
 
+// The loose folder's files and folders, but not the HD textures' (textures/_hd: their set is registered by
+// portHdTexturesRegister, below the player's own packs, and only the one chosen) or the remake icons'
+// (textures/_remake: portRemakeIconsRegister)
+bool readLooseTexture(void* user, const char* path, std::vector<uint8_t>& out) {
+  out = portfile::readAll(*static_cast<const std::string*>(user) + "/" + path);
+  return !out.empty();
+}
+
+aurora::texture::ReplacementGroup looseTextures(const std::string& root) {
+  SDL_PathInfo info;
+  if (!SDL_GetPathInfo((root + "/" PORT_HD_FOLDER).c_str(), &info) &&
+      !SDL_GetPathInfo((root + "/" PORT_REMAKE_FOLDER).c_str(), &info)) {
+    return aurora::texture::load_replacement_directory(u8Path(root), {.priority = 0}); // (as before)
+  }
+  static std::string sRoot;
+  sRoot = root;
+  aurora::texture::ReplacementGroup group;
+  std::vector<std::string> names; // (the folder's own entries, not below)
+  SDL_EnumerateDirectory(
+      root.c_str(),
+      [](void* user, const char*, const char* name) {
+        static_cast<std::vector<std::string>*>(user)->push_back(name);
+        return SDL_ENUM_CONTINUE;
+      },
+      &names);
+  std::sort(names.begin(), names.end());
+  for (const std::string& name : names) {
+    if (name == PORT_HD_FOLDER || name == PORT_REMAKE_FOLDER) {
+      continue;
+    }
+    if (SDL_GetPathInfo((root + "/" + name).c_str(), &info) && info.type == SDL_PATHTYPE_DIRECTORY) {
+      auto sub = aurora::texture::load_replacement_directory(u8Path(root + "/" + name), {.priority = 0});
+      group.registrations.insert(group.registrations.end(), sub.registrations.begin(), sub.registrations.end());
+    } else if (isTextureFile(name)) {
+      const auto reg = aurora::texture::register_virtual_replacement(name, {readLooseTexture, &sRoot}, {.priority = 0});
+      if (reg.id != 0) {
+        group.registrations.push_back(reg);
+      }
+    }
+  }
+  return group;
+}
+
 // Textures: priority by order; the loose folder below every mod.
 void applyTextures() {
   for (auto& group : sTextureGroups) {
@@ -1615,8 +1764,14 @@ void applyTextures() {
   }
   std::erase_if(sMapTexSets, [](const std::unique_ptr<MapTexSet>& set) { return !set->host; });
   if (!sDisabledAll) {
-    sTextureGroups.push_back(aurora::texture::load_replacement_directory(u8Path(sUserPath + "/textures"), {.priority = 0}));
+    // (the texture pack list, Experimental: each pack of the folder on or off, zips, compressed for the GPU;
+    // port/settings/features/texture_packs.cpp. Else the folder as before.)
+    sTextureGroups.push_back(portTexPacksActive() ? portTexPacksGroup(sUserPath + "/textures")
+                                                  : looseTextures(sUserPath + "/textures"));
   }
+  portHdTexturesRegister(); // the HD textures prepared from the disc, below all of these (Labs)
+  portRemakeIconsRegister(); // the remake's icons, above the HD textures (same priority, later wins)
+  portRemakeUiRegister(); // the remake's menus and windows, beside its icons
   for (size_t i = 0; i < sMods.size(); i++) {
     Mod& mod = *sMods[i];
     if (!usable(mod) || mod.source == nullptr) {
@@ -1715,19 +1870,16 @@ void applyLua() {
   portLuaSetMods(std::move(specs)); // (the launcher never runs a frame: only its hash counts there)
 }
 
-void apply() {
-  applyLua();
-  if (!sLive) {
-    analyze(); // the launcher's preview: nothing is applied
-    publish();
-    return;
-  }
-  // Disc files: the first mod with a path wins.
+// Disc files: the first mod with a path wins, then the host's own files (portModsSetHostFile), then the player's
+// translation. Alone (portModsHostFilesApply) when only the host's files changed: no mods folder scan, no texture
+// re-register and no texture cache flush (a Super Paper Mario model handed over did a whole portModsReload, up to
+// seven in a room's first frames with the Pixl party on: every texture of the room made again on a phone)
+void applyOverlay() {
   auto files = std::make_unique<std::vector<OverlayFile>>();
   std::unordered_map<std::string, size_t> byPath; // lower-case disc path
   std::vector<AuroraOverlayFile> overlay;
   for (auto& mod : sMods) {
-    mod->files = mod->textures = mod->messages = 0;
+    mod->files = 0;
     if (!usable(*mod) || mod->source == nullptr) {
       continue;
     }
@@ -1746,6 +1898,17 @@ void apply() {
       overlay.push_back({nullptr, nullptr, bytes.size()});
     }
   }
+  // The player's translation (port/include/port/translations.h): below every mod and the host's own files,
+  // so a mod's text still wins where it has the file. Read from the translation's folder when opened.
+  for (int i = 0, n = portTranslationOverlayCount(); i < n; i++) {
+    const char* path = nullptr;
+    const char* host = nullptr;
+    uint64_t size = 0;
+    if (portTranslationOverlayFile(i, &path, &size, &host) && byPath.emplace(lower(path), files->size()).second) {
+      files->push_back({nullptr, std::string("overlay") + path, nullptr, host});
+      overlay.push_back({nullptr, nullptr, static_cast<size_t>(size)});
+    }
+  }
   for (size_t i = 0; i < overlay.size(); i++) {
     overlay[i].userData = &(*files)[i];
   }
@@ -1758,6 +1921,19 @@ void apply() {
   aurora_dvd_overlay_callbacks(&kCallbacks);
   aurora_dvd_overlay_files(overlay.data(), overlay.size(), nullptr);
   sOverlayGenerations.push_back(std::move(files));
+}
+
+void apply() {
+  applyLua();
+  if (!sLive) {
+    analyze(); // the launcher's preview: nothing is applied
+    publish();
+    return;
+  }
+  for (auto& mod : sMods) {
+    mod->textures = mod->messages = 0;
+  }
+  applyOverlay();
 
   applyTextures();
 
@@ -2241,6 +2417,7 @@ void portModsInit(const char* userPath, const char* cachePath) {
   portVersusRegisterMaps(); // the versus fight's map and hooks (port/include/port/versus.h)
   portBrothersRegister(); // Brothers mode's battle hooks (port/include/port/brothers.h)
   portDmRegister(); // dungeon master: player 2 plays the enemies (port/include/port/dungeon_master.h)
+  portStoryModeRegister(); // story mode: battles that play themselves (port/include/port/rules.h)
   portStoryTestInit(); // tests: the story sweep's hooks, each only when its variable is set (port/include/port/story_test.h)
   portApInit(userPath); // an Archipelago seed: its options and files, before the mods (and their code)
   markScanning(); // safe mode's file from here: a damaged mod could end the scan itself
@@ -2251,6 +2428,62 @@ void portModsInit(const char* userPath, const char* cachePath) {
   startCode();
   sStarted = true;
   apply(); // the code's state, for the Mods tab
+}
+
+int portModsAddCodeOption(const char* modId, const char* key, const char* label, int type, int min, int max,
+                          int fallback, const char* const* choices, int count) {
+  if (modId == nullptr || key == nullptr || key[0] == '\0' || strlen(key) > 64) {
+    return -1;
+  }
+  CodeOption c;
+  c.key = key;
+  c.label = label != nullptr ? label : "";
+  c.type = type;
+  if (type == PORT_MOD_OPTION_CHOICE) {
+    for (int i = 0; choices != nullptr && i < count && i < 64; i++) {
+      c.choices.emplace_back(choices[i] != nullptr ? choices[i] : "");
+    }
+    if (c.choices.empty()) {
+      return -1;
+    }
+    min = 0, max = int(c.choices.size()) - 1;
+  } else if (type == PORT_MOD_OPTION_BOOL) {
+    min = 0, max = 1;
+  } else if (type != PORT_MOD_OPTION_INT) {
+    return -1;
+  }
+  c.min = std::min(min, max);
+  c.max = std::max(min, max);
+  c.fallback = std::clamp(fallback, c.min, c.max);
+  auto& list = sCodeOptions[modId];
+  if (std::any_of(list.begin(), list.end(), [&](const CodeOption& o) { return o.key == c.key; })) {
+    return -1; // (added twice)
+  }
+  list.push_back(c);
+  for (auto& mod : sMods) {
+    if (mod->id == modId) {
+      addCodeOption(*mod, c); // (a key its mod.json has stays the mod.json's)
+    }
+  }
+  return 0;
+}
+
+const char* portModsGameText(const char* utf8) {
+  // kept: the game may hold a message's pointer while its window is open, so the last 256 stay
+  static std::array<std::string, 256> sKept;
+  static size_t sNext;
+  if (utf8 == nullptr) {
+    return nullptr;
+  }
+  std::string game = safeMessage(toGameText(utf8));
+  for (const std::string& k : sKept) {
+    if (k == game) {
+      return k.c_str();
+    }
+  }
+  std::string& slot = sKept[sNext++ % sKept.size()];
+  slot = std::move(game);
+  return slot.c_str();
 }
 
 int portModsOptionInt(const char* modId, const char* key, int fallback) {
@@ -2369,6 +2602,15 @@ int portModsSetMessage(const char* tag, const char* text) {
   return 0;
 }
 
+unsigned short FontGetMessageWidth(const char* message); // manager/fontmgr.h
+
+unsigned portModsMessageWidth(const char* text) {
+  if (text == nullptr) {
+    return 0;
+  }
+  return FontGetMessageWidth(toGameText(text).c_str());
+}
+
 int portModsSetModMessage(const char* tag, const char* text) {
   if (setMessage(tag, text, true)) {
     return 1;
@@ -2410,6 +2652,13 @@ void portModsMove(int index, int delta) {
 void portModsReload(void) {
   scan();
   apply();
+}
+
+void portModsHostFilesApply(void) {
+  if (!sLive) {
+    return; // (the launcher: portModsInit's apply takes them)
+  }
+  applyOverlay();
 }
 
 const char* portModsDir(void) { return sModsDir.c_str(); }
@@ -2465,6 +2714,10 @@ const char* portModsOnlineList(void) {
       // (a mod's map edits by their files too: the same id with other maps doesn't play together)
       ids.push_back(mod->mapsHash.empty() ? mod->id : mod->id + "#" + mod->mapsHash);
     }
+  }
+  // a translation that changes more than text and pictures (port/include/port/translations.h): the same one
+  if (const char* tr = portTranslationOnlineToken(); tr[0] != '\0') {
+    ids.push_back(tr);
   }
   std::sort(ids.begin(), ids.end());
   sList.clear();
@@ -2699,6 +2952,21 @@ void portModsReloadTextures(void) {
   publish();
 }
 
+void portModsRemakeTexturesAgain(void) {
+  if (!sLive) {
+    return;
+  }
+  // only the remake's two sets, the packs and mods left registered as they are (same priority -1 as before, and
+  // still after the HD textures, so the order between them holds)
+  portRemakeIconsAgain();
+  portRemakeUiAgain();
+  sTexturesGeneration++;
+  static const uint8_t kPixel[4] = {}; // (Aurora's texture cache cleared, as above)
+  const auto reg = aurora::texture::register_replacement(aurora::texture::TexturePointerKey{kPixel},
+                                                         {.bytes = kPixel, .width = 1, .height = 1, .gxFormat = 6});
+  aurora::texture::unregister_replacement(reg);
+}
+
 void portModsSetTextureDumps(int on) {
   if (!sLive || aurora::g_config.allowTextureDumps == (on != 0)) {
     return;
@@ -2747,6 +3015,32 @@ bool portModsZipList(const std::string& zip, std::vector<std::pair<std::string, 
     out.emplace_back(src->prefix() + rel, size);
   }
   return true;
+}
+
+// A zip held open for its reads (the texture pack list's zip packs): its files from the zip's top, and a member
+// read (thread safe, as a mod's); null and why if it can't be read
+std::shared_ptr<const void> portModsZipOpen(const std::string& zip, std::vector<std::pair<std::string, uint32_t>>& out,
+                                            std::string& why) {
+  std::shared_ptr<const Source> src = Source::open(zip, true, why);
+  if (src == nullptr) {
+    return nullptr;
+  }
+  for (const auto& [rel, size] : src->list("")) {
+    out.emplace_back(src->prefix() + rel, size);
+  }
+  return src;
+}
+
+bool portModsZipRead(const void* zip, const std::string& member, std::vector<uint8_t>& out) {
+  const auto* src = static_cast<const Source*>(zip);
+  if (src == nullptr) {
+    return false;
+  }
+  const std::string& prefix = src->prefix();
+  if (member.compare(0, prefix.size(), prefix) != 0) {
+    return false;
+  }
+  return src->read(member.substr(prefix.size()), out);
 }
 
 // A zip member's path, to be written under a folder: relative, '/'-separated, and every part
@@ -2833,24 +3127,30 @@ PortModProbe portModsProbe(const std::string& path, bool isZip) {
     }
     return probe;
   }
-  probe.prefix = src->prefix();
   std::vector<uint8_t> json;
   if (src->read("mod.json", json)) {
-    probe.mod = true;
-    Json root;
-    std::string error;
-    if (!parseJson(json, root, error) || root.type != Json::Object) {
-      probe.error = "mod.json: " + (error.empty() ? std::string("not an object") : error);
-    } else {
-      probe.id = root.str("id");
-      probe.name = root.str("name");
-      probe.version = root.str("version");
-      if (probe.id.empty()) {
-        probe.error = "mod.json has no \"id\"";
-      }
-    }
+    probe = portModsProbeJson(json);
   } else if (src->has("lang/pack.txt")) {
     probe.pack = true;
+  }
+  probe.prefix = src->prefix();
+  return probe;
+}
+
+PortModProbe portModsProbeJson(const std::vector<uint8_t>& json) {
+  PortModProbe probe;
+  probe.mod = true;
+  Json root;
+  std::string error;
+  if (!parseJson(json, root, error) || root.type != Json::Object) {
+    probe.error = "mod.json: " + (error.empty() ? std::string("not an object") : error);
+  } else {
+    probe.id = root.str("id");
+    probe.name = root.str("name");
+    probe.version = root.str("version");
+    if (probe.id.empty()) {
+      probe.error = "mod.json has no \"id\"";
+    }
   }
   return probe;
 }
@@ -3018,3 +3318,44 @@ const char* portModMsgSearch(const char* tag, const char* langDir) {
 }
 
 } // extern "C"
+
+// Character packs zipped (port/include/port/char_pack.h): their files read through the zip reader here;
+// char_pack_pc.c (common to every backend) checks them whole. Set before main, so before the packs load.
+namespace {
+void* charPackZipRead(const char* zip, const char* member, size_t max, size_t* size) {
+  std::string error;
+  std::vector<uint8_t> data;
+  *size = 0;
+  const auto src = Source::open(zip, true, error);
+  if (src == nullptr || !src->read(member, data) || data.size() > max) {
+    return nullptr;
+  }
+  void* out = std::malloc(data.size() + 1);
+  if (out != nullptr) {
+    std::memcpy(out, data.data(), data.size());
+    static_cast<uint8_t*>(out)[data.size()] = 0;
+    *size = data.size();
+  }
+  return out;
+}
+
+const char* charPackZipList(const char* zip, int k) {
+  static std::string sZip;
+  static std::vector<std::string> sNames;
+  if (sZip != zip) {
+    std::string error;
+    sZip = zip;
+    sNames.clear();
+    if (const auto src = Source::open(zip, true, error); src != nullptr) {
+      for (const auto& [rel, size] : src->list("")) {
+        sNames.push_back(rel);
+      }
+    }
+  }
+  return k >= 0 && size_t(k) < sNames.size() ? sNames[size_t(k)].c_str() : nullptr;
+}
+
+struct CharPackZip {
+  CharPackZip() { portCharPackSetZip(charPackZipRead, charPackZipList); }
+} sCharPackZip;
+} // namespace

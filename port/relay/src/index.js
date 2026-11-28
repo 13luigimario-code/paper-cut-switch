@@ -17,11 +17,15 @@
 //   GET /budget                       the relay's day so far, as the rooms count it (Lobby.prototype.day)
 //   GET /health, /health.json         how online play went, a block a UTC day for 14 days: counts only (HEALTH_GROUPS)
 //   GET|POST /notes?area=<AAA>         paper notes (the Notes class, at the end)
+//   GET|POST /echoes?area=<AAA>        paper echoes (0.6.0: the Echoes class, after Notes)
 //   GET|POST /board, GET /replay, POST /check ?board=&game=&v=
-//                                      leaderboards (the Board class, at the end)
+//                                      leaderboards (the Board class, at the end; board=rogue-<CODE>: the
+//                                      roguelike's, the deepest floor then the fastest)
 //   GET /bingo/<ROOM>?...  a lockout bingo room (the Bingo class, at the end)
 //   GET /daily/<YYYYMMDD>[?...]  a day's results board (the Daily class, at the end)
 //   GET /raid/<WEEK>[?...]       a week's raid boss and its clears (the Raid class, at the end)
+//   GET /hub/<PLACE><SHARD>?hp=<P>&name=<NAME>  a hub lobby (0.6.0, a WebSocket upgrade: the Hub class)
+//   POST /mail?to=<ADDRESS>                      letters from friends (0.6.0: the Mail class, at the end)
 //
 // The room list (the Start menu's Online tab, "List my room"): a host can ask
 // for its room to be listed, open to anyone; it gives the relay its code's
@@ -434,6 +438,15 @@ async function route(request, env) {
       }
       return env.NOTES.get(env.NOTES.idFromName("notes:" + url.searchParams.get("area"))).fetch(request);
     }
+    if (url.pathname === "/echoes") {
+      if (!AREA.test(url.searchParams.get("area") || "")) {
+        return say("bad: area, a map's first three letters", 400);
+      }
+      if (!env.ECHOES) {
+        return say("Not here", 404); // (a relay without the binding: the games leave echoes quietly empty)
+      }
+      return env.ECHOES.get(env.ECHOES.idFromName("echoes:" + url.searchParams.get("area"))).fetch(request);
+    }
     if (url.pathname === "/board" || url.pathname === "/replay" || url.pathname === "/check") {
       const board = url.searchParams.get("board") || "";
       const game = url.searchParams.get("game") || "";
@@ -453,6 +466,29 @@ async function route(request, env) {
         return say("bad: not a date", 400);
       }
       return env.DAILY.get(env.DAILY.idFromName(daily[1])).fetch(request);
+    }
+    const hub = url.pathname.match(/^\/hub\/([^/]+)$/);
+    if (hub) {
+      // a hub lobby (the Hub class): its own Durable Object for each place, shard and hub protocol
+      const hp = url.searchParams.get("hp") || "";
+      if (!HUB_ID.test(hub[1]) || !HUB_PROTOCOL.test(hp)) {
+        return say("bad: a hub (gor, tou or tik and 1-" + HUB_SHARDS + ") and hp, please", 400);
+      }
+      if (request.headers.get("Upgrade") !== "websocket") {
+        return say("A WebSocket upgrade, please", 426);
+      }
+      return env.HUBS.get(env.HUBS.idFromName("hub:" + hp + ":" + hub[1])).fetch(request);
+    }
+    if (url.pathname === "/mail") {
+      // letters from friends (the Mail class): a box's Durable Object by its address's hash, never the address
+      const to = url.searchParams.get("to") || "";
+      if (!MAIL_ADDRESS.test(to) || request.method !== "POST") {
+        return say("bad: to (a letters address), by POST", 400);
+      }
+      if (!env.MAIL) {
+        return say("Not here", 404); // (a relay without the binding: the games say letters aren't on it)
+      }
+      return env.MAIL.get(env.MAIL.idFromName("mail:" + (await mailBoxHash(env, to)))).fetch(request);
     }
     const m = url.pathname.match(/^\/room\/([^/]+)$/);
     if (!m || !CODE.test(m[1])) {
@@ -1455,6 +1491,7 @@ Lobby.prototype.day = async function (request, url) {
   const key = "d:" + day;
   let units = (await this.ctx.storage.get(key)) || 0;
   units += 20; // (this request: counted with a count, said with an answer)
+  let hubAdd = 0;
   if (request.method === "POST" && url.pathname === "/meter") {
     let r;
     try {
@@ -1473,9 +1510,221 @@ Lobby.prototype.day = async function (request, url) {
       await this.ctx.storage.delete("d:" + old);
     }
     await this.ctx.storage.put(key, units);
+    hubAdd = r.hub === true ? add : 0; // (a hub lobby's: counted in the day above, and in the hubs' share too)
   }
-  return say("budget " + Math.ceil(units / 20) + " " + dayLimit(this.env) + " " + day);
+  // (0.6.0: the hub lobbies' share of the day and their cap, on a second line; older readers take the first)
+  const hubUnits = await this.hubDay(day, hubAdd);
+  return say("budget " + Math.ceil(units / 20) + " " + dayLimit(this.env) + " " + day + "\nhubs " +
+             Math.ceil(hubUnits / 20) + " " + hubLimit(this.env));
 };
+
+// the hub lobbies' units for the day: add more (a hub's meter), and the total
+Lobby.prototype.hubDay = async function (day, add) {
+  let units = (await this.ctx.storage.get("h:" + day)) || 0;
+  if (add > 0) {
+    if (units === 0) {
+      const old = new Date(Date.now() - 2 * 86400e3).toISOString().slice(0, 10);
+      await this.ctx.storage.delete("h:" + old);
+    }
+    units += add;
+    await this.ctx.storage.put("h:" + day, units);
+  }
+  return units;
+};
+
+// --- hub lobbies (0.6.0) ---
+//
+// Walk Rogueport, Glitzville or the trophy room with up to HUB_WALKERS others (port/src/common/hub_pc.c,
+// docs/ONLINE_RELAY.md): each player's own game, the others drawn as ghosts; no battles, no shared state.
+// One Durable Object per place, shard and hub protocol (/hub/gor1?hp=1: Rogueport's first; a full one
+// answers 409 "full", and the game tries the next shard). A watcher-light stream: each walker sends its
+// place and pose (HUB_POSE) only when it changes, at most HUB_POSES_A_SECOND a second (more are dropped
+// here, not passed on), an emote (HUB_EMOTE) or a set phrase (HUB_SAY: a paper note's phrase and word, as
+// numbers: never free text) at most one each HUB_SAY_GAP_MS. Each goes to every other walker as
+// [u8 length][u8 slot][the message]; a newcomer gets each walker's last pose at once. Text from the hub:
+//   "hub <SLOT> <MAX>"   (to a newcomer: its place)
+//   "here <SLOT> <NAME, percent-encoded>"   (a walker there, or come)
+//   "left <SLOT>"
+// Every message in counts toward the relay's day as a room's do (Room.count, the Lobby's meter), and the
+// hubs' share on its own: GET /budget's second line, "hubs <REQUESTS> <CAP>". A new walker is turned away
+// (429 "today") once the day is BUSY_AT used or the hubs reached their cap (RELAY_HUB_DAY_REQUESTS, else
+// HUB_SHARE of the day's limit): rooms, where people play, come first.
+const HUB_ID = /^(gor|tou|tik)[1-8]$/;
+const HUB_SHARDS = 8;
+const HUB_PROTOCOL = /^[0-9]{1,3}$/;
+const HUB_WALKERS = 16;
+const HUB_POSE = 1;
+const HUB_EMOTE = 2;
+const HUB_SAY = 3;
+const HUB_SIZES = { [HUB_POSE]: 76, [HUB_EMOTE]: 4, [HUB_SAY]: 8 };
+const HUB_POSES_A_SECOND = 5;
+const HUB_SAY_GAP_MS = 1500;
+const HUB_SHARE = 0.3;
+
+function hubLimit(env) {
+  const n = Number(env && env.RELAY_HUB_DAY_REQUESTS);
+  return n > 0 ? n : Math.floor(dayLimit(env) * HUB_SHARE);
+}
+
+export class Hub extends Room {
+  walkers() {
+    return this.ctx.getWebSockets("walk").filter((ws) => {
+      const a = ws.deserializeAttachment();
+      return a && !a.replaced;
+    });
+  }
+
+  // the relay's day and the hubs' part ([used, limit, hubs used, hubs cap]; nothing known: room for all)
+  async hubBudget() {
+    try {
+      const res = await this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby")).fetch("https://lobby/budget");
+      const m = String(await res.text()).match(/^budget (\d+) (\d+)[^\n]*\nhubs (\d+) (\d+)/);
+      if (m) {
+        return [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+      }
+    } catch {
+      // as below
+    }
+    return [0, dayLimit(this.env), 0, hubLimit(this.env)];
+  }
+
+  async meter(units) {
+    if (!(units > 0)) {
+      return;
+    }
+    try {
+      await this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby")).fetch("https://lobby/meter", {
+        method: "POST",
+        body: JSON.stringify({ day: today(), units, hub: true }),
+      });
+    } catch {
+      // the count is a guide
+    }
+  }
+
+  async fetch(request) {
+    const params = new URL(request.url).searchParams;
+    const here = this.walkers();
+    if (here.length >= HUB_WALKERS) {
+      return say("full: this hub has as many walkers as it can", 409);
+    }
+    const [used, limit, hubs, cap] = await this.hubBudget();
+    if (used >= limit * BUSY_AT || hubs >= cap) {
+      return say("today: the hub lobbies are closed until midnight UTC", 429);
+    }
+    const taken = here.map((ws) => ws.deserializeAttachment().slot);
+    let slot = 0;
+    while (taken.includes(slot)) {
+      slot++;
+    }
+    const name = cleanName(params.get("name")) || "?";
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1], ["walk"]);
+    pair[1].serializeAttachment({ role: "walk", slot, name, n: 20, pose: null, said: 0, ps: 0, pn: 0 });
+    pair[1].send("hub " + slot + " " + HUB_WALKERS);
+    for (const w of here) {
+      const a = w.deserializeAttachment();
+      try {
+        pair[1].send("here " + a.slot + " " + encodeURIComponent(a.name));
+        if (a.pose) {
+          pair[1].send(hubFrame(a.slot, new Uint8Array(a.pose)));
+        }
+        w.send("here " + slot + " " + encodeURIComponent(name));
+      } catch {
+        // closing
+      }
+    }
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  async webSocketMessage(ws, message) {
+    const [units, fast] = this.count(ws, typeof message === "string" ? message.length : message.byteLength);
+    if (fast) {
+      try {
+        ws.close(1008, "Too fast");
+      } catch {
+        // already closed
+      }
+    } else if (typeof message !== "string") {
+      this.walk(ws, new Uint8Array(message));
+    }
+    await this.meter(units);
+  }
+
+  // a walker's message: checked, held to its rate, passed on to every other walker
+  walk(ws, b) {
+    const a = ws.deserializeAttachment();
+    if (!a || a.replaced || b.length < 1 || HUB_SIZES[b[0]] !== b.length) {
+      return; // (not one of the hub's: dropped, never passed on)
+    }
+    const now = Date.now();
+    if (b[0] === HUB_POSE) {
+      const second = Math.floor(now / 1000);
+      const pn = a.ps === second ? a.pn + 1 : 1;
+      a.ps = second;
+      a.pn = pn;
+      if (pn > HUB_POSES_A_SECOND) {
+        ws.serializeAttachment(a);
+        return;
+      }
+      a.pose = Array.from(b);
+    } else {
+      if (now - a.said < HUB_SAY_GAP_MS) {
+        return;
+      }
+      a.said = now;
+    }
+    ws.serializeAttachment(a);
+    const out = hubFrame(a.slot, b);
+    for (const w of this.walkers()) {
+      if (w !== ws) {
+        try {
+          w.send(out);
+        } catch {
+          // closing
+        }
+      }
+    }
+  }
+
+  async webSocketClose(ws, code) {
+    const a = ws.deserializeAttachment() || {};
+    try {
+      ws.serializeAttachment({ ...a, replaced: true, n: 0 });
+    } catch {
+      // already closed
+    }
+    await this.meter(a.n || 0);
+    try {
+      ws.close(code === 1005 ? 1000 : code, "Bye");
+    } catch {
+      // already closed
+    }
+    if (a.replaced || a.slot === undefined) {
+      return;
+    }
+    for (const w of this.walkers()) {
+      try {
+        w.send("left " + a.slot);
+      } catch {
+        // closing
+      }
+    }
+  }
+
+  async webSocketError(ws) {
+    await this.webSocketClose(ws, 1011);
+  }
+}
+
+// a walker's message as the others get it: [u8 length][u8 slot][the message]
+function hubFrame(slot, b) {
+  const out = new Uint8Array(2 + b.length);
+  out[0] = b.length;
+  out[1] = slot;
+  out.set(b, 2);
+  return out.buffer;
+}
 
 // --- paper notes and leaderboards (0.4.0) ---
 //
@@ -1498,7 +1747,18 @@ const NOTE_RATES_A_DAY = 60;
 const NOTE_DROP_AT = -3;    // rated down to this: gone
 const NOTE_COORD = 20000;
 
-const BOARD = /^(bossrush-mid|bossrush-late|pit100)(-50)?$/; // -50: the EU release at 50 Hz
+// -50: the EU release at 50 Hz. pit1000: the Pit of 1000's deepest floor (its frames a score: (1001 - floor) << 21 |
+// frames, port/include/port/boards.h). rogue-<CODE>: the roguelike's run of that seed code (the daily run's: a board a
+// day, port/include/port/boards.h), its "frames" a score (ROGUE_SHIFT below), dropped ROGUE_KEEP_MS after its first run
+// bossrush2-<tier>: Boss Rush 2.0 (port/include/port/boss_rush2.h) at a tier
+const BOARD = /^(bossrush-mid|bossrush-late|bossrush2-(?:normal|hard|expert)|pit100|pit1000|rogue-[0-9A-Z]{6})(-50)?$/;
+// A rogue board's score ranks the deepest floor first, then the fastest: (31 - floor) << ROGUE_SHIFT | frames,
+// so its order and its checks (the same score) are every board's; the floor is 1..30
+const ROGUE_SHIFT = 26;
+const ROGUE_KEEP_MS = 40 * 24 * 3600e3;
+function rogueFloor(score) {
+  return 31 - Math.floor(score / 2 ** ROGUE_SHIFT);
+}
 const BOARD_ENTRIES = 10;
 const MAX_REPLAY = 1 << 20; // a compressed replay (zlib)
 const CHUNK = 96 * 1024;    // a storage value's piece (the key-value API keeps values under 128 KiB)
@@ -1508,7 +1768,7 @@ const QUOTA_KEYS = 4000;    // addresses counted in a day, so the quota stays on
 
 // one more of an address's daily allowance of kind; false when it's spent (resets at 00:00 UTC)
 async function spend(storage, kind, hash, max) {
-  const day = new Date().toISOString().slice(0, 10);
+  const day = new Date(Date.now()).toISOString().slice(0, 10);
   let q = (await storage.get("quota")) || { day, n: {} };
   if (q.day !== day) {
     q = { day, n: {} };
@@ -1671,6 +1931,103 @@ export class Notes extends Stored {
   }
 }
 
+// Paper echoes (0.6.0, docs/PAPER_ECHOES.md): a few seconds of someone's walk through a room, drawn in
+// other players' games as a faint silhouette. An area's in one Durable Object, as notes. An echo is a map,
+// the Play as pick (a number), the time between samples and the samples: places, a facing and a pose's
+// number; no name, id or address (who sent one is kept only as the address's hash, for the limits).
+//
+//   GET /echoes?area=<AAA>   "echoes <N>", then a line an echo, each map's newest first:
+//                            <MAP> <HERO> <EVERY_MS> <X,Y,Z,DIR,POSE> ...
+//   POST /echoes?area=<AAA>  "echo <MAP> <HERO> <EVERY_MS> <X,Y,Z,DIR,POSE> ..." -> "ok"
+// A refusal is a status other than 200 and "<WHY>: <words>" (bad, today).
+const ECHOES_PER_MAP = 12;     // kept for a map: the newest
+const ECHOES_SHOWN = 3;        // a map's newest, sent to the games
+const ECHOES_MINE_A_MAP = 2;   // one address's on a map: a newer one replaces its oldest there
+const ECHO_ADDS_A_DAY = 60;    // an address's, in an area
+const ECHO_SAMPLES_MIN = 4;
+const ECHO_SAMPLES_MAX = 40;
+const ECHO_HEROES = 16;        // the Play as picks' numbers (0 Mario)
+const ECHO_EVERY_MIN = 100;    // ms between samples
+const ECHO_EVERY_MAX = 1000;
+const ECHO_DIRS = 36;          // the facing in tens of degrees
+const ECHO_POSES = 16;         // the pose's number (the games' table; one they don't know is a stand)
+const ECHO_MAX_POST = 1024;
+const ECHO_KEEP_MS = 14 * 24 * 3600e3; // older ones dropped
+const ECHO_SAMPLE = /^(-?[0-9]{1,5}),(-?[0-9]{1,5}),(-?[0-9]{1,5}),([0-9]{1,2}),([0-9]{1,2})$/;
+
+// an echo's samples checked: the text kept as the relay sends it, or null
+function echoSamples(tokens) {
+  if (tokens.length < ECHO_SAMPLES_MIN || tokens.length > ECHO_SAMPLES_MAX) {
+    return null;
+  }
+  for (const t of tokens) {
+    const m = t.match(ECHO_SAMPLE);
+    if (!m) {
+      return null;
+    }
+    const [x, y, z] = [m[1], m[2], m[3]].map((v) => int(v, -NOTE_COORD, NOTE_COORD));
+    if (x === null || y === null || z === null || Number(m[4]) >= ECHO_DIRS || Number(m[5]) >= ECHO_POSES) {
+      return null;
+    }
+  }
+  return tokens.join(" ");
+}
+
+export class Echoes extends Stored {
+  async fetch(request) {
+    const url = new URL(request.url);
+    const area = url.searchParams.get("area");
+    const storage = this.ctx.storage;
+    const now = Date.now();
+    if (request.method === "GET") {
+      const maps = await storage.list({ prefix: "m:" });
+      const lines = [];
+      for (const [key, echoes] of maps) {
+        const newest = echoes.filter((e) => now - e.at < ECHO_KEEP_MS).sort((a, b) => b.at - a.at).slice(0, ECHOES_SHOWN);
+        for (const e of newest) {
+          lines.push([key.slice(2), e.h, e.e, e.s].join(" "));
+        }
+      }
+      return say("echoes " + lines.length + (lines.length > 0 ? "\n" + lines.join("\n") : ""));
+    }
+    const text = await readText(request, ECHO_MAX_POST);
+    if (text === null) {
+      return say("bad: not an echo", 400);
+    }
+    const body = text.trim().split(/\s+/);
+    const map = body[1] || "";
+    if (body[0] !== "echo" || body.length < 4) {
+      return say("bad: echo", 400);
+    }
+    if (!NOTE_MAP.test(map) || !map.startsWith(area + "_")) {
+      return say("bad: not a map of this area", 400);
+    }
+    const hero = int(body[2], 0, ECHO_HEROES - 1);
+    const every = int(body[3], ECHO_EVERY_MIN, ECHO_EVERY_MAX);
+    const samples = echoSamples(body.slice(4));
+    if (hero === null || every === null || samples === null) {
+      return say("bad: not an echo", 400);
+    }
+    const hash = await addressHash(request, this.env, "echoes");
+    if (!(await spend(storage, "echo", hash, ECHO_ADDS_A_DAY))) {
+      return say("today: no more echoes in this area today", 429);
+    }
+    let echoes = ((await storage.get("m:" + map)) || []).filter((e) => now - e.at < ECHO_KEEP_MS);
+    const mine = echoes.filter((e) => e.by === hash).sort((a, b) => a.at - b.at);
+    if (mine.length >= ECHOES_MINE_A_MAP) {
+      const oldest = mine[0];
+      echoes = echoes.filter((e) => e !== oldest);
+    }
+    echoes.push({ h: hero, e: every, s: samples, at: now, by: hash });
+    echoes.sort((a, b) => a.at - b.at);
+    while (echoes.length > ECHOES_PER_MAP) {
+      echoes.shift(); // (the oldest)
+    }
+    await storage.put("m:" + map, echoes);
+    return say("ok");
+  }
+}
+
 // Leaderboards: one Durable Object per board, game (the disc's ID) and Paper
 // Cut version, since a replay plays out the same only on the version that
 // made it. Each entry is a run's time in frames and its replay (zlib), the
@@ -1705,8 +2062,11 @@ export class Board extends Stored {
     }
     const entries = (await storage.get("e")) || [];
     if (url.pathname === "/board" && request.method === "GET") {
+      // (a rogue board's lines end with the score's floor and frames: older games read the first six)
+      const rogue = (url.searchParams.get("board") || "").startsWith("rogue-");
       const lines = entries.map((e) =>
-        [e.id, e.frames, e.checks.length, e.fails.length, e.date, encodeURIComponent(e.name)].join(" "));
+        [e.id, e.frames, e.checks.length, e.fails.length, e.date, encodeURIComponent(e.name)]
+          .concat(rogue ? [rogueFloor(e.frames), e.frames % 2 ** ROGUE_SHIFT] : []).join(" "));
       return say("board " + entries.length + (lines.length > 0 ? "\n" + lines.join("\n") : ""));
     }
     if (url.pathname === "/replay" && request.method === "GET") {
@@ -1771,6 +2131,10 @@ export class Board extends Stored {
     if (frames === null) {
       return say("bad: frames, please", 400);
     }
+    const rogue = (url.searchParams.get("board") || "").startsWith("rogue-");
+    if (rogue && (rogueFloor(frames) < 1 || rogueFloor(frames) > 30)) {
+      return say("bad: not a roguelike score", 400);
+    }
     if (Number(request.headers.get("content-length") || "0") > MAX_REPLAY) {
       return say("big: that replay is larger than a board keeps", 413);
     }
@@ -1809,7 +2173,15 @@ export class Board extends Stored {
       await this.dropReplay(dropped);
     }
     await storage.put("e", others);
+    if (rogue && (await storage.getAlarm()) === null) {
+      await storage.setAlarm(Date.now() + ROGUE_KEEP_MS); // (a seed's board isn't kept for ever)
+    }
     return say("ok " + entry.id + " " + (rank + 1));
+  }
+
+  // a rogue board's end (the other boards never set an alarm)
+  async alarm() {
+    await this.ctx.storage.deleteAll();
   }
 }
 
@@ -2066,7 +2438,7 @@ export class Raid extends NamedBoard {
       const name = cleanName(params.get("name"), RAID_MAX_NAME);
       const turns = int(params.get("turns"), RAID_MIN_TURNS, RAID_MAX_TURNS);
       const frames = int(params.get("frames"), RAID_MIN_FRAMES, RAID_MAX_FRAMES);
-      const players = int(params.get("players"), 2, 4);
+      const players = int(params.get("players"), 1, 4); // (Raid 2.0's solo clears too: 1 player)
       const age = raidWeekNow() - week;
       const game = GAME.test(params.get("game") || "") ? params.get("game") : "?";
       if (name === "" || int(params.get("boss"), 0, RAID_BOSSES - 1) !== boss || turns === null ||
@@ -2090,5 +2462,139 @@ export class Raid extends NamedBoard {
       text += i + 1 + " " + c.turns + " " + c.frames + " " + c.players + " " + encodeURIComponent(n) + " " + c.game + "\n";
     });
     return say(text);
+  }
+}
+
+// --- letters from friends (0.6.0) ---
+//
+// Set-phrase mail between friends (port/src/common/letters_pc.c, docs/ONLINE_RELAY.md): a letter is a paper
+// note's phrase and word (numbers: the games have the text, in every language) and the sender's letters
+// address, never free text, so nothing needs moderating. Each player's game makes its own letters address
+// (8 characters, as a room code's) and key (32 hex digits) once; friends learn the address when they play in a
+// room together. A box is one Durable Object per address, named by the address's hash (mailBoxHash): the
+// address itself is never kept. The first "take" claims the box with its key's hash; only that key takes after.
+//
+//   POST /mail?to=<ADDRESS>  "send <FROM> <PHRASE> <WORD>"  -> "ok <ID>"
+//                            "take <KEY>"                   -> "letters <N>", then a line a letter, oldest first:
+//                                                              <ID> <FROM> <PHRASE> <WORD> <SENT, unix seconds>
+//                                                              (the box emptied: the game keeps them)
+// A refusal is a status other than 200 and "<WHY>: <words>": bad, self, full (the box holds MAIL_BOX), today
+// (this address's letters to the box today, or the relay's day mostly used), key (another key's box).
+// A letter is dropped MAIL_KEEP_MS after it was sent, taken or not (an alarm empties a forgotten box). Each
+// request is counted in the relay's day (the Lobby's meter); sends stop once the day is BUSY_AT used.
+const MAIL_ADDRESS = /^[0-9A-Z]{8}$/;
+const MAIL_KEY = /^[0-9a-f]{32}$/;
+const MAIL_BOX = 20;              // letters a box holds
+const MAIL_A_DAY = 5;             // one address's letters to one box a day
+const MAIL_KEEP_MS = 7 * 24 * 3600e3;
+const MAIL_PHRASES = 256;         // (the paper notes' numbers: a game shows "?" for one it doesn't know)
+const MAIL_WORDS = 1024;
+
+async function sha256hex(text) {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
+}
+
+// a box's name: its address hashed with HASH_SALT (the relay never keeps the address)
+async function mailBoxHash(env, address) {
+  return (await sha256hex((env.HASH_SALT || "papercut") + ":mail:" + address)).slice(0, 32);
+}
+
+export class Mail extends Stored {
+  // the request counted in the relay's day; [used, limit] as the Lobby says it ([0, limit] when it can't)
+  async meter() {
+    try {
+      const res = await this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby")).fetch("https://lobby/meter", {
+        method: "POST",
+        body: JSON.stringify({ day: today(), units: 20 }),
+      });
+      const m = String(await res.text()).match(/^budget (\d+) (\d+)/);
+      if (m) {
+        return [Number(m[1]), Number(m[2])];
+      }
+    } catch {
+      // the count is a guide: letters work without it
+    }
+    return [0, dayLimit(this.env)];
+  }
+
+  // the box's letters still in their week (the older ones dropped)
+  async letters() {
+    const now = Date.now();
+    const all = (await this.ctx.storage.get("l")) || [];
+    const kept = all.filter((l) => now - l.at < MAIL_KEEP_MS);
+    if (kept.length !== all.length) {
+      await this.ctx.storage.put("l", kept);
+    }
+    return kept;
+  }
+
+  async fetch(request) {
+    const text = await readText(request);
+    const hash = await addressHash(request, this.env, "mail");
+    const [used, limit] = await this.meter();
+    if (text === null) {
+      return say("bad: not a letter", 400);
+    }
+    const body = text.trim().split(/\s+/);
+    const to = new URL(request.url).searchParams.get("to");
+    if (body[0] === "send" && body.length === 4) {
+      const phrase = int(body[2], 0, MAIL_PHRASES - 1);
+      const word = int(body[3], 0, MAIL_WORDS - 1);
+      if (!MAIL_ADDRESS.test(body[1]) || phrase === null || word === null) {
+        return say("bad: not a letter", 400);
+      }
+      if (body[1] === to) {
+        return say("self: that's your own letters address", 400);
+      }
+      if (used >= limit * BUSY_AT) {
+        return say("today: letters rest until midnight UTC", 429);
+      }
+      const letters = await this.letters();
+      if (letters.length >= MAIL_BOX) {
+        return say("full: that friend's letters box is full", 409);
+      }
+      if (!(await spend(this.ctx.storage, "send", hash, MAIL_A_DAY))) {
+        return say("today: no more letters to that friend today", 429);
+      }
+      const id = newTicket().slice(0, 12);
+      letters.push({ id, from: body[1], phrase, word, at: Date.now() });
+      await this.ctx.storage.put("l", letters);
+      if ((await this.ctx.storage.getAlarm()) === null) {
+        await this.ctx.storage.setAlarm(Date.now() + MAIL_KEEP_MS);
+      }
+      return say("ok " + id);
+    }
+    if (body[0] === "take" && body.length === 2) {
+      if (!MAIL_KEY.test(body[1])) {
+        return say("bad: not a key", 400);
+      }
+      const key = await sha256hex("key:" + body[1]);
+      const owner = await this.ctx.storage.get("k");
+      if (owner && owner !== key) {
+        return say("key: that letters box is another key's", 403);
+      }
+      if (!owner) {
+        await this.ctx.storage.put("k", key); // (the first take claims the box)
+      }
+      const letters = await this.letters();
+      if (letters.length > 0) {
+        await this.ctx.storage.put("l", []);
+      }
+      return say("letters " + letters.length + (letters.length > 0 ? "\n" : "") +
+                 letters.map((l) => [l.id, l.from, l.phrase, l.word, Math.floor(l.at / 1000)].join(" ")).join("\n"));
+    }
+    return say("bad: send or take", 400);
+  }
+
+  // a week after the first letter came: what's past its week goes; an empty box keeps only its key's hash (a
+  // few bytes: the box stays its owner's)
+  async alarm() {
+    const letters = await this.letters();
+    if (letters.length === 0) {
+      await this.ctx.storage.delete(["l", "quota"]);
+      return;
+    }
+    const oldest = Math.min(...letters.map((l) => l.at));
+    await this.ctx.storage.setAlarm(oldest + MAIL_KEEP_MS);
   }
 }

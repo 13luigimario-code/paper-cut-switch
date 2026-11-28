@@ -8,6 +8,7 @@
 // partners stand with them, their faces made from the player's ROM as the launcher opens.
 #include "launcher_popup.h"
 #include "launcher_look.h"
+#include "launcher_pixls.h"
 #include "launcher_style.h"
 #include "launcher_shot.h"
 
@@ -50,6 +51,7 @@ struct Face {
 } sFaces[kCastCount + kPm64Max];
 int sFaceCount = 0;
 int sGameFaces = 0;    // of them the game's own (the rest PM64's, after them)
+ImVec2 sFaceMin[kCastCount + kPm64Max], sFaceMax[kCastCount + kPm64Max]; // where each stood this frame (the Pixls')
 unsigned sPm64Gen = 0; // portPm64Generation() + 1 when PM64's were made, 0 not yet
 
 // when the last of the cast is up: the pop-up's end
@@ -190,6 +192,8 @@ void drawRow(ImDrawList* dl, int first, int count, float h, float bottom, float 
     // its shadow on the floor, then the face standing on it
     dl->AddEllipseFilled(ImVec2(x + w * 0.5f, bottom), ImVec2(w * 0.45f, h * 0.08f), IM_COL32(20, 10, 30, 90));
     dl->AddImage(f.tex, ImVec2(x, bottom - h * k), ImVec2(x + w, bottom));
+    sFaceMin[i] = ImVec2(x, bottom - h * k);
+    sFaceMax[i] = ImVec2(x + w, bottom);
   }
 }
 
@@ -280,6 +284,8 @@ void launcherPopupFront(float time, float scale) {
         drawRow(dl, 0, sGameFaces, two, bottom, l, r, time, playing);
       }
     }
+    // Super Paper Mario's Pixls by them, once they're all up (launcher_pixls.h)
+    launcherPixlsDraw(dl, sFaceMin, sFaceMax, sFaceCount, sFaceMax[0].y - sFaceMin[0].y, time, !playing || time >= castEnd(), scale);
   }
   if (!playing || time >= kCurtain1) {
     return;

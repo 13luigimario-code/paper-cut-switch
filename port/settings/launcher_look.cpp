@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -343,6 +344,106 @@ void launcherHeading(const char* text, float scale) {
 
 // ---- items ----
 
+namespace {
+// the clip check: from its start time, for half a second (the stage settled); the names already said
+float sClipFrom = -1.f;
+bool sClipOn = false, sClipSaid = false;
+int sClipItems = 0, sClipBad = 0;
+std::vector<std::string> sClipNames;
+} // namespace
+
+void launcherClipCheckFrame(float time) {
+  static const char* env = SDL_getenv("TTYD_LAUNCHER_CLIPCHECK");
+  if (env == nullptr) {
+    return;
+  }
+  if (sClipFrom < 0.f) {
+    sClipFrom = std::max(0.f, static_cast<float>(std::atof(env)));
+  }
+  const bool on = time >= sClipFrom && time < sClipFrom + 0.5f;
+  if (sClipOn && !on && !sClipSaid) {
+    sClipSaid = true;
+    std::printf("[launcher] clip check: %d controls, %d clipped\n", sClipItems, sClipBad);
+    std::fflush(stdout);
+  }
+  sClipOn = on && !sClipSaid;
+}
+
+void launcherClipCheck(const char* name) {
+  if (!sClipOn) {
+    return;
+  }
+  ImGuiWindow* w = ImGui::GetCurrentWindow();
+  const ImRect r(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+  if (r.GetWidth() <= 0.f || r.GetHeight() <= 0.f || w->SkipItems) {
+    return;
+  }
+  const char* end = ImGui::FindRenderedTextEnd(name);
+  std::string what = (end > name ? std::string(name, end) : std::string(name)) + " (" + w->Name + ")";
+  const std::string key = what + "#" + std::to_string(ImGui::GetItemID());
+  if (std::find(sClipNames.begin(), sClipNames.end(), key) != sClipNames.end()) {
+    return;
+  }
+  sClipNames.push_back(key);
+  sClipItems++;
+  // the panel it is in: its window's clip (inside its parents'), a pixel or two allowed for the line round it, and half
+  // the items' spacing (a list's row, a Selectable, reaches into it on every side)
+  const ImVec2 half(ImGui::GetStyle().ItemSpacing.x * 0.5f + 2.f, ImGui::GetStyle().ItemSpacing.y * 0.5f + 2.f);
+  ImRect clip = w->ClipRect;
+  clip.Expand(half);
+  if (clip.Contains(r)) {
+    return;
+  }
+  // cut off: fine only if a scroll brings all of it into view in its window or one round it, a scrollbar shown (on a
+  // touch screen too: a finger drags it, but the bar shows there is more), and it is no taller than that window's view
+  const char* why = nullptr;
+  bool scrolls = false;
+  for (ImGuiWindow* s = w; s != nullptr; s = (s->Flags & ImGuiWindowFlags_ChildWindow) ? s->ParentWindow : nullptr) {
+    if (s->ScrollMax.y > 0.f && !s->ScrollbarY) {
+      why = "in a panel that scrolls with nothing to show it"; // (a scrollbar hidden: no sign there is more)
+      scrolls = true;
+      break;
+    }
+    if (s->ScrollMax.y > 0.f && s->ScrollbarY && !(s->Flags & ImGuiWindowFlags_NoScrollWithMouse)) {
+      scrolls = true;
+      if (r.GetHeight() > s->InnerRect.GetHeight() + half.y * 2.f) {
+        why = "taller than its panel";
+      }
+      break;
+    }
+  }
+  if (!scrolls) {
+    why = "outside its panel, no scroll";
+  } else if (why == nullptr && (r.Min.x < clip.Min.x || r.Max.x > clip.Max.x)) {
+    why = "cut off at the side";
+  }
+  if (why == nullptr) {
+    return;
+  }
+  sClipBad++;
+  std::printf("[launcher] clipped: %s: %s (item %.0f,%.0f-%.0f,%.0f, panel %.0f,%.0f-%.0f,%.0f)\n", what.c_str(), why,
+              r.Min.x, r.Min.y, r.Max.x, r.Max.y, w->ClipRect.Min.x, w->ClipRect.Min.y, w->ClipRect.Max.x,
+              w->ClipRect.Max.y);
+  std::fflush(stdout);
+}
+
+// a button's label wider than the button (tests: the clip check)
+void launcherClipCheckLabel(const char* label) {
+  if (!sClipOn) {
+    return;
+  }
+  const char* end = ImGui::FindRenderedTextEnd(label);
+  const std::string key = std::string("label:") + std::to_string(ImGui::GetItemID());
+  if (std::find(sClipNames.begin(), sClipNames.end(), key) != sClipNames.end()) {
+    return;
+  }
+  sClipNames.push_back(key);
+  sClipBad++;
+  std::printf("[launcher] clipped: %s (%s): its label wider than the button\n", std::string(label, end).c_str(),
+              ImGui::GetCurrentWindow()->Name);
+  std::fflush(stdout);
+}
+
 bool launcherButton(const char* label, ImVec2 size, float scale, LauncherButton kind) {
   const bool primary = kind == LauncherButton::Primary;
   if (primary) {
@@ -359,6 +460,10 @@ bool launcherButton(const char* label, ImVec2 size, float scale, LauncherButton 
   }
   const bool disabled = (GImGui->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
   const bool pressed = ImGui::InvisibleButton(label, size, ImGuiButtonFlags_EnableNav);
+  launcherClipCheck(label);
+  if (text.x > size.x + 1.f) {
+    launcherClipCheckLabel(label); // (a size given too small: its label cut off at its ends)
+  }
   const bool hovered = ImGui::IsItemHovered();
   const bool held = ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left);
   const bool focused = ImGui::IsItemFocused() && navVisible();
@@ -435,6 +540,7 @@ bool launcherRow(const char* id, bool selected, float h, float scale) {
       ImGui::Selectable(id, selected, ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_AllowOverlap,
                         ImVec2(0, h));
   ImGui::PopStyleColor(3);
+  launcherClipCheck(id);
   const float room = 36.f * scale; // the glove's, at the row's left
   launcherRowDecorate(selected, scale, room);
   if (clicked) {
@@ -463,6 +569,9 @@ void launcherRowDecorate(bool selected, float scale, float room) {
 }
 
 void launcherPoint(ImVec2 min, ImVec2 max, bool fallback) {
+  if (ImGuiWindow* w = ImGui::GetCurrentWindowRead(); w != nullptr && !ImRect(min, max).Overlaps(w->ClipRect)) {
+    return; // (scrolled out of sight, a phone's upright page below the fold: no glove pointing at nothing)
+  }
   Target& t = fallback ? sFallback : sHover;
   t.min = min;
   t.max = max;
@@ -569,7 +678,9 @@ int launcherTabs(const LauncherTab* tabs, int count, int current, float scale) {
     const ImVec2 sz = font->CalcTextSizeA(fs, FLT_MAX, 0.f, tabs[i].label, ImGui::FindRenderedTextEnd(tabs[i].label));
     ImGui::PushID(i);
     const ImVec2 size(sz.x + pad, h);
-    if (ImGui::InvisibleButton("##tab", size, ImGuiButtonFlags_EnableNav) && i != current) {
+    const bool tabPressed = ImGui::InvisibleButton("##tab", size, ImGuiButtonFlags_EnableNav);
+    launcherClipCheck(tabs[i].label);
+    if (tabPressed && i != current) {
       chosen = i;
     }
     // the keyboard or a controller moving onto a tab turns to it (the Start menu's way)

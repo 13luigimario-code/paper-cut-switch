@@ -12,8 +12,14 @@
 #include "port/tr.h"
 #include "../settings_ui.h" // gPortLauncherShown
 #include "../file_util.h"    // portfile::isLink
+#include "../mods_formats.h" // disc-file mods
+#include "../mods_images.h"  // disc patches and modded disc images
+#include "../mods_archive.h" // .7z
+#include "../mods_codes.h"   // cheat code lists, REL loader mods
+#include "port/patch_apply.h" // PORT_DISC_*
 
 #include <SDL3/SDL.h>
+#include <dolphin/dvd.h> // (tests: a disc file read as the game reads it)
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>
@@ -132,6 +138,55 @@ bool textureName(const std::string& name) {
   return l.rfind("tex1_", 0) == 0 && (endsWith(l, ".png") || endsWith(l, ".dds"));
 }
 
+// --- character packs (port/include/port/char_pack.h): character.txt, no mod.json ---
+
+// a character.txt's key= (id, name; else ""), from its text
+std::string charPackField(const std::string& text, const std::string& key) {
+  for (size_t at = 0; at < text.size();) {
+    size_t eol = text.find('\n', at);
+    eol = eol == std::string::npos ? text.size() : eol;
+    std::string line = text.substr(at, eol - at);
+    at = eol + 1;
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+      line.pop_back();
+    }
+    if (line.rfind(key + "=", 0) == 0) {
+      return line.substr(key.size() + 1);
+    }
+  }
+  return {};
+}
+
+// A character pack's folder or zip (zip: a .zip/.ttydmod read in place): its character.txt's text, at the top
+// (where the game reads it); *prefix (a zip only) the one folder it is in when not at the top ("Pack/"). false:
+// not a character pack.
+bool charPackText(const std::string& path, bool zip, std::string& text, std::string* prefix = nullptr) {
+  if (!zip) {
+    text = portfile::readFile(path + "/character.txt");
+    return exists(path + "/character.txt");
+  }
+  std::vector<uint8_t> bytes;
+  if (portModsReadZip(path, "character.txt", bytes)) {
+    text.assign(bytes.begin(), bytes.end());
+    return true;
+  }
+  std::vector<std::pair<std::string, uint32_t>> files;
+  std::string why;
+  if (prefix == nullptr || !portModsZipList(path, files, why)) {
+    return false;
+  }
+  for (const auto& [file, size] : files) {
+    const size_t slash = file.find('/');
+    if (slash != std::string::npos && file.substr(slash + 1) == "character.txt" &&
+        portModsReadZip(path, file, bytes)) {
+      text.assign(bytes.begin(), bytes.end());
+      *prefix = file.substr(0, slash + 1);
+      return true;
+    }
+  }
+  return false;
+}
+
 std::string jsonText(const std::string& s) {
   std::string out;
   for (char c : s) {
@@ -161,6 +216,8 @@ std::string format(const char* english, ...) {
 }
 
 void report(bool ok, const std::string& text, unsigned kinds = 0) {
+  std::printf("[mods] install %s: %s\n", ok ? "done" : "failed", text.c_str()); // (the testpass rows read it)
+  std::fflush(stdout);
   std::lock_guard lock(sLock);
   sResults.push_back({ok, text, SDL_GetTicks()});
   if (sResults.size() > 8) {
@@ -300,6 +357,11 @@ std::string installedWithId(const std::string& id, std::string* version) {
       }
       return path;
     }
+    std::string text;
+    if (!probe.mod && !probe.pack && id.rfind("charpack:", 0) == 0 && charPackText(path, zip, text) &&
+        "charpack:" + charPackField(text, "id") == id) {
+      return path; // (a character pack of the same id)
+    }
   }
   return {};
 }
@@ -322,8 +384,9 @@ bool retire(const std::string& path, std::string& why, std::string* where = null
 
 // The staged copy (in mods_incoming) put in the mods folder as name; one with
 // the same id first moved aside. The result's line.
+// note: a sentence after the line (what it was made into)
 void place(const std::string& staged, std::string name, const std::string& id, const std::string& shown,
-           const std::string& version, unsigned kinds) {
+           const std::string& version, unsigned kinds, const std::string& note = {}) {
   const std::string dir = modsDir();
   SDL_CreateDirectory(dir.c_str());
   std::string why, oldVersion;
@@ -347,15 +410,28 @@ void place(const std::string& staged, std::string name, const std::string& id, c
     return;
   }
   const std::string label = version.empty() ? shown : shown + " " + version;
+  const std::string after = note.empty() ? std::string() : " " + note;
   if (old.empty()) {
-    report(true, format("Installed %s.", label.c_str()), kinds);
+    report(true, format("Installed %s.", label.c_str()) + after, kinds);
   } else if (!oldVersion.empty() && oldVersion != version) {
-    report(true, format("Updated %s from %s to %s (the old one is in mods_old).", shown.c_str(), oldVersion.c_str(),
-                        version.c_str()),
+    report(true,
+           format("Updated %s from %s to %s (the old one is in mods_old).", shown.c_str(), oldVersion.c_str(),
+                  version.c_str()) +
+               after,
            kinds);
   } else {
-    report(true, format("Replaced %s (the old one is in mods_old).", label.c_str()), kinds);
+    report(true, format("Replaced %s (the old one is in mods_old).", label.c_str()) + after, kinds);
   }
+}
+
+// A character pack (staged: its folder or zip, text: its character.txt) put in the mods folder as name; one with
+// its id replaced. The game reads the packs at its start: the line says to restart, then pick it.
+void placeCharPack(const std::string& staged, const std::string& name, const std::string& text) {
+  const std::string id = charPackField(text, "id");
+  const std::string shown = charPackField(text, "name");
+  place(staged, name, id.empty() ? std::string() : "charpack:" + id,
+        !shown.empty() ? shown : isDir(staged) ? name : stem(name), charPackField(text, "version"), 0,
+        portTr("A character pack: restart Paper Cut, then choose it in Games and mods > Use a character pack."));
 }
 
 std::string staging() {
@@ -365,9 +441,19 @@ std::string staging() {
 }
 
 // A folder made into a mod around its files: mod.json and what goes in sub
-void writeManifest(const std::string& dir, const std::string& id, const std::string& name, const char* description) {
-  const std::string json = "{\n  \"id\": \"" + jsonText(id) + "\",\n  \"name\": \"" + jsonText(name) +
-                           "\",\n  \"description\": \"" + jsonText(description) + "\"\n}\n";
+// (games: the versions it's for; left out, every one)
+void writeManifest(const std::string& dir, const std::string& id, const std::string& name,
+                   const std::string& description, const std::vector<std::string>& games = {}) {
+  std::string json = "{\n  \"id\": \"" + jsonText(id) + "\",\n  \"name\": \"" + jsonText(name) +
+                     "\",\n  \"description\": \"" + jsonText(description) + "\"";
+  if (!games.empty()) {
+    json += ",\n  \"games\": [";
+    for (size_t i = 0; i < games.size(); i++) {
+      json += std::string(i == 0 ? "\"" : ", \"") + jsonText(games[i]) + "\"";
+    }
+    json += "]";
+  }
+  json += "\n}\n";
   SDL_SaveFile((dir + "/mod.json").c_str(), json.data(), json.size());
 }
 
@@ -385,6 +471,249 @@ bool hasTextures(const std::string& dir, int depth = 0) {
 }
 
 void installPath(const std::string& path, int depth);
+
+// --- disc-file mods (port/settings/mods_formats.h) ---
+
+// a dropped folder's mod name: its own, or (root/, files/ or DATA/ dropped themselves) the folder holding it's
+std::string folderModName(const std::string& path) {
+  const std::string name = baseName(path);
+  const std::string l = lower(name);
+  if (l == "root" || l == "files" || l == "data") {
+    const std::string p = slashes(path);
+    const size_t cut = p.find_last_of('/');
+    if (cut != std::string::npos && cut > 0) {
+      const std::string parent = baseName(p.substr(0, cut));
+      if (!parent.empty() && parent.find_first_not_of('_') != std::string::npos) {
+        return parent;
+      }
+    }
+  }
+  return name;
+}
+
+modfmt::FileList asFileList(const std::vector<std::pair<std::string, uint32_t>>& files) {
+  modfmt::FileList out;
+  out.reserve(files.size());
+  for (const auto& [path, size] : files) {
+    out.emplace_back(path, size);
+  }
+  return out;
+}
+
+// A disc file the game reads once, when it starts, and keeps (a mod's copy of it shows after a restart): Mario's
+// models (a/a_mario..., b_ to e_mario: his looks and their parts), the partners' field models (party_data.c's
+// c_pkr, c_pnk...) and the main text (msg/<language>/global.txt). path: the disc's, no '/' in front.
+bool readAtStart(std::string path) {
+  path = lower(path);
+  if (path.rfind("msg/", 0) == 0) {
+    return endsWith(path, "/global.txt");
+  }
+  if (path.rfind("a/", 0) != 0) {
+    return false;
+  }
+  const std::string name = path.substr(2);
+  static const char* const kKept[] = {"a_mario", "b_mario", "c_mario", "d_mario", "e_mario", "c_pkr",
+                                      "c_pnk", "c_bomt_n", "c_babyyoshi", "c_windy", "c_vivian", "c_tyutyu",
+                                      "c_marco", "c_pguide", "c_kuri_h", "c_monban"};
+  for (const char* k : kKept) {
+    const size_t n = std::strlen(k);
+    // (the model, its textures "-", and its looks "_l", "_w"...: a Yoshi's colours "c_babyyoshi1"...)
+    if (name.compare(0, n, k) == 0 && (name.size() == n || name[n] == '-' || name[n] == '_' ||
+                                       std::isdigit(static_cast<unsigned char>(name[n])))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// how many of a staged mod's overlay files (overlay: its folder) the game reads only at its start; rel: below it
+int readAtStartCount(const std::string& overlay, const std::string& rel = {}, int depth = 0) {
+  int n = 0;
+  for (const std::string& name : listDir(rel.empty() ? overlay : overlay + "/" + rel)) {
+    const std::string sub = rel.empty() ? name : rel + "/" + name;
+    if (portfile::isLink(overlay + "/" + sub)) {
+      continue;
+    }
+    if (isDir(overlay + "/" + sub)) {
+      n += depth < portfile::kMaxTreeDepth ? readAtStartCount(overlay, sub, depth + 1) : 0;
+    } else if (readAtStart(sub)) {
+      n++;
+    }
+  }
+  return n;
+}
+
+// the install line's sentence for a staged mod some of whose files show only after a restart, else ""
+std::string restartNote(const std::string& staged) {
+  return readAtStartCount(staged + "/overlay") > 0
+             ? " " + format("Some of its files (a model of Mario's or a partner's, or the game's main text) are read "
+                            "when the game starts: they show after a restart.")
+             : std::string();
+}
+
+// One tree's files (from the folder from: a dropped one, or a zip unpacked) copied to where the disc has them, in
+// a staged mod's overlay/; its mod.json written. false and why if a copy failed.
+bool stageDiscTree(const std::string& from, const modfmt::DiscTree& tree, const std::string& staged,
+                   const std::string& id, const std::string& name, const std::string& description, uint64_t& done,
+                   std::string& why) {
+  if (!SDL_CreateDirectory(staged.c_str())) {
+    why = format("can't make the folder %s: %s", staged.c_str(), SDL_GetError());
+    return false;
+  }
+  for (const auto& [src, disc] : tree.map) {
+    const std::string to = staged + "/overlay/" + disc;
+    SDL_CreateDirectory(to.substr(0, to.find_last_of('/')).c_str()); // (SDL makes the folders above it too)
+    if (!copyFile(from + "/" + src, to, done, why)) {
+      return false;
+    }
+  }
+  writeManifest(staged, id, name, description, tree.games);
+  return true;
+}
+
+// mods.txt: these ids named, turned off, if it doesn't name them yet (a mod it doesn't name goes after the ones it
+// does, turned on: so an option comes before its main mod, and wins over it once turned on)
+void listOff(const std::vector<std::string>& ids) {
+  const std::string path = modsDir() + "/mods.txt";
+  std::string text = portfile::readFile(path);
+  bool changed = false;
+  for (const std::string& id : ids) {
+    if (text.find("\n" + id + "\n") == std::string::npos && text.find("\n-" + id + "\n") == std::string::npos &&
+        text.rfind(id + "\n", 0) != 0 && text.rfind("-" + id + "\n", 0) != 0) {
+      if (!text.empty() && text.back() != '\n') {
+        text += '\n';
+      }
+      text += "-" + id + "\n";
+      changed = true;
+    }
+  }
+  if (changed) {
+    portfile::writeAll(path, text.data(), text.size());
+  }
+}
+
+// An extracted disc's tree (from: its folder) made a disc-file mod named shown, and each option beside it a mod of
+// its own, off; the lines say what they became.
+void installDiscTree(const std::string& from, const std::string& shown, const modfmt::DiscTree& tree) {
+  setProgress(0, treeSize(from));
+  uint64_t done = 0;
+  std::string why;
+  const std::string id = "local.disc." + slug(shown);
+  // the options first: each named in mods.txt, off, before the main mod is read in
+  std::vector<std::string> optionIds;
+  for (const modfmt::DiscTree& option : tree.options) {
+    optionIds.push_back(id + "." + slug(option.label));
+  }
+  listOff(optionIds);
+  for (size_t i = 0; i < tree.options.size(); i++) {
+    const modfmt::DiscTree& option = tree.options[i];
+    const std::string name = shown + " (" + option.label + ")";
+    const std::string staged = staging() + "/" + freeName(staging(), name, false);
+    const std::string description =
+        format("An option of %s: off at first; turned on, its files win over %s's.", shown.c_str(), shown.c_str()) +
+        " " + modfmt::discTreeDescription(option);
+    if (!stageDiscTree(from, option, staged, optionIds[i], name, description, done, why)) {
+      removeTree(staged);
+      report(false, format("%s: %s", name.c_str(), why.c_str()));
+      continue;
+    }
+    place(staged, name, optionIds[i], name, "", PORT_MOD_KIND_FILES,
+          format("An option of %s, off: turn it on in the list to use it.", shown.c_str()));
+  }
+  const std::string staged = staging() + "/" + freeName(staging(), shown, false);
+  if (!stageDiscTree(from, tree, staged, id, shown, modfmt::discTreeDescription(tree), done, why)) {
+    removeTree(staged);
+    report(false, format("%s: %s", shown.c_str(), why.c_str()));
+    return;
+  }
+  std::string note = format("Installed as a disc-file mod (%d files).", tree.files);
+  if (!tree.unknown.empty()) {
+    note += " " + format("%d of them aren't on your disc: they're added, and listed in its details.",
+                         static_cast<int>(tree.unknown.size()));
+  }
+  if (!tree.options.empty()) {
+    note += " " + format("Options beside it, in the list and off: %d.", static_cast<int>(tree.options.size()));
+  }
+  if (tree.memoryPatches > 0) {
+    note += " " + format("Memory patches in its Riivolution XML, not applied (code changes need a Paper Cut "
+                         "version of the mod): %d.",
+                         tree.memoryPatches);
+  } else if (tree.memoryPatches < 0) {
+    note += " " + format("Its Riivolution XML's memory patches aren't applied, only its files.");
+  }
+  note += restartNote(staged);
+  place(staged, shown, id, shown, "", PORT_MOD_KIND_FILES, note);
+}
+
+// A Riivolution pack's XML read (readXml: its text by its path in the list) and its patches mapped, over the tree
+// found by its folders; the tree as found (its memory patches unknown: -1) when the XML maps no file.
+modfmt::DiscTree withRiivolution(modfmt::DiscTree tree, const modfmt::FileList& list, const modfmt::DiscIndex& disc,
+                                 const std::function<std::string(const std::string&)>& readXml) {
+  if (tree.riivolution.empty()) {
+    return tree;
+  }
+  modfmt::DiscTree riivo = modfmt::detectRiivolution(list, tree.riivolution, readXml(tree.riivolution), disc);
+  if (riivo.found) {
+    return riivo;
+  }
+  tree.memoryPatches = -1;
+  return tree;
+}
+
+// a folder holding an extracted disc's files: installed as a disc-file mod; false if it isn't one
+bool installDiscTreeFolder(const std::string& path) {
+  const modfmt::FileList list = modfmt::listFolder(path);
+  const modfmt::DiscIndex disc = modfmt::readDiscIndex(userDir());
+  modfmt::DiscTree tree = modfmt::detectDiscTree(list, disc);
+  if (!tree.found) {
+    return false;
+  }
+  tree = withRiivolution(std::move(tree), list, disc,
+                         [&path](const std::string& xml) { return portfile::readFile(path + "/" + xml); });
+  installDiscTree(path, folderModName(path), tree);
+  return true;
+}
+
+// A patch for the player's disc image (patch: true; xdelta, BPS, IPS, PPF: TTYD+ and the like) or a modded plain
+// disc image (path: where it is, read in place, never copied or kept) made a disc-file mod of only the files it
+// changes, compared with the player's own disc; name: as dropped.
+void installWholeDisc(const std::string& path, const std::string& name, bool patch) {
+  const std::string shown = stem(name);
+  const std::string staged = staging() + "/" + freeName(staging(), shown, false);
+  const modimg::Progress step = [](uint64_t done, uint64_t total) { setProgress(done, total); };
+  const modimg::Overlay o = patch ? modimg::fromPatch(path, userDir(), staging(), staged, step)
+                                  : modimg::fromImage(path, userDir(), staged, step);
+  if (!o.ok) {
+    removeTree(staged);
+    const bool same = !patch && o.files == 0 && o.code == 0 && o.system == 0 && o.removed == 0 && !o.disc.empty();
+    report(false, format("%s: %s", name.c_str(),
+                         same ? portTr("It's the same as your disc image, not a mod: a disc to play goes on the "
+                                       "Play tab.")
+                              : o.why.c_str()));
+    return;
+  }
+  const std::string id = "local.disc." + slug(shown);
+  const std::string description =
+      patch ? format("Made from the disc patch %s: the %d disc files it changes on your disc.", name.c_str(), o.files)
+            : format("Made from the modded disc image %s: the %d disc files it changes from your disc.", name.c_str(),
+                     o.files);
+  writeManifest(staged, id, shown, description, {o.gameId});
+  std::string note = format("Installed as a disc-file mod (%d files).", o.files);
+  if (o.code > 0 || (o.system & PORT_DISC_DOL)) {
+    note += " " + format("It also changes the game's code, which Paper Cut doesn't run: those changes aren't in "
+                         "Paper Cut (look for a Paper Cut version of the mod).");
+  }
+  if (o.removed > 0) {
+    note += " " + format("Files it removes stay as your disc has them: %d.", o.removed);
+  }
+  note += " " + (patch ? format("The patched disc image isn't kept.")
+                       : format("The disc image itself isn't kept or needed: it can be deleted."));
+  note += restartNote(staged);
+  std::printf("[mods] whole disc %s: %d files, %d code, %d removed, system %u, from %s (%s)\n", name.c_str(), o.files,
+              o.code, o.removed, o.system, o.disc.c_str(), o.gameId.c_str());
+  std::fflush(stdout);
+  place(staged, shown, id, shown, "", PORT_MOD_KIND_FILES, note);
+}
 
 // a folder: a mod, a language pack, a folder of mods, or a texture pack
 void installFolder(const std::string& path, int depth) {
@@ -404,8 +733,25 @@ void installFolder(const std::string& path, int depth) {
       report(false, format("%s: %s", name.c_str(), why.c_str()));
       return;
     }
+    const std::string note = restartNote(staged);
     place(staged, name, probe.mod ? probe.id : "pack:" + name, probe.name.empty() ? name : probe.name, probe.version,
-          probe.pack ? PORT_MOD_KIND_LANG : 0);
+          probe.pack ? PORT_MOD_KIND_LANG : 0, note.empty() ? note : note.substr(1));
+    return;
+  }
+  std::string packDir = path;
+  if (const std::vector<std::string> in = listDir(path); in.size() == 1 && exists(path + "/" + in[0] + "/character.txt")) {
+    packDir = path + "/" + in[0]; // (the one folder an archive's pack is in)
+  }
+  if (std::string text; charPackText(packDir, false, text)) {
+    // a character pack: its folder as it is (the game reads character packs from the mods folder at its start)
+    setProgress(0, treeSize(packDir));
+    const std::string staged = staging() + "/" + freeName(staging(), name, false);
+    if (!copyTree(packDir, staged, done, why)) {
+      removeTree(staged);
+      report(false, format("%s: %s", name.c_str(), why.c_str()));
+      return;
+    }
+    placeCharPack(staged, name, text);
     return;
   }
   // a folder of mods: each one in it
@@ -436,7 +782,129 @@ void installFolder(const std::string& path, int depth) {
     place(staged, name, "local.textures." + slug(name), name, "", PORT_MOD_KIND_TEXTURES);
     return;
   }
-  report(false, format("%s: no mod here (no mod.json, language pack or texture pack).", name.c_str()));
+  if (installDiscTreeFolder(path)) {
+    return; // (an extracted disc's files: a mod made for Dolphin)
+  }
+  report(false, format("%s: no mod here (no mod.json, language pack, texture pack or disc files).", name.c_str()));
+}
+
+// A .7z or .rar (path: where it is, read in place): unpacked into mods_incoming, then installed as that folder would be
+// (a mod, a folder of mods, a texture pack, an extracted disc's files), the unpacked copy deleted after.
+void installArchive(const std::string& path, const std::string& name, int depth) {
+  const std::string unpacked = staging() + "/" + freeName(staging(), stem(name), false);
+  uint64_t size = 0;
+  setProgress(0, portfile::pickedInfo(path, &size) ? size : 0);
+  std::string why;
+  if (!modarc::extract(path, unpacked, [](uint64_t done) {
+        setProgress(done, 0);
+        return true;
+      }, why)) {
+    removeTree(unpacked);
+    report(false, format("%s: %s", name.c_str(), why.c_str()));
+    return;
+  }
+  installFolder(unpacked, depth);
+  removeTree(unpacked);
+}
+
+// The settings a code list turned on, set on the main thread (poll()), not the install's
+std::vector<std::pair<std::string, std::string>> sSettingsToSet;
+
+// A cheat code list (Dolphin's .ini, a Gecko .txt, a .gct): its known codes made what Paper Cut has (a Lua mod, a
+// setting turned on, a pointer to its feature), the rest said plainly. false: not a code list.
+bool installCodes(const std::string& staged, const std::string& name) {
+  const modcode::CodeFile codes = modcode::readCodes(name, portfile::readFile(staged));
+  if (!codes.codes) {
+    return false;
+  }
+  if (codes.compiled) {
+    report(false, format("%s: compiled codes (a .gct) have no names, so Paper Cut can't tell which they are: add "
+                         "the codes' .txt or Dolphin's .ini instead.",
+                         name.c_str()));
+    return true;
+  }
+  const std::string lua = modcode::luaFor(codes);
+  std::vector<std::string> made, set, own, unknown;
+  for (const modcode::Code& c : codes.list) {
+    if (c.known == nullptr) {
+      unknown.push_back(c.name);
+      continue;
+    }
+    const std::string what = portTr(c.known->what);
+    std::vector<std::string>& into = c.known->kind == modcode::kLua      ? made
+                                     : c.known->kind == modcode::kSetting ? set
+                                                                          : own;
+    const std::string line =
+        c.known->kind == modcode::kLua ? what : what + " (" + std::string(portTr(c.known->where)) + ")";
+    if (std::find(into.begin(), into.end(), line) == into.end()) {
+      into.push_back(line);
+    }
+    if (c.known->kind == modcode::kSetting) {
+      std::lock_guard lock(sLock);
+      sSettingsToSet.emplace_back(c.known->key, c.known->value);
+    }
+  }
+  const auto join = [](const std::vector<std::string>& v) {
+    std::string s;
+    for (size_t i = 0; i < v.size() && i < 6; i++) {
+      s += (i == 0 ? "" : "; ") + v[i];
+    }
+    return v.size() > 6 ? s + "; ..." : s;
+  };
+  std::string note;
+  if (!set.empty()) {
+    note += " " + format("Turned on: %s.", join(set).c_str());
+  }
+  if (!own.empty()) {
+    note += " " + format("Paper Cut has its own for: %s.", join(own).c_str());
+  }
+  if (!unknown.empty()) {
+    note += " " + format("Not known to Paper Cut, %d: %s. Codes change the GameCube game's code, which Paper Cut "
+                         "doesn't run; those need a Paper Cut version (a Lua mod).",
+                         static_cast<int>(unknown.size()), join(unknown).c_str());
+  }
+  std::printf("[mods] codes %s: %d codes, %d Lua, %d settings, %d own, %d unknown\n", name.c_str(),
+              static_cast<int>(codes.list.size()), static_cast<int>(made.size()), static_cast<int>(set.size()),
+              static_cast<int>(own.size()), static_cast<int>(unknown.size()));
+  std::fflush(stdout);
+  if (lua.empty()) {
+    const bool any = !set.empty() || !own.empty();
+    report(any, format("%s: a cheat code list.", name.c_str()) + note, 0);
+    return true;
+  }
+  const std::string shown = format("Codes from %s", stem(name).c_str());
+  const std::string id = "local.codes." + slug(stem(name));
+  const std::string dir = staging() + "/" + freeName(staging(), shown, false);
+  if (!SDL_CreateDirectory((dir + "/lua").c_str()) ||
+      !portfile::writeAll(dir + "/lua/main.lua", lua.data(), lua.size())) {
+    removeTree(dir);
+    report(false, format("%s: can't make the folder %s: %s", name.c_str(), dir.c_str(), SDL_GetError()));
+    return true;
+  }
+  writeManifest(dir, id, shown,
+                format("Made from the cheat code list %s: the codes Paper Cut knows, done in Lua: %s.", name.c_str(),
+                       join(made).c_str()));
+  place(dir, shown, id, shown, "", 0, format("Made a Lua mod for: %s.", join(made).c_str()) + note);
+  return true;
+}
+
+// A memory card file of a REL loader's mod (Infinite Pit, Practice Codes): GameCube code Paper Cut doesn't run; what
+// it has of its own said. false: not one (a save, for the Saves tab).
+bool sayRelGci(const std::string& path, const std::string& name) {
+  modcode::RelGci gci;
+  if (!modcode::readRelGci(path, gci)) {
+    return false;
+  }
+  std::printf("[mods] rel gci %s: file \"%s\" comment \"%s\": %s\n", name.c_str(), gci.file.c_str(),
+              gci.comment.c_str(), gci.what);
+  std::fflush(stdout);
+  std::string text = format("%s is %s for the GameCube's REL loader: Paper Cut doesn't run GameCube code, so it "
+                            "can't be installed.",
+                            name.c_str(), portTr(gci.what));
+  text += " " + (gci.where != nullptr ? format("Paper Cut has its own: %s.", portTr(gci.where))
+                                      : format("Look for a Paper Cut version of the mod (a Lua or code mod)."));
+  report(false, text);
+  return true;
 }
 
 // a .ttydmod or .zip (staged: a copy in mods_incoming): a mod, a language
@@ -455,6 +923,57 @@ void installZip(const std::string& staged, const std::string& name) {
   }
   std::vector<std::pair<std::string, uint32_t>> files;
   std::string why;
+  if (std::string text, prefix; !probe.pack && (endsWith(name, ".zip") || endsWith(name, ".ttydmod")) &&
+                                charPackText(staged, true, text, &prefix)) {
+    // a character pack: kept zipped when character.txt is at its top (the game reads it so), else its folder
+    // unpacked
+    if (prefix.empty()) {
+      placeCharPack(staged, name, text);
+      return;
+    }
+    const std::string out = staging() + "/" + freeName(staging(), stem(name), false);
+    if (!portModsZipExtract(staged, prefix, out, [](uint64_t done) {
+          setProgress(done, 0);
+          return true;
+        }, why)) {
+      SDL_RemovePath(staged.c_str());
+      removeTree(out);
+      report(false, format("%s: %s", name.c_str(), why.c_str()));
+      return;
+    }
+    SDL_RemovePath(staged.c_str());
+    placeCharPack(out, stem(name), text);
+    return;
+  }
+  if (!endsWith(name, ".zip") && !endsWith(name, ".ttydmod") && modimg::patchFile(staged, nullptr)) {
+    // a patch for the disc image (TTYD+'s xdelta, a BPS...): applied to the player's own disc, its files kept
+    installWholeDisc(staged, name, true);
+    SDL_RemovePath(staged.c_str());
+    return;
+  }
+  if ((endsWith(name, ".ini") || endsWith(name, ".txt") || endsWith(name, ".gct")) && installCodes(staged, name)) {
+    SDL_RemovePath(staged.c_str()); // (a cheat code list: what Paper Cut has for its codes)
+    return;
+  }
+  if (endsWith(name, ".gci") && sayRelGci(staged, name)) {
+    SDL_RemovePath(staged.c_str()); // (a REL loader's mod: what Paper Cut has of its own said)
+    return;
+  }
+  if (!endsWith(name, ".zip") && !endsWith(name, ".ttydmod")) {
+    // one loose file the disc has by its name (a_mario, a .tpl): a disc-file mod around it
+    SDL_PathInfo info; // (the staged copy: a plain file of ours)
+    const std::string copy = baseName(staged);
+    if (SDL_GetPathInfo(staged.c_str(), &info)) { // (not a picked path: the staged copy)
+      const modfmt::DiscTree tree =
+          modfmt::detectDiscTree({{copy, info.size}}, modfmt::readDiscIndex(userDir()));
+      if (tree.found && tree.unknown.empty()) {
+        const std::string from = staged.substr(0, staged.size() - copy.size() - 1);
+        installDiscTree(from, stem(name), tree);
+        SDL_RemovePath(staged.c_str());
+        return;
+      }
+    }
+  }
   if (!portModsZipList(staged, files, why)) {
     SDL_RemovePath(staged.c_str());
     report(false, format("%s: %s", name.c_str(), why.c_str()));
@@ -488,9 +1007,28 @@ void installZip(const std::string& staged, const std::string& name) {
       writeManifest(out, id, folder, "A texture pack.");
     }
     kinds = PORT_MOD_KIND_TEXTURES;
+  } else if (const modfmt::DiscTree tree = modfmt::detectDiscTree(asFileList(files), modfmt::readDiscIndex(userDir()));
+             tree.found) {
+    // an extracted disc's files (a mod made for Dolphin): unpacked aside, its trees made mods
+    const std::string unpacked = out + ".unpacked";
+    ok = portModsZipExtract(staged, "", unpacked, step, why);
+    SDL_RemovePath(staged.c_str());
+    if (!ok) {
+      removeTree(unpacked);
+      report(false, format("%s: %s", name.c_str(), why.c_str()));
+      return;
+    }
+    installDiscTree(unpacked, folder,
+                    withRiivolution(tree, asFileList(files), modfmt::readDiscIndex(userDir()),
+                                    [&unpacked](const std::string& xml) {
+                                      return portfile::readFile(unpacked + "/" + xml);
+                                    }));
+    removeTree(unpacked);
+    return;
   } else {
     SDL_RemovePath(staged.c_str());
-    report(false, format("%s: no mod in this zip (no mod.json, language pack or texture pack).", name.c_str()));
+    report(false,
+           format("%s: no mod in this zip (no mod.json, language pack, texture pack or disc files).", name.c_str()));
     return;
   }
   SDL_RemovePath(staged.c_str());
@@ -544,12 +1082,25 @@ void installPath(const std::string& given, int depth) {
     report(true, format("%s is in the textures folder: it shows at once.", name.c_str()), PORT_MOD_KIND_TEXTURES);
     return;
   }
-  static const char* const kDiscs[] = {".iso", ".gcm", ".ciso", ".gcz", ".rvz", ".wia", ".wbfs", ".nfs", ".tgc"};
-  for (const char* ext : kDiscs) {
-    if (endsWith(name, ext)) {
-      report(false, format("%s is a disc image, not a mod: add it on the Play tab.", name.c_str()));
-      return;
-    }
+  if (modimg::plainGameImage(path, nullptr, nullptr)) {
+    // a modded disc image (read where it is, never copied): what it changes from the player's disc kept
+    installWholeDisc(path, name, false);
+    return;
+  }
+  if (modimg::compressedImageName(name)) {
+    report(false, format("%s is a compressed disc image: to make a mod of what it changes, convert it to a plain "
+                         ".iso first (in Dolphin: right-click it, Convert File), then add that. A disc to play goes "
+                         "on the Play tab as it is.",
+                         name.c_str()));
+    return;
+  }
+  if (endsWith(name, ".iso") || endsWith(name, ".gcm")) {
+    report(false, format("%s isn't a disc image of this game.", name.c_str()));
+    return;
+  }
+  if (modarc::archiveName(name)) {
+    installArchive(path, name, depth); // (a .7z or .rar: read where it is, unpacked aside)
+    return;
   }
   // a zip, or (Android) a content URI that may be one: copied first, then read
   uint64_t size = 0;
@@ -598,6 +1149,12 @@ void SDLCALL picked(void*, const char* const* files, int) {
   }
 }
 
+// a dropped .gci that is a REL loader's mod, not a save: the Mods page says what it is (the Saves tab takes saves)
+bool relGciDrop(const char* path) {
+  modcode::RelGci gci;
+  return endsWith(lower(path), ".gci") && modcode::readRelGci(path, gci);
+}
+
 // SDL's drop events: in the launcher and over the game. An invite link
 // (papercut:) is online play's (invite.cpp).
 int dropEvent(const void* sdlEvent) {
@@ -612,7 +1169,8 @@ int dropEvent(const void* sdlEvent) {
     return 0;
   case SDL_EVENT_DROP_FILE:
     if (e->drop.data == nullptr || SDL_strncasecmp(e->drop.data, "papercut:", 9) == 0 ||
-        portSaveManagerTakesDrop(e->drop.data) || // a save or memory card: the Saves tab's (save_manager.cpp)
+        (!relGciDrop(e->drop.data) &&
+         portSaveManagerTakesDrop(e->drop.data)) || // a save or memory card: the Saves tab's (save_manager.cpp)
         portPm64LinkIsRom(e->drop.data)) {         // a Paper Mario ROM: linked (pm64_link.cpp)
       return 0;
     }
@@ -682,10 +1240,16 @@ bool canPickFolder() {
 
 void pickFiles() {
   static const SDL_DialogFileFilter kFilters[] = {
-      {"Mods (.ttydmod, .zip, .lua)", "ttydmod;zip;lua"},
+#if PORT_RAR
+      {"Mods (.ttydmod, .zip, .7z, .rar, .lua)", "ttydmod;zip;7z;rar;lua"},
+#else
+      {"Mods (.ttydmod, .zip, .7z, .lua)", "ttydmod;zip;7z;lua"},
+#endif
+      {"Cheat codes and GameCube mods (.ini, .txt, .gci)", "ini;txt;gct;gci"},
+      {"Disc patches and modded discs (.xdelta, .bps, .ips, .ppf, .iso)", "xdelta;vcdiff;delta;bps;ips;ppf;iso;gcm"},
       {"All files", "*"},
   };
-  portShowOpenFileDialog(picked, nullptr, SDL_GetKeyboardFocus(), kFilters, 2, nullptr, true);
+  portShowOpenFileDialog(picked, nullptr, SDL_GetKeyboardFocus(), kFilters, 4, nullptr, true);
 }
 
 void pickFolder() { portShowOpenFolderDialog(picked, nullptr, SDL_GetKeyboardFocus(), nullptr, false); }
@@ -706,6 +1270,22 @@ void clearResults() {
 }
 
 bool poll() {
+  {
+    // a code list's settings, turned on here on the main thread and saved
+    std::vector<std::pair<std::string, std::string>> settings;
+    {
+      std::lock_guard lock(sLock);
+      settings.swap(sSettingsToSet);
+    }
+    for (const auto& [key, value] : settings) {
+      const int ok = portSettingsSetKey(key.c_str(), value.c_str());
+      std::printf("[mods] setting %s=%s: %s\n", key.c_str(), value.c_str(), ok ? "on" : "not found");
+    }
+    if (!settings.empty()) {
+      portSettingsSave();
+      std::fflush(stdout);
+    }
+  }
   if (sFinished.exchange(0) == 0) {
     return false;
   }
@@ -724,4 +1304,315 @@ void listChanged(unsigned kinds) {
   }
 }
 
+Recognised recognise(const std::string& given) {
+  Recognised r;
+  const std::string path = slashes(given);
+  const std::string name = baseName(path);
+  r.name = name;
+  const auto fromProbe = [&r](const PortModProbe& probe) {
+    if (!probe.error.empty()) {
+      r.why = probe.error;
+      return true;
+    }
+    if (probe.mod || probe.pack) {
+      r.ok = true;
+      r.kind = probe.mod ? kRecognisedMod : kRecognisedLangPack;
+      if (probe.pack && (endsWith(r.name, ".zip") || endsWith(r.name, ".ttydmod"))) {
+        r.name = stem(r.name); // (a zipped pack installs as a folder of the zip's name: shown and id'd so)
+      }
+      r.id = probe.mod ? probe.id : "pack:" + r.name;
+      if (!probe.name.empty()) {
+        r.name = probe.name;
+      }
+      return true;
+    }
+    return false;
+  };
+  const auto fromTree = [&r](const modfmt::DiscTree& tree, const std::string& shown) {
+    if (!tree.found) {
+      return false;
+    }
+    r.ok = true;
+    r.kind = tree.riivolution.empty() ? kRecognisedDiscFiles : kRecognisedRiivolution;
+    r.name = shown;
+    r.id = "local.disc." + slug(shown);
+    return true;
+  };
+  const auto fromCharPack = [&r](const std::string& text, const std::string& shown) {
+    r.ok = true;
+    r.kind = kRecognisedCharPack;
+    r.name = charPackField(text, "name").empty() ? shown : charPackField(text, "name");
+    r.id = charPackField(text, "id").empty() ? std::string() : "charpack:" + charPackField(text, "id");
+    return true;
+  };
+  if (isDir(path)) {
+    if (fromProbe(portModsProbe(path, false))) {
+      return r;
+    }
+    if (std::string text; charPackText(path, false, text)) {
+      fromCharPack(text, name);
+      return r;
+    }
+    for (const std::string& entry : listDir(path)) {
+      const std::string sub = path + "/" + entry;
+      if (endsWith(entry, ".ttydmod") || endsWith(entry, ".zip") ||
+          (isDir(sub) && (exists(sub + "/mod.json") || exists(sub + "/lang/pack.txt")))) {
+        r.ok = true;
+        r.kind = kRecognisedModFolder;
+        return r;
+      }
+    }
+    if (hasTextures(path)) {
+      r.ok = true;
+      r.kind = kRecognisedTexturePack;
+      r.id = "local.textures." + slug(name);
+      return r;
+    }
+    if (fromTree(modfmt::detectDiscTree(modfmt::listFolder(path), modfmt::readDiscIndex(userDir())),
+                 folderModName(path))) {
+      return r;
+    }
+    r.why = "no mod.json, language pack, texture pack or disc files";
+    return r;
+  }
+  if (endsWith(name, ".lua")) {
+    r.ok = true;
+    r.kind = kRecognisedLua;
+    r.name = stem(name);
+    r.id = "local.lua." + slug(stem(name));
+    return r;
+  }
+  if (textureName(name)) {
+    r.ok = true;
+    r.kind = kRecognisedTexture;
+    return r;
+  }
+  if (modimg::plainGameImage(path, nullptr, nullptr)) {
+    for (const modimg::Disc& d : modimg::playerDiscs(userDir())) {
+      if (slashes(d.path) == path) {
+        r.why = "your own disc image (it's on the Play tab), not a mod";
+        return r;
+      }
+    }
+    r.ok = true;
+    r.kind = kRecognisedDiscImage;
+    r.name = stem(name);
+    r.id = "local.disc." + slug(stem(name));
+    return r;
+  }
+  if (modimg::compressedImageName(name)) {
+    r.why = "a compressed disc image: convert it to a plain .iso first, then add that";
+    return r;
+  }
+  if (!endsWith(name, ".zip") && !endsWith(name, ".ttydmod") && modimg::patchFile(path, nullptr)) {
+    r.ok = true;
+    r.kind = kRecognisedDiscPatch;
+    r.name = stem(name);
+    r.id = "local.disc." + slug(stem(name));
+    return r;
+  }
+  if (modarc::archiveName(name)) {
+    // a .7z or .rar: what install would make of the folder it unpacks to, by its list of files
+    std::vector<std::pair<std::string, uint64_t>> files;
+    if (!modarc::list(path, files, r.why)) {
+      return r;
+    }
+    // one mod (mod.json at the top, or in the one top folder everything is in): named and id'd from its mod.json
+    // as a zip of one mod is; a language pack at the top as a zip's is
+    std::string top;
+    bool single = true, hasTopJson = false, hasTopPack = false;
+    for (const auto& [file, size] : files) {
+      hasTopJson = hasTopJson || file == "mod.json";
+      hasTopPack = hasTopPack || file == "lang/pack.txt";
+      const size_t slash = file.find('/');
+      const std::string first = slash == std::string::npos ? std::string() : file.substr(0, slash + 1);
+      single = single && !first.empty() && (top.empty() || first == top);
+      top = first;
+    }
+    std::string json;
+    if (hasTopJson) {
+      json = "mod.json";
+    } else if (single && !top.empty()) {
+      for (const auto& [file, size] : files) {
+        if (file == top + "mod.json") {
+          json = file;
+        }
+      }
+    }
+    if (!json.empty()) {
+      std::vector<uint8_t> bytes;
+      if (!modarc::readFile(path, json, bytes, r.why)) {
+        return r;
+      }
+      fromProbe(portModsProbeJson(bytes));
+      return r;
+    }
+    if (hasTopPack) {
+      PortModProbe pack;
+      pack.pack = true;
+      fromProbe(pack);
+      return r;
+    }
+    for (const auto& [file, size] : files) {
+      if (file == "character.txt" || (single && file == top + "character.txt")) {
+        std::vector<uint8_t> bytes;
+        if (!modarc::readFile(path, file, bytes, r.why)) {
+          return r;
+        }
+        fromCharPack(std::string(bytes.begin(), bytes.end()), stem(name));
+        return r;
+      }
+    }
+    r.name = stem(name);
+    for (const auto& [file, size] : files) {
+      const std::string b = lower(baseName(file));
+      if (b == "mod.json" || (b == "pack.txt" && lower(file).find("lang/") != std::string::npos)) {
+        r.ok = true;
+        r.kind = kRecognisedModFolder; // (each mod in it installed; its id is its mod.json's)
+        return r;
+      }
+    }
+    for (const auto& [file, size] : files) {
+      if (textureName(file)) {
+        r.ok = true;
+        r.kind = kRecognisedTexturePack;
+        r.id = "local.textures." + slug(stem(name));
+        return r;
+      }
+    }
+    if (fromTree(modfmt::detectDiscTree(files, modfmt::readDiscIndex(userDir())), stem(name))) {
+      return r;
+    }
+    r.why = "no mod.json, language pack, texture pack or disc files";
+    return r;
+  }
+  if (endsWith(name, ".ini") || endsWith(name, ".txt") || endsWith(name, ".gct")) {
+    const modcode::CodeFile codes = modcode::readCodes(name, portfile::readFile(path));
+    if (codes.codes) {
+      r.ok = !codes.compiled;
+      r.kind = r.ok ? kRecognisedCodes : kRecognisedNone;
+      r.name = stem(name);
+      r.id = modcode::luaFor(codes).empty() ? std::string() : "local.codes." + slug(stem(name));
+      if (codes.compiled) {
+        r.why = "compiled codes (a .gct) have no names: add the codes' .txt or Dolphin's .ini instead";
+      }
+      return r;
+    }
+  }
+  if (endsWith(name, ".gci")) {
+    modcode::RelGci gci;
+    if (modcode::readRelGci(path, gci)) {
+      r.why = std::string(gci.what) + " for the GameCube's REL loader: GameCube code Paper Cut doesn't run" +
+              (gci.where != nullptr ? std::string("; Paper Cut has its own: ") + gci.where : std::string());
+      return r;
+    }
+  }
+  if (!endsWith(name, ".zip") && !endsWith(name, ".ttydmod")) {
+    uint64_t size = 0;
+    if (portfile::pickedInfo(path, &size)) {
+      const modfmt::DiscTree tree = modfmt::detectDiscTree({{name, size}}, modfmt::readDiscIndex(userDir()));
+      if (tree.found && tree.unknown.empty() && fromTree(tree, stem(name))) {
+        return r;
+      }
+    }
+    r.why = endsWith(name, ".rar") ? "a RAR archive: unpack it, then add the folder" : "not a mod file";
+    return r;
+  }
+  if (fromProbe(portModsProbe(path, true))) {
+    return r;
+  }
+  if (std::string text, prefix; charPackText(path, true, text, &prefix)) {
+    fromCharPack(text, stem(name));
+    return r;
+  }
+  std::vector<std::pair<std::string, uint32_t>> files;
+  if (!portModsZipList(path, files, r.why)) {
+    return r;
+  }
+  for (const auto& [file, size] : files) {
+    if (textureName(file)) {
+      r.ok = true;
+      r.kind = kRecognisedTexturePack;
+      r.name = stem(name);
+      r.id = "local.textures." + slug(stem(name));
+      return r;
+    }
+  }
+  if (fromTree(modfmt::detectDiscTree(asFileList(files), modfmt::readDiscIndex(userDir())), stem(name))) {
+    return r;
+  }
+  r.why = "no mod.json, language pack, texture pack or disc files";
+  return r;
+}
+
 } // namespace modmgr
+
+extern "C" int portModInstallIdle(void) { return modmgr::progress().busy ? 0 : 1; }
+
+// tests (input script "practice mod drop|pick PATH", PATH in the user folder: a drop on the window, a pick in
+// the Install mod dialog; "practice mod settle": the finished installs read in, as the page does each frame;
+// "practice mod read DISCPATH": a disc file as the game reads it, the overlay's included; "practice mod remove
+// ID": the page's Remove; "practice mod recognise PATH": modmgr::recognise). 1 done, else 0 and *why.
+extern "C" int portModInstallTest(const char* what, const char* arg, const char** why) {
+  static std::string sWhy;
+  *why = "";
+  const std::string full = userDir() + "/" + arg;
+  if (std::strcmp(what, "drop") == 0) {
+    SDL_Event e{};
+    e.type = SDL_EVENT_DROP_FILE;
+    e.drop.data = full.c_str();
+    return dropEvent(&e);
+  }
+  if (std::strcmp(what, "pick") == 0) {
+    const char* const files[] = {full.c_str(), nullptr};
+    picked(nullptr, files, 0);
+    return 1;
+  }
+  if (std::strcmp(what, "settle") == 0) {
+    if (modmgr::progress().busy) {
+      *why = "An install is still going.";
+      return 0;
+    }
+    modmgr::poll();
+    return portModManagerTest("list", "", why);
+  }
+  if (std::strcmp(what, "read") == 0) {
+    DVDFileInfo info;
+    if (!DVDOpen(arg, &info)) {
+      *why = "No such disc file.";
+      return 0;
+    }
+    const s32 length = static_cast<s32>(info.length);
+    std::vector<char> bytes(((length + 31) & ~31) + 1, '\0');
+    const s32 got = DVDReadPrio(&info, bytes.data(), static_cast<s32>(bytes.size() - 1), 0, 2);
+    DVDClose(&info);
+    std::string text(bytes.data(), static_cast<size_t>(std::clamp<s32>(std::min(got, length), 0, 60)));
+    std::replace_if(text.begin(), text.end(), [](char c) { return static_cast<unsigned char>(c) < 32; }, ' ');
+    std::printf("[mods] read %s: %d bytes: %s\n", arg, static_cast<int>(length), text.c_str());
+    std::fflush(stdout);
+    return 1;
+  }
+  if (std::strcmp(what, "remove") == 0) {
+    for (int i = 0; i < portModsCount(); i++) {
+      if (std::strcmp(portModsGet(i)->id, arg) == 0) {
+        if (const char* failed = portModsRemove(i)) {
+          sWhy = failed;
+          *why = sWhy.c_str();
+          return 0;
+        }
+        return portModManagerTest("list", "", why);
+      }
+    }
+    *why = "No mod with that id in the list.";
+    return 0;
+  }
+  if (std::strcmp(what, "recognise") == 0) {
+    const modmgr::Recognised r = modmgr::recognise(full);
+    std::printf("[mods] recognise %s: %s kind %u name \"%s\" id \"%s\"%s%s\n", arg, r.ok ? "yes" : "no", r.kind,
+                r.name.c_str(), r.id.c_str(), r.why.empty() ? "" : " why: ", r.why.c_str());
+    std::fflush(stdout);
+    return 1;
+  }
+  *why = "practice mod drop|pick|recognise PATH | settle | read DISCPATH | remove ID";
+  return 0;
+}

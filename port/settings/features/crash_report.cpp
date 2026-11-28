@@ -16,6 +16,7 @@
 #include "port/offscreen.h"
 #include "port/resume.h"
 #include "port/tr.h"
+#include "port/ui_click.h"
 
 #include "../settings_ui.h"
 
@@ -445,8 +446,9 @@ void saveWork() {
   const std::string data = zip({{"crash_report.txt", reportText()},
                                 {"system.txt", portCrashScrub(systemText())},
                                 {"settings.txt", settingsText()}});
-  sMessage = SDL_SaveFile(path.c_str(), data.data(), data.size()) ? std::string(portTr("Saved: ")) + name
-                                                                  : portTr("The zip couldn't be saved there.");
+  const bool saved = SDL_SaveFile(path.c_str(), data.data(), data.size());
+  std::printf("[crash] zip %s: %s (%zu bytes)\n", saved ? "saved" : "NOT saved", path.c_str(), data.size());
+  sMessage = saved ? std::string(portTr("Saved: ")) + name : portTr("The zip couldn't be saved there.");
   portReleasePickedFolder(folder.c_str()); // (iOS: the folder's access, kept from the pick until now)
 }
 
@@ -468,7 +470,7 @@ void portCrashReportButtons() {
   if (portCrashReportLast() == nullptr) {
     return;
   }
-  if (ImGui::Button(portTrLabel("Report on GitHub##crash_issue"))) {
+  if (portui::button(portTrLabel("Report on GitHub##crash_issue"))) {
     char why[512];
     sMessage = portOpenUrl(issueUrl().c_str())
                    ? portTr("Opened in your browser: read it, add what you were doing, and submit it there if you like.")
@@ -480,8 +482,13 @@ void portCrashReportButtons() {
   }
 #if !defined(CRASH_NO_FOLDERS)
   ImGui::SameLine();
-  if (ImGui::Button(portTrLabel("Save as a zip...##crash_zip"))) {
-    portShowOpenFolderDialog(folderChosen, nullptr, SDL_GetKeyboardFocus(), nullptr, false);
+  if (portui::button(portTrLabel("Save as a zip...##crash_zip"))) {
+    if (portUiClickValue()[0] != '\0') { // (a test's click: the folder its picker would have given)
+      const char* const files[] = {portUiClickValue(), nullptr};
+      folderChosen(nullptr, files, 0);
+    } else {
+      portShowOpenFolderDialog(folderChosen, nullptr, SDL_GetKeyboardFocus(), nullptr, false);
+    }
   }
 #endif
   ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
@@ -759,6 +766,7 @@ int portRecoveryDraw(const PortRecoveryResume& r, float scale, bool modal, void 
     if (inside != nullptr) {
       inside();
     }
+    portBootFailSafeRows(); // a start that died before its first frame: Turn on Safe graphics (safe_graphics.cpp)
     portSettingsUndoRows(); // "Paper Cut closed after you changed ...": the one window for it (soft_crash.cpp)
     if (r.have && !where.empty() && r.before >= 0) {
       ImGui::TextWrapped(portTr("Continue where you were: %s, %s."), where.c_str(), beforeText(r.before).c_str());
@@ -802,7 +810,7 @@ int portRecoveryDraw(const PortRecoveryResume& r, float scale, bool modal, void 
     }
     char why[1200];
 #if !defined(CRASH_NO_FOLDERS)
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Open its folder##recovery_folder"));
     if (ImGui::Button(portTrLabel("Open its folder##recovery_folder"))) {
       // (a click only: the user folder, where last_crash.txt is)
       const char* user = portSettingsUserPath();

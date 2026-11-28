@@ -10,6 +10,12 @@ trap 'rm -rf "$tmp"' EXIT
 git -C "$here" show v0.4.1:port/relay/src/index.js > "$tmp/old.mjs"
 cp "$here/../src/index.js" "$tmp/new.mjs"
 node "$here/compat.mjs" "$tmp/old.mjs" "$tmp/new.mjs" > "$tmp/out.txt" || { cat "$tmp/out.txt"; exit 1; }
-grep -E "events|boards:|ROOM LIST|DIFFERS|FRAMED|framed host|SPLIT|split host|NOTES|GUARDS|guards:|TAKES|takes:|CODES|codes:" "$tmp/out.txt"
+grep -E "events|boards:|ROOM LIST|DIFFERS|FRAMED|framed host|SPLIT|split host|NOTES|GUARDS|guards:|ROGUE|rogue boards:|TAKES|takes:|CODES|codes:" "$tmp/out.txt"
 node "$here/health.mjs" "$tmp/new.mjs" > "$tmp/health.txt" || { cat "$tmp/health.txt"; exit 1; }
 cat "$tmp/health.txt"
+# the hub lobbies (0.6.0) and the hubs' share of the day: this worker alone (no older one has them)
+node "$here/hub.mjs" "$here/../src/index.js"
+# letters from friends (0.6.0): this worker alone
+node "$here/mail.mjs" "$here/../src/index.js"
+# paper echoes (0.6.0): this worker alone
+node "$here/echoes.mjs" "$here/../src/index.js"

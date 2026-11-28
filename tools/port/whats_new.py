@@ -46,6 +46,7 @@ def pick(notes_dir, build_version):
 
 def plain(text):
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # [text](link)
+    text = re.sub(r"\s*\(#\d+(?:, #\d+)*\)", "", text)  # issue refs mean nothing to players
     text = text.replace("\\|", "|").replace("**", "").replace("`", "")
     text = re.sub(r"(?<![\w*])\*([^*]+)\*(?![\w*])", r"\1", text)  # *emphasis*
     return re.sub(r"\s+", " ", text).strip()
@@ -71,7 +72,15 @@ def compact(bullet):
         # screen...", not "..., in the Glitz..."); else at a word
         clause = max(text.rfind(", "), text.rfind(": "), text.rfind(" ("), text.rfind(" - "))
         cut = clause if clause >= MAX_ITEM * 0.55 else text.rfind(" ")
-        text = text[:cut].rstrip(" ,;:(-") + "..."
+        text = text[:cut]
+        if text.count("(") > text.count(")"):  # not inside a bracket
+            text = text[:text.rfind("(")]
+        while True:  # nor after a word that needs the next one
+            m = re.search(r" (the|a|an|of|to|in|on|or|and|but|as|than|that|with|for|have|has|is|are|its|their|your|one|at)$", text.rstrip(" ,;:(-"))
+            if not m:
+                break
+            text = text[:m.start()]
+        text = text.rstrip(" ,;:(-") + "..."
     return text
 
 
@@ -103,6 +112,8 @@ def lines(path):
             out.append((1, plain(sub.group(1))))
         elif line.startswith("- "):
             out.append((2, compact(line[2:])))
+    # a subheading with no bullets (a table under it) has nothing to show
+    out = [r for i, r in enumerate(out) if not (r[0] == 1 and (i + 1 == len(out) or out[i + 1][0] != 2))]
     return out, highlights
 
 

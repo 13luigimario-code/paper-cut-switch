@@ -23,8 +23,12 @@
 #include "port/file_write.h"
 #include "port/offscreen.h"
 #include "port/platform.h"
+#include "port/pm64_rom_id.h" /* portPm64Sha1Hex (a disc's code files against the release's: portAuroraDiscCode) */
+#include "port/quit.h"
 #include "port/text_language.h"
+#include "port/dual_text.h"
 #include "port/restorations.h"
+#include "port/translations.h"
 #ifdef SDL_PLATFORM_IOS
 #include "port/ios_pc.h"
 #endif
@@ -87,11 +91,20 @@ static BOOL openDisc(const char* path, char* why, size_t size) {
         aurora_dvd_close();
         return FALSE;
     }
+    {
+        /* the player's translation for this disc, if one is chosen (port/include/port/translations.h): its
+           files go over this disc's with the mods' (portModsInit) */
+        char id[7];
+        memcpy(id, gid, 6);
+        id[6] = '\0';
+        portTranslationsDiscOpened(id);
+    }
     /* the text of another release's disc, and a room from the player's
      * Japanese disc, if chosen: both read another disc in this one's place
      * and open this one again. If that failed (a flaky drive, a lost grant,
      * the browser's "web:" file), one more try here, else no disc to run. */
-    if ((!portTextLanguageLoad(path) && !dvdOpen(path)) || (!portRestorationsDiscOpened(path) && !dvdOpen(path))) {
+    if ((!portTextLanguageLoad(path) && !dvdOpen(path)) || (!portDualTextLoad(path) && !dvdOpen(path)) ||
+        (!portRestorationsDiscOpened(path) && !dvdOpen(path))) {
         snprintf(why, size, "%s\n\ncould not be opened again after reading another disc of the library.", path);
         return FALSE;
     }
@@ -166,6 +179,113 @@ const PortVersionInfo* portAuroraProbeDiscBanner(const char* path, unsigned char
     return v;
 }
 
+/* the release's original code files (tools/port/gen_disc_code_hashes.py, from the decomp's build.sha1) */
+typedef struct PortDiscCodeHash {
+    const char* path; /* "main.dol" or "rel/<area>.rel" */
+    const char* sha1;
+} PortDiscCodeHash;
+#include "disc_code_hashes.inc"
+
+/* the open disc's file at path (from "/"), hashed; FALSE if it isn't there or can't be read */
+static BOOL discFileSha1(const char* path, char hex[41]) {
+    DVDFileInfo info;
+    unsigned char* data;
+    BOOL ok = FALSE;
+    if (!DVDOpen(path, &info)) {
+        return FALSE;
+    }
+    data = (unsigned char*)malloc(info.length + 32u);
+    if (data != NULL && (info.length == 0 || DVDReadPrio(&info, data, (s32)info.length, 0, 2) == (s32)info.length)) {
+        portPm64Sha1Hex(data, info.length, hex);
+        ok = TRUE;
+    }
+    free(data);
+    DVDClose(&info);
+    return ok;
+}
+
+int portAuroraDiscCode(const char* path, PortDiscCode* out) {
+    char gid[7] = {0};
+    char hex[41];
+    int t, i;
+    const int tables = (int)(sizeof(kDiscCode) / sizeof(kDiscCode[0]));
+    const PortDiscCodeHash* files = NULL;
+    int count = 0;
+    memset(out, 0, sizeof(*out));
+    if (!dvdOpen(path)) {
+        return 0;
+    }
+    discId(gid);
+    memcpy(out->id, gid, 6);
+    /* the release by its ID; a mod that renamed its ID: its region's (G8M?01) */
+    for (t = 0; t < tables && files == NULL; t++) {
+        if (memcmp(kDiscCode[t].id, gid, 6) == 0) {
+            files = kDiscCode[t].files;
+            count = kDiscCode[t].count;
+        }
+    }
+    for (t = 0; t < tables && files == NULL; t++) {
+        if (memcmp(gid, "G8M", 3) == 0 && kDiscCode[t].id[3] == gid[3]) {
+            files = kDiscCode[t].files;
+            count = kDiscCode[t].count;
+        }
+    }
+    if (files == NULL) {
+        aurora_dvd_close();
+        return 0;
+    }
+    out->files = count;
+    for (i = 0; i < count; i++) {
+        BOOL same;
+        if (strcmp(files[i].path, "main.dol") == 0) {
+            s32 size = 0;
+            const u8* dol = DVDGetDOLLocation(&size);
+            same = dol != NULL && size > 0;
+            if (same) {
+                portPm64Sha1Hex(dol, (size_t)size, hex);
+                same = strcmp(hex, files[i].sha1) == 0;
+            }
+            out->dol = !same;
+        } else {
+            char at[64];
+            snprintf(at, sizeof(at), "/%s", files[i].path);
+            same = discFileSha1(at, hex) && strcmp(hex, files[i].sha1) == 0;
+            out->rels += !same;
+        }
+        out->differ += !same;
+    }
+    {
+        /* a REL the release hasn't (a mod's own code) */
+        DVDDir dir;
+        DVDDirEntry e;
+        if (DVDOpenDir("/rel", &dir)) {
+            while (DVDReadDir(&dir, &e)) {
+                char at[300];
+                size_t n;
+                BOOL known = FALSE;
+                if (e.isDir || e.name == NULL) {
+                    continue;
+                }
+                n = strlen(e.name);
+                if (n < 4 || SDL_strcasecmp(e.name + n - 4, ".rel") != 0) {
+                    continue;
+                }
+                snprintf(at, sizeof(at), "rel/%s", e.name);
+                for (i = 0; i < count && !known; i++) {
+                    known = SDL_strcasecmp(files[i].path, at) == 0;
+                }
+                if (!known) {
+                    out->rels++;
+                    out->differ++;
+                }
+            }
+            DVDCloseDir(&dir);
+        }
+    }
+    aurora_dvd_close();
+    return 1;
+}
+
 static char sPicked[4096];
 static char sPickError[512]; /* why the last dialog didn't open ("" when it did, or was cancelled) */
 static volatile int sPickDone;
@@ -195,7 +315,8 @@ static BOOL pickDisc(BOOL withRom) {
         {"All files", "*"},
     };
     static const SDL_DialogFileFilter kWithRom[] = {
-        {"GameCube disc image or Paper Mario 64 ROM", DISC_EXTENSIONS ";z64;v64;n64"},
+        /* (Add a game: any of the four, known by its contents once picked: your_games.cpp) */
+        {"A game: disc image or ROM", DISC_EXTENSIONS ";z64;v64;n64"},
         {"All files", "*"},
     };
     if (portOffscreen()) {
@@ -209,6 +330,7 @@ static BOOL pickDisc(BOOL withRom) {
         const AuroraEvent* event = aurora_update();
         for (; event != NULL && event->type != AURORA_NONE; event++) {
             if (event->type == AURORA_EXIT) {
+                portQuitMark("closed at the disc picker"); /* (a clean exit: port/quit.h) */
                 return FALSE;
             }
         }
@@ -274,6 +396,7 @@ static BOOL pickDiscIos(void) {
         const AuroraEvent* event = aurora_update();
         for (; event != NULL && event->type != AURORA_NONE; event++) {
             if (event->type == AURORA_EXIT) {
+                portQuitMark("closed at the disc picker"); /* (a clean exit: port/quit.h) */
                 return FALSE;
             }
         }
@@ -409,6 +532,30 @@ BOOL portAuroraOpenDisc(int argc, char* argv[], const char* userPath) {
 #endif
     snprintf(title, sizeof(title), "Paper Mario: The Thousand-Year Door (%s)", REGION);
     snprintf(saved, sizeof(saved), "%s/disc.txt", userPath != NULL ? userPath : ".");
+    /* A disc given at start (a catalog app such as RecompLauncher passes one) with "Skip the launcher" off (its
+     * default): the launcher, that disc chosen, one press plays it, as a plain start shows it; on, straight in.
+     * $TTYD_DISC_DIRECT (or $TTYD_NO_LAUNCHER): straight in, whatever the setting (scripts, a Steam
+     * launch option); every program this one starts takes it, as its disc was chosen here already (the launcher's
+     * Play of another version, a restart, an update's). */
+    {
+        const int direct = getenv("TTYD_DISC_DIRECT") != NULL || getenv("TTYD_NO_LAUNCHER") != NULL;
+        SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "TTYD_DISC_DIRECT", "1", true);
+        if (given != NULL && given[0] != '\0' && !direct && SDL_strncasecmp(given, "papercut:", 9) != 0 &&
+            portLauncherSkipTurnedOff()) {
+            printf("[launcher] a disc given at start, Skip the launcher turned off: the launcher, that disc chosen\n");
+            fflush(stdout);
+            portLauncherPreselect(given);
+            given = NULL;
+        } else if (given != NULL && given[0] != '\0' && !direct && SDL_strncasecmp(given, "papercut:", 9) != 0 &&
+                   portLauncherModNoticeDue(given, userPath)) {
+            /* on, but a modded disc whose notice wasn't answered: the launcher once, its notice asked */
+            printf("[launcher] a disc given at start, Skip the launcher on, a modded disc not answered yet: the "
+                   "launcher, its notice\n");
+            fflush(stdout);
+            portLauncherPreselect(given);
+            given = NULL;
+        }
+    }
     if (given != NULL && given[0] != '\0') {
         if (!openDisc(given, why, sizeof(why))) {
             fprintf(stderr, "%s\nusage: %s <path to your Paper Mario: TTYD (%s) disc image>\n", why, argv[0],
@@ -431,7 +578,11 @@ BOOL portAuroraOpenDisc(int argc, char* argv[], const char* userPath) {
         finder[0] = '\0';
 #if defined(__APPLE__) && TARGET_OS_OSX
         if (openedInFinder()) {
-            snprintf(finder, sizeof(finder), "%s", sPicked);
+            if (portLauncherSkipTurnedOff()) {
+                portLauncherPreselect(sPicked); /* (as a disc given on the command line, above) */
+            } else {
+                snprintf(finder, sizeof(finder), "%s", sPicked);
+            }
         }
 #endif
         if (!portLauncherRun(userPath, finder, path, sizeof(path))) {

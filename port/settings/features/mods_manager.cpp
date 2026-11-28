@@ -8,6 +8,7 @@
 // a start that didn't get going. And texture packs: coverage, collisions,
 // dumping and reloading while the game runs. Built from the launcher's own
 // widgets (launcher_style.h), nothing of its own look.
+#include "../mod_browse.h"
 #include "../mod_manager.h"
 #include "../launcher_look.h"
 #include "../launcher_shot.h"
@@ -15,6 +16,7 @@
 #include "../settings_ui.h"
 
 #include "port/lua_mods.h"
+#include "port/mod_host.h"
 #include "port/offscreen.h"
 #include "port/mods.h"
 #include "port/pause_forms.h"
@@ -226,7 +228,7 @@ void options(int index, const PortModInfo* mod) {
   if (mod->optionCount == 0) {
     return;
   }
-  ImGui::SeparatorText(portTr("Its settings"));
+  portui::dottedHeading(portTr("Its settings"));
   for (int o = 0; o < mod->optionCount; o++) {
     const PortModOption* opt = portModsGetOption(index, o);
     int value = opt->value;
@@ -250,7 +252,7 @@ void options(int index, const PortModInfo* mod) {
       }
     }
     if (value != opt->fallback) {
-      ImGui::SameLine();
+      portui::sameLineOrSmallButton(portTrLabel("Default"));
       if (ImGui::SmallButton(portTrLabel("Default"))) {
         value = opt->fallback;
         edited = true;
@@ -392,10 +394,23 @@ bool sInLauncher = false;
 float sLauncherScale = 1.f;
 
 bool modButton(const char* label, bool primary = false) {
+  // (a label ending in "..." opens a picker: drawn without the dots, a chevron at its right end)
+  const std::string shown = portui::pageLabel(label);
+  const char* use = shown.empty() ? label : shown.c_str();
+  bool pressed;
   if (sInLauncher) {
-    return launcherButton(label, ImVec2(0, 0), sLauncherScale, primary ? LauncherButton::Primary : LauncherButton::Normal);
+    pressed = launcherButton(use, ImVec2(0, 0), sLauncherScale, primary ? LauncherButton::Primary : LauncherButton::Normal);
+    if (!shown.empty()) {
+      portui::pageChevronInk(primary ? IM_COL32(255, 250, 240, 255) : IM_COL32(86, 40, 30, 255), sLauncherScale);
+    }
+  } else {
+    pressed = primary ? launcherRedButton(use) : ImGui::Button(use);
+    launcherClipCheck(use);
+    if (!shown.empty()) {
+      portui::pageChevron();
+    }
   }
-  return primary ? launcherRedButton(label) : ImGui::Button(label);
+  return pressed;
 }
 
 // One mod's row: its switch, icon, name, version, author and what it holds;
@@ -413,6 +428,7 @@ void row(int i, float scale) {
   }
   const bool clicked =
       ImGui::Selectable("##row", sSelected == mod->id, ImGuiSelectableFlags_AllowOverlap, ImVec2(0, height));
+  launcherClipCheck("mod_row");
   if (sInLauncher) {
     ImGui::PopStyleColor(3);
     launcherRowDecorate(sSelected == mod->id, scale, 0.f);
@@ -455,7 +471,9 @@ void row(int i, float scale) {
   ImGui::SetCursorPos(ImVec2(start.x + ImGui::GetStyle().ItemSpacing.x * 0.5f, start.y + (height - ImGui::GetFrameHeight()) * 0.5f));
   bool on = mod->enabled != 0;
   ImGui::BeginDisabled(mod->error != nullptr);
-  if (ImGui::Checkbox("##on", &on)) {
+  const bool onChanged = ImGui::Checkbox("##on", &on);
+  launcherClipCheck("mod_on");
+  if (onChanged) {
     setEnabled(i, on);
     mod = portModsGet(i);
   }
@@ -503,24 +521,38 @@ void row(int i, float scale) {
 // --- the parts around the list ---
 
 void installBar(bool launcher) {
+  // the buttons in a row, the next under them when it wouldn't fit (a phone held upright: two rows, none cut off)
+  bool first = true;
+  auto place = [&](const char* label) {
+    if (!first) {
+      const float pad = sInLauncher ? 22.f * sLauncherScale : ImGui::GetStyle().FramePadding.x; // modButton's
+      const float w = ImGui::CalcTextSize(label, nullptr, true).x + pad * 2.f;
+      const float right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+      if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + w <= right) {
+        ImGui::SameLine();
+      }
+    }
+    first = false;
+  };
   if (modmgr::canPickFiles()) {
+    place(portTrLabel("Add a mod..."));
     if (modButton(portTrLabel("Add a mod..."), true)) {
       modmgr::pickFiles();
     }
-    ImGui::SameLine();
   }
   if (modmgr::canPickFolder()) {
+    place(portTrLabel("Add a folder..."));
     if (modButton(portTrLabel("Add a folder..."))) {
       modmgr::pickFolder();
     }
-    ImGui::SameLine();
   }
 #ifdef MODS_OPEN_FOLDERS
+  place(portTrLabel("Open the mods folder"));
   if (modButton(portTrLabel("Open the mods folder"))) {
     openFolder(portModsDir(), &sOpenSaid);
   }
-  ImGui::SameLine();
 #endif
+  place(portTrLabel("Reload"));
   if (modButton(portTrLabel("Reload"))) {
     portModsReload();
     modmgr::listChanged(PORT_MOD_KIND_LANG);
@@ -529,25 +561,42 @@ void installBar(bool launcher) {
   if (!sOpenSaid.empty()) {
     colored(kRed, sOpenSaid); // (a folder the system didn't open: where it is)
   }
-  // where it is, to find it by hand too, and where the user folder is (GitHub #62)
-  {
-    char where[1200];
-    std::snprintf(where, sizeof(where), portTr("The mods folder: %s"), portModsDir());
-    noteRaw(where);
-  }
-  note("The user folder is the system's folder for app data, or the User folder beside the program when "
-       "portable.txt is there (Saves > Portable mode).");
 #endif
+  // How mods work: where the mods folder is, what can be dropped, Dolphin's mods and cheat codes, folded away (shut at
+  // first; a fold line, as Settings' panels, so a controller, the keys, the mouse and a touch all open it)
+  if (portui::testPress("how_mods")) {
+    ImGui::SetNextItemOpen(true); // (tests: $TTYD_SETTINGS_PRESS=how_mods opens it)
+  }
+  const bool howOpen = ImGui::TreeNodeEx("##how_mods", ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth,
+                                        "%s", portTr("How mods work"));
+  // (a phone's one way in stays out of the fold: how to add a mod there)
 #if defined(__APPLE__) && TARGET_OS_IPHONE
   note("To add a mod: put it in the Files app's Paper Cut folder, Saves > mods, then press Reload.");
 #elif defined(__ANDROID__)
   note("Add a mod picks a .ttydmod or .zip file from your phone and installs it.");
-#else
-  note(launcher ? "Drop mods on this window to install them: a .ttydmod or .zip, a mod's folder, a texture pack or "
-                  "a .lua file. Only your own files: Paper Cut never downloads mods."
-                : "Drop mods on the game's window to install them: a .ttydmod or .zip, a mod's folder, a texture "
-                  "pack or a .lua file.");
 #endif
+  if (howOpen) {
+#ifdef MODS_OPEN_FOLDERS
+    // where it is, to find it by hand too, and where the user folder is (GitHub #62)
+    {
+      char where[1200];
+      std::snprintf(where, sizeof(where), portTr("The mods folder: %s"), portModsDir());
+      noteRaw(where);
+    }
+    note("The user folder is the system's folder for app data, or the User folder beside the program when "
+         "portable.txt is there (Saves > Portable mode).");
+#endif
+#if !(defined(__APPLE__) && TARGET_OS_IPHONE) && !defined(__ANDROID__)
+    note(launcher ? "Drop mods on this window to install them: a .ttydmod or .zip, a mod's folder, a texture pack or "
+                    "a .lua file. Only your own files: Paper Cut never downloads mods."
+                  : "Drop mods on the game's window to install them: a .ttydmod or .zip, a mod's folder, a texture "
+                    "pack or a .lua file.");
+#endif
+    note("Mods made for Dolphin work too: an extracted disc's files, a Riivolution pack, a disc patch (.xdelta, .bps, "
+         ".ips, .ppf) or a modded .iso. Only the files they change are kept, made from your own disc.");
+    note("Also a .7z/.rar of a mod, and cheat code lists (Dolphin's .ini, a Gecko .txt): the codes Paper Cut knows "
+         "become its own settings or a small Lua mod; GameCube code itself never runs.");
+  }
   const modmgr::Progress p = modmgr::progress();
   if (p.busy) {
     char text[300];
@@ -670,6 +719,10 @@ void details(int i, bool inGame, float scale) {
       }
       break;
     }
+    if (portModHostApiOf(mod->id) == 1) { // (the old code-mod API, ttyd_mod.h: port/mods/mod_api.cpp)
+      colored(kAmber, tr("Built for the old code-mod API: it runs in this release only. Its maker can rebuild it with "
+                         "the mod SDK."));
+    }
     luaState(mod);
     note(onlineWords(mod));
     if (mod->pack) {
@@ -742,6 +795,13 @@ void details(int i, bool inGame, float scale) {
 // the list on the left, the details on the right (else under it).
 void manager(bool inGame, bool twoColumns, float scale) {
   modmgr::poll(); // an install done: the list read again
+  // the Downloads pickup's offers, and Browse (port/settings/mod_browse.h: Experimental)
+  modbrowse::pickupTick();
+  modbrowse::pickupBanner(sInLauncher, scale);
+  if (modbrowse::viewSwitch(sInLauncher, scale)) {
+    modbrowse::draw(inGame, sInLauncher, scale);
+    return;
+  }
   if (selectedIndex() < 0 && portModsCount() > 0) {
     sSelected = portModsGet(0)->id;
   }
@@ -921,7 +981,8 @@ void portModManagerLauncherTab(float scale, bool stacked) {
   const ImVec2 at = ImGui::GetCursorScreenPos();
   const ImVec2 size(avail.x, avail.y - 8.f * scale);
   launcherPanel(ImGui::GetWindowDrawList(), at, ImVec2(at.x + size.x, at.y + size.y), scale);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24.f * scale, 20.f * scale));
+  // (Browse on a short page: thinner margins top and bottom, the height its list's)
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24.f * scale, (modbrowse::shortPage() ? 10.f : 20.f) * scale));
   ImGui::BeginChild("mods", size, ImGuiChildFlags_AlwaysUseWindowPadding);
   ImGui::PopStyleVar();
   sInLauncher = true;
@@ -934,6 +995,9 @@ void portModManagerLauncherTab(float scale, bool stacked) {
 // The way back on the launcher's Mods tab (launcher_ui.cpp): a Remove: sure? taken back; false when none
 // was asked (the launcher goes back to Play)
 bool portModManagerLauncherBack() {
+  if (modbrowse::back()) {
+    return true; // (Browse: back to the installed mods)
+  }
   if (sConfirmRemove.empty()) {
     return false;
   }
@@ -1054,6 +1118,7 @@ namespace {
 // --- the Start menu's Mods rows (port/include/port/pause_forms.h) ---
 
 enum { kRowManager = 1000, kRowReload, kRowFolder, kRowRestart, kRowSafe, kRowNone };
+constexpr int kRowBrowse = 2000; // and on: the Downloads pickup's offers and Browse mods... (mod_browse.h)
 
 // a mod's name for the game's font: ASCII as it is, Latin-1 letters on the
 // US and EU releases (the font's own), else '?'
@@ -1090,6 +1155,7 @@ int formRows(PortPauseRow* out, int max) {
                               nullptr, kRowRestart, PORT_PAUSE_ROW_CONFIRM);
     }
   }
+  n += modbrowse::formRows(out + n, max - n - 4, kRowBrowse);
   const int count = portModsCount();
   if (count == 0) {
     out[n++] = portPauseRow("No mods yet.",
@@ -1126,6 +1192,11 @@ int formRows(PortPauseRow* out, int max) {
 }
 
 const char* formAct(int id, int dir) {
+  bool browse = false;
+  const char* said = modbrowse::formAct(id, dir, kRowBrowse, &browse);
+  if (browse) {
+    return said;
+  }
   if (id >= 0 && id < portModsCount()) {
     const PortModInfo* mod = portModsGet(id);
     if (mod->error != nullptr) {
@@ -1182,3 +1253,49 @@ struct Register {
 } sRegister;
 
 } // namespace
+
+// tests (input script "practice mods" | "practice mod on|off|up|down ID"): the Mods page's own calls, as its
+// tick box and Move up/Move down make them (mods.txt written, the mods applied again); the list after each in the
+// log ("[mods] page ..."). 1 done, else 0 and *why (the page's reason).
+extern "C" int portModManagerTest(const char* what, const char* id, const char** why) {
+  *why = "";
+  int at = -1;
+  for (int i = 0; i < portModsCount(); i++) {
+    if (std::strcmp(portModsGet(i)->id, id) == 0) {
+      at = i;
+    }
+  }
+  if (std::strcmp(what, "list") != 0) {
+    if (at < 0) {
+      *why = "No mod with that id in the list.";
+      return 0;
+    }
+    const PortModInfo* mod = portModsGet(at);
+    if (std::strcmp(what, "on") == 0 || std::strcmp(what, "off") == 0) {
+      if (mod->error != nullptr) {
+        *why = "This mod can't be used: the full page (Mod manager) says why."; // (its tick box is greyed)
+        return 0;
+      }
+      setEnabled(at, what[1] == 'n');
+    } else if (std::strcmp(what, "up") == 0 || std::strcmp(what, "down") == 0) {
+      const int delta = what[0] == 'u' ? -1 : 1;
+      if (at + delta < 0 || at + delta >= portModsCount()) {
+        *why = delta < 0 ? "It is first already." : "It is last already."; // (the page's button is greyed)
+        return 0;
+      }
+      move(at, delta);
+    } else {
+      *why = "practice mods | practice mod on|off|up|down ID";
+      return 0;
+    }
+  }
+  std::printf("[mods] page: %d mods%s\n", portModsCount(), portModsSafeMode() ? " (safe mode)" : "");
+  for (int i = 0; i < portModsCount(); i++) {
+    const PortModInfo* mod = portModsGet(i);
+    std::printf("[mods] page %d: %s %s%s\n", i, mod->id,
+                mod->error != nullptr ? "can't be used" : mod->enabled ? "on" : "off",
+                mod->enabled && mod->error == nullptr && losing(i) > 0 ? ", overlaps another mod" : "");
+  }
+  std::fflush(stdout);
+  return 1;
+}

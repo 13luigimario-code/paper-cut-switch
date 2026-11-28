@@ -26,6 +26,7 @@
 #include "battle/battle_unit.h"
 #include "driver/msgdrv.h"
 #include "driver/swdrv.h"
+#include "mario/mario.h"
 #include "mario/mario_party.h"
 #include "mario/mario_pouch.h"
 #include "mario/mariost.h"
@@ -504,12 +505,21 @@ static int lPlayerAddCoins(lua_State* L) {
 }
 
 static int lPlayerPartner(lua_State* L) {
-    lua_pushinteger(L, marioGetPartyId());
+    lua_pushinteger(L, marioGetParty()); /* (1-7, 0 none; marioGetPartyId is a party slot) */
     return 1;
 }
 
+/* player.pos(): where Mario stands (x, y, z: the field's units), read only (a party mode's report says it) */
+static int lPlayerPos(lua_State* L) {
+    const MarioWork* mp = gp != NULL ? marioGetPtr() : NULL;
+    lua_pushnumber(L, mp != NULL ? mp->position.x : 0.0);
+    lua_pushnumber(L, mp != NULL ? mp->position.y : 0.0);
+    lua_pushnumber(L, mp != NULL ? mp->position.z : 0.0);
+    return 3;
+}
+
 static int lPlayerPartnerStats(lua_State* L) {
-    const int id = clampInt(luaL_optinteger(L, 1, marioGetPartyId()), 0, 7);
+    const int id = clampInt(luaL_optinteger(L, 1, marioGetParty()), 0, 7);
     const PouchPartyData* d = &pouchGetPtr()->partyData[id];
     lua_newtable(L);
     setInt(L, "id", id);
@@ -939,6 +949,7 @@ void portLuaGameOpen(lua_State* L) {
         {"set_coins", lPlayerSetCoins},
         {"add_coins", lPlayerAddCoins},
         {"partner", lPlayerPartner},
+        {"pos", lPlayerPos},
         {"partner_stats", lPlayerPartnerStats},
         {"set_partner_hp", lPlayerSetPartnerHp},
         {NULL, NULL},

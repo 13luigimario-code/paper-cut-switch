@@ -9,6 +9,8 @@
 #define PORT_SECTION_MENU
 #include "port/companion_section.h"
 #include "port/text_fit.h"
+#include "port/font_ext.h" /* portTextCharLen */
+#include "port/text_scale.h"
 #include "port/button_markup.h"
 #include "port/menu_tap.h"
 #include "port/pause_forms.h"
@@ -16,7 +18,9 @@
 #include "port/platform.h"
 #include "port/replay.h"
 #include "port/settings.h"
+#include "port/party.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "port/whats_new.h"
 #include "driver/camdrv.h"
 #include "driver/dispdrv.h"
@@ -36,10 +40,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define TEXT_SCALE 0.62f
-#define LINE_STEP 19.0f
+/* (Large text and a phone's floor, port/include/port/text_scale.h: bigger letters, taller lines, fewer a
+   view, the list wrapped again at the new size) */
+#define GROW portUiPageGrow()
+#define TEXT_SCALE (0.62f * GROW)
+#define TITLE_SCALE (0.85f * GROW)
+#define TITLE_GAP (34.0f * GROW)
+#define LINE_STEP (19.0f * GROW)
 #define MAX_LINES 400
-#define PAGE_ROWS 11 /* the Start menu page's lines */
+#define PAGE_ROWS ((int)(11.0f / GROW + 0.001f)) /* the Start menu page's lines */
 
 #define KIND_NOTE 3 /* a line of the page's own (where the full list is), grey */
 
@@ -57,6 +66,7 @@ static Shown sLines[MAX_LINES];
 static int sLineCount;
 static float sLaidWidth = -1.0f;
 static int sLaidMode = -1, sLaidLang = -1;
+static float sLaidGrow = -1.0f; /* (Large text: wrapped again at a new size) */
 static int sTop;
 
 static const char* gameText(const PortWhatsNewLine* l) {
@@ -100,17 +110,10 @@ static float width(const char* text, size_t len) {
 }
 
 /* a letter's bytes: two for a Shift-JIS one on the JP release (its menu
- * texts in Japanese), else one; a line never breaks inside one */
+ * texts in Japanese) or one of Paper Cut's own letters (font_ext.h: Russian,
+ * Korean, Chinese...), else one; a line never breaks inside one */
 static size_t charLen(const char* p) {
-    const unsigned char c = (unsigned char)*p;
-    if (c == 0) {
-        return 1;
-    }
-    if (strcmp(PORT_GAME_ID, "G8MJ01") == 0 && ((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC)) &&
-        p[1] != '\0') {
-        return 2;
-    }
-    return 1;
+    return portTextCharLen(p);
 }
 
 /* a space's bytes at p (' ', or the JP release's full-width one, between its words), else 0 */
@@ -150,9 +153,20 @@ static void wrap(int kind, const char* text, float w) {
                 }
             }
             if (fit == 0) { /* one long word: as many letters as fit */
+                size_t prevFit[4] = {0, 0, 0, 0}; /* (the fits before, the latest first) */
+                int j;
                 fit = charLen(p);
                 while (fit < len && width(p, fit + charLen(p + fit)) <= room) {
+                    prevFit[3] = prevFit[2];
+                    prevFit[2] = prevFit[1];
+                    prevFit[1] = prevFit[0];
+                    prevFit[0] = fit;
                     fit += charLen(p + fit);
+                }
+                /* (kinsoku: the next line never starts with ー, a small kana or a closing mark: back over them
+                   to a letter a line may start with, "メ|ニュー", not "メニ|ュー") */
+                for (j = 0; fit < len && portTextNoLineStart(p + fit) && j < 4 && prevFit[j] > 0; j++) {
+                    fit = prevFit[j];
                 }
             }
         }
@@ -169,12 +183,13 @@ static void wrap(int kind, const char* text, float w) {
 static void layout(float w, int mode) {
     const int lang = portTrLanguage();
     int i;
-    if (sLaidWidth == w && sLaidMode == mode && sLaidLang == lang) {
+    if (sLaidWidth == w && sLaidMode == mode && sLaidLang == lang && sLaidGrow == GROW) {
         return;
     }
     sLaidWidth = w;
     sLaidMode = mode;
     sLaidLang = lang;
+    sLaidGrow = GROW;
     sLineCount = 0;
     for (i = 0; i < portWhatsNewHighlightCount; i++) {
         wrap(PORT_WHATS_NEW_ITEM, highlightText(&portWhatsNewHighlights[i]), w);
@@ -226,9 +241,9 @@ static void listDisp(float x, float y, float w, int rows, int dark, int mode) {
     title(head, sizeof(head));
     {
         const float full = (float)FontGetMessageWidth(head);
-        const float k = full * 0.85f > w ? w / full : 0.85f;
-        portTextFit("whatsnew-title", head, full * 0.85f, w, 1);
-        winFontSet((Vec){x, y, 0.0f}, (Vec){k, portTextFitHeight(k, 0.85f), portTextFitHeight(k, 0.85f)}, heading, "%s", head);
+        const float k = full * TITLE_SCALE > w ? w / full : TITLE_SCALE;
+        portTextFit("whatsnew-title", head, full * TITLE_SCALE, w, 1);
+        winFontSet((Vec){x, y, 0.0f}, (Vec){k, portTextFitHeight(k, TITLE_SCALE), portTextFitHeight(k, TITLE_SCALE)}, heading, "%s", head);
     }
     {
         /* installed by the update at this start (update_install.cpp): said under the title */
@@ -243,7 +258,7 @@ static void listDisp(float x, float y, float w, int rows, int dark, int mode) {
         }
     }
     if (sLineCount == 0) {
-        winFontSet((Vec){x, y - 34.0f, 0.0f}, (Vec){TEXT_SCALE, TEXT_SCALE, TEXT_SCALE}, grey, "%s",
+        winFontSet((Vec){x, y - TITLE_GAP, 0.0f}, (Vec){TEXT_SCALE, TEXT_SCALE, TEXT_SCALE}, grey, "%s",
                    portTrGame("No notes for this version."));
         return;
     }
@@ -254,7 +269,7 @@ static void listDisp(float x, float y, float w, int rows, int dark, int mode) {
         }
         portTextFit("whatsnew-line", s->text, (float)FontGetMessageWidth(s->text) * TEXT_SCALE,
                     w - (s->indent ? 14.0f : 0.0f), 0);
-        winFontSet((Vec){x + (s->indent ? 14.0f : 0.0f), y - 34.0f - i * LINE_STEP, 0.0f},
+        winFontSet((Vec){x + (s->indent ? 14.0f : 0.0f), y - TITLE_GAP - i * LINE_STEP, 0.0f},
                    (Vec){TEXT_SCALE, TEXT_SCALE, TEXT_SCALE},
                    s->kind == PORT_WHATS_NEW_SECTION   ? heading
                    : s->kind == PORT_WHATS_NEW_SUBHEAD ? sub
@@ -338,9 +353,10 @@ const PortPausePage gPortWhatsNewPage = {pageOpen, pageMain, pageDisp, pageHelp}
 #define WIN_X (-262.0f)
 #define WIN_W 524.0f
 #define WIN_H 450.0f
-#define WIN_ROWS 17
+#define WIN_ROWS ((int)(17.0f / GROW + 0.001f))
 
 static int sShowing, sDone;
+static PortUiOpen sUi;  /* the window opening and closing as the game's (port/ui_kit.h) */
 static int sHudClosed; /* the status bar kept closed under the page (in the field) */
 static u16 sHeld;
 static int sRepeat;
@@ -373,7 +389,7 @@ static int versionNumber(const char* v) {
 
 static void winDisp(CameraId camId, void* param) {
     const u32 seed = portRandState();
-    const GXColor grey = {0xB0, 0xB8, 0xD0, 0xFF};
+    const GXColor grey = {0x50, 0x50, 0x50, 0xFF}; /* (PORT_UI_HEAD) */
     const char* applied = SDL_getenv("TTYD_UPDATE_APPLIED");
     char foot[200];
     float h, top;
@@ -383,11 +399,15 @@ static void winDisp(CameraId camId, void* param) {
     /* one screen: the window as tall as the highlights need, in the middle (at most WIN_H) */
     layout(WIN_W - 52.0f, LIST_FIRST_START);
     rows = sLineCount < 1 ? 1 : sLineCount > WIN_ROWS ? WIN_ROWS : sLineCount;
-    h = 30.0f + 34.0f + rows * LINE_STEP + 54.0f + (applied != NULL && applied[0] != '\0' ? 16.0f : 0.0f);
+    h = 30.0f + TITLE_GAP + rows * LINE_STEP + 54.0f + (applied != NULL && applied[0] != '\0' ? 16.0f : 0.0f);
     h = h > WIN_H ? WIN_H : h;
     top = h * 0.5f;
-    windowDispGX_System(0, 0xFF, WIN_X, top, WIN_W, h);
-    listDisp(WIN_X + 26.0f, top - 30.0f, WIN_W - 52.0f, WIN_ROWS, 1, LIST_FIRST_START);
+    sUi.sound = 1;
+    if (!portPartyWindowOpen(&sUi, WIN_X, top, WIN_W, h)) { /* (opening as the game's windows: party.h) */
+        portRandSetState(seed);
+        return;
+    }
+    listDisp(WIN_X + 26.0f, top - 30.0f, WIN_W - 52.0f, WIN_ROWS, 0, LIST_FIRST_START); /* (ink: the white window) */
     snprintf(foot, sizeof(foot), "%s", portTrGame("{A} or {B} closes this."));
     {
         /* (its {A} and {B} centred on the capitals at the foot's 0.55: button_markup.h) */
@@ -407,6 +427,7 @@ void portWhatsNewFrame(void) {
     static int* sSeen;
     static int sChecked, sWait;
     const int current = versionNumber(portWhatsNewBuild);
+    portPartyWindowsTick(); /* (the window closing once it's gone: on the title too, before the party modes') */
     if (sDone) {
         if (sHudClosed) {
             sHudClosed = 0;
@@ -525,7 +546,9 @@ void portWhatsNewPad(PADStatus* pads) {
     }
     if (dir != 0) {
         layout(WIN_W - 52.0f, LIST_FIRST_START);
-        scroll(dir, WIN_ROWS);
+        if (scroll(dir, WIN_ROWS)) {
+            portUiSfx(PORT_UI_SFX_MOVE);
+        }
     }
     /* the game gets nothing pressed while the window is up */
     for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {

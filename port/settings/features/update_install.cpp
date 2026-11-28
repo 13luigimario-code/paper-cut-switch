@@ -17,6 +17,7 @@
 #include <windows.h>
 #endif
 #include "port/update_install.h"
+#include "port/json.h"
 #include "port/mods.h"
 #include "port/restart.h"
 #include <SDL3/SDL.h>
@@ -431,10 +432,19 @@ std::string assetName(const std::string& version) {
   const std::string id = PORT_GAME_ID;
   const char* game = id == "G8MJ01" ? "jp" : id == "G8MP01" ? "eu" : "us";
 #ifdef __ANDROID__
+#ifdef __x86_64__
+  return "papercut-" + version + "-" + game + "-android-x86_64.apk"; // (Intel and AMD Chromebooks)
+#else
   return "papercut-" + version + "-" + game + "-android-arm64.apk";
+#endif
 #else
   return "papercut-" + version + "-" + game + "-ios-unsigned.ipa";
 #endif
+#endif
+#if defined(__APPLE__) && !TARGET_OS_IPHONE
+  // one universal app for Apple silicon and Intel Macs since 0.6.0 (release.py also uploads it as
+  // macos-arm64.zip, the name the updaters before it ask for)
+  return "papercut-" + version + "-macos-universal.zip";
 #endif
 #if defined(_WIN32)
   const char* os = "windows";
@@ -601,9 +611,209 @@ std::string staged() {
   return dir.empty() ? std::string() : readText(dir + "/ready");
 }
 
+// --- smaller downloads (tools/port/update_delta.py) ---
+
+namespace {
+// the package's name without ".zip": "papercut-<version>-windows-x64"
+std::string packageStem(const std::string& version) {
+  std::string name = assetName(version);
+  if (name.size() > 4 && name.compare(name.size() - 4, 4, ".zip") == 0) {
+    name.resize(name.size() - 4);
+  }
+  return name;
+}
+
+bool hexSha(const std::string& s) {
+  return s.size() == 64 && s.find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+} // namespace
+
+std::string manifestName(const std::string& version) { return packageStem(version) + ".manifest.json"; }
+
+std::string deltaName(const std::string& version, const std::string& from) {
+  return packageStem(version) + "-from-" + from + ".zip";
+}
+
+bool stageDelta(const std::string& manifest, const std::string& deltaZip, const std::string& version,
+                std::string& why, DeltaResult* result) {
+  const std::string root = installRoot(), dir = stageDir();
+  if (root.empty() || dir.empty()) {
+    why = "this isn't a release's install";
+    return false;
+  }
+  return stageDeltaAt(root, dir, manifest, deltaZip, version, why, result);
+}
+
+bool stageDeltaAt(const std::string& root, const std::string& dir, const std::string& manifest,
+                  const std::string& deltaZip, const std::string& version, std::string& why, DeltaResult* result) {
+  DeltaResult counts;
+  port_json::Json m;
+  std::string error;
+  const std::vector<uint8_t> text(manifest.begin(), manifest.end());
+  if (!port_json::parseJson(text, m, error) || m.type != port_json::Json::Object) {
+    why = "the release's file list can't be read";
+    return false;
+  }
+  const port_json::Json* format = m.get("format");
+  const port_json::Json* files = m.get("files");
+  if (format == nullptr || format->type != port_json::Json::Number || format->n != 1 || files == nullptr ||
+      files->type != port_json::Json::Array || files->items.empty() || m.str("version") != version) {
+    why = "the release's file list is of another kind";
+    return false;
+  }
+  SDL_RemovePath((dir + "/ready").c_str());
+  removeTree(dir + "/new");
+  SDL_IOStream* io = SDL_IOFromFile(deltaZip.c_str(), "rb");
+  if (io == nullptr) {
+    why = "the download can't be read";
+    return false;
+  }
+  // the delta's files by their path in the package (its one top folder dropped, as stage() does)
+  std::vector<Entry> list;
+  bool ok = false;
+  try {
+    ok = readDirectory(io, list, why);
+  } catch (const std::bad_alloc&) {
+    why = "out of memory";
+  }
+  std::string top;
+  for (const Entry& e : list) {
+    const size_t slash = e.name.find('/');
+    const std::string first = slash == std::string::npos ? std::string() : e.name.substr(0, slash + 1);
+    if (first.empty() || (!top.empty() && first != top)) {
+      top.clear();
+      break;
+    }
+    top = first;
+  }
+  std::map<std::string, size_t> inDelta;
+  for (size_t i = 0; i < list.size(); i++) {
+    inDelta[list[i].name.substr(top.size())] = i;
+  }
+  for (size_t i = 0; ok && i < files->items.size(); i++) {
+    const port_json::Json& f = files->items[i];
+    const std::string path = f.str("path"), sha = f.str("sha256"), link = f.str("link");
+    if (!safeName(path) || (link.empty() && !hexSha(sha))) {
+      why = "the release's file list names a file outside its folder";
+      ok = false;
+      break;
+    }
+    // where the install has it: the executable's folder; on macOS the app bundle stands for the package's
+    // "<name>.app" (whatever the player named it), and the notes beside the app aren't installed
+    std::string local;
+#ifdef __APPLE__
+    const size_t app = path.find(".app/");
+    if (app == std::string::npos || path.find('/') != app + 4) {
+      continue;
+    }
+    local = root + path.substr(app + 4);
+#else
+    local = root + "/" + path;
+#endif
+    const std::string to = dir + "/new/" + path;
+    const auto at = inDelta.find(path);
+    try {
+      if (at != inDelta.end()) {
+        ok = extract(io, list[at->second], to, why);
+        counts.fromDelta++;
+      } else if (!link.empty()) {
+#if defined(_WIN32)
+        why = "the release's file list has a link";
+        ok = false;
+#else
+        char target[4096];
+        const ssize_t n = readlink(local.c_str(), target, sizeof(target) - 1);
+        SDL_CreateDirectory(parentOf(to).c_str());
+        ok = n > 0 && std::string(target, size_t(n)) == link && symlink(link.c_str(), to.c_str()) == 0;
+        if (!ok) {
+          why = "a file here isn't the one the update expects: " + path;
+        }
+        counts.kept++;
+#endif
+      } else {
+        SDL_CreateDirectory(parentOf(to).c_str());
+        ok = SDL_CopyFile(local.c_str(), to.c_str());
+        if (!ok) {
+          why = "a file the update keeps isn't here: " + path;
+        }
+        counts.kept++;
+      }
+    } catch (const std::bad_alloc&) {
+      why = "out of memory";
+      ok = false;
+    }
+    if (!ok) {
+      break;
+    }
+    if (link.empty()) {
+      // every file, kept or downloaded, as the release has it (a kept file changed here, or a delta that
+      // isn't this release's, stops it: the whole zip is downloaded then)
+      if (sha256File(to) != sha) {
+        why = "a file doesn't match the release's list: " + path;
+        ok = false;
+        break;
+      }
+#if !defined(_WIN32)
+      const port_json::Json* mode = f.get("mode");
+      if (mode != nullptr && mode->type == port_json::Json::Number && mode->n > 0 && mode->n < 01000) {
+        chmod(to.c_str(), mode_t(mode->n));
+      }
+#endif
+    }
+  }
+  SDL_CloseIO(io);
+  if (ok && counts.fromDelta + counts.kept == 0) {
+    why = "the release's file list is empty";
+    ok = false;
+  }
+  if (ok && !writeText(dir + "/ready", version)) {
+    why = "can't write beside the install";
+    ok = false;
+  }
+  if (!ok) {
+    removeTree(dir + "/new");
+  }
+  if (result != nullptr) {
+    *result = counts;
+  }
+  return ok;
+}
+
 } // namespace port_update
 
+// Tests ($TTYD_UPDATE_DELTA_TEST=<folder>, tools/port/update_delta.py fixture): the folder's install/
+// (an older release unpacked), manifest.json and delta.zip put together in its stage/ as an update would
+// be, then the program ends: 0 staged, 7 not (and why). Nothing of this program's own install is touched.
+static void deltaTest(const char* folder) {
+  const std::string base = folder;
+  std::string manifest;
+  {
+    size_t size = 0;
+    void* data = SDL_LoadFile((base + "/manifest.json").c_str(), &size);
+    manifest = data != nullptr ? std::string(static_cast<char*>(data), size) : std::string();
+    SDL_free(data);
+  }
+  port_json::Json m;
+  std::string error, why;
+  const std::vector<uint8_t> text(manifest.begin(), manifest.end());
+  const std::string version = port_json::parseJson(text, m, error) ? m.str("version") : std::string();
+  port_update::DeltaResult counts;
+  const bool ok = port_update::stageDeltaAt(base + "/install", base + "/stage", manifest, base + "/delta.zip",
+                                            version, why, &counts);
+  if (ok) {
+    std::printf("[update] delta test: staged %s (%d files from the delta, %d kept)\n", version.c_str(),
+                counts.fromDelta, counts.kept);
+  } else {
+    std::printf("[update] delta test: failed: %s\n", why.c_str());
+  }
+  std::fflush(stdout);
+  std::_Exit(ok ? 0 : 7);
+}
+
 extern "C" void portUpdateApplyStaged(int argc, char** argv) {
+  if (const char* test = SDL_getenv("TTYD_UPDATE_DELTA_TEST"); test != nullptr && test[0] != '\0') {
+    deltaTest(test);
+  }
 #ifdef UPDATE_NONE
   (void)argc;
   (void)argv;

@@ -19,6 +19,7 @@
 // PORT_DISCORD_APP_ID): without one the feature is inert and its setting
 // hidden. Phones, tablets and the web build have no Discord app to talk to:
 // compiled out there.
+#include "port/place_names.h"
 #include "port/detach.h"
 #include "port/settings.h"
 #include "port/statesync.h"
@@ -100,7 +101,7 @@ const Area kAreas[] = {
 const char* areaName(const char* map) {
   for (const Area& a : kAreas) {
     if (std::strncmp(map, a.prefix, 3) == 0) {
-      return a.name;
+      return portPlaceNameEnglish(a.name); // (the remake's, "remake_place_names": place_names.h)
     }
   }
   return nullptr;

@@ -16,9 +16,12 @@
 // see sessionFull(). Events come from the game frame (never the drawing), so
 // every player's mods see the same calls in the same order.
 #include "port/lua_mods.h"
+#include "port/labs.h"
 #include "port/mod_host.h"
+#include "port/online_labs.h"
 #include "port/path_link.h"
 #include "port/replay.h"
+#include "port/settings.h"
 #include "port/statesync.h"
 #include "evt_asm.h"
 
@@ -37,7 +40,10 @@ int portSkinOf(int party);
 int portCostumeCount(void);
 const char* portCostumeName(int i);
 int portCostumeCurrent(void);
+// second_player_pc.c: a notice over the picture (an English literal, translated)
+void portCoopNotice(const char* english);
 }
+#include "port/tr.h"
 
 #include <SDL3/SDL.h>
 
@@ -63,7 +69,7 @@ constexpr size_t kMemoryCap = 32u << 20;   // bytes per mod
 constexpr int kHookEvery = 1000;           // instructions between budget checks
 constexpr long kCallBudget = 1000;         // checks per call: 1M instructions
 constexpr long kMainBudget = 10000;        // its main.lua (and require): 10M
-constexpr int kReloadEvery = 30;           // frames between hot-reload checks
+constexpr int kReloadEvery = 10;           // frames between hot-reload checks (Lua dev mode on)
 constexpr size_t kConsoleLines = 300;
 
 struct LuaMod {
@@ -87,6 +93,11 @@ struct LuaMod {
   // hot reload: its lua/ folder's newest change and file count
   SDL_Time newest = 0;
   int fileCount = 0;
+  // Lua dev mode's reload in place: ttyd.on_reload's (registry refs), and what the last state's save gave
+  // (kept through a version of the files that failed, until a running one's load takes it)
+  int reloadSave = LUA_NOREF, reloadLoad = LUA_NOREF;
+  std::string carried;
+  bool haveCarried = false;
 };
 
 std::vector<std::unique_ptr<LuaMod>> sMods;
@@ -94,6 +105,14 @@ std::vector<PortLuaModSpec> sPending;
 bool sHavePending;
 std::mutex sPendingLock;
 std::atomic<bool> sReloadAll{false};
+std::atomic<bool> sDevMode{false}; // Lua dev mode (the Mods tab's setting, lua_console.cpp): hot reload in place
+// the mods stopped by an error, for dev mode's panel on screen ("id<TAB>error" lines; the frame's, read by the page)
+std::string sDevErrors;
+std::mutex sDevErrorsLock;
+// the last mod a dev-mode reload brought back running, and at which of sFrame's frames: its notice (under
+// sDevErrorsLock; frames, not ticks: a fast test run's seconds are a few frames)
+std::string sDevReloaded;
+unsigned sDevReloadedAt;
 std::string sHash;
 unsigned sFrame;
 int sDispatching; // events running (nested ones too)
@@ -222,7 +241,10 @@ int traceback(lua_State* L) {
   return 1;
 }
 
+void partyForget(LuaMod& m); // (the party modes, below)
+
 void closeMod(LuaMod& m) {
+  partyForget(m); // (its party modes go with it: a run of one ended for everyone)
   if (m.L != nullptr) {
     lua_close(m.L);
     m.L = nullptr;
@@ -230,6 +252,7 @@ void closeMod(LuaMod& m) {
   m.events.clear();
   m.rules.clear();
   m.keepSave = m.keepLoad = LUA_NOREF;
+  m.reloadSave = m.reloadLoad = LUA_NOREF;
   m.skins = {};
   m.costume.reset();
 }
@@ -671,6 +694,31 @@ int luaKeep(lua_State* L) {
   lua_pushvalue(L, 2);
   m->keepLoad = luaL_ref(L, LUA_REGISTRYINDEX);
   return 0;
+}
+
+// ttyd.on_reload(save, load): Lua dev mode's hot reload in place. save() runs in the old state just before
+// it closes and returns what to carry over (as ttyd.keep's: nil, booleans, numbers, strings, tables of
+// them); load(value, "reload") runs in the new state once its main.lua has run. ttyd.on_reload(nil) stops.
+int luaOnReload(lua_State* L) {
+  LuaMod* m = modOf(L);
+  luaL_unref(L, LUA_REGISTRYINDEX, m->reloadSave);
+  luaL_unref(L, LUA_REGISTRYINDEX, m->reloadLoad);
+  m->reloadSave = m->reloadLoad = LUA_NOREF;
+  if (lua_isnoneornil(L, 1)) {
+    return 0;
+  }
+  luaL_checktype(L, 1, LUA_TFUNCTION);
+  luaL_checktype(L, 2, LUA_TFUNCTION);
+  lua_pushvalue(L, 1);
+  m->reloadSave = luaL_ref(L, LUA_REGISTRYINDEX);
+  lua_pushvalue(L, 2);
+  m->reloadLoad = luaL_ref(L, LUA_REGISTRYINDEX);
+  return 0;
+}
+
+int luaDevMode(lua_State* L) {
+  lua_pushboolean(L, sDevMode.load() ? 1 : 0);
+  return 1;
 }
 
 constexpr size_t kKeepCap = 1u << 20;     // bytes one mod may keep with a state
@@ -1130,6 +1178,702 @@ void resolveLooks() {
   sCostumeChoice = costume;
 }
 
+// --- party modes online (lua_mods.h, docs/LUA_MODDING.md "Party modes online") ---
+// A mod's party.mode{...} registers a room mode. The host's game runs it: start(players) gives its first state,
+// frame(state, reports, seconds) each frame (a table it returns is the new state: sent to every player when it
+// changed, at most every kStateEvery frames), party.finish(results) ends it. Every player's game sends the host
+// its report() every report_every frames (kReportEvery unless the mode says; a guest's sent when it changed, or
+// every kReportAgain frames) and draws hud(state, me) each frame. The words go through statesync
+// (M_LUA: the host's to the guests, a guest's to the host): [u8 kind][u32 session][...]. The guard: the host asks
+// only while every player's Lua mods hash the same (portStateSyncLuaSame), and plays with those whose games say
+// they have the mode (PK_IN): an older game says nothing, and is left out.
+
+constexpr unsigned kStateEvery = 6;
+constexpr unsigned kReportEvery = 15; // (4 a second: a party mode's words ride the room's batches)
+constexpr unsigned kReportAgain = 120;
+constexpr unsigned kAskFrames = 120; // the host waits this long for the players' answers
+constexpr size_t kStateMax = 4000;   // (M_LUA's 4 KB, its head out)
+constexpr size_t kReportMax = 512;
+constexpr int kResultRows = 8;
+constexpr size_t kResultText = 47;
+constexpr Uint64 kCardMs = 10000;
+
+enum : uint8_t { PK_OFFER = 1, PK_IN, PK_START, PK_STATE, PK_REPORT, PK_END };
+
+struct PartyMode {
+  LuaMod* mod;
+  std::string id, name, rules;
+  int players = 2;
+  bool apart = false;
+  unsigned reportEvery = kReportEvery;
+  int start = LUA_NOREF, frame = LUA_NOREF, report = LUA_NOREF, hud = LUA_NOREF;
+};
+std::vector<PartyMode> sModes;
+
+struct PartyRun {
+  int phase = PORT_LUA_PARTY_OFF;
+  bool host = false;
+  uint32_t session = 0;
+  LuaMod* mod = nullptr; // the mode's mod: its state holds the mode's functions and the state
+  std::string modeId, name;
+  bool apart = false;
+  unsigned joined = 0; // the players in it (bit p)
+  unsigned asked = 0;  // (the host) the players asked (bit p)
+  unsigned askFrame = 0, sentFrame = 0, startFrame = 0;
+  Uint64 startMs = 0;
+  int state = LUA_NOREF;              // the newest state (the mode's mod's registry)
+  std::string sent;                   // (the host) the state as last sent
+  std::string reported;               // (a guest) its report as last sent
+  unsigned reportedFrame = 0;
+  std::map<int, std::string> reports; // (the host) each player's last report, packed
+  bool finished = false;              // (the host) party.finish was called
+  std::string results;                // its rows, as the end's bytes
+} sRun;
+
+struct ResultRow {
+  int player;
+  long long score;
+  std::string text;
+};
+struct Results {
+  unsigned serial = 0;
+  std::string title;
+  bool stopped = false;
+  std::vector<ResultRow> rows;
+  Uint64 at = 0;
+} sResults;
+
+std::mutex sPartyLock;
+std::deque<std::pair<int, std::string>> sPartyIn; // words heard, taken at the frame's end
+
+PartyMode* modeFor(const LuaMod* mod, const std::string& id) {
+  for (auto& pm : sModes) {
+    if (pm.mod == mod && pm.id == id) {
+      return &pm;
+    }
+  }
+  return nullptr;
+}
+
+PartyMode* runningMode() { return sRun.phase == PORT_LUA_PARTY_OFF ? nullptr : modeFor(sRun.mod, sRun.modeId); }
+
+void partyLog(const char* fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  std::printf("[luaparty] ");
+  std::vprintf(fmt, ap);
+  std::printf("\n");
+  std::fflush(stdout);
+  va_end(ap);
+}
+
+void sendWord(int to, uint8_t kind, const std::string& rest) {
+  std::string m(5, '\0');
+  m[0] = char(kind);
+  std::memcpy(&m[1], &sRun.session, 4);
+  m += rest;
+  portStateSyncLuaSend(to, m.data(), m.size());
+}
+
+void unrefState() {
+  if (sRun.mod != nullptr && sRun.mod->L != nullptr && sRun.state != LUA_NOREF) {
+    luaL_unref(sRun.mod->L, LUA_REGISTRYINDEX, sRun.state);
+  }
+  sRun.state = LUA_NOREF;
+}
+
+// rows' bytes: [u8 n] then each [u8 player][i64 score][u8 length][text]
+std::vector<ResultRow> readRows(const std::string& b) {
+  std::vector<ResultRow> rows;
+  size_t at = 1;
+  const int n = b.empty() ? 0 : std::min<int>(uint8_t(b[0]), kResultRows);
+  for (int i = 0; i < n && at + 10 <= b.size(); i++) {
+    ResultRow r;
+    r.player = uint8_t(b[at]);
+    std::memcpy(&r.score, b.data() + at + 1, 8);
+    const size_t len = std::min<size_t>(uint8_t(b[at + 9]), kResultText);
+    at += 10;
+    if (at + len > b.size() || r.player < 1 || r.player > SS_PLAYERS) {
+      break;
+    }
+    // (printable only: the card's line, never markup or a line break)
+    for (size_t k = 0; k < len; k++) {
+      const unsigned char c = uint8_t(b[at + k]);
+      r.text += c < 0x20 || c == 0x7F ? ' ' : char(c);
+    }
+    at += len;
+    rows.push_back(std::move(r));
+  }
+  return rows;
+}
+
+// the run over here: its results (the card), its state let go
+void endRun(bool stopped, const std::string& rows) {
+  sResults.serial++;
+  sResults.title = sRun.name;
+  sResults.stopped = stopped;
+  sResults.rows = stopped ? std::vector<ResultRow>() : readRows(rows);
+  sResults.at = SDL_GetTicks();
+  partyLog("%s %s: %d rows", sRun.modeId.c_str(), stopped ? "stopped" : "over", int(sResults.rows.size()));
+  unrefState();
+  sRun = PartyRun();
+}
+
+// the host: the run ended for everyone (stopped: no results)
+void hostEnd(bool stopped) {
+  const std::string rows = stopped ? std::string(1, '\0') : sRun.results;
+  sendWord(SS_ALL, PK_END, std::string(1, char(stopped ? 1 : 0)) + rows);
+  endRun(stopped, rows);
+}
+
+// a mod going away: its modes with it (a run of one of them ended: stopped, everyone told by the host)
+void partyForget(LuaMod& m) {
+  if (sRun.phase != PORT_LUA_PARTY_OFF && sRun.mod == &m) {
+    sRun.state = LUA_NOREF; // (its state is closing: the ref goes with it)
+    if (sRun.host) {
+      hostEnd(true);
+    } else {
+      endRun(true, "");
+    }
+  }
+  sModes.erase(std::remove_if(sModes.begin(), sModes.end(), [&](const PartyMode& pm) { return pm.mod == &m; }),
+               sModes.end());
+}
+
+// --- calling the mode's functions ---
+
+// the function ref'd called with push's arguments; nresults left on the stack (true), else nothing (false)
+bool callRef(LuaMod& m, int ref, int (*push)(lua_State*, void*), void* user, int nresults,
+             void (*after)(lua_State*, void*) = nullptr) {
+  if (m.L == nullptr || ref == LUA_NOREF || m.depth > 0) {
+    return false;
+  }
+  lua_rawgeti(m.L, LUA_REGISTRYINDEX, ref);
+  Job job{push, after, user, nresults};
+  return callWith(m, job);
+}
+
+int pushNothing(lua_State*, void*) { return 0; }
+
+// a packed value made again on the stack (nil when it's cut short)
+void pushPacked(lua_State* L, const std::string& b) {
+  size_t at = 0;
+  if (b.empty() || !unpack(L, b, at, 0)) {
+    lua_pushnil(L);
+  }
+}
+
+void pushState(lua_State* L) {
+  if (sRun.state != LUA_NOREF) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, sRun.state);
+  } else {
+    lua_newtable(L);
+  }
+}
+
+int pushPlayers(lua_State* L, void*) {
+  lua_newtable(L);
+  int n = 0;
+  for (int p = 1; p <= SS_PLAYERS; p++) {
+    if (sRun.joined & (1u << p)) {
+      lua_pushinteger(L, p);
+      lua_rawseti(L, -2, ++n);
+    }
+  }
+  return 1;
+}
+
+int pushFrameArgs(lua_State* L, void*) {
+  luaL_checkstack(L, 8, "the mode's frame");
+  pushState(L);
+  lua_newtable(L);
+  for (const auto& [p, b] : sRun.reports) {
+    pushPacked(L, b);
+    lua_rawseti(L, -2, p);
+  }
+  lua_pushnumber(L, double(SDL_GetTicks() - sRun.startMs) / 1000.0);
+  return 3;
+}
+
+int pushHudArgs(lua_State* L, void*) {
+  pushState(L);
+  lua_pushinteger(L, std::max(1, portStateSyncMe()));
+  return 2;
+}
+
+// a table returned: the run's new state (the start's and each frame's); kept in the registry, protected
+void takeState(lua_State* L, void*) {
+  if (!lua_istable(L, -1)) {
+    return;
+  }
+  lua_pushvalue(L, -1);
+  const int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+  if (sRun.state != LUA_NOREF) {
+    luaL_unref(L, LUA_REGISTRYINDEX, sRun.state);
+  }
+  sRun.state = ref;
+}
+
+// the state the host sent, made again here (a light C function on the stack, its bytes the argument)
+int storeState(lua_State* L) {
+  const auto* b = static_cast<const std::string*>(lua_touserdata(L, 1));
+  pushPacked(L, *b);
+  if (!lua_istable(L, -1)) {
+    lua_pop(L, 1);
+    lua_newtable(L);
+  }
+  const int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+  if (sRun.state != LUA_NOREF) {
+    luaL_unref(L, LUA_REGISTRYINDEX, sRun.state);
+  }
+  sRun.state = ref;
+  return 0;
+}
+
+int pushLight(lua_State* L, void* user) {
+  lua_pushlightuserdata(L, user);
+  return 1;
+}
+
+// a value on the top packed (popped): false when it can't be, or is too large
+bool packTop(LuaMod& m, std::string& out, size_t max) {
+  std::set<const void*> seen;
+  std::string why;
+  out.clear();
+  const bool ok = pack(m.L, -1, out, 0, seen, why) && out.size() <= max;
+  lua_pop(m.L, 1);
+  if (!ok) {
+    console(m.spec.id + ": a party mode's state or report can't be sent (" +
+                (why.empty() ? "more than " + std::to_string(max) + " bytes" : why) + ")",
+            true);
+  }
+  return ok;
+}
+
+// --- party.* (the mods' side) ---
+
+int luaPartyMode(lua_State* L) {
+  luaL_checktype(L, 1, LUA_TTABLE);
+  LuaMod* m = modOf(L);
+  lua_getfield(L, 1, "id");
+  const char* id = luaL_checkstring(L, -1);
+  bool ok = std::strlen(id) >= 1 && std::strlen(id) <= 24;
+  for (const char* c = id; *c != '\0'; c++) {
+    ok &= (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '-';
+  }
+  luaL_argcheck(L, ok, 1, "id: 1 to 24 of a-z, 0-9, _ and -");
+  lua_getfield(L, 1, "name");
+  const char* name = luaL_optstring(L, -1, id);
+  lua_getfield(L, 1, "rules");
+  const char* rules = luaL_optstring(L, -1, "");
+  lua_getfield(L, 1, "players");
+  const lua_Integer players = luaL_optinteger(L, -1, 2);
+  luaL_argcheck(L, players >= 2 && players <= SS_PLAYERS, 1, "players: 2 to 4");
+  lua_getfield(L, 1, "apart");
+  const bool apart = lua_toboolean(L, -1);
+  lua_getfield(L, 1, "report_every");
+  const lua_Integer reportEvery = luaL_optinteger(L, -1, kReportEvery);
+  luaL_argcheck(L, reportEvery >= 6 && reportEvery <= 600, 1, "report_every: 6 to 600 frames");
+  const char* fields[] = {"start", "frame", "report", "hud"};
+  for (const char* f : fields) {
+    lua_getfield(L, 1, f);
+    luaL_argcheck(L, lua_isnil(L, -1) || lua_isfunction(L, -1), 1,
+                  lua_pushfstring(L, "%s: a function (or nothing)", f));
+    lua_pop(L, 1);
+  }
+  lua_getfield(L, 1, "frame");
+  luaL_argcheck(L, lua_isfunction(L, -1), 1, "frame: the host's function, each frame");
+  lua_pop(L, 1);
+  // (everything checked: now the mode, its old self of that id let go)
+  PartyMode pm;
+  pm.mod = m;
+  pm.id = id;
+  pm.name = std::string(name).substr(0, 40);
+  pm.rules = std::string(rules).substr(0, 240);
+  pm.players = int(players);
+  pm.apart = apart;
+  pm.reportEvery = unsigned(reportEvery);
+  int* refs[] = {&pm.start, &pm.frame, &pm.report, &pm.hud};
+  for (int i = 0; i < 4; i++) {
+    lua_getfield(L, 1, fields[i]);
+    if (lua_isfunction(L, -1)) {
+      *refs[i] = luaL_ref(L, LUA_REGISTRYINDEX);
+    } else {
+      lua_pop(L, 1);
+    }
+  }
+  if (PartyMode* old = modeFor(m, pm.id)) {
+    for (int ref : {old->start, old->frame, old->report, old->hud}) {
+      luaL_unref(L, LUA_REGISTRYINDEX, ref);
+    }
+    *old = std::move(pm);
+  } else {
+    sModes.push_back(std::move(pm));
+  }
+  lua_pushboolean(L, 1);
+  return 1;
+}
+
+// party.finish{{player = 1, score = 30, text = "..."}, ...}: the host's run of this mod's mode ends, best first
+int luaPartyFinish(lua_State* L) {
+  luaL_checktype(L, 1, LUA_TTABLE);
+  if (!sRun.host || sRun.phase != PORT_LUA_PARTY_ON || sRun.mod != modOf(L) || sRun.finished) {
+    lua_pushboolean(L, 0);
+    return 1;
+  }
+  std::string rows(1, '\0');
+  int n = 0;
+  const lua_Integer count = lua_Integer(lua_rawlen(L, 1));
+  for (lua_Integer i = 1; i <= count && n < kResultRows; i++) {
+    if (lua_rawgeti(L, 1, i) != LUA_TTABLE) {
+      lua_pop(L, 1);
+      continue;
+    }
+    lua_getfield(L, -1, "player");
+    const lua_Integer player = lua_isinteger(L, -1) ? lua_tointeger(L, -1) : 0;
+    lua_getfield(L, -2, "score");
+    const lua_Number score = lua_isnumber(L, -1) ? lua_tonumber(L, -1) : 0;
+    lua_getfield(L, -3, "text");
+    size_t len = 0;
+    const char* text = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &len) : "";
+    if (player >= 1 && player <= SS_PLAYERS) {
+      // (clamped as every computer converts alike: a NaN as 0)
+      const long long s = score != score ? 0 : score <= -9.0e18 ? -9000000000000000000LL
+                                           : score >= 9.0e18    ? 9000000000000000000LL
+                                                                : (long long)score;
+      len = std::min(len, kResultText);
+      rows += char(player);
+      rows.append(reinterpret_cast<const char*>(&s), 8);
+      rows += char(len);
+      rows.append(text, len);
+      n++;
+    }
+    lua_pop(L, 4);
+  }
+  rows[0] = char(n);
+  sRun.results = std::move(rows);
+  sRun.finished = true;
+  lua_pushboolean(L, 1);
+  return 1;
+}
+
+int luaPartyPlayers(lua_State* L) { return pushPlayers(L, nullptr); }
+
+int luaPartyMe(lua_State* L) {
+  lua_pushinteger(L, std::max(1, portStateSyncMe()));
+  return 1;
+}
+
+int luaPartyHost(lua_State* L) {
+  lua_pushboolean(L, sRun.phase != PORT_LUA_PARTY_OFF ? sRun.host : portStateSyncPartyRole() != 2);
+  return 1;
+}
+
+int luaPartyName(lua_State* L) {
+  const lua_Integer p = luaL_checkinteger(L, 1);
+  char name[64] = "";
+  if (p >= 1 && p <= SS_PLAYERS) {
+    portStateSyncPlayerNameShown(int(p), name, sizeof(name));
+  }
+  if (name[0] == '\0') {
+    lua_pushfstring(L, "%s %d", portTr("Player"), int(p));
+  } else {
+    lua_pushstring(L, name);
+  }
+  return 1;
+}
+
+int luaPartyRunning(lua_State* L) {
+  if (sRun.phase == PORT_LUA_PARTY_ON && sRun.mod == modOf(L)) {
+    lua_pushstring(L, sRun.modeId.c_str());
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+int luaPartySeconds(lua_State* L) {
+  lua_pushnumber(L, sRun.phase == PORT_LUA_PARTY_ON ? double(SDL_GetTicks() - sRun.startMs) / 1000.0 : 0.0);
+  return 1;
+}
+
+// --- the run, each frame (portLuaFrameEnd, before the HUD) ---
+
+void startRun(PartyMode& pm, bool host, uint32_t session) {
+  sRun = PartyRun();
+  sRun.host = host;
+  sRun.session = session;
+  sRun.mod = pm.mod;
+  sRun.modeId = pm.id;
+  sRun.name = pm.name;
+  sRun.apart = pm.apart;
+}
+
+// the host: everyone asked has answered (or the wait's over): it begins, or not
+void hostBegin() {
+  PartyMode* pm = runningMode();
+  int count = 0;
+  for (int p = 1; p <= SS_PLAYERS; p++) {
+    count += (sRun.joined >> p) & 1;
+  }
+  if (pm == nullptr || count < pm->players) {
+    partyLog("%s not started: %d of the %d players it takes have it", sRun.modeId.c_str(), count,
+             pm != nullptr ? pm->players : 0);
+    portCoopNotice("Not enough players have this mode: every player needs the same Lua mods.");
+    unrefState();
+    sRun = PartyRun();
+    return;
+  }
+  sRun.phase = PORT_LUA_PARTY_ON;
+  sRun.startMs = SDL_GetTicks();
+  sRun.startFrame = sFrame;
+  callRef(*pm->mod, pm->start, pushPlayers, nullptr, 1, takeState);
+  if (sRun.phase == PORT_LUA_PARTY_OFF) {
+    return; // (its mod stopped in start: partyForget ended it)
+  }
+  std::string players(1, char(count));
+  for (int p = 1; p <= SS_PLAYERS; p++) {
+    if (sRun.joined & (1u << p)) {
+      players += char(p);
+    }
+  }
+  sendWord(SS_ALL, PK_START, players);
+  partyLog("%s started with %d players", sRun.modeId.c_str(), count);
+}
+
+// a word heard (the frame's end, in the order they came)
+void heard(int from, const std::string& w) {
+  if (w.size() < 5) {
+    return;
+  }
+  const uint8_t kind = uint8_t(w[0]);
+  uint32_t session;
+  std::memcpy(&session, w.data() + 1, 4);
+  const std::string rest = w.substr(5);
+  if (from != 1 && kind != PK_IN && kind != PK_REPORT) {
+    return; /* (a guest's words are its answer and its reports; the rest are the host's) */
+  }
+  if (kind == PK_OFFER) {
+    // the host asks: [u8 length][the mod's id][u8 length][the mode's id]
+    if (rest.size() < 2 || size_t(uint8_t(rest[0])) + 2 > rest.size()) {
+      return;
+    }
+    const std::string modId = rest.substr(1, uint8_t(rest[0]));
+    const size_t at = 1 + modId.size();
+    const std::string modeId = rest.substr(at + 1, std::min<size_t>(uint8_t(rest[at]), rest.size() - at - 1));
+    PartyMode* pm = nullptr;
+    for (auto& x : sModes) {
+      if (x.id == modeId && x.mod->spec.id == modId && runs(*x.mod)) {
+        pm = &x;
+      }
+    }
+    const bool labOn = portOnlineLabOr("lua_party", "a host's Lua party mode");
+    if (!labOn || pm == nullptr || !sFull || (sRun.phase != PORT_LUA_PARTY_OFF && sRun.session != session)) {
+      partyLog("the host asks for %s: not here (%s)", modeId.c_str(),
+               !labOn            ? "the Lab is off"
+               : pm == nullptr ? "no running mod has it"
+               : !sFull        ? "the Lua mods differ"
+                               : "another runs");
+      return;
+    }
+    if (sRun.phase != PORT_LUA_PARTY_OFF) {
+      endRun(true, ""); // (the host's new ask: the old one's over)
+    }
+    startRun(*pm, false, session);
+    sRun.phase = PORT_LUA_PARTY_ASKING;
+    sendWord(1, PK_IN, "");
+    partyLog("the host asks for %s: in", modeId.c_str());
+    return;
+  }
+  if (session != sRun.session || sRun.phase == PORT_LUA_PARTY_OFF) {
+    return;
+  }
+  if (sRun.host) {
+    if (kind == PK_IN && sRun.phase == PORT_LUA_PARTY_ASKING && (sRun.asked & (1u << from))) {
+      sRun.joined |= 1u << from;
+      partyLog("player %d is in", from);
+    } else if (kind == PK_REPORT && sRun.phase == PORT_LUA_PARTY_ON && (sRun.joined & (1u << from)) &&
+               rest.size() <= kReportMax) {
+      sRun.reports[from] = rest;
+    }
+    return;
+  }
+  if (kind == PK_START && sRun.phase == PORT_LUA_PARTY_ASKING && !rest.empty()) {
+    unsigned joined = 0;
+    for (size_t i = 1; i < rest.size() && i <= size_t(uint8_t(rest[0])); i++) {
+      const int p = uint8_t(rest[i]);
+      joined |= p >= 1 && p <= SS_PLAYERS ? 1u << p : 0;
+    }
+    if (!(joined & (1u << portStateSyncMe()))) {
+      partyLog("%s started without this player", sRun.modeId.c_str());
+      sRun = PartyRun();
+      return;
+    }
+    sRun.joined = joined;
+    sRun.phase = PORT_LUA_PARTY_ON;
+    sRun.startMs = SDL_GetTicks();
+    sRun.startFrame = sFrame;
+    partyLog("%s started by the host", sRun.modeId.c_str());
+    portCoopNotice("The host started a party mode from a Lua mod.");
+  } else if (kind == PK_STATE && sRun.phase == PORT_LUA_PARTY_ON && sRun.mod != nullptr && sRun.mod->L != nullptr &&
+             sRun.mod->depth == 0) {
+    lua_pushcfunction(sRun.mod->L, storeState);
+    Job job{pushLight, nullptr, const_cast<std::string*>(&rest), 0};
+    callWith(*sRun.mod, job);
+  } else if (kind == PK_END && !rest.empty()) {
+    endRun(rest[0] != 0, rest.substr(1));
+  }
+}
+
+void partyTestStart() {
+  // tests: $TTYD_LUA_PARTY_START=<mode id>@<frame>: the host starts it at that frame (once)
+  static bool sDone;
+  const char* spec = std::getenv("TTYD_LUA_PARTY_START");
+  if (sDone || spec == nullptr || portStateSyncPartyRole() != 1) {
+    return;
+  }
+  const char* at = std::strchr(spec, '@');
+  if (at == nullptr || sFrame < unsigned(std::strtoul(at + 1, nullptr, 10))) {
+    return;
+  }
+  sDone = true;
+  const char* why = nullptr;
+  if (!portLuaPartyStartId(std::string(spec, size_t(at - spec)).c_str(), &why)) {
+    partyLog("test start refused: %s", why);
+  }
+}
+
+void partyStep() {
+  std::deque<std::pair<int, std::string>> in;
+  {
+    std::lock_guard lock(sPartyLock);
+    in.swap(sPartyIn);
+  }
+  for (const auto& [from, w] : in) {
+    heard(from, w);
+  }
+  partyTestStart();
+  if (sRun.phase == PORT_LUA_PARTY_OFF) {
+    return;
+  }
+  if (!portStateSyncLinked()) {
+    partyLog("%s: the room is gone", sRun.modeId.c_str());
+    endRun(true, "");
+    return;
+  }
+  PartyMode* pm = runningMode();
+  if (pm == nullptr || !runs(*pm->mod)) {
+    if (sRun.host) {
+      hostEnd(true);
+    } else {
+      endRun(true, "");
+    }
+    return;
+  }
+  if (sRun.host && sRun.phase == PORT_LUA_PARTY_ASKING) {
+    if ((sRun.joined & sRun.asked) == sRun.asked || sFrame - sRun.askFrame >= kAskFrames) {
+      hostBegin();
+    }
+    return;
+  }
+  if (sRun.phase != PORT_LUA_PARTY_ON) {
+    return;
+  }
+  // each player's report (the host's own kept here, a guest's sent)
+  if ((sFrame - sRun.startFrame) % pm->reportEvery == 0 && pm->report != LUA_NOREF &&
+      callRef(*pm->mod, pm->report, pushNothing, nullptr, 1)) {
+    std::string b;
+    if (packTop(*pm->mod, b, kReportMax)) {
+      if (sRun.host) {
+        sRun.reports[std::max(1, portStateSyncMe())] = std::move(b);
+      } else if (b != sRun.reported || sFrame - sRun.reportedFrame >= kReportAgain) {
+        sendWord(1, PK_REPORT, b);
+        sRun.reported = std::move(b);
+        sRun.reportedFrame = sFrame;
+      }
+    }
+  }
+  if (!sRun.host || runningMode() == nullptr) {
+    return;
+  }
+  // the host: players gone from the room are out; the mode's frame; its state to everyone when it changed
+  for (int p = 2; p <= SS_PLAYERS; p++) {
+    if ((sRun.joined & (1u << p)) && !portStateSyncPlayerInRoom(p)) {
+      sRun.joined &= ~(1u << p);
+      sRun.reports.erase(p);
+      partyLog("player %d left %s", p, sRun.modeId.c_str());
+    }
+  }
+  if ((sRun.joined & ~2u) == 0) {
+    partyLog("%s: everyone else left", sRun.modeId.c_str());
+    hostEnd(true);
+    return;
+  }
+  pm = runningMode();
+  if (pm == nullptr || !callRef(*pm->mod, pm->frame, pushFrameArgs, nullptr, 1, takeState) ||
+      sRun.phase != PORT_LUA_PARTY_ON) {
+    return;
+  }
+  if (sRun.finished) {
+    hostEnd(false);
+    return;
+  }
+  if (sFrame - sRun.sentFrame >= kStateEvery && sRun.state != LUA_NOREF) {
+    lua_rawgeti(pm->mod->L, LUA_REGISTRYINDEX, sRun.state);
+    std::string b;
+    if (packTop(*pm->mod, b, kStateMax) && b != sRun.sent) {
+      sendWord(SS_ALL, PK_STATE, b);
+      sRun.sent = std::move(b);
+      sRun.sentFrame = sFrame;
+    }
+  }
+}
+
+// the mode's HUD, then the results card a while after a run ended (in the HUD's list, drawn as the mods')
+void partyHud() {
+  if (sRun.phase == PORT_LUA_PARTY_ON) {
+    if (PartyMode* pm = runningMode(); pm != nullptr && pm->hud != LUA_NOREF) {
+      callRef(*pm->mod, pm->hud, pushHudArgs, nullptr, 0);
+    }
+  }
+  if (sResults.serial == 0 || SDL_GetTicks() - sResults.at > kCardMs) {
+    return;
+  }
+  const float x = 170.0f, w = 300.0f, top = 110.0f;
+  const int rows = int(sResults.rows.size());
+  HudItem box{};
+  box.x = x;
+  box.y = top;
+  box.w = w;
+  box.h = 62.0f + 22.0f * float(rows);
+  box.rgba = 0x101828E0u;
+  sHudBuild.push_back(box);
+  auto line = [](float lx, float ly, float size, unsigned rgba, std::string s) {
+    HudItem t{};
+    t.text = true;
+    t.x = lx;
+    t.y = ly;
+    t.size = size;
+    t.rgba = rgba;
+    t.shadow = true;
+    t.s = std::move(s);
+    sHudBuild.push_back(std::move(t));
+  };
+  line(x + 12.0f, top + 8.0f, 18.0f, 0xFFE080FFu, sResults.title);
+  line(x + 12.0f, top + 32.0f, 14.0f, 0xFFFFFFFFu,
+       portTr(sResults.stopped ? "Stopped: no results." : "Results"));
+  for (int i = 0; i < rows; i++) {
+    const ResultRow& r = sResults.rows[size_t(i)];
+    char name[64] = "", head[96];
+    portStateSyncPlayerNameShown(r.player, name, sizeof(name));
+    std::snprintf(head, sizeof(head), "%d. %s", i + 1, name[0] != '\0' ? name : "?");
+    const float y = top + 56.0f + 22.0f * float(i);
+    line(x + 16.0f, y, 15.0f, 0xFFFFFFFFu, head);
+    line(x + 170.0f, y, 15.0f, 0xA0E0FFFFu,
+         std::to_string(r.score) + (r.text.empty() ? std::string() : "  " + r.text));
+  }
+}
+
 void setFuncs(lua_State* L, const char* table, const luaL_Reg* funcs) {
   lua_newtable(L);
   luaL_setfuncs(L, funcs, 0);
@@ -1141,6 +1885,7 @@ void openMod(LuaMod& m) {
   m.memory = 0;
   m.created = 0;
   m.keepSave = m.keepLoad = LUA_NOREF;
+  m.reloadSave = m.reloadLoad = LUA_NOREF;
   m.events.clear();
   m.rules.clear();
   m.error.clear();
@@ -1196,7 +1941,8 @@ void openMod(LuaMod& m) {
   const luaL_Reg ttyd[] = {{"on", luaOn},           {"off", luaOff},     {"log", luaPrint},
                            {"option", luaOption},   {"const", luaConst}, {"message", luaMessage},
                            {"frame", luaFrame},     {"online", luaOnline}, {"can_change", luaCanChange},
-                           {"keep", luaKeep},       {nullptr, nullptr}};
+                           {"keep", luaKeep},       {"on_reload", luaOnReload},
+                           {"dev_mode", luaDevMode}, {nullptr, nullptr}};
   lua_newtable(L);
   luaL_setfuncs(L, ttyd, 0);
   lua_pushstring(L, PORT_GAME_ID);
@@ -1221,6 +1967,10 @@ void openMod(LuaMod& m) {
                             {"costume", luaLooksCostume},  {"set_costume", luaLooksSetCostume},
                             {nullptr, nullptr}};
   setFuncs(L, "looks", looks);
+  const luaL_Reg party[] = {{"mode", luaPartyMode},       {"finish", luaPartyFinish}, {"players", luaPartyPlayers},
+                            {"me", luaPartyMe},           {"host", luaPartyHost},     {"name", luaPartyName},
+                            {"running", luaPartyRunning}, {"seconds", luaPartySeconds}, {nullptr, nullptr}};
+  setFuncs(L, "party", party);
   portLuaGameOpen(L); // player, items, flags, map, battle
 
   const auto main = m.spec.files.find("lua/main.lua");
@@ -1296,6 +2046,48 @@ void recomputeHash() {
   sHash = portLuaHashOf(specs);
 }
 
+// Lua dev mode's reload in place: the old state's ttyd.on_reload save() (if it set one and still runs) kept
+// as bytes, the state closed and made again from the new files, then the new state's load(value, "reload")
+// with it. A version that fails (a syntax error, an error in main.lua) leaves the value kept for the next
+// one that runs: the mod's state lives through its broken edits.
+void reloadInPlace(LuaMod& m) {
+  if (m.L != nullptr && m.reloadSave != LUA_NOREF && m.depth == 0) {
+    lua_rawgeti(m.L, LUA_REGISTRYINDEX, m.reloadSave);
+    if (call(m, 0, 1)) {
+      std::string value, why;
+      std::set<const void*> seen;
+      if (pack(m.L, -1, value, 0, seen, why)) {
+        m.carried = std::move(value);
+        m.haveCarried = true;
+      } else {
+        console(m.spec.id + ": what its ttyd.on_reload returned can't be carried over: " + why, true);
+      }
+      lua_pop(m.L, 1);
+    }
+  }
+  closeMod(m);
+  m.state = PORT_LUA_NONE;
+  openMod(m);
+  if (m.L == nullptr || m.state != PORT_LUA_RUNNING) {
+    return; // (failed: its message is on screen; the value waits for the fixed files)
+  }
+  {
+    std::lock_guard lock(sDevErrorsLock);
+    sDevReloaded = m.spec.id;
+    sDevReloadedAt = sFrame;
+  }
+  if (m.haveCarried && m.reloadLoad != LUA_NOREF) {
+    lua_rawgeti(m.L, LUA_REGISTRYINDEX, m.reloadLoad);
+    LoadArgs args{&m.carried, "reload"};
+    Job job{pushLoadArgs, nullptr, &args, 0};
+    if (callWith(m, job)) {
+      console(m.spec.id + ": reloaded, its state carried over", false);
+    }
+  }
+  m.carried.clear();
+  m.haveCarried = false;
+}
+
 void hotReload() {
   bool changed = false;
   for (auto& m : sMods) {
@@ -1318,14 +2110,72 @@ void hotReload() {
     console(m->spec.id + ": its files changed, starting it again", false);
     m->spec.files = std::move(files);
     m->hash = modHash(m->spec);
-    closeMod(*m);
-    m->state = PORT_LUA_NONE;
-    openMod(*m);
+    reloadInPlace(*m);
     changed = true;
   }
   if (changed) {
     recomputeHash();
   }
+}
+
+// $TTYD_LUA_DEV_SWAP=<frame>:<file>[,<frame>:<file>...] (tests: lua_dev_reload): at that frame, every
+// folder mod with lua/<file> has it copied over its lua/main.lua, as an edit in a text editor would be
+// (dev mode then reloads it).
+void devSwapTest() {
+  static std::vector<std::pair<unsigned, std::string>> sSwaps;
+  static bool sRead;
+  if (!sRead) {
+    sRead = true;
+    if (const char* v = SDL_getenv("TTYD_LUA_DEV_SWAP")) {
+      const std::string all = v;
+      for (size_t at = 0; at < all.size();) {
+        const size_t end = std::min(all.find(',', at), all.size());
+        const std::string pair = all.substr(at, end - at);
+        const size_t colon = pair.find(':');
+        if (colon != std::string::npos) {
+          sSwaps.emplace_back(unsigned(std::strtoul(pair.c_str(), nullptr, 10)), pair.substr(colon + 1));
+        }
+        at = end + 1;
+      }
+    }
+  }
+  for (const auto& [frame, file] : sSwaps) {
+    if (frame != sFrame) {
+      continue;
+    }
+    for (const auto& m : sMods) {
+      if (m->spec.folder.empty()) {
+        continue;
+      }
+      size_t size = 0;
+      void* data = SDL_LoadFile((m->spec.folder + "/lua/" + file).c_str(), &size);
+      if (data == nullptr) {
+        continue;
+      }
+      const std::string main = m->spec.folder + "/lua/main.lua";
+      if (SDL_IOStream* out = SDL_IOFromFile(main.c_str(), "wb")) {
+        SDL_WriteIO(out, data, size);
+        SDL_CloseIO(out);
+        SDL_Log("lua: test: %s's lua/%s copied over its main.lua", m->spec.id.c_str(), file.c_str());
+      }
+      SDL_free(data);
+    }
+  }
+}
+
+// Dev mode's panel: every mod stopped by an error, with its message, as "id<TAB>error" lines (the page
+// draws them, lua_console.cpp)
+void refreshDevErrors() {
+  std::string text;
+  if (sDevMode) {
+    for (const auto& m : sMods) {
+      if (m->state == PORT_LUA_FAILED) {
+        text += m->spec.id + "\t" + m->error + "\n";
+      }
+    }
+  }
+  std::lock_guard lock(sDevErrorsLock);
+  sDevErrors.swap(text);
 }
 
 // The pending set in place: unchanged mods keep their state.
@@ -1500,6 +2350,8 @@ void dispatch(const char* event, const char* fmt, va_list ap, int* filter, Table
 // The console's Reload, the game's frame: a fresh set of the same mods.
 void reloadAll() {
   for (auto& m : sMods) {
+    m->carried.clear(); // (Reload starts each mod afresh, dev mode's carried state too)
+    m->haveCarried = false;
     if (!m->spec.folder.empty()) {
       std::map<std::string, std::string> files;
       SDL_Time newest = 0;
@@ -1566,6 +2418,16 @@ int portLuaActive(void) { return !sMods.empty() || sHavePending; }
 
 void portLuaFrame(void) {
   sFrame++;
+  {
+    // Lua dev mode: the Mods tab's setting (lua_console.cpp), off by default
+    static int* sDevSetting = portSettingsDeclare("lua_dev", 0, 0, 1);
+    const bool dev = *sDevSetting != 0 && portLabOn("lua_dev");
+    if (sDevMode.exchange(dev) != dev) {
+      console(dev ? "Lua dev mode on: a folder mod reloads in place when its Lua files change"
+                  : "Lua dev mode off",
+              false);
+    }
+  }
   sOnline = portStateSyncLinked();
   sFull = sessionFull();
   // Online and in a replay, the set the run started with stays: a mod turned on or off,
@@ -1591,17 +2453,25 @@ void portLuaFrame(void) {
     }
   }
   if (!locked && !sOnline) {
+    devSwapTest();
     if (sReloadAll.exchange(false)) {
       reloadAll();
-    } else if (sFrame % kReloadEvery == 0) {
-      hotReload();
+    } else if (sDevMode && sFrame % kReloadEvery == 0) {
+      hotReload(); // (Lua dev mode only: the folders aren't looked at otherwise)
     }
   } else {
     sReloadAll = false;
   }
+  refreshDevErrors();
   sHudBuild.clear();
   applySnap(); // (a state loaded at the last frame's end)
   resolveLooks(); // (mods started, stopped or gone)
+  if (!portLuaActive()) {
+    // the last Lua mod turned off or removed: no frame end swaps the HUD any more (lua_game_aurora.c's framePost
+    // runs only while one is active), so what it drew last would stay on screen
+    std::lock_guard lock(sHudLock);
+    sHudShown.clear();
+  }
 }
 
 unsigned portLuaSnapTake(void) {
@@ -1662,7 +2532,9 @@ void portLuaSnapPin(int slot, unsigned id) {
 }
 
 void portLuaFrameEnd(void) {
+  partyStep(); // (a party mode's words, frame and reports: before the HUD, so it draws this frame's state)
   portLuaEvent("hud", "");
+  partyHud();
   std::lock_guard lock(sHudLock);
   sHudShown.swap(sHudBuild);
 }
@@ -1789,6 +2661,27 @@ const char* portLuaLastError(unsigned long long* ticks) {
 
 void portLuaReloadAll(void) { sReloadAll = true; }
 
+int portLuaDevMode(void) { return sDevMode ? 1 : 0; }
+
+int portLuaDevErrors(char* out, int size) {
+  std::lock_guard lock(sDevErrorsLock);
+  if (out != nullptr && size > 0) {
+    std::snprintf(out, size_t(size), "%s", sDevErrors.c_str());
+  }
+  return int(std::count(sDevErrors.begin(), sDevErrors.end(), '\n'));
+}
+
+const char* portLuaDevReloaded(unsigned* framesAgo) {
+  static std::string copy;
+  std::lock_guard lock(sDevErrorsLock);
+  if (sDevReloaded.empty()) {
+    return nullptr;
+  }
+  copy = sDevReloaded;
+  *framesAgo = sFrame - sDevReloadedAt;
+  return copy.c_str();
+}
+
 const char* portLuaHash(void) {
   static std::string copy;
   std::lock_guard lock(sPendingLock);
@@ -1797,5 +2690,143 @@ const char* portLuaHash(void) {
 }
 
 void portLuaDraw(void) { drawHud(nullptr); }
+
+// --- party modes online ---
+
+// (a Lab: none offered while it is off, port/include/port/labs.h)
+int portLuaPartyCount(void) { return portLabOn("lua_party") ? int(sModes.size()) : 0; }
+
+const char* portLuaPartyName(int i) { return i >= 0 && i < int(sModes.size()) ? sModes[size_t(i)].name.c_str() : ""; }
+
+const char* portLuaPartyRules(int i) {
+  return i >= 0 && i < int(sModes.size()) ? sModes[size_t(i)].rules.c_str() : "";
+}
+
+int portLuaPartyPlayers(int i) { return i >= 0 && i < int(sModes.size()) ? sModes[size_t(i)].players : 2; }
+
+int portLuaPartyStart(int i, const char** why) {
+  *why = nullptr;
+  if (!portOnlineLabOr("lua_party", "a Lua party mode's start")) { // (every way in: the page, $TTYD_LUA_PARTY_START)
+    *why = "Party modes from Lua mods are in Labs: switch them on there first.";
+    return 0;
+  }
+  if (portStateSyncPartyRole() != 1) {
+    *why = portStateSyncPartyRole() == 2 ? "The host starts party modes: you go straight in."
+                                         : "Party modes are played online: host a room first.";
+    return 0;
+  }
+  if (sRun.phase != PORT_LUA_PARTY_OFF) {
+    *why = "A party mode is running: stop it first.";
+    return 0;
+  }
+  if (!sFull || !portStateSyncLuaSame()) {
+    *why = "Every player needs the same Lua mods, with the same options: the room's differ.";
+    return 0;
+  }
+  if (i < 0 || i >= int(sModes.size()) || !runs(*sModes[size_t(i)].mod)) {
+    *why = "That mode isn't there any more.";
+    return 0;
+  }
+  PartyMode& pm = sModes[size_t(i)];
+  unsigned asked = 0;
+  int count = 1;
+  for (int p = 2; p <= SS_PLAYERS; p++) {
+    if (portStateSyncPlayerInRoom(p)) {
+      asked |= 1u << p;
+      count++;
+    }
+  }
+  if (count < pm.players) {
+    *why = "This mode takes more players than the room has.";
+    return 0;
+  }
+  uint32_t session = 0;
+  if (!ssNetRandom(&session, sizeof(session)) || session == 0) {
+    session = uint32_t(SDL_GetTicks()) * 2654435761u | 1u;
+  }
+  startRun(pm, true, session);
+  sRun.phase = PORT_LUA_PARTY_ASKING;
+  sRun.asked = asked;
+  sRun.joined = 1u << 1;
+  sRun.askFrame = sFrame;
+  std::string rest;
+  rest += char(std::min<size_t>(pm.mod->spec.id.size(), 255));
+  rest += pm.mod->spec.id.substr(0, 255);
+  rest += char(pm.id.size());
+  rest += pm.id;
+  sendWord(SS_ALL, PK_OFFER, rest);
+  partyLog("%s asked of everyone (%d in the room)", pm.id.c_str(), count);
+  return 1;
+}
+
+int portLuaPartyStartId(const char* id, const char** why) {
+  for (size_t i = 0; i < sModes.size(); i++) {
+    if (sModes[i].id == id) {
+      return portLuaPartyStart(int(i), why);
+    }
+  }
+  *why = "No running mod has that mode.";
+  return 0;
+}
+
+int portLuaPartyStop(const char** why) {
+  *why = nullptr;
+  if (sRun.phase == PORT_LUA_PARTY_OFF) {
+    *why = "No party mode is running.";
+    return 0;
+  }
+  if (!sRun.host) {
+    *why = "The host stops party modes.";
+    return 0;
+  }
+  partyLog("%s stopped by the host", sRun.modeId.c_str());
+  hostEnd(true);
+  return 1;
+}
+
+int portLuaPartyNow(const char** name, int* index) {
+  if (name != nullptr) {
+    *name = sRun.phase != PORT_LUA_PARTY_OFF ? sRun.name.c_str() : nullptr;
+  }
+  if (index != nullptr) {
+    *index = -1;
+    for (size_t i = 0; sRun.phase != PORT_LUA_PARTY_OFF && i < sModes.size(); i++) {
+      if (sModes[i].mod == sRun.mod && sModes[i].id == sRun.modeId) {
+        *index = int(i);
+      }
+    }
+  }
+  return sRun.phase;
+}
+
+int portLuaPartyHolds(void) { return sRun.phase == PORT_LUA_PARTY_ON && sRun.apart ? 1 : 0; }
+
+void portLuaPartyRel(int from, const unsigned char* p, size_t n) {
+  if (!portLabOn("lua_party")) {
+    return; // (a Lab off: a host's offer goes unheard, as by a game before it)
+  }
+  std::lock_guard lock(sPartyLock);
+  if (sPartyIn.size() < 256) { // (a game with no Lua mods running never takes them: never more than this)
+    sPartyIn.emplace_back(from, std::string(reinterpret_cast<const char*>(p), n));
+  }
+}
+
+unsigned portLuaPartyResults(const char** title, int* stopped, int* rows) {
+  *title = sResults.title.c_str();
+  *stopped = sResults.stopped ? 1 : 0;
+  *rows = int(sResults.rows.size());
+  return sResults.serial;
+}
+
+int portLuaPartyResultRow(int i, int* player, long long* score, const char** text) {
+  if (i < 0 || i >= int(sResults.rows.size())) {
+    return 0;
+  }
+  const ResultRow& r = sResults.rows[size_t(i)];
+  *player = r.player;
+  *score = r.score;
+  *text = r.text.c_str();
+  return 1;
+}
 
 } // extern "C"

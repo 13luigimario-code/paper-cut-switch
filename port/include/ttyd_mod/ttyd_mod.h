@@ -1,7 +1,13 @@
 #ifndef TTYD_MOD_H
 #define TTYD_MOD_H
 
-/* The port's API for code mods (docs/MODDING.md, "Code mods").
+/* The port's OLD API for code mods (docs/MODDING.md, "Code mods").
+ *
+ * DEPRECATED: new mods use the mod SDK's stable API instead
+ * (tools/mod_sdk/include/papercut_mod_api.h, docs/MOD_SDK.md), which keeps
+ * working across releases and runs one library on every game version. Mods
+ * on this header still load in this release (with a note on the Mods tab)
+ * and stop loading in the next.
  *
  * A code mod is a library (lib/<platform>/ in the mod) built against the
  * game's headers, or source built into the game (TTYD_BUILTIN_MODS, the

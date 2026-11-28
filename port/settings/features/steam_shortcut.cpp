@@ -37,7 +37,9 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #else
+#include <fcntl.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -320,6 +322,26 @@ bool steamRunning() {
   CloseHandle(snap);
   return running;
 #else
+  // Steam's command pipe (~/.steam/steam.pipe, a FIFO): a running Steam holds it open to read the
+  // steam:// links later starts pass on, so opening it to write without waiting succeeds only then
+  // (ENXIO: no reader). Nothing is written. This is the only way that works inside a Flatpak, whose
+  // /proc shows the sandbox's own processes, never the host's Steam (the file system is the host's)
+  if (const char* home = SDL_getenv("HOME")) {
+    for (const char* sub : {"/.steam/steam.pipe", "/.var/app/com.valvesoftware.Steam/.steam/steam.pipe"}) {
+      const std::string pipe = std::string(home) + sub;
+      struct stat st;
+      if (stat(pipe.c_str(), &st) != 0 || !S_ISFIFO(st.st_mode)) {
+        continue;
+      }
+      const int fd = open(pipe.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+      if (fd >= 0) {
+        close(fd);
+        std::printf("[steam] Steam is running (its pipe %s has a reader)\n", pipe.c_str());
+        std::fflush(stdout);
+        return true;
+      }
+    }
+  }
   int count = 0;
   char** found = SDL_GlobDirectory("/proc", "[0-9]*", 0, &count);
   bool running = false;

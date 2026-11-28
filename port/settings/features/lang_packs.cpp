@@ -22,7 +22,10 @@ namespace {
 const ImVec4 kAmber(1.0f, 0.75f, 0.3f, 1.0f);
 
 constexpr const char* kBuiltIn[][2] = {{"en", "English"}, {"de", "Deutsch"}, {"fr", "Français"},
-                                       {"es", "Español"}, {"it", "Italiano"}, {"ja", "日本語"}};
+                                       {"es", "Español"}, {"it", "Italiano"}, {"ja", "日本語"},
+                                       {"pt-br", "Português (Brasil)"}, {"ru", "Русский"},
+                                       {"pl", "Polski"}, {"nl", "Nederlands"}, {"zh-hans", "简体中文"},
+                                       {"ko", "한국어"}};
 
 std::string sWritten; // what the template button did
 
@@ -32,7 +35,7 @@ void section(int) {
   if (ImGui::Button(portTrLabel("Reload language packs"))) {
     portTrReloadPacks();
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Make a language pack template"));
   if (ImGui::Button(portTrLabel("Make a language pack template"))) {
     int added = 0;
     const char* path = portTrWriteTemplate(&added);
@@ -48,7 +51,7 @@ void section(int) {
     portTrReloadPacks();
   }
 #if !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Open the mods folder##langpacks"));
   if (ImGui::Button(portTrLabel("Open the mods folder##langpacks"))) {
     const std::string dir = std::string(portSettingsUserPath()) + "/mods";
     SDL_CreateDirectory(dir.c_str());

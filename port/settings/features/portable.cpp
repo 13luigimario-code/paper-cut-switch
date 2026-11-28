@@ -6,6 +6,7 @@
 #include "port/restart.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "../settings_ui.h" // portui::button
 
 #include <SDL3/SDL.h>
 #ifdef __APPLE__
@@ -14,6 +15,7 @@
 #include <imgui.h>
 
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -81,12 +83,15 @@ void setStatus(const std::string& text) {
 // skipped while being written, so each is copied as one whole version, from before a save made meanwhile
 // or after it)
 void makePortable(std::string user, std::string dir, std::string marker) {
+  SDL_CreateDirectory(dir.c_str()); // (a test's stand-in for the program's folder may not be there yet)
   const bool ok = copyTree(user, dir + "User");
+  std::printf("[portable] %s copied to %sUser: %s\n", user.c_str(), dir.c_str(), ok ? "ok" : SDL_GetError());
   SDL_IOStream* f = ok ? SDL_IOFromFile(marker.c_str(), "wb") : nullptr;
   if (f != nullptr) {
     static const char kText[] = "Paper Cut keeps its settings and saves in User beside this file.\n";
     const bool written = SDL_WriteIO(f, kText, sizeof(kText) - 1) == sizeof(kText) - 1;
     if (SDL_CloseIO(f) && written) {
+      std::printf("[portable] %s written: portable from the next start\n", marker.c_str());
       setStatus(portTr("Done: it applies from the next start."));
     } else {
       SDL_RemovePath(marker.c_str());
@@ -108,21 +113,24 @@ void section(int) {
   if (portPortableActive()) {
     ImGui::TextWrapped("%s", portTr("This copy is portable: portable.txt beside the program keeps its settings, "
                                     "saves and mods in its own User folder."));
-    if (ImGui::Button(portTrLabel(sConfirm ? "Leave portable mode (User stays beside the program)##portable"
+    if (portui::button(portTrLabel(sConfirm ? "Leave portable mode (User stays beside the program)##portable"
                                            : "Leave portable mode##portable"))) {
       if (!sConfirm) {
         sConfirm = true;
       } else {
         sConfirm = false;
-        setStatus(SDL_RemovePath(marker.c_str()) ? portTr("From the next start, the system's folder is used again.")
-                                                 : std::string(portTr("Could not remove portable.txt: ")) + SDL_GetError());
+        const bool removed = SDL_RemovePath(marker.c_str());
+        std::printf("[portable] %s %s\n", marker.c_str(), removed ? "removed: the system's folder from the next start"
+                                                                   : "NOT removed");
+        setStatus(removed ? portTr("From the next start, the system's folder is used again.")
+                          : std::string(portTr("Could not remove portable.txt: ")) + SDL_GetError());
       }
     }
   } else {
     ImGui::TextWrapped("%s", portTr("Portable mode keeps everything beside the program (a USB stick, a folder of "
                                     "its own): the settings, saves and mods are copied to User there."));
     ImGui::BeginDisabled(sCopying);
-    if (ImGui::Button(portTrLabel(sConfirm ? "Copy everything and make this copy portable##portable"
+    if (portui::button(portTrLabel(sConfirm ? "Copy everything and make this copy portable##portable"
                                            : "Make this copy portable##portable"))) {
       if (!sConfirm) {
         sConfirm = true;

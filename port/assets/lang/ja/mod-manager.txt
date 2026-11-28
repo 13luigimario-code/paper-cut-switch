@@ -285,11 +285,11 @@ Updated %s from %s to %s (the old one is in mods_old).
 Replaced %s (the old one is in mods_old).
 %sを置き換えました（古いものは mods_old にあります）。
 
-%s: no mod here (no mod.json, language pack or texture pack).
-%s：MODがありません（mod.json、言語パック、テクスチャパックのどれもありません）。
+%s: no mod here (no mod.json, language pack, texture pack or disc files).
+%s：MODがありません（mod.json、言語パック、テクスチャパック、ディスクのファイルのどれもありません）。
 
-%s: no mod in this zip (no mod.json, language pack or texture pack).
-%s：このzipにMODがありません（mod.json、言語パック、テクスチャパックのどれもありません）。
+%s: no mod in this zip (no mod.json, language pack, texture pack or disc files).
+%s：このzipにMODがありません（mod.json、言語パック、テクスチャパック、ディスクのファイルのどれもありません）。
 
 %s is in the mods folder already.
 %sはすでにmodsフォルダにあります。

@@ -4,10 +4,14 @@
 #include "launcher_style.h"
 #include "launcher_look.h"
 #include "port/button_markup.h"
+#include "port/labs.h"
+#include "port/large_text.h"
+#include "port/settings.h"
 
 #include <SDL3/SDL.h>
 
 #include <cmath>
+#include <cstdio>
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #endif
@@ -20,6 +24,16 @@ extern const unsigned int portFontMedium_size;
 }
 // tr.cpp: the system's Japanese and the language packs' letters merged into the font just added
 void portTrMergeFonts(const unsigned char* data, unsigned int size, float px);
+extern "C" const char* portTrUserDir(void);
+// Readable text (Accessibility, port/settings/features/readable_font.cpp): on in settings.txt at start, and
+// its typeface (bold or regular)
+extern "C" int portReadableFontAtStart(const char* userPath);
+extern "C" const unsigned char* portReadableFontData(int bold, unsigned int* size);
+bool portReadableFontOn(); // (its live value: readable_font.cpp)
+// tr.cpp: the fonts' letters forgotten (the atlas cleared, made again: portUiFontsFrame)
+void portTrFontsCleared();
+extern "C" int portTrPacksNeedRestart(void);
+extern "C" void aurora_imgui_fonts_changed(void); // (Aurora's 0094: the font texture made again)
 
 LauncherFonts gLauncherFonts;
 
@@ -28,7 +42,12 @@ namespace {
 ImGuiStyle sSaved;
 float sSavedFontScale = 1.f;
 constexpr float kFontLoadScale = 2.f; // fonts are loaded at twice their 1x size
+// Large text on at the start (Accessibility, port/include/port/large_text.h): the fonts loaded up to 1.5 times
+// bigger again on a computer, so its letters stay crisp (a phone keeps its atlas small)
+float sLoadBoost = 1.f;
 bool sStyled = false;
+bool sRebuilding = false;  // portUiFontsFrame: the fonts made again while running
+bool sReadableBuilt = false; // the fonts were made in Readable text's typeface
 
 ImFont* addFont(const unsigned char* data, unsigned int size, float px) {
   ImFontConfig cfg;
@@ -42,8 +61,17 @@ ImFont* addFont(const unsigned char* data, unsigned int size, float px) {
   // memory on a phone, and the rest of General Punctuation (spaces, invisible marks) is never drawn.
   static const ImWchar kRanges[] = {0x0020, 0x00FF, 0x0100, 0x017F, 0x2010, 0x2027,
                                     0x2030, 0x203A, 0x20AC, 0x20AC, 0};
-  return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data), static_cast<int>(size), px,
-                                                    &cfg, kRanges);
+  ImFont* f = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data), static_cast<int>(size), px,
+                                                         &cfg, kRanges);
+  if (data != portFontBold && data != portFontMedium) {
+    // Readable text's typeface: Fredoka's letters for the ones it lacks (the first font's win)
+    cfg.MergeMode = true;
+    const bool bold = data == portReadableFontData(1, &size);
+    ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(bold ? portFontBold : portFontMedium),
+                                               static_cast<int>(bold ? portFontBold_size : portFontMedium_size), px,
+                                               &cfg, kRanges);
+  }
+  return f;
 }
 
 ImVec4 rgba(ImU32 c, float alpha = 1.f) {
@@ -80,14 +108,30 @@ extern "C" void portUiInit(void) {
   if (gLauncherFonts.title != nullptr || ImGui::GetCurrentContext() == nullptr) {
     return;
   }
-  // at the largest scale the UI grows to, drawn smaller (FontGlobalScale), so text stays crisp
-  const float load = kFontLoadScale * launcherFontsScale();
+  // at the largest scale the UI grows to, drawn smaller (FontGlobalScale), so text stays crisp (made again
+  // while running: the same load size, which the pages' FontGlobalScale was set for)
+  if (launcherFontsScale() <= 1.f && !sRebuilding) {
+    static const int kPercent[] = {100, 125, 150, 175, 200};
+    const int v = portLabOnAtStart("large_text", portTrUserDir()) ? portSettingsPeek(portTrUserDir(), "large_text", 0) : 0;
+    sLoadBoost = std::fmin(1.5f, static_cast<float>(kPercent[v >= 0 && v <= 4 ? v : 0]) / 100.f);
+  }
+  const float load = kFontLoadScale * launcherFontsScale() * sLoadBoost;
   // the first font is ImGui's default (the overlays'): keep it ImGui's own
   if (ImGui::GetIO().Fonts->Fonts.empty()) {
     ImGui::GetIO().Fonts->AddFontDefault();
   }
+  // Readable text on (settings.txt, read later: looked at here): its typeface for the text, Fredoka's for
+  // the wordmark
+  const unsigned char* bold = portFontBold;
+  const unsigned char* medium = portFontMedium;
+  unsigned int boldSize = portFontBold_size, mediumSize = portFontMedium_size;
+  sReadableBuilt = sRebuilding ? portReadableFontOn() : portReadableFontAtStart(portTrUserDir()) != 0;
+  if (sReadableBuilt) {
+    bold = portReadableFontData(1, &boldSize);
+    medium = portReadableFontData(0, &mediumSize);
+  }
   // each with the system's Japanese and the language packs' letters merged in (port/settings/tr.cpp)
-  gLauncherFonts.title = addFont(portFontBold, portFontBold_size, 42.f * load);
+  gLauncherFonts.title = addFont(bold, boldSize, 42.f * load);
   {
     // the wordmark's (launcher_brand.cpp): large, so the hero title stays crisp; ASCII only, nothing
     // merged, to keep the atlas small
@@ -98,12 +142,41 @@ extern "C" void portUiInit(void) {
         const_cast<unsigned char*>(portFontBold), static_cast<int>(portFontBold_size), 64.f * load, &cfg, kAscii);
   }
   portTrMergeFonts(portFontBold, portFontBold_size, 42.f * load);
-  gLauncherFonts.heading = addFont(portFontBold, portFontBold_size, 23.f * load);
+  gLauncherFonts.heading = addFont(bold, boldSize, 23.f * load);
   portTrMergeFonts(portFontBold, portFontBold_size, 23.f * load);
-  gLauncherFonts.body = addFont(portFontMedium, portFontMedium_size, 18.f * load);
+  gLauncherFonts.body = addFont(medium, mediumSize, 18.f * load);
   portTrMergeFonts(portFontMedium, portFontMedium_size, 18.f * load);
   // the text's button icons, in the text's fonts (not the title's or the wordmark's: port/include/port/button_markup.h)
   portButtonGlyphsInit(30.f * load);
+}
+
+// Each frame, before it begins (vi_aurora.c, before aurora_begin_frame: no ImGui frame open, so no font is in
+// use): Readable text turned on or off, or a menu language or language pack whose letters the fonts weren't
+// given, and the page's fonts are made again at once instead of at the next start. The atlas is cleared and
+// made as at the start, then Aurora makes its texture again (0094). Every ImFont* is gLauncherFonts' (made
+// again here) or ImGui's current one, which a frame takes from the atlas as it begins.
+extern "C" void portUiFontsFrame(void) {
+  static unsigned sFrame;
+  static bool sLettersStuck; // (made again for new letters and still missing some: not again each check)
+  if (gLauncherFonts.title == nullptr || ImGui::GetCurrentContext() == nullptr || (sFrame++ % 15) != 0) {
+    return; // (a check every quarter second: the letters' look-up walks a language's whole range)
+  }
+  const bool readable = portReadableFontOn() != sReadableBuilt;
+  const bool letters = !readable && !sLettersStuck && portTrPacksNeedRestart() != 0;
+  if (!readable && !letters) {
+    return;
+  }
+  ImGui::GetIO().Fonts->Clear();
+  gLauncherFonts = LauncherFonts{};
+  portTrFontsCleared();
+  sRebuilding = true;
+  portUiInit();
+  sRebuilding = false;
+  aurora_imgui_fonts_changed();
+  sLettersStuck = letters && portTrPacksNeedRestart() != 0;
+  std::printf("[fonts] the pages' fonts made again: %s\n",
+              readable ? (sReadableBuilt ? "Readable text on" : "Readable text off") : "new letters");
+  std::fflush(stdout);
 }
 
 void launcherStyleInit(float scale) {
@@ -113,7 +186,8 @@ void launcherStyleInit(float scale) {
   sStyled = true;
   portUiInit();
   sSavedFontScale = ImGui::GetIO().FontGlobalScale;
-  ImGui::GetIO().FontGlobalScale = scale / (kFontLoadScale * launcherFontsScale());
+  // (Large text: the letters its scale times; the spacing stays the page's)
+  ImGui::GetIO().FontGlobalScale = scale * portLargeTextScale() / (kFontLoadScale * launcherFontsScale() * sLoadBoost);
   sSaved = ImGui::GetStyle();
   launcherPaperStyle(ImGui::GetStyle(), scale);
 }
@@ -178,6 +252,7 @@ bool launcherRedButton(const char* label, ImVec2 size) {
   ImGui::PushStyleColor(ImGuiCol_ButtonActive, rgba(IM_COL32(160, 20, 32, 255)));
   ImGui::PushStyleColor(ImGuiCol_Text, rgba(IM_COL32(255, 255, 255, 255)));
   const bool pressed = ImGui::Button(label, size);
+  launcherClipCheck(label);
   ImGui::PopStyleColor(4);
   return pressed;
 }

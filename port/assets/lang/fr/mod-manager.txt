@@ -285,11 +285,11 @@ Updated %s from %s to %s (the old one is in mods_old).
 Replaced %s (the old one is in mods_old).
 %s remplacé (l'ancien est dans mods_old).
 
-%s: no mod here (no mod.json, language pack or texture pack).
-%s : pas de mod ici (ni mod.json, ni pack de langue ou de textures).
+%s: no mod here (no mod.json, language pack, texture pack or disc files).
+%s : pas de mod ici (ni mod.json, ni pack de langue ou de textures, ni fichiers du disque).
 
-%s: no mod in this zip (no mod.json, language pack or texture pack).
-%s : pas de mod dans ce zip (ni mod.json, ni pack de langue ou de textures).
+%s: no mod in this zip (no mod.json, language pack, texture pack or disc files).
+%s : pas de mod dans ce zip (ni mod.json, ni pack de langue ou de textures, ni fichiers du disque).
 
 %s is in the mods folder already.
 %s est déjà dans le dossier des mods.

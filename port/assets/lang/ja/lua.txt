@@ -3,8 +3,8 @@
 Lua mods
 Luaモッド
 
-Mods with a lua folder run Lua scripts (docs/LUA_MODDING.md): each in a sandbox of its own, with no file or network access. A folder mod starts again by itself when its Lua files change. Online, they run only when both players have the same Lua mods.
-luaフォルダのあるモッドはLuaスクリプトを実行します（docs/LUA_MODDING.md）。それぞれ専用のサンドボックスで動き、ファイルやネットワークには触れません。フォルダのモッドはLuaファイルが変わると自動で再起動します。オンラインでは両方のプレイヤーが同じLuaモッドを入れているときだけ動きます。
+Mods with a lua folder run Lua scripts (docs/LUA_MODDING.md): each in a sandbox of its own, with no file or network access. With Lua dev mode on, a folder mod starts again by itself when its Lua files change. Online, they run only when both players have the same Lua mods.
+luaフォルダのあるモッドはLuaスクリプトを実行します（docs/LUA_MODDING.md）。それぞれ専用のサンドボックスで動き、ファイルやネットワークには触れません。Lua開発モードがオンなら、フォルダのモッドはLuaファイルが変わると自動で再起動します。オンラインでは両方のプレイヤーが同じLuaモッドを入れているときだけ動きます。
 
 Lua console
 Luaコンソール

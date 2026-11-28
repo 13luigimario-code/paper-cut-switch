@@ -11,6 +11,7 @@
 #include "port/savestate.h" // portSaveStateNotice
 #include "port/settings.h"
 #include "port/text_language.h"
+#include "port/translations.h"
 #include "../file_util.h" // portfile::resolvePath
 #include <SDL3/SDL.h>
 #include <aurora/dvd.h>
@@ -160,6 +161,10 @@ struct TextLanguageSettings {
 extern "C" int portTextLanguageLoad(const char* path) {
   const int language = *sLanguage;
   if (std::strcmp(PORT_GAME_ID, "G8ME01") != 0 || language <= 0 || language > 4) {
+    return 1;
+  }
+  if (portTranslationActive() != nullptr) { // the player's translation is the text (translations.h)
+    sWhy = "Text language: your translation is in use, so its text is shown.";
     return 1;
   }
   const Files us = readFolder("/msg/US");

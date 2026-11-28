@@ -169,6 +169,9 @@ const char* portModsTextureCollision(int i, const char** packs);
 void portModsSetTextureDumps(int on);
 /* The texture packs read again (files added or changed while playing). */
 void portModsReloadTextures(void);
+/* Only the remake's 2D sets registered again (the live remake toggle, port/include/port/remake_toggle.h: none while
+ * it holds the GameCube look), the textures in use looked up again. */
+void portModsRemakeTexturesAgain(void);
 /* Moves on whenever the packs' textures change (applied, reloaded, a map's
  * own set on or off): sharp text looks again for a pack's font. */
 int portModsTexturesGeneration(void);
@@ -225,6 +228,9 @@ const char* portModsPathAlias(const char* path);
 /* A disc file the host itself adds (an Archipelago seed's), below every mod's
  * overlay; in use from the next portModsReload. */
 void portModsSetHostFile(const char* discPath, const void* data, size_t size);
+/* The disc files alone given to the game again (the host's just set: portModsSetHostFile), without
+ * portModsReload's mods folder scan, texture re-register and texture cache flush. Aurora only. */
+void portModsHostFilesApply(void);
 /* A texture of a map-scoped set the host adds: it applies only while the
  * map's name matches pattern ("muj_l1,muj_l2", "muj_l*": alternatives, with
  * * and ? wildcards), above every mod's global textures (a mod's own
@@ -233,6 +239,16 @@ void portModsSetHostFile(const char* discPath, const void* data, size_t size);
 void portModsAddMapTexture(const char* pattern, const char* path, const void* data, size_t size);
 /* Each frame (mod_game_aurora.c): the map-scoped sets for the map now */
 void portModsMapTextures(const char* map);
+/* tests (input script "practice mods" | "practice mod on|off|up|down ID"; mods_manager.cpp, Aurora): the Mods
+ * page's tick box and Move up/down by a mod's id, the list after each in the log; 1 done, else 0 and *why */
+int portModManagerTest(const char* what, const char* id, const char** why);
+/* tests ("practice mod drop|pick|recognise PATH" (in the user folder) | "practice mod settle" | "practice mod read
+ * DISCPATH" | "practice mod remove ID"; mods_install.cpp, Aurora): an install by drop or by the Install mod
+ * dialog, the finished installs read in, a disc file read through the overlay, the page's Remove; "[mods] ..."
+ * lines in the log. 1 done, else 0 and *why */
+int portModInstallTest(const char* what, const char* arg, const char** why);
+/* tests ("until mods idle", flows_pc.c): no install running or queued (mods_install.cpp, Aurora) */
+int portModInstallIdle(void);
 
 #ifdef __cplusplus
 }
@@ -242,6 +258,12 @@ void portModsMapTextures(const char* map);
 bool portModsReadZip(const std::string& zip, const std::string& member, std::vector<uint8_t>& out);
 /* A zip's files ('/' paths) and their sizes; false and why if it can't be read. */
 bool portModsZipList(const std::string& zip, std::vector<std::pair<std::string, uint32_t>>& out, std::string& why);
+#include <memory>
+/* A zip held open (the texture pack list's zip packs): its files from the zip's top; portModsZipRead reads a member
+ * by that path from any thread. Null and why if it can't be read. */
+std::shared_ptr<const void> portModsZipOpen(const std::string& zip, std::vector<std::pair<std::string, uint32_t>>& out,
+                                            std::string& why);
+bool portModsZipRead(const void* zip, const std::string& member, std::vector<uint8_t>& out);
 /* The zip's files under from (a path from the zip's top, "" for all, ending
  * in '/'), written under the folder to (made as needed); progress(bytes so
  * far) after each file, false to stop. Names leaving the folder (.., a drive)
@@ -258,6 +280,8 @@ struct PortModProbe {
     std::string prefix; /* the zip's top folder holding it ("" at the top) */
 };
 PortModProbe portModsProbe(const std::string& path, bool isZip);
+/* The same from a mod.json's bytes alone (a mod inside a .7z, which Source can't open). */
+PortModProbe portModsProbeJson(const std::vector<uint8_t>& json);
 /* Mod index's icon file (mod.json "icon", else icon.png), read; false if none. */
 bool portModsReadIcon(int index, std::vector<uint8_t>& out);
 /* A game name's address, as a mod's script names it (a function, a variable,

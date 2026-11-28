@@ -885,6 +885,63 @@ async function boards(modPath) {
 
 // 0.5.1's guards (the new worker only, checked): the host's "drop guest" / "drop peer N" [block]
 // (closed 4001, the host told "gone"/"peergone N", the ticket refused, a blocked address refused),
+// The roguelike's boards (0.6.0, board=rogue-<CODE>: boards.h's score, the deepest floor then the fastest): the new
+// worker alone (the 0.4.1 one refuses the name). Returns what isn't as it should be.
+async function rogueBoards(modPath) {
+  const mod = await import(pathToFileURL(modPath).href + "?" + Math.random());
+  const env = {};
+  env.BOARDS = namespace(mod.Board, env);
+  const problems = [];
+  const call = async (who, method, path, body) => {
+    const init = { method, headers: { "CF-Connecting-IP": "198.51.100." + who } };
+    if (body !== undefined) {
+      init.body = body;
+    }
+    const res = await mod.default.fetch(new Request("https://relay" + path, init), env);
+    const b = res.body;
+    return { status: res.status, text: typeof b === "string" ? b.trim() : "" };
+  };
+  const q = "board=rogue-7K2QXM&game=G8ME01&v=0.6.0";
+  const replay = (n) => new Uint8Array([0x78, 0x9c, ...Array.from({ length: n }, (_, i) => (i * 13 + n) & 0xff)]);
+  const score = (floor, frames) => (31 - floor) * 2 ** 26 + frames;
+  const a = await call(1, "POST", `/board?${q}&frames=${score(7, 90000)}&name=Ann`, replay(40));
+  const b = await call(2, "POST", `/board?${q}&frames=${score(10, 150000)}&name=Bob`, replay(40));
+  const c = await call(3, "POST", `/board?${q}&frames=${score(7, 80000)}&name=Cy`, replay(40));
+  if (a.status !== 200 || b.status !== 200 || c.status !== 200) {
+    problems.push(`uploads: ${a.status} ${a.text} / ${b.status} ${b.text} / ${c.status} ${c.text}`);
+  }
+  if (!b.text.endsWith(" 1") || !c.text.endsWith(" 2")) {
+    problems.push(`ranks: the deepest floor first, then the fastest: Bob ${b.text}, Cy ${c.text}`);
+  }
+  const bad = await call(4, "POST", `/board?${q}&frames=12345&name=Time`, replay(40));
+  if (bad.status !== 400) {
+    problems.push(`a plain time on a rogue board: ${bad.status} ${bad.text}`);
+  }
+  const wrong = await call(4, "GET", "/board?board=rogue-7K2Q&game=G8ME01&v=0.6.0");
+  if (wrong.status !== 400) {
+    problems.push(`a short code: ${wrong.status}`);
+  }
+  const list = await call(5, "GET", `/board?${q}`);
+  const lines = list.text.split("\n");
+  if (lines[0] !== "board 3" || !(lines[1] || "").endsWith(" Bob 10 150000") || !(lines[3] || "").endsWith(" Ann 7 90000")) {
+    problems.push("the board: " + lines.join(" | "));
+  }
+  const id = b.text.split(/\s+/)[1] || "";
+  const check = await call(6, "POST", `/check?${q}&id=${id}`, String(score(10, 150000)));
+  if (check.text !== "ok 1 0") {
+    problems.push("a check of the same score: " + check.text);
+  }
+  const obj = env.BOARDS.get("board:rogue-7K2QXM:G8ME01:0.6.0");
+  if ((await obj.ctx.storage.getAlarm()) === null) {
+    problems.push("a rogue board has no end");
+  }
+  await obj.alarm();
+  if ((await call(5, "GET", `/board?${q}`)).text !== "board 0") {
+    problems.push("a rogue board's end left its runs");
+  }
+  return problems;
+}
+
 // a flooding connection closed 1008, an address's room connections and other requests limited
 // before any Durable Object, a host's room placed by a location hint and told "where"
 async function guards(modPath) {
@@ -1132,6 +1189,9 @@ console.log(splitProblems.length === 0 ? "split host: as it should be" : "SPLIT:
 const guardProblems = await guards(newPath);
 console.log("--- guards (the new worker) ---");
 console.log(guardProblems.length === 0 ? "guards: as they should be" : "GUARDS: " + guardProblems.join("\nGUARDS: "));
+const rogueProblems = await rogueBoards(newPath);
+console.log("--- the roguelike's boards (the new worker) ---");
+console.log(rogueProblems.length === 0 ? "rogue boards: as they should be" : "ROGUE: " + rogueProblems.join("\nROGUE: "));
 const takeProblems = await takes(newPath, oldPath);
 console.log("--- notes taken back (the new worker; the 0.4.1 one's refusal) ---");
 console.log(takeProblems.length === 0 ? "takes: as they should be" : "TAKES: " + takeProblems.join("\nTAKES: "));
@@ -1139,4 +1199,4 @@ const codeProblems = await codes(newPath, oldPath);
 console.log("--- notes by a device's code (the new worker; the 0.4.1 one's refusal) ---");
 console.log(codeProblems.length === 0 ? "codes: as they should be" : "CODES: " + codeProblems.join("\nCODES: "));
 process.exit(same && framedProblems.length === 0 && splitProblems.length === 0 && guardProblems.length === 0 &&
-             takeProblems.length === 0 && codeProblems.length === 0 ? 0 : 1);
+             rogueProblems.length === 0 && takeProblems.length === 0 && codeProblems.length === 0 ? 0 : 1);

@@ -5,6 +5,7 @@
 #include "port/lua_mods.h"
 #include "port/mod_host.h"
 #include "port/mods.h"
+#include "port/play_as_picks.h"
 #include "port/hook_list.h"
 #include "battle/battle.h"
 #include "data/mapdata.h"
@@ -86,12 +87,11 @@ static void seqMainPost(void) {
         /* with Luigi, Peach or Bowser as the player (Play as): every map
          * flagged "#luigi", "#peach" or "#bowser", for the sets of their faces
          * in the game's own textures (luigi_faces_aurora.c, mods.cpp's
-         * mapMatches) */
-        static const char* const kPickFlag[PORT_PLAY_AS_COUNT] = {"", "#luigi", "#peach", "#bowser"};
-        char map[48];
+         * mapMatches); a character pack's "#cpk<n>" (the picks' table, play_as_picks.h) */
+        char map[64];
         /* (whoever the text names: portPlayAsText, Mario in versus and with Brothers mode on) */
-        const int pick = portPlayAsText();
-        const char* flag = kPickFlag[pick > 0 && pick < PORT_PLAY_AS_COUNT ? pick : 0];
+        const PortPick* pick = portPick(portPlayAsText());
+        const char* flag = pick != NULL && pick->mapFlag != NULL ? pick->mapFlag : "";
         snprintf(map, sizeof(map), "%s%s", gp->currentMapName, flag);
         portModsMapTextures(map);
     }
@@ -103,4 +103,5 @@ void portModGameInit(void) {
     portModHostAddHook(0, kSlot_Btl_UnitSetup, (void*)battlePre);
     portModHostAddHook(1, kSlot_mapDataPtr, (void*)mapDataPost);
     portLuaGameInit(); /* Lua mods' events (lua_game_aurora.c) */
+    portModSdkGameInit(); /* the stable mod API's events (mod_sdk_game_aurora.c), after Lua's */
 }

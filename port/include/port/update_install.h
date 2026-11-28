@@ -27,7 +27,7 @@ namespace port_update {
 
 enum class Mode {
   Install, // the zip: downloaded and installed from here
-  Flatpak, // Flathub updates it
+  Flatpak, // not on Flathub: the player installs the new bundle
   AppImage, // AppImageUpdate does, from the update information the AppImage carries (since 0.5.0:
             // Paper_Cut-<version>-x86_64.AppImage and its .zsync, tools/port/linux_packages.py); the
             // notice names no file, so the AppImages before it (papercut-<version>-linux-x64.AppImage)
@@ -55,6 +55,28 @@ bool stage(const std::string& zip, const std::string& version, std::string& why)
 
 /* The version staged for the next start, or empty. */
 std::string staged();
+
+/* Smaller downloads (docs/UPDATES.md, tools/port/update_delta.py): the release's manifest of this
+ * platform's package ("papercut-<version>-windows-x64.manifest.json": every file with its SHA-256) and
+ * its delta from this version ("papercut-<version>-windows-x64-from-<from>.zip": only the files that
+ * changed). */
+std::string manifestName(const std::string& version);
+std::string deltaName(const std::string& version, const std::string& from);
+
+struct DeltaResult {
+  int fromDelta = 0; // files taken from the delta
+  int kept = 0;      // files copied from the install as they are
+};
+
+/* The new version put together in <stage>/new from the install's unchanged files and the delta's
+ * (a downloaded zip), every file checked against the manifest (its text, already checked against the
+ * release's sums), then marked ready as stage() does. Anything that doesn't match (a file changed on
+ * this computer, a delta missing one) is false and why: the caller downloads the whole zip instead. */
+bool stageDelta(const std::string& manifest, const std::string& deltaZip, const std::string& version,
+                std::string& why, DeltaResult* result = nullptr);
+/* The same with the install's folder and the stage named (tests: $TTYD_UPDATE_DELTA_TEST). */
+bool stageDeltaAt(const std::string& root, const std::string& stage, const std::string& manifest,
+                  const std::string& deltaZip, const std::string& version, std::string& why, DeltaResult* result);
 
 } // namespace port_update
 #endif

@@ -46,12 +46,56 @@ int portModsOptionInt(const char* modId, const char* key, int fallback);
 /* Paper Cut's own message texts (the badge sets, PM64's moves, bosses...): outside the mods' budget and
  * tag limit, so a mod can never crowd them out. 0 (logged) only for a text past 64 KB. */
 int portModsSetMessage(const char* tag, const char* text);
+/* A text for portModsSetMessage (UTF-8, or already the game's encoding) as the game's font measures it once set:
+ * a choice's widest row. FontGetMessageWidth on the UTF-8 itself read an accented letter as two Latin-1 ones
+ * ("Donjon aux 1000 étages": Ã and a missing ©, lab_world_entrances_look_fr_169); tools/port/lint_game_font_utf8.py
+ * fails a file that sets messages and measures with FontGetMessageWidth outside a drawn text's helper. */
+unsigned portModsMessageWidth(const char* text);
 /* A mod's (Lua's ttyd.message, the code API's setMessage): 0 when refused (the first few logged): a text
  * past 64 KB, past the 16 MB of mods' kept texts, or past 16384 tags made by mods. */
 int portModsSetModMessage(const char* tag, const char* text);
+/* A setting a mod's code adds (papercut_mod_api.h's PcModSettingsApi): type PORT_MOD_OPTION_* (port/mods.h);
+ * listed under the mod on the Mods tab unless its mod.json has the key. 0, or -1 if refused (a key twice). */
+int portModsAddCodeOption(const char* modId, const char* key, const char* label, int type, int min, int max,
+                          int fallback, const char* const* choices, int count);
+/* A mod's UTF-8 text in the game's encoding, as a message (setMessage's rules), kept while the game may
+ * still hold it (the last 256): a message lookup's answer. */
+const char* portModsGameText(const char* utf8);
 
 /* mod_game_aurora.c (game side): host hooks on the shop and battle slots. */
 void portModGameInit(void);
+
+/* The stable mod API (tools/mod_sdk/include/papercut_mod_api.h): its game side,
+ * mod_sdk_game_aurora.c, the reads and writes behind PcModGameApi (each
+ * checked: -1 or 0 when refused, as the header says) and the hooks behind
+ * its battle-end, damage and item events (portModSdkGameInit, from
+ * portModGameInit). */
+void portModSdkGameInit(void);
+int portModGameReady(void);
+int portModGameStat(int stat);
+int portModGameSetStat(int stat, int value);
+int portModGameItemCount(int item);
+int portModGameItemGive(int item);
+int portModGameItemTake(int item);
+int portModGameFlag(int id);
+int portModGameSetFlag(int id, int on);
+int portModGameWord(int id);
+int portModGameSetWord(int id, int value);
+int portModGamePosition(float xyz[3]);
+int portModGameSetPosition(float x, float y, float z);
+const char* portModGameMap(void);
+const char* portModGameArea(void);
+int portModGameInBattle(void);
+/* a shop's goods (portModsShopEvent's items): the i-th, read and written */
+void portModGameShopGet(const void* items, int i, int* item, int* price);
+void portModGameShopSet(void* items, int i, int item, int price);
+/* mod_api.cpp: the events the game side sends to the stable API's mods. */
+void portModsBattleEndEvent(void);
+int portModsDamageEvent(int damage, int attackerSide, int targetSide);
+void portModsItemEvent(int item);
+/* The API a running mod's code was built for (0: none running; 1 the old
+ * ttyd_mod.h, which still loads in this release; 2 and up papercut_mod_api.h). */
+int portModHostApiOf(const char* modId);
 
 #ifdef __cplusplus
 }
