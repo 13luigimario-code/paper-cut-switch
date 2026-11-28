@@ -5,7 +5,8 @@
  * player 3's or 4's, anyone with no partner out) gets a Toad of their own at the front of the
  * crowd, tinted and tagged in their colour ("2P", "3P", "4P"):
  * - the stick moves it a little left or right;
- * - A cheer, B boo, X clap, Y jump, D-pad up wave, D-pad down laugh: the crowd's own animations,
+ * - A cheer, B boo, X clap, Y jump, D-pad up (or a push of the stick up) wave, D-pad down (or down) laugh:
+ *   the crowd's own animations (the stick's push: the keyboard has no D-pad by default),
  *   a speech bubble (effFukidashi) and a crowd sound; no effect on play, at most one each 40 frames;
  * - hold L and aim with the stick (Mario, the partner...), let go: a Mushroom (5 HP) for the one
  *   aimed at, or Honey Syrup (5 FP) when their HP is full; hold R likewise: a rock at an enemy
@@ -24,6 +25,7 @@
  * throw gives or takes is A's, applied by A at its landing: it is in A's next step's snapshot; the
  * others apply LAND's amount when it comes. Units go by the battle's unit ids, never pointers. */
 #include "port/achievements.h"
+#include "port/text_scale.h"
 #include "port/crowd.h"
 #include "port/brothers.h"
 #include "port/dungeon_master.h"
@@ -134,6 +136,7 @@ typedef struct Seat {
     int deny;
     int lastEmote;
     int aim, aimUnit, stickHeld;
+    int flickHeld; /* the stick pushed up or down (a wave or a laugh), until it is back */
     uint16_t prev;
     int used, lastTurn;
     float sentX;
@@ -616,6 +619,7 @@ static void input(int p) {
     const uint16_t b = pad->err == PAD_ERR_NONE ? pad->button : 0;
     const uint16_t pressed = (uint16_t)(b & ~s->prev);
     const int sx = pad->err == PAD_ERR_NONE ? pad->stickX : 0;
+    const int sy = pad->err == PAD_ERR_NONE ? pad->stickY : 0;
     s->prev = b;
     if (!usable()) {
         s->aim = AIM_NONE;
@@ -647,6 +651,13 @@ static void input(int p) {
             requestEmote(p, EMOTE_WAVE);
         } else if (pressed & PAD_BUTTON_DOWN) {
             requestEmote(p, EMOTE_LAUGH);
+        } else if (!s->flickHeld && (sy > 60 || sy < -60)) {
+            requestEmote(p, sy > 0 ? EMOTE_WAVE : EMOTE_LAUGH);
+        }
+        if (sy > 60 || sy < -60) {
+            s->flickHeld = 1;
+        } else if (sy > -30 && sy < 30) {
+            s->flickHeld = 0;
         }
         if (sx > 20 || sx < -20) {
             s->x += (float)sx / 80.0f * 1.2f;
@@ -897,9 +908,39 @@ static void tag(const Vec* top, const char* text, GXColor color, float scale) {
     FontDrawStart_alpha(color.a);
     FontDrawEdge();
     FontDrawColor(color);
+    scale = portUiGameScale(scale, scale * 1.4f); /* (Paper Cut's text size: port/include/port/text_scale.h) */
     FontDrawScale(scale);
     w = FontGetMessageWidth(text) * scale;
     FontDrawString(screen.x - w * 0.5f, screen.y + 18.0f, text);
+}
+
+/* the same beside a unit (at, its body's middle): right of it, its middle level with the body's */
+static void tagBeside(const Vec* at, const char* text, GXColor color, float scale) {
+    Vec p = *at, screen;
+    getScreenPoint(&p, &screen);
+    if (portViewMirrored()) {
+        screen.x = -screen.x;
+    }
+    FontDrawStart_alpha(color.a);
+    FontDrawEdge();
+    FontDrawColor(color);
+    scale = portUiGameScale(scale, scale * 1.4f); /* (Paper Cut's text size: port/include/port/text_scale.h) */
+    FontDrawScale(scale);
+    FontDrawString(screen.x + 22.0f, screen.y + 12.0f * scale, text);
+}
+
+#ifdef TTYD_BACKEND_AURORA
+int portHudBattleMenuShown(void); /* hud_aurora.c: the battle's command wheel or a list of it drawn now */
+#endif
+
+/* the battle's command wheel (or one of its lists) is up: it stands over the acting unit's head, where an aim tag
+   on Mario's side would go */
+static int wheelUp(void) {
+#ifdef TTYD_BACKEND_AURORA
+    return portHudBattleMenuShown();
+#else
+    return 0;
+#endif
 }
 
 /* each seat's tag (dim when it has no throw now), and the target being aimed at */
@@ -925,7 +966,12 @@ static void tagsDisp(CameraId camId, void* param) {
         tag(&top, kTag[p], color, 0.7f);
         if (s->aim != AIM_NONE && mine(p)) {
             BattleUnit* unit = unitAt(s->aimUnit);
-            if (unit != NULL) {
+            if (unit != NULL && unit->alliance == 0 && wheelUp()) {
+                /* (over the head it lay on the wheel's Jump bubble: beside the body while the wheel shows) */
+                unitHit(unit, &top);
+                top.x += 3.0f * (float)sin(C.frame * 0.25f);
+                tagBeside(&top, kTag[p], placeColour(p), 0.8f);
+            } else if (unit != NULL) {
                 unitTop(unit, &top);
                 top.y += 14.0f + 3.0f * (float)sin(C.frame * 0.25f);
                 color = placeColour(p);

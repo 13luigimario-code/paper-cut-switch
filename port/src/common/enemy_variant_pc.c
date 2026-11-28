@@ -200,6 +200,14 @@ int portEnemyVariantArmed(const PortEnemyVariant** list) {
     return sArmedCount;
 }
 
+int portEnemyVariantAdd(const PortEnemyVariant* v) {
+    if (v == NULL || sArmedCount >= PORT_VARIANT_ARMED_MAX) {
+        return 0;
+    }
+    sArmed[sArmedCount++] = *v;
+    return 1;
+}
+
 static int sFormationEntry;
 
 void portEnemyVariantFormationEntry(int on) {
@@ -239,8 +247,12 @@ void portEnemyVariantSpawn(BattleUnit* unit) {
     const PortEnemyVariant* v = NULL;
     BattleUnitPart* part;
     int i, hp;
-    if (unit == NULL || sArmedCount == 0 || unit->unitId < 0 || unit->unitId >= BATTLE_UNIT_MAX ||
-        unit->alliance == 0) {
+    if (unit == NULL || unit->unitId < 0 || unit->unitId >= BATTLE_UNIT_MAX) {
+        return;
+    }
+    /* (a unit brought in mid-battle can have the id of one that fell: never that one's variant) */
+    sUnitVariant[unit->unitId] = 0;
+    if (sArmedCount == 0 || unit->alliance == 0) {
         return;
     }
     if ((i = armedOf((int)unit->currentKind)) < 0) {

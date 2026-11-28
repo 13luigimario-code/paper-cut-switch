@@ -116,3 +116,122 @@ Up and down (left and right): a card. {A}: take it or play it. {Z} on the first 
 
 Knocked out  ATK %d  DEF %d  %s
 ダウン　こうげき %d　ぼうぎょ %d　%s
+
+# Tattle cards 2.0 on the battle stage (port/src/aurora/cards_stage_aurora.c)
+
+SP %d/%d
+SP %d/%d
+
+Deck %d
+ヤマフダ %d
+
+Turn %d: your turn
+ターン%d　あなたの　ばん
+
+Turn %d: %s
+ターン%d　%s
+
+Curtain!
+かいまく！
+
+Turns: %d   Units fallen: %d - %d   Best hit: %d
+ターン %d　たおれた　かず %d - %d　さいだい　ダメージ %d
+
+{A}: leave the stage.
+{A}　ステージを　でる
+
+{Y} Curtain!
+{Y} かいまく！
+
+Pick a row on the stage for the card: {A} play it, {B} back.
+カードを　だす　れつを　えらぶ　{A} だす　{B} もどる
+
+No ability: plain numbers.
+とくぎ　なし　すうち　だけ
+
+End your turn: your units on stage attack across their rows.
+ターン　しゅうりょう　ステージの　ユニットが　むかいの　れつを　こうげき
+
+%s is thinking...
+%sが　かんがえちゅう...
+
+You are thinking...
+かんがえちゅう...
+
+Miss!
+ミス！
+
+Spiky: whoever hits it takes 1.
+トゲ　こうげきした　あいてに　1ダメージ
+
+Shock: whoever hits it takes 1.
+でんき　こうげきした　あいてに　1ダメージ
+
+Flying: its hit flies over a unit on the ground to the duelist.
+ひこう　ちじょうの　ユニットを　とびこえて　あいてに　こうげき
+
+Fiery: what it hits burns, 1 a turn for 2 turns.
+ほのお　あいては　もえて　2ターン　1ずつ　ダメージ
+
+Icy: what it hits freezes and misses its next attack.
+こおり　あいては　こおって　つぎの　こうげきを　やすむ
+
+Sleepy: what it hits falls asleep and misses its next attack.
+ねむり　あいては　ねむって　つぎの　こうげきを　やすむ
+
+Poison: what it hits loses 1 HP every turn.
+どく　あいては　まいターン　HPが　1へる
+
+Charge: +1 Attack each turn, +2 at most.
+ためる　まいターン　こうげき+1　さいだい+2
+
+Fade: the first hit on it misses.
+かすみ　さいしょの　こうげきを　かわす
+
+Pierce: its hits ignore Defense.
+つらぬく　こうげきが　ぼうぎょを　むしする
+
+Blast: when it falls, 2 damage to what stands across.
+ばくはつ　たおれると　むかいに　2ダメージ
+
+HP left
+のこりHP
+
+Units fallen
+たおれた　ユニット
+
+Rematch
+もういちど
+
+End turn
+ターンおわり
+
+Your turn!
+あなたのばん！
+
+Their turn
+あいてのばん
+
+Hand %d
+テフダ %d
+
+Last turn!
+さいごの　ターン！
+
+Across: %s
+むかい：%s
+
+Not enough SP.
+SPが　たりない
+
+No empty row for it.
+あいている　れつが　ない
+
+{A} Play this card   {X} Look at the stage
+{A} カードを　だす　{X} ぶたいを　みる
+
+Left and right: another unit. {B} back.
+ひだり　みぎ：ほかの　ユニット　{B} もどる
+
+Just on stage: it attacks from the next turn.
+でたばかり：つぎの　ターンから　こうげき

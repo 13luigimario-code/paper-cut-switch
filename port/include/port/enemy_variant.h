@@ -91,6 +91,9 @@ const char* portEnemyVariantMoveName(int move);
 void portEnemyVariantArm(const PortEnemyVariant* list, int count);
 /* The variants armed now, and how many. */
 int portEnemyVariantArmed(const PortEnemyVariant** list);
+/* One more armed in the battle running now (a kind a summon brings in), keeping the units already made; 0 when
+ * PORT_VARIANT_ARMED_MAX are armed. */
+int portEnemyVariantAdd(const PortEnemyVariant* v);
 
 /* The game's hooks (TARGET_PC blocks in the battle code): */
 struct BattleUnit;
@@ -106,7 +109,8 @@ void portEnemyVariantFormationEntry(int on);
 int portEnemyVariantEntryHp(int kind, int hp);
 /* battle.c Btl_UnitSetup, each enemy as it enters with its HP set (a TTYD
  * variant's HP percent and add on top of its scaled HP; a PM64 variant's HP
- * was set as it entered). */
+ * was set as it entered); battle_unit.c BtlUnit_Spawn, each unit a move brings in (a summon), which may take the
+ * place (the unit id) of one that fell. */
 void portEnemyVariantSpawn(struct BattleUnit* unit);
 /* The variant an enemy unit is (NULL: none). */
 const PortEnemyVariant* portEnemyVariantOf(const struct BattleUnit* unit);

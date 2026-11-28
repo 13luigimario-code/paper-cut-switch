@@ -3,6 +3,7 @@
 // the ways between them, the rooms this file has been in, the exits not taken
 // yet and the Star Pieces and Shine Sprites still to find. portAreaMapDraw is
 // also the second screen's (companion.cpp).
+#include "port/place_names.h"
 #include "port/area_maps.h"
 #include "port/practice.h"
 #include "port/settings.h"
@@ -39,7 +40,7 @@ const char* areaName(const char* area) {
   }
   for (const AreaName& n : kNames) {
     if (std::strncmp(n.area, area, 3) == 0) {
-      return portTr(n.name);
+      return portTr(portPlaceNameEnglish(n.name)); // (the remake's, "remake_place_names")
     }
   }
   return area;

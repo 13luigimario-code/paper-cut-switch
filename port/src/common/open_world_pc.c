@@ -50,8 +50,10 @@
  * their locks. The Star Power maximum follows how many stars Mario has, not
  * which one came last. */
 #include "port/open_world.h"
+#include "port/ap_native.h"
 #include "port/pm64.h"
 #include "port/replay.h"
+#include "port/tr.h"
 #include "data/item_data.h"
 #include "driver/itemdrv.h"
 #include "driver/msgdrv.h"
@@ -234,8 +236,17 @@ static int hubAtRest(void) {
     return gp->gsw0 == kStretchRest[stretchOf(gp->gsw0)];
 }
 
-/* more chapters done than Rogueport's stretch k has caught up with */
+int portOpenApFile(void) {
+    return portOpenOn() && (gp->gsw[PORT_OPEN_FLAGS] & PORT_OPEN_FLAG_AP) != 0;
+}
+
+/* more chapters done than Rogueport's stretch k has caught up with (an Archipelago file's Rogueport
+ * stays where the prologue left it: the apworld opens nothing by chapters done, and its places in
+ * those scenes are the client's to check) */
 static int catchUpDue(int k) {
+    if (portOpenApFile()) {
+        return 0;
+    }
     return k + 1 < STRETCH_COUNT && k + 1 < chapterCount() && chaptersDone() > k;
 }
 
@@ -391,12 +402,18 @@ int portOpenTrack(void) {
  * chapter goes through its own) */
 static char sLastMap[sizeof(((GlobalWork*)0)->currentMapName)];
 static int sRoomEntered;
+/* a room entered and its story not yet read by apWays: an Archipelago file's way-in jumps (apTrack) are made on
+ * that first read only, so every script of the room sees one value. Mid-room, a jump changed the story under a
+ * scene already running: muj_01's crew split, waiting at 232 for Mario to walk in, played its Ember fight at 241
+ * and wrote 233, the story dropping back (the jump then waits for the next room) */
+static int sApRoomRead;
 static void muteScene(EventEntry* entry); /* (a joining scene's lines, below) */
 
 static void noteRoom(void) {
     if (memcmp(sLastMap, gp->currentMapName, sizeof(sLastMap)) != 0) {
         memcpy(sLastMap, gp->currentMapName, sizeof(sLastMap));
         sRoomEntered = 1;
+        sApRoomRead = 1;
         sRoomChapter = 0;
         muteScene(NULL);
     }
@@ -715,10 +732,76 @@ static void wayInFlags(int chapter) {
     }
 }
 
+/* --- Archipelago's open world: each way in as the TTYD apworld's logic has it (open_world.h) --- */
+
+static void apFlag(int flag, int when, const char* what) {
+    if (when && !swGet(flag)) {
+        swSet(flag);
+        printf("[open] archipelago: %s (flag %d)\n", what, flag);
+        fflush(stdout);
+    }
+}
+
+static void apTrack(int chapter, int value, const char* what) {
+    printf("[open] archipelago: chapter %d: story %d -> %d (%s)\n", chapter, trackValue(chapter), value, what);
+    fflush(stdout);
+    setTrackValue(chapter, value);
+}
+
+/* As a room reads the story: what the apworld counts as a way in, where the game would wait for a scene
+ * its items came instead of. (The apworld's rules: Regions.py and StateLogic.py; the checker of the two:
+ * tools/port/ap_open_check.py.) */
+static void apWays(void) {
+    int t, entry;
+    if (!portOpenApFile() || gp->gsw0 < STORY_STG0_19_BLOOPER_BATTLE) {
+        return;
+    }
+    entry = sApRoomRead; /* (the room's first read: the story jumps below only then) */
+    sApRoomRead = 0;
+    /* the west side (StateLogic.westside): the Contact Lens in hand is Zess T.'s, delivered (gor_01.c's
+     * nancy_init: she stands aside from the gate once it is) */
+    apFlag(GSWF_GOR01_LENS_DELIVERED, pouchCheckItem(ITEM_CONTACT_LENS) > 0, "the Contact Lens: Zess T. stands aside");
+    /* Hooktail's Castle (hooktails_castle: the two stones): hei_00 shows a stone's socket only once the stone
+     * was taken where the game has it (GSWF_HEI_*_STONE_TAKEN, hei_01's Koops waits for both too) */
+    apFlag(GSWF_HEI_SUN_STONE_TAKEN, pouchCheckItem(ITEM_SUN_STONE) > 0, "the Sun Stone in hand: its socket shows");
+    apFlag(GSWF_HEI_MOON_STONE_TAKEN, pouchCheckItem(ITEM_MOON_STONE) > 0, "the Moon Stone in hand: its socket shows");
+    /* chapter 5, the way from the sewers (the blue pipe, tik_17 to muj_02): the island as the ship leaves Mario
+     * on it (story 232), not a chapter waiting for Flavio's ship */
+    t = trackValue(5);
+    if (entry && t < STORY_STG5_11_DESERTED_ISLAND && isMap("muj_02") && enteredBy("dokan_1")) {
+        apTrack(5, STORY_STG5_11_DESERTED_ISLAND, "landed by the sewers' pipe");
+        t = STORY_STG5_11_DESERTED_ISLAND;
+    }
+    /* Pirate's Grotto (pirates_grotto: Yoshi, Bobbery, the Skull Gem, the boots): with Bobbery in the party and
+     * the Skull Gem in hand, the island's story is at Skull Rock (muj_05's marco_talk, story 241: the gem goes
+     * in) instead of before Bobbery's rescue and Flavio's lending it */
+    if (entry && t >= STORY_STG5_11_DESERTED_ISLAND && t < STORY_STG5_18_03_MARCOS_JEWEL &&
+        portOpenPartnerIn(PARTNER_BOBBERY) && pouchCheckItem(ITEM_SKULL_GEM) > 0) {
+        apTrack(5, STORY_STG5_18_03_MARCOS_JEWEL, "Bobbery and the Skull Gem: Skull Rock");
+    }
+    /* the moon (moon: Bobbery and the Goldbob Guide): Mayor Dour's hunt for General White (story 354) asks
+     * around four other chapters' towns before White sleeps in Fahr Outpost. Here White is awake when the
+     * hunt starts, so Goldbob's go-ahead (pik_00) is all it waits for, and the Goldbob Guide in hand is that
+     * go-ahead (pik_00 and bom_02 move the story to 355 once both are in) */
+    if (trackValue(7) == STORY_STG7_02_MAYOR_BOB) {
+        apFlag(GSWF_STG7_WHITE_TWILIGHT_HINT, 1, "General White's hunt: he's found");
+        apFlag(GSWF_BOM02_GENERAL_WHITE_WOKEN, 1, "General White's hunt: he's awake");
+        if (entry && pouchCheckItem(ITEM_GOLDBOB_GUIDE) > 0) {
+            apFlag(GSWF_PIK00_GOLDBOB_CANNON_APPROVAL, 1, "the Goldbob Guide: Goldbob's go-ahead for the cannon");
+            apTrack(7, STORY_STG7_03_WHERES_WHITE, "the cannon's go-ahead");
+        }
+    }
+}
+
+int portOpenChapterStory(int chapter) {
+    return portOpenOn() && chapter >= 1 && chapter <= 8 ? trackValue(chapter) : 0;
+}
+
 int portOpenStoryGet(int raw) {
     int t;
     if (gp != NULL) {
         noteRoom();
+        apWays();
     }
     t = portOpenTrack();
     if (t != 0) {
@@ -876,40 +959,51 @@ static int tokenPartner(int item) {
     return 0;
 }
 
-/* the partners' items named and drawn as the partners (the entries are unused by the game), only in
- * Paper Cut's open world: elsewhere they are as the game has them. Archipelago uses the same ids for
- * its own (0x71 is another world's item, 0x6F Bobbery's in the TTYD AP mod), which drawn as Vivian made
- * every other world's item in a seed look like her. */
+/* the partners' items named and drawn as the partners (the entries are unused by the game), in a file of
+ * Paper Cut's open world only: the TTYD apworld numbers its own things with the same unused items
+ * (0x53 its 10 coins, 0x6F Bobbery, 0x70 Ms. Mowz, 0x71 another world's item: ap_native.h), so any other
+ * file (an Archipelago one above all) has them as they were. In an Archipelago file Bobbery's (0x6F) is
+ * named and drawn as him, the apworld's. */
 static void prepareTokens(void) {
-    static ItemData sGame[sizeof(kTokens) / sizeof(kTokens[0])];
-    static int sSaved, sNamed;
+    static struct {
+        const char* name;
+        const char* description;
+        const char* menuDescription;
+        u16 icon;
+    } sOwn[sizeof(kTokens) / sizeof(kTokens[0])];
+    static int sSaved;
+    const int ours = portOpenOn() && !portOpenApFile();
     size_t i;
     if (!sSaved) {
         for (i = 0; i < sizeof(kTokens) / sizeof(kTokens[0]); i++) {
-            sGame[i] = itemDataTable[kTokens[i].item];
+            const ItemData* d = &itemDataTable[kTokens[i].item];
+            sOwn[i].name = d->name;
+            sOwn[i].description = d->description;
+            sOwn[i].menuDescription = d->menu_description;
+            sOwn[i].icon = d->icon_id;
         }
         sSaved = 1;
     }
-    if (!portOpenOn()) {
-        if (sNamed) { /* (an open-world file earlier in this run) */
-            for (i = 0; i < sizeof(kTokens) / sizeof(kTokens[0]); i++) {
-                ItemData* d = &itemDataTable[kTokens[i].item];
-                d->name = sGame[i].name;
-                d->description = sGame[i].description;
-                d->menu_description = sGame[i].menu_description;
-                d->icon_id = sGame[i].icon_id;
-            }
-            sNamed = 0;
-        }
-    } else {
-        for (i = 0; i < sizeof(kTokens) / sizeof(kTokens[0]); i++) {
-            ItemData* d = &itemDataTable[kTokens[i].item];
+    for (i = 0; i < sizeof(kTokens) / sizeof(kTokens[0]); i++) {
+        ItemData* d = &itemDataTable[kTokens[i].item];
+        if (ours) {
             d->name = kTokens[i].name;
             d->description = "pc_open_partner_item";
             d->menu_description = "pc_open_partner_item";
             d->icon_id = (u16)kTokens[i].icon;
+        } else if (portOpenApFile() && kTokens[i].item == 0x6F) {
+            d->name = "name_party2"; /* the apworld's Bobbery */
+            d->description = "pc_open_partner_item";
+            d->menu_description = "pc_open_partner_item";
+            d->icon_id = (u16)ICON_157;
+        } else {
+            d->name = sOwn[i].name;
+            d->description = sOwn[i].description;
+            d->menu_description = sOwn[i].menuDescription;
+            if (d->icon_id == (u16)kTokens[i].icon || kTokens[i].item == 0x6F) {
+                d->icon_id = sOwn[i].icon; /* (not the AP item's icon the client gives 0x71: ap_native_game_pc.c) */
+            }
         }
-        sNamed = 1;
     }
     /* the four curses (items 2 to 5), which the game only gives in its black chests' scenes: named for a
      * place's pickup ("You got Paper Mode!", not its unused "Invalid Item"), the Mario tab's help as their
@@ -947,16 +1041,21 @@ int portOpenGetItem(int item) {
     if (!portOpenOn()) {
         return 0;
     }
-    partner = tokenPartner(item);
+    /* (an Archipelago file's partners are the apworld's own items: ap_native_game_pc.c) */
+    partner = portOpenApFile() ? 0 : tokenPartner(item);
     if (partner != 0) {
         /* the partner's name in the game's own text (name_party0 Goombella ... name_party6 Ms. Mowz) */
         static const char* const kNames[] = {"", "Goombella", "Koops", "Bobbery", "Yoshi", "Flurrie", "Vivian", "Ms. Mowz"};
-        char text[96], tag[16];
+        char text[96], tag[16], utf8[48];
         const char* name;
         snprintf(tag, sizeof(tag), "name_party%d", partner - 1);
         name = msgSearch(tag);
         if (name == NULL || name[0] == '\0') {
             name = kNames[partner];
+        } else {
+            /* (the game's name is in its encoding; the notice over the picture is UTF-8) */
+            portTextFromGame(name, utf8, sizeof(utf8));
+            name = utf8;
         }
         partyJoin(partner);
         snprintf(text, sizeof(text), portOpenText("%s joins the party!"), name);
@@ -995,7 +1094,8 @@ void portOpenStarStone(void) {
     }
     stars = starsHeld();
     goal = goalStars();
-    if (stars >= goal && !(gp->gsw[PORT_OPEN_FLAGS] & PORT_OPEN_FLAG_GOAL)) {
+    /* (an Archipelago file's goal is the slot's, which the client reports: ttyd_ap.cpp) */
+    if (!portOpenApFile() && stars >= goal && !(gp->gsw[PORT_OPEN_FLAGS] & PORT_OPEN_FLAG_GOAL)) {
         char text[96];
         gp->gsw[PORT_OPEN_FLAGS] |= PORT_OPEN_FLAG_GOAL;
         snprintf(text, sizeof(text), portOpenText("The randomizer's goal is reached: %d Crystal Stars!"), stars);
@@ -1257,14 +1357,39 @@ void portOpenStamp(const char* seed, unsigned pools, int goal) {
     fflush(stdout);
 }
 
+void portOpenApStamp(const char* seed, int doorStars) {
+    if (gp == NULL) {
+        return;
+    }
+    portOpenStamp(seed, 0, doorStars);
+    gp->gsw[PORT_OPEN_FLAGS] |= PORT_OPEN_FLAG_AP;
+    prepareTokens(); /* (the partners' items as the apworld has them) */
+    printf("[open] archipelago file: seed '%s', the Thousand-Year Door with %d Crystal Stars\n", seed,
+           (int)gp->gsw[PORT_OPEN_GOAL]);
+    fflush(stdout);
+}
+
 void portOpenNewFile(void) {
     char seed[PORT_OPEN_SEED_MAX];
     unsigned pools = 0;
     int goal = 0, armed;
     const char* test = portOpenTestSeed();
-    if (test != NULL) { /* a scripted run */
-        portOpenStamp(test, 0x0F, 0);
+    if (test != NULL) { /* a scripted run ($TTYD_OPEN_AP: an Archipelago file's, its door's stars $TTYD_OPEN_GOAL) */
+        const char* ap = getenv("TTYD_OPEN_AP");
+        if (ap != NULL && ap[0] == '1') {
+            portOpenApStamp(test, 0);
+        } else {
+            portOpenStamp(test, 0x0F, 0);
+        }
         return;
+    }
+    /* the built-in Archipelago client playing a server's seed: this file is its open world (open_world.h) */
+    {
+        int doorStars = 7;
+        if (portApNativeOpenArm(seed, (int)sizeof(seed), &doorStars) > 0) {
+            portOpenApStamp(seed, doorStars);
+            return;
+        }
     }
     /* (online and in replays the randomizer's settings are the session's: the
      * host's, sent with the setup, or the recording's, kept in the replay; a

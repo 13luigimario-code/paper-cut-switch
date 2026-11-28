@@ -20,6 +20,8 @@
 #include "port/costume.h"
 #include "port/practice.h"
 #include "port/replay.h"
+#include "port/house_light.h"
+#include "port/luigi.h" /* portPlayAsName (every build: luigi_pc.c) */
 #ifdef TTYD_BACKEND_AURORA
 #include "port/tr.h"
 #else
@@ -107,7 +109,8 @@ const char* portStickerName(int i) {
     }
     switch (sAll[i].kind) {
     case PORT_STICKER_FACE:
-        return portTrGame(kNames[sAll[i].id]);
+        /* (Mario's face is the pick's, so is its name: "Mario" alone keeps his in portTrGame) */
+        return portTrGame(sAll[i].id == 0 ? portPlayAsName() : kNames[sAll[i].id]);
     case PORT_STICKER_ITEM:
         name = msgSearch(itemDataTable[sAll[i].id].name);
         break;
@@ -173,6 +176,7 @@ typedef struct Stuck {
     unsigned char kind;
     short id;
     float x, y, z, yaw;
+    unsigned char inside; /* stuck inside a house (its dark on: Mario lit against the blended town) */
 } Stuck;
 
 static char sPath[1024];
@@ -209,7 +213,9 @@ static void save(void) {
     }
     for (i = 0; i < sStuckCount; i++) {
         const Stuck* s = &sStuck[i];
-        fprintf(f, "stick %s %d %d %.2f %.2f %.2f %.1f\n", s->map, s->kind, s->id, s->x, s->y, s->z, s->yaw);
+        /* (the 8th field, inside, is new: an older build's 7-field read still takes the line) */
+        fprintf(f, "stick %s %d %d %.2f %.2f %.2f %.1f %d\n", s->map, s->kind, s->id, s->x, s->y, s->z, s->yaw,
+                s->inside);
     }
     portFileWriteClose(f, sPath);
 }
@@ -232,7 +238,7 @@ void portStickersFileLoaded(void) {
     }
     while (fgets(line, sizeof(line), f) != NULL) {
         Stuck s;
-        int id, kind;
+        int id, kind, inside = 0;
         line[strcspn(line, "\r\n")] = '\0';
         if (strncmp(line, "name=", 5) == 0) {
             /* (another file in the slot since: its own record, from nothing) */
@@ -242,10 +248,12 @@ void portStickersFileLoaded(void) {
         } else if (sscanf(line, "had %d", &id) == 1 && id >= 0 && id < BADGE_MAX) {
             sSeen[id / 8] |= (unsigned char)(1 << (id % 8));
         } else if (sStuckCount < STUCK_MAX &&
-                   sscanf(line, "stick %15s %d %d %f %f %f %f", s.map, &kind, &id, &s.x, &s.y, &s.z, &s.yaw) == 7 &&
+                   sscanf(line, "stick %15s %d %d %f %f %f %f %d", s.map, &kind, &id, &s.x, &s.y, &s.z, &s.yaw,
+                          &inside) >= 7 &&
                    kind >= 0 && kind < PORT_STICKER_KINDS) {
             s.kind = (unsigned char)kind;
             s.id = (short)id;
+            s.inside = (unsigned char)(inside != 0);
             sStuck[sStuckCount++] = s;
         }
     }
@@ -467,6 +475,7 @@ int portStickerStick(void) {
     s.y = m->position.y;
     s.z = m->position.z - dz / len * 12.0f;
     s.yaw = atan2f(dx, dz) * 57.29578f;
+    s.inside = (unsigned char)portHouseDark();
     sStuck[sStuckCount++] = s;
     save();
     return 1;
@@ -514,8 +523,14 @@ static void stuckDisp(CameraId camId, void* param) {
     if ((icon = portStickerIcon(e)) >= 0) {
         PSMTXScale(t, 1.5f, 1.5f, 1.5f);
         PSMTXConcat(m, t, m);
-        iconDispGx2(m, 0, (u16)icon);
+        iconDispGx2(m, s->inside ? ICON_FLAG_ITEM_NO_BLEND : 0, (u16)icon);
     } else if ((pose = portStickerPose(e)) >= 0) {
+        /* (one stuck inside a house: lit as the room is; one outside: dark with the town) */
+        if (s->inside) {
+            animPoseSetMaterialFlagOn(pose, PORT_HOUSE_LIT_FLAGS);
+        } else {
+            animPoseSetMaterialFlagOff(pose, PORT_HOUSE_LIT_FLAGS);
+        }
         animPoseDrawMtx(pose, m, 1, 0.0f, 1.0f);
         animPoseDrawMtx(pose, m, 2, 0.0f, 1.0f);
         animPoseDrawMtx(pose, m, 3, 0.0f, 1.0f);
@@ -541,7 +556,9 @@ void portStickersFrame(void) {
         return;
     }
     for (i = 0; i < sStuckCount; i++) {
-        if (here(&sStuck[i])) {
+        if (here(&sStuck[i]) && sStuck[i].inside == (unsigned char)portHouseDark()) {
+            /* (stuck inside a house: drawn only while Mario is in, its inside shown; stuck outside: not while he
+               is in, the town gone dark: the game's own things do the same, port/include/port/house_light.h) */
             const int e = entryOf(&sStuck[i]);
             if (e >= 0) {
                 portStickerPoseWant(e); /* (an enemy's: its pose wanted from this frame, not the draw) */

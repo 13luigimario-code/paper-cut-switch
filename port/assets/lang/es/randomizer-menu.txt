@@ -72,5 +72,5 @@ Semilla del aleatorio propio: se usa al próximo inicio.
 A new seed: from the next start.
 Una semilla nueva: desde el próximo inicio.
 
-An Archipelago seed is chosen on the Archipelago tab; it is used instead of this one.
-Hay una semilla de Archipelago elegida en la pestaña Archipelago; se usa en lugar de esta.
+An Archipelago seed is chosen on the Archipelago page; it is used instead of this one.
+Hay una semilla de Archipelago elegida en la página Archipelago; se usa en lugar de esta.

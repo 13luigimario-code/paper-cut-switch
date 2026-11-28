@@ -36,8 +36,8 @@ Style
 Every turn
 À chaque tour
 
-When you choose Defend
-Quand vous choisissez Défense
+On Defend
+En défense
 
 Never
 Jamais
@@ -96,8 +96,8 @@ Toutes les attaques
 (every partner at Ultra Rank, Ultra Boots and Hammer, every Jump and Hammer badge, all Star Powers, lent for the dojo)
 (chaque partenaire au rang Ultra, Ultra-bottes et Ultra-marteau, chaque badge de saut et de marteau, toutes les puissances étoile, prêtés pour le dojo)
 
-The dummy attacks
-Le mannequin attaque
+Dummy attacks
+Attaques
 
 Enter the dojo
 Entrer dans le dojo

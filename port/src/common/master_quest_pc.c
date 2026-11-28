@@ -6,6 +6,7 @@
 #include "port/master_quest.h"
 #include "port/code64.h"
 #include "port/practice.h"
+#include "port/remix2.h"
 #include "port/settings.h"
 #include "battle/battle_database_common.h"
 #include "battle/battle_status_effect.h"
@@ -30,9 +31,10 @@ void portMasterQuestDeclare(void) {
     sSet = portSettingsDeclare("master_quest_set", 0, 0, 0xFFFFFF);
 }
 
+/* (Remix v2: any remixed fights or traits, the old switch counted: port/include/port/remix2.h) */
 int portMasterQuestOn(void) {
     portMasterQuestDeclare();
-    return *sOn != 0;
+    return portRemix2Fights() != PORT_RX_FIGHTS_GAME || portRemix2Traits();
 }
 
 /* --- names ------------------------------------------------------------------ */
@@ -662,7 +664,7 @@ static void writeList(void) {
         fileUnlock();
         return;
     }
-    fputs("# Paper Cut: Master Quest sets (Challenges > Master Quest sets), a code a line\n", f);
+    fputs("# Paper Cut: Master Quest sets (Tools > Master Quest sets), a code a line\n", f);
     for (i = 0; i < sCustomCount; i++) {
         char* code = portMasterQuestCode(sCustomText[i]);
         if (code != NULL) {
@@ -839,17 +841,94 @@ void portMasterQuestRunEnd(void) {
     __atomic_store_n(&sRunState, 0, __ATOMIC_RELEASE);
 }
 
-const PortMqSet* portMasterQuestActive(void) {
-    const int run = __atomic_load_n(&sRunState, __ATOMIC_ACQUIRE);
-    int version;
-    portMasterQuestDeclare();
-    if (!*sOn) {
+/* --- Remix v2's sets (port/include/port/remix2.h): its fights' lines and the curated set's traits ------- */
+
+static const char kRemixed[] =
+#include "remix2_sets.inc"
+    ;
+
+const char* portRemix2RemixedText(void) {
+    return kRemixed;
+}
+
+/* text's lines that start with what, appended to out (at its end at); the new end */
+static size_t keepLines(const char* text, const char* what, char* out, size_t at, size_t size) {
+    const size_t n = strlen(what);
+    while (*text != '\0') {
+        const char* end = strchr(text, '\n');
+        const size_t len = end != NULL ? (size_t)(end - text) + 1 : strlen(text);
+        if (strncmp(text, what, n) == 0 && at + len + 1 < size) {
+            memcpy(out + at, text, len);
+            at += len;
+            out[at] = '\0';
+        }
+        text += len;
+    }
+    return at;
+}
+
+/* parsed once each: [fights: 0 the game's, 1 Remixed, 2 Master Quest][traits] */
+static PortMqSet sRx[3][2];
+static signed char sRxState[3][2]; /* 0 not read, 1 good, -1 bad */
+
+static const PortMqSet* remix2Set(int fights, int traits) {
+    if (sRxState[fights][traits] == 0) {
+        static char sText[PORT_MQ_TEXT_MAX];
+        char err[200];
+        size_t at = (size_t)snprintf(sText, sizeof(sText), "name %s\n", fights == 2 ? "Master Quest" : "Remix");
+        if (fights == 1) {
+            at = keepLines(kRemixed, "fight ", sText, at, sizeof(sText));
+        } else if (fights == 2) {
+            at = keepLines(kCurated, "fight ", sText, at, sizeof(sText));
+        }
+        if (traits) {
+            at = keepLines(kCurated, "enemy ", sText, at, sizeof(sText));
+        }
+        (void)at;
+        sRxState[fights][traits] = portMasterQuestParse(sText, &sRx[fights][traits], err, sizeof(err)) ? 1 : -1;
+        if (sRxState[fights][traits] < 0) {
+            fprintf(stdout, "[remix] the set (fights %d, traits %d): %s\n", fights, traits, err);
+        }
+    }
+    return sRxState[fights][traits] > 0 ? &sRx[fights][traits] : NULL;
+}
+
+static const PortMqSet* customSet(void);
+
+const PortMqSet* portRemix2Set(void) {
+    const int fights = portRemix2Fights(), traits = portRemix2Traits();
+    if (fights == PORT_RX_FIGHTS_CUSTOM) {
+        return customSet();
+    }
+    if (fights == PORT_RX_FIGHTS_GAME && !traits) {
         return NULL;
     }
+    return remix2Set(fights, traits);
+}
+
+const PortMqSet* portMasterQuestActive(void) {
+    const int run = __atomic_load_n(&sRunState, __ATOMIC_ACQUIRE);
+    portMasterQuestDeclare();
+    if (!portMasterQuestOn()) {
+        return NULL;
+    }
+    if (portRemix2Fights() != PORT_RX_FIGHTS_CUSTOM) {
+        return portRemix2Set(); /* (Remixed, Master Quest's own, or traits alone: built in, the same everywhere) */
+    }
+    /* a custom set: a replay's (the recording keeps its text), else the file's */
     if ((run & 15) == 1) {
         return &sRunSet[run >> 4];
     }
     if ((run & 15) == 2 || *sSet == 0) {
+        return curated();
+    }
+    return customSet();
+}
+
+/* the custom set master_quest_set names (the curated set when it isn't in the file) */
+static const PortMqSet* customSet(void) {
+    int version;
+    if (*sSet == 0) {
         return curated();
     }
     version = __atomic_load_n(&sCustomVersion, __ATOMIC_SEQ_CST);

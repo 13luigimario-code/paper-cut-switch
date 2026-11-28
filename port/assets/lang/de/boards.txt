@@ -7,7 +7,7 @@ Boss rush (mid-game)
 Boss-Marathon (Spielmitte)
 
 Boss rush (late game)
-Boss-Marathon (Spielende)
+Boss-Marathon (spätes Spiel)
 
 Pit of 100 Trials
 Duellkerker

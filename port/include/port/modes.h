@@ -31,7 +31,53 @@ typedef struct PortModeStatus {
     int finished;          /* the last one ended the run: 1 won, 2 lost; ms is the final time */
     int loadout;           /* the boss rush's PORT_LOADOUT_* */
     int from;              /* the boss rush's first step (1: from the start; only then is its time a best) */
+    int remix;             /* a boss rush: 0 the story's fights; 1..3 Boss Rush 2.0's remixes at that tier
+                              (port/include/port/boss_rush2.h) */
+    /* Boss modes 2.0 (Lab boss_modes2: the rules below, read as the run began) */
+    int v2;                /* 1: this run plays by them */
+    int kit, rest, twists; /* the boss rush's PORT_KIT_*, PORT_REST_*, PORT_TWIST_* mask */
+    int rounds, par;       /* the fight under way: its round so far and its par (0 none: the Pit) */
+    int strikes, fans;     /* the endless Pit's: conditions broken (3: out) and the fans won */
+    int title;             /* the Pit's match is a title match (1 Rawk Hawk, 2 Macho Grubba) */
 } PortModeStatus;
+
+/* --- Boss modes 2.0 (Lab boss_modes2; port/settings/features/modes.cpp's rows, modes_aurora.c's rules) ---
+ * Every boss fight (the rush's, a refight) has three medals: Par (won within its par rounds), Untouched (Mario and
+ * his partner took no damage), Encore (the crowd at least 3/4 of the stage's at the end). The rush lends a badge
+ * kit, rests between fights and takes twists; a refight is practice (nothing spent is lost, a loss brings Mario
+ * back); the endless Pit has strikes, title matches and fans. Off: every mode as before. */
+enum { PORT_MEDAL_PAR = 1, PORT_MEDAL_UNTOUCHED = 2, PORT_MEDAL_ENCORE = 4, PORT_MEDAL_ALL = 7 };
+enum { PORT_KIT_OWN, PORT_KIT_POWER, PORT_KIT_GUARD, PORT_KIT_FLOWER, PORT_KIT_SHOW, PORT_KIT_COUNT };
+enum { PORT_REST_HALF, PORT_REST_FULL, PORT_REST_NONE, PORT_REST_COUNT };
+enum { PORT_TWIST_NO_ITEMS = 1, PORT_TWIST_DOUBLE_PAIN = 2, PORT_TWIST_ALL = 3 };
+#define PORT_PIT_STRIKES 3
+
+/* one fight of the run (the rush's bosses, a refight, the Pit's matches), for the results */
+typedef struct PortModeFight {
+    char name[40];              /* the boss's (English) or the Pit team's */
+    int boss;                   /* the boss list's index (the rush, a refight), -1 the Pit */
+    unsigned long long ms;      /* the fight's own time */
+    unsigned long long at;      /* the run's clock at its end */
+    int rounds, par, damage;    /* rounds fought (the Shadow Queen's two battles summed), par, damage taken */
+    int crowd;                  /* the crowd at the end, percent of the stage's */
+    int medals;                 /* PORT_MEDAL_* */
+    int result;                 /* 1 won, 2 lost, 3 won but the condition broken (a strike) */
+    int condition;              /* the Pit: 1 kept, 0 broken, -1 none */
+    int fans;                   /* the Pit: fans won by it */
+} PortModeFight;
+
+/* the Lab on (the rows to show) */
+int portModeV2On(void);
+/* the boss rush's choices (the page's and the Start menu's; __atomic: the page's thread) */
+void portModeV2Set(int kit, int rest, int twists);
+int portModeV2Kit(void);
+int portModeV2Rest(void);
+int portModeV2Twists(void);
+/* a boss's par rounds (the boss list's index) */
+int portModeBossPar(int boss);
+/* the last (or running) run's fights, in order: count, and each (NULL out of range) */
+int portModeFightCount(void);
+const PortModeFight* portModeFightAt(int i);
 
 /* Starts a mode in the field; 0 and why when it can't now. A boss rush starts
  * at the "Start at" choice below. */
@@ -45,6 +91,17 @@ int portModeRushStartCount(void);
 const char* portModeRushStartName(int choice);
 int portModeRushStart(void);
 void portModeRushStartSet(int choice);
+/* Boss Rush 2.0 (port/include/port/boss_rush2.h): the boss rush with every boss remixed, at a tier (1..3), with a
+ * loadout; it starts at the "Start at" choice (the story's bosses only). Off during online play. 0 and why when it
+ * can't now. Its run is the boss rush's (PORT_MODE_BOSS_RUSH, status remix > 0). */
+int portModeStartRemix(int tier, int loadout, const char** why);
+/* Boss Rush 2.0's time to beat each boss of the run (ms since its start, 0 not beaten), boss 0..count-1 */
+unsigned long long portModeRemixSplit(int boss);
+/* A boss rush's step (from 1): its boss's name (English, as PortModeStatus.next), or NULL. Its split (the run's
+   clock as it was beaten) is portModeRemixSplit(step - 1), in every rush. */
+const char* portModeStepName(int step);
+/* A leaderboard run of Boss Rush 2.0 (as portModeQueue): from the start, at a tier. */
+void portModeQueueRemix(int tier, int loadout);
 /* Starts a mode on the next frame in the field, unchecked (a leaderboard
  * run's start, asked for at start-up: port/include/port/boards.h). */
 void portModeQueue(int mode, int loadout);
@@ -58,6 +115,20 @@ const char* portModeStartRefusal(void);
 const PortModeStatus* portModeStatus(void);
 /* The endless Glitz Pit is there once the story's Glitz Pit is done. */
 int portModePitUnlocked(void);
+/* 1 while the picture is held black between two of a run's fights (the boss rush, the endless Pit: from the
+ * battle's end to the next battle's curtain, so the field maps on the way never show); the modes' boxes wait. */
+int portModeHoldingBlack(void);
+/* the picture held black from now to the next battle's curtain (at most 10 s): a mode that changes to a room
+ * only to start a fight there (the raid) so the room and its status bar never show for those frames */
+void portModeHoldBlackToBattle(void);
+/* a mode's way into its fight's room from a room in view: the black fades in over the room (10 frames), then the
+ * map changes (asked at once, the room cut to black in one frame), held black to the battle's curtain as above.
+ * Cancel: a start called off in those frames (no map change) */
+void portModeFadeToMap(const char* map);
+void portModeFadeToMapCancel(void);
+/* called in a battle: the picture held black from its end until the map changes (the raid's boss room on the
+ * way back), as a run's between its fights */
+void portModeHoldBlackAfterBattle(void);
 
 /* Boss refights: the bosses (in story order), their names, and whether this
  * file has beaten them in the story. */

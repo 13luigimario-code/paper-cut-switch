@@ -10,7 +10,9 @@
 #include "ap_log.h"
 #include "ttyd_ap_data.h"
 
+#include "port/ap_native.h"
 #include "port/mods.h"
+#include "port/save_words.h"
 #include "port/tr.h"
 
 #include <cstdlib>
@@ -99,6 +101,16 @@ const Made& made() {
   portOpenFileOptions(o);
   const std::string seed = o.seed;
   const int logic = o.pcLogic;
+  if (portOpenApFile()) {
+    // an Archipelago file: the server's seed is the world (its items written by ttyd_ap.cpp), so none of
+    // Paper Cut's placements, partner places, black chests, gates or door shuffles
+    static Made sNone;
+    if (!sNone.tried) {
+      sNone.tried = true;
+      portApLog("open world: %s: an Archipelago file, the server's placements", seed.c_str());
+    }
+    return sNone;
+  }
   const ttyd_rando::Options& m = sMade.o;
   if (sMade.tried && m.seed == o.seed && m.pools == o.pools && m.goalStars == o.goalStars && m.pcLogic == o.pcLogic &&
       m.logicLevel == o.logicLevel && m.tricks == o.tricks && m.extra == o.extra && m.entrances == o.entrances) {
@@ -149,6 +161,16 @@ int partnerPlace(const TtydApLocation& l) {
 // (portEvtOpenChest).
 bool chestPlace(const TtydApLocation& l) { return l.vanilla >= 2 && l.vanilla <= 5; }
 
+// The script words of the area linked now that hold the apworld's "10 Coins" (as the game's coin: romOf):
+// portOpenTenCoinsWord. Only the one area's (one REL is linked at a time; in a module build an earlier
+// area's memory may be this one's now).
+std::vector<const void*> sTenCoinWords;
+// A partner's place or a black chest whose scene gives the apworld's "10 Coins" (as the game's coin, through
+// the scene's own variables): the coin it gives next is worth ten (portOpenTenCoinsNext)
+bool sTenCoinsNext;
+
+bool tenCoins(int64_t item) { return std::strcmp(ttyd_rando::itemName(item), "10 Coins") == 0; }
+
 } // namespace
 
 extern "C" {
@@ -161,6 +183,8 @@ extern "C" {
 // module unloaded since.)
 void portOpenAreaLinked(const char* area) {
   if (area == nullptr) return;
+  sTenCoinWords.clear();
+  sTenCoinsNext = false;
   if (!portOpenOn()) {
     portOpenSetLecture(nullptr); // (an earlier link's: in a module build, in a module unloaded since)
     return;
@@ -193,11 +217,22 @@ void portOpenAreaLinked(const char* area) {
         continue;
       }
       intptr_t* word = reinterpret_cast<intptr_t*>(base + target.offset);
+      if (l.gswType == 1 && l.gswOffset >= PORT_GSWF_AP_LOCATIONS_FIRST && l.gswOffset <= PORT_GSWF_AP_LOCATIONS_LAST &&
+          *word != rom) {
+        // a place the game gives anew (a bush's leaf each visit): once, by the place's own flag (GitHub #106)
+        portApOnceAdd(area, word, l.gswOffset, rom, int(*word));
+      }
       *word = rom;
+      if (rom == 0x79 && tenCoins(item)) {
+        sTenCoinWords.push_back(word);
+        portApLog("open world: %s: 10 Coins at %s (%s)", area, l.name, target.name);
+      }
       written++;
     }
   }
-  if (written) portApLog("open world: %s: %d items written", area, written);
+  if (written) {
+    portApLog("open world: %s: %d items written (%d of them 10 Coins)", area, written, int(sTenCoinWords.size()));
+  }
 }
 
 int portOpenGateTarget(int gate) {
@@ -246,7 +281,9 @@ int portOpenPartnerReward(int partner) {
   for (const auto& [index, item] : m.byLocation) {
     if (partnerPlace(kTtydApLocations[index]) != partner) continue;
     if (const int p = ttyd_rando::partnerOf(item)) return 0x1000 + p;
-    return romOf(item);
+    const int rom = romOf(item);
+    sTenCoinsNext = rom == 0x79 && tenCoins(item);
+    return rom;
   }
   return 0;
 }
@@ -259,9 +296,38 @@ int portOpenChestReward(int curse) {
     const TtydApLocation& l = kTtydApLocations[index];
     if (!chestPlace(l) || l.vanilla != curse) continue;
     const int rom = romOf(item);
+    sTenCoinsNext = rom == 0x79 && tenCoins(item);
     return rom == curse ? 0 : rom; // (its own curse: the scene as the game has it)
   }
   return 0;
+}
+
+int portOpenCoinsAt(int gswf) {
+  if (!portOpenOn() || gswf < 0) return 1;
+  const Made& m = made();
+  if (!m.ok) return 1;
+  // the place whose saved flag this is (as ttyd_ap.cpp's placeByFlag finds a pickup's); its item the
+  // apworld's "10 Coins", which the words hold as the game's coin (romOf)
+  for (const auto& [index, item] : m.byLocation) {
+    const TtydApLocation& l = kTtydApLocations[index];
+    if (l.gswType != 1 || l.gswOffset != gswf || (l.flags & TTYD_AP_TATTLE)) continue;
+    if (tenCoins(item)) return 10;
+  }
+  return 1;
+}
+
+int portOpenTenCoinsWord(const void* word) {
+  if (word == nullptr || !portOpenOn()) return 0;
+  for (const void* w : sTenCoinWords) {
+    if (w == word) return 1;
+  }
+  return 0;
+}
+
+int portOpenTenCoinsNext(void) {
+  const bool next = sTenCoinsNext && portOpenOn();
+  sTenCoinsNext = false;
+  return next ? 1 : 0;
 }
 
 const char* portOpenText(const char* english) { return portTr(english); }

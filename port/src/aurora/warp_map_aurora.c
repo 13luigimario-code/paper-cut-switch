@@ -18,6 +18,7 @@
  * mouse and touch pick what is under them (a click on the picked one is A). */
 /* the Start menu's statics in a block of their own, the second screen's menu's while it runs (port/companion_section.h) */
 #define PORT_SECTION_MENU
+#include "port/place_names.h"
 #include "port/companion_section.h"
 #include "port/area_maps.h"
 #include "port/button_markup.h"
@@ -32,11 +33,14 @@
 #include "port/practice_more.h"
 #include "port/practice_tools.h"
 #include "port/replay.h"
+#include "port/room_thumbs.h"
 #include "port/special_places.h"
 #include "port/statesync.h"
 #include "port/text_fit.h"
+#include "port/text_scale.h"
 #include "port/toggles.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "port/warp_map.h"
 #include "driver/camdrv.h"
 #include "driver/msgdrv.h"
@@ -71,7 +75,7 @@ static const GXColor kHeading = {0x5A, 0x46, 0x9C, 0xFF};
 static const GXColor kFrame = {0x30, 0x28, 0x20, 0xFF};
 static const GXColor kWhite = {0xFF, 0xFF, 0xFF, 0xFF};
 static const GXColor kPaper = {0xF4, 0xEE, 0xDC, 0xFF};
-static const GXColor kPicked = {0xE8, 0xD8, 0xB0, 0xFF};
+static const GXColor kPicked = {0xFF, 0xE8, 0x90, 0xFF}; /* the kit's chosen cream (PORT_UI_CHOSEN) */
 static const GXColor kInk = {0x78, 0x54, 0x32, 0xFF};
 static const GXColor kAway = {0x5A, 0x46, 0x9C, 0xC0};
 static const GXColor kShut = {0x50, 0x48, 0x40, 0x90}; /* over a room fast travel can't go to now */
@@ -227,10 +231,10 @@ static void wmFree(void) {
     sMapMissing = 0;
 }
 
-/* the picture w x h with its top-left at (x, y), filtered (it is drawn at about half its size) */
-static void wmImage(f32 x, f32 y, f32 w, f32 h) {
+/* the picture w x h with its top-left at (x, y), filtered (it is drawn at about half its size, or less) */
+static void wmImage(TEXPalette* pal, f32 x, f32 y, f32 w, f32 h) {
     GXTexObj obj;
-    TEXGetGXTexObjFromPalette(*(TEXPalette**)sMapRes->data, &obj, 0);
+    TEXGetGXTexObjFromPalette(pal, &obj, 0);
     GXInitTexObjLOD(&obj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
     GXLoadTexObj(&obj, GX_TEXMAP0);
     GXSetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
@@ -270,7 +274,12 @@ enum { LEVEL_WORLD, LEVEL_AREA, LEVEL_WAYS, LEVEL_SPECIAL };
 
 #define AREA_ROOMS 64
 #define WAYS_MAX 24
-#define WAYS_SHOWN 7
+/* (Large text and a phone's floor, port/include/port/text_scale.h: the lists' letters and rows grow, fewer
+   shown; the headings over the map to a fifth, where the area's grid starts under them; the rooms' tiles and the
+   snapshot's card keep their sizes, drawn into their pictures) */
+#define GROW portUiPageGrow()
+#define HEAD_GROW (GROW < 1.2f ? GROW : 1.2f)
+#define WAYS_SHOWN ((int)(7.0f / GROW + 0.001f))
 
 static int sLevel;
 static int sPin;                       /* the world's picked area (kPins) */
@@ -286,12 +295,14 @@ static int sTravel;                    /* fast travel's (the Journal's map): Mar
 #define SAFE_ROWS (sTravel ? 0 : 1)    /* the ways' list's safe spawn row: the warp's only */
 /* the special places (port/include/port/special_places.h): the rows, each a place's index, or -1 for the way
    back while on a visit */
-#define SPECIAL_MAX 8
-static int sSpecial[SPECIAL_MAX], sSpecialCount, sSpecialCur;
+#define SPECIAL_MAX 40
+#define SP_SHOWN 8 /* (rows on the screen at once; the list scrolls, its place shown as "1-8/21") */
+static int sSpecial[SPECIAL_MAX], sSpecialCount, sSpecialCur, sSpecialTop;
 #define SP_W 340.0f
 #define SP_X (-SP_W / 2.0f)
 #define SP_TOP (PANEL_TOP - 24.0f)
-#define SP_STEP 26.0f
+#define SP_GROW (GROW < 1.4f ? GROW : 1.4f) /* (eight places' rows still on the screen) */
+#define SP_STEP (26.0f * SP_GROW)
 #define SP_ROWS_TOP (SP_TOP - 46.0f)
 
 /* a room shown: every room for the warp; for fast travel, the ones Mario has been in */
@@ -304,7 +315,8 @@ static const char* pinName(int pin, char* out, size_t size) {
     const char* missing = msgSearch("pc_warp_map_no_such_message");
     const char* t;
     snprintf(tag, sizeof(tag), "menu_monosiri_%s", kPins[pin].area);
-    t = msgSearch(tag);
+    t = portPlaceNameRemakeArea(kPins[pin].area) != NULL ? portTrGame(portPlaceNameRemakeArea(kPins[pin].area))
+                                                         : msgSearch(tag); /* (the remake's name: place_names.h) */
     if (t == NULL || t == missing || t[0] == '\0') {
         t = portTrGame(kPins[pin].name); /* (none in the Journal: the Excess Express) */
         if (strcmp(kPins[pin].area, "hom") == 0) {
@@ -385,10 +397,27 @@ static void waysBuild(void) {
     }
 }
 
+/* a room as the player reads it (fast travel): "Room 02" in the picked area, another area by its Journal name;
+   the warp (a tool) keeps the map's code */
+static const char* roomLabel(const char* map, char* out, size_t size) {
+    if (!sTravel || map == NULL || strlen(map) < 6) {
+        snprintf(out, size, "%.6s", map != NULL ? map : "");
+    } else if (strncmp(map, kPins[sPin].area, 3) != 0 && pinOf(map) >= 0) {
+        pinName(pinOf(map), out, size);
+    } else {
+        char num[4];
+        snprintf(num, sizeof(num), "%.2s", map + 4);
+        snprintf(out, size, portTrGame("Room %s"), num);
+    }
+    plain(out);
+    return out;
+}
+
 /* an exit's name in the list: its direction (or a pipe), and the room it leads to */
 static const char* wayName(int k, char* out, size_t size) {
     const PortAreaExit* e;
     const char* what;
+    char to[64];
     if (k < SAFE_ROWS) {
         snprintf(out, size, "%s", portTrGame("Safe spawn (the room's start)"));
         plain(out);
@@ -399,7 +428,7 @@ static const char* wayName(int k, char* out, size_t size) {
            : strstr(e->hit, "dokan") != NULL ? portTrGame("Pipe")
                                              : e->hit;
     if (e->to != NULL && e->to[0] != '\0') {
-        snprintf(out, size, "%s - %.6s", what, e->to);
+        snprintf(out, size, "%s - %s", what, roomLabel(e->to, to, sizeof(to)));
     } else {
         snprintf(out, size, "%s", what);
     }
@@ -450,17 +479,35 @@ static void roomAt(const Grid* g, int room, f32* x, f32* y) {
 #define AREA_W (PANEL_W - 40.0f)
 #define AREA_H (PANEL_H - 52.0f)
 
+/* fast travel's side column (travelSide): the Journal's map small, a pin on the area and Mario's mark; under
+   it the picked room's picture (port/include/port/room_thumbs.h) or its name card */
+#define COL_W 140.0f
+#define COL_X (PANEL_X + PANEL_W - 14.0f - COL_W)
+#define MINI_TOP (PANEL_TOP - 44.0f)
+#define MINI_H (COL_W * 480.0f / 608.0f)
+#define SNAP_W 128.0f
+#define SNAP_H 96.0f
+#define SNAP_EDGE 4.0f
+#define SNAP_X (COL_X + (COL_W - SNAP_W) / 2.0f)
+#define SNAP_TOP (MINI_TOP - MINI_H - 6.0f - SNAP_EDGE)
+
 static Grid areaGrid(void) {
+    if (sTravel) { /* (the rooms beside the side column) */
+        return gridIn(AREA_LEFT, AREA_TOP, COL_X - 12.0f - AREA_LEFT, AREA_H, 96.0f, 0);
+    }
     return gridIn(AREA_LEFT, AREA_TOP, AREA_W, AREA_H, 96.0f, 0);
 }
 
 /* the ways-in list's box: on the side away from the picked room */
 #define WAYS_W 250.0f
-#define WAY_STEP 22.0f
+#define WAY_STEP (22.0f * GROW)
 static f32 waysX(void) {
     const Grid g = areaGrid();
     f32 rx, ry;
     roomAt(&g, sRooms[sRoom], &rx, &ry);
+    if (sTravel) { /* (the rooms' half away from the picked one; over the side column when that is the right) */
+        return rx > g.left + g.cell * sGridW / 2.0f ? PANEL_X + 16.0f : PANEL_X + PANEL_W - 16.0f - WAYS_W;
+    }
     return rx > 0.0f ? PANEL_X + 16.0f : PANEL_X + PANEL_W - 16.0f - WAYS_W;
 }
 #define WAYS_TOP (PANEL_TOP - 44.0f)
@@ -482,11 +529,265 @@ static int roomIndex(const char* map) {
     return -1;
 }
 
+/* --- the links between rooms, routed ---
+   A link between two rooms not side by side went straight across, through other rooms' boxes and over other
+   links (the Pirate's Grotto's 07 to 08 over 01-02, Riverside Station's 04 to 03 over 02-01, playtest1). Each
+   is routed once per area (grid units, a room's box about its cell's middle): straight, an L, or along the
+   gaps between the rows and columns, whichever crosses no box and the fewest other links; the shortest first,
+   so the short ones keep their straight lines. */
+
+#define ROUTE_MAX 128
+#define ROUTE_PTS 5
+#define TILE_HW 0.42f /* a room's box, half across and half down, in cells (the drawn ones are at most 0.8, 0.64) */
+#define TILE_HH 0.34f
+#define COST_BOX 1000.0f
+#define COST_ALONG 300.0f
+#define COST_CROSS 100.0f
+typedef struct Route {
+    f32 x[ROUTE_PTS], y[ROUTE_PTS];
+    int n, a, b; /* (a stub out of the area: a == b) */
+} Route;
+
+static Route sRoutes[ROUTE_MAX];
+static int sRouteCount;
+static unsigned sRouteSig = 0xFFFFFFFFu;
+
+/* the segment (x0, y0)-(x1, y1) through the box about (cx, cy) */
+static int segHitsBox(f32 x0, f32 y0, f32 x1, f32 y1, f32 cx, f32 cy) {
+    f32 t0 = 0.0f, t1 = 1.0f;
+    const f32 dx = x1 - x0, dy = y1 - y0;
+    const f32 p[4] = {-dx, dx, -dy, dy};
+    const f32 q[4] = {x0 - (cx - TILE_HW), (cx + TILE_HW) - x0, y0 - (cy - TILE_HH), (cy + TILE_HH) - y0};
+    int i;
+    for (i = 0; i < 4; i++) {
+        if (fabsf(p[i]) < 1e-6f) {
+            if (q[i] < 0.0f) {
+                return 0;
+            }
+        } else {
+            const f32 r = q[i] / p[i];
+            if (p[i] < 0.0f) {
+                t0 = r > t0 ? r : t0;
+            } else {
+                t1 = r < t1 ? r : t1;
+            }
+        }
+    }
+    return t1 - t0 > 1e-3f;
+}
+
+static f32 cross2(f32 ax, f32 ay, f32 bx, f32 by, f32 cx, f32 cy) {
+    return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+}
+
+/* two segments crossing (1), lying along each other (2), or neither (0) */
+static int segMeet(f32 ax, f32 ay, f32 bx, f32 by, f32 cx, f32 cy, f32 dx, f32 dy) {
+    const f32 d1 = cross2(cx, cy, dx, dy, ax, ay), d2 = cross2(cx, cy, dx, dy, bx, by);
+    const f32 d3 = cross2(ax, ay, bx, by, cx, cy), d4 = cross2(ax, ay, bx, by, dx, dy);
+    if (fabsf(d1) < 1e-4f && fabsf(d2) < 1e-4f) { /* (on one line: along each other where their spans meet) */
+        const int alongX = fabsf(bx - ax) >= fabsf(by - ay);
+        f32 lo1 = alongX ? ax : ay, hi1 = alongX ? bx : by, lo2 = alongX ? cx : cy, hi2 = alongX ? dx : dy, t;
+        if (lo1 > hi1) {
+            t = lo1, lo1 = hi1, hi1 = t;
+        }
+        if (lo2 > hi2) {
+            t = lo2, lo2 = hi2, hi2 = t;
+        }
+        return (hi1 < hi2 ? hi1 : hi2) - (lo1 > lo2 ? lo1 : lo2) > 0.05f ? 2 : 0;
+    }
+    return ((d1 > 0.0f && d2 < 0.0f) || (d1 < 0.0f && d2 > 0.0f)) &&
+           ((d3 > 0.0f && d4 < 0.0f) || (d3 < 0.0f && d4 > 0.0f));
+}
+
+/* a way from room a to room b against the first `upTo` routed: lower is better (a box crossed, a link crossed
+   or run along, then its length and bends); *boxes and *links (may be NULL) count what it crosses */
+static f32 routeScore(const Route* c, int upTo, int* boxes, int* links) {
+    f32 s = 0.0f;
+    int j, k, m, nb = 0, nl = 0;
+    for (j = 0; j + 1 < c->n; j++) {
+        const f32 x0 = c->x[j], y0 = c->y[j], x1 = c->x[j + 1], y1 = c->y[j + 1];
+        if (fabsf(x1 - x0) + fabsf(y1 - y0) < 1e-4f) {
+            continue;
+        }
+        s += sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+        if (j > 0) {
+            s += 0.35f; /* a bend */
+        }        for (k = 0; k < sRoomCount; k++) {
+            const PortAreaRoom* r = &portAreaRooms[sRooms[k]];
+            if (sRooms[k] != c->a && sRooms[k] != c->b && segHitsBox(x0, y0, x1, y1, r->x + 0.5f, r->y + 0.5f)) {
+                s += COST_BOX;
+                nb++;
+            }
+        }
+        for (k = 0; k < upTo; k++) {
+            const Route* o = &sRoutes[k];
+            const int shares = o->a == c->a || o->a == c->b || o->b == c->a || o->b == c->b;
+            for (m = 0; m + 1 < o->n; m++) {
+                const int meet = segMeet(x0, y0, x1, y1, o->x[m], o->y[m], o->x[m + 1], o->y[m + 1]);
+                if (meet == 2 || (meet == 1 && !shares)) {
+                    s += meet == 2 ? COST_ALONG : COST_CROSS;
+                    nl++;
+                }
+            }
+        }
+    }
+    if (boxes != NULL) {
+        *boxes = nb;
+    }
+    if (links != NULL) {
+        *links = nl;
+    }
+    return s;
+}
+
+static void routeTry(Route* best, f32* bestScore, int a, int b, const f32* xs, const f32* ys, int n) {
+    Route c;
+    f32 s;
+    int i;
+    c.n = n;
+    c.a = a;
+    c.b = b;
+    for (i = 0; i < n; i++) {
+        c.x[i] = xs[i];
+        c.y[i] = ys[i];
+    }
+    s = routeScore(&c, sRouteCount, NULL, NULL);
+    if (s < *bestScore) {
+        *bestScore = s;
+        *best = c;
+    }
+}
+
+static void routeLink(int a, int b) {
+    const PortAreaRoom* ra = &portAreaRooms[a];
+    const PortAreaRoom* rb = &portAreaRooms[b];
+    const f32 ax = ra->x + 0.5f, ay = ra->y + 0.5f, bx = rb->x + 0.5f, by = rb->y + 0.5f;
+    /* (the gaps: the lines between the cells, from the two rooms' outer edges) */
+    const int y0 = ra->y < rb->y ? ra->y : rb->y, y1 = (ra->y > rb->y ? ra->y : rb->y) + 1;
+    const int x0 = ra->x < rb->x ? ra->x : rb->x, x1 = (ra->x > rb->x ? ra->x : rb->x) + 1;
+    Route best;
+    f32 score = 1e30f;
+    int gx, gy;
+    if (sRouteCount >= ROUTE_MAX) {
+        return;
+    }
+    {
+        const f32 xs[2] = {ax, bx}, ys[2] = {ay, by};
+        routeTry(&best, &score, a, b, xs, ys, 2);
+    }
+    {
+        const f32 xs[3] = {ax, bx, bx}, ys[3] = {ay, ay, by};
+        const f32 xt[3] = {ax, ax, bx}, yt[3] = {ay, by, by};
+        routeTry(&best, &score, a, b, xs, ys, 3);
+        routeTry(&best, &score, a, b, xt, yt, 3);
+    }
+    for (gy = y0; gy <= y1; gy++) {
+        const f32 xs[4] = {ax, ax, bx, bx}, ys[4] = {ay, (f32)gy, (f32)gy, by};
+        routeTry(&best, &score, a, b, xs, ys, 4);
+    }
+    for (gx = x0; gx <= x1; gx++) {
+        const f32 xs[4] = {ax, (f32)gx, (f32)gx, bx}, ys[4] = {ay, ay, by, by};
+        routeTry(&best, &score, a, b, xs, ys, 4);
+    }
+    for (gy = y0; gy <= y1; gy++) {
+        for (gx = x0; gx <= x1; gx++) {
+            const f32 xs[5] = {ax, ax, (f32)gx, (f32)gx, bx}, ys[5] = {ay, (f32)gy, (f32)gy, by, by};
+            const f32 xt[5] = {ax, (f32)gx, (f32)gx, bx, bx}, yt[5] = {ay, ay, (f32)gy, (f32)gy, by};
+            routeTry(&best, &score, a, b, xs, ys, 5);
+            routeTry(&best, &score, a, b, xt, yt, 5);
+        }
+    }
+    sRoutes[sRouteCount++] = best;
+}
+
+/* the area's links routed, when its rooms changed (the world's page builds its picked area each frame) */
+static void routesBuild(void) {
+    int pairA[ROUTE_MAX], pairB[ROUTE_MAX], dist[ROUTE_MAX];
+    int pairs = 0, i, j, boxes = 0, links = 0, bends = 0;
+    unsigned sig = 2166136261u ^ (unsigned)sPin;
+    for (i = 0; i < sRoomCount; i++) {
+        sig = (sig ^ (unsigned)sRooms[i]) * 16777619u;
+    }
+    if (sig == sRouteSig) {
+        return;
+    }
+    sRouteSig = sig;
+    sRouteCount = 0;
+    for (i = 0; i < portAreaExitCount; i++) {
+        const PortAreaExit* e = &portAreaExits[i];
+        const int to = e->toRoom >= 0 ? e->toRoom : roomIndex(e->to);
+        if (!inArea(e->room)) {
+            continue;
+        }
+        if (inArea(to)) {
+            int seen = 0;
+            if (to <= e->room) {
+                continue; /* (drawn once, from the lower room, as before) */
+            }
+            for (j = 0; j < pairs && !seen; j++) {
+                seen = pairA[j] == e->room && pairB[j] == to;
+            }
+            if (!seen && pairs < ROUTE_MAX) {
+                const int ddx = portAreaRooms[e->room].x - portAreaRooms[to].x;
+                const int ddy = portAreaRooms[e->room].y - portAreaRooms[to].y;
+                pairA[pairs] = e->room;
+                pairB[pairs] = to;
+                dist[pairs++] = (ddx < 0 ? -ddx : ddx) + (ddy < 0 ? -ddy : ddy);
+            }
+        } else if (e->dir > 0 && e->dir <= 8 && sRouteCount < ROUTE_MAX) {
+            /* a way out of the area: in a link's way too (whether its stub shows or not) */
+            Route* r = &sRoutes[sRouteCount++];
+            r->n = 2;
+            r->a = r->b = e->room;
+            r->x[0] = portAreaRooms[e->room].x + 0.5f;
+            r->y[0] = portAreaRooms[e->room].y + 0.5f;
+            r->x[1] = r->x[0] + kDir[e->dir][0] * 0.55f;
+            r->y[1] = r->y[0] + kDir[e->dir][1] * 0.55f;
+        }
+    }
+    for (i = 1; i < pairs; i++) { /* the nearest first */
+        for (j = i; j > 0 && dist[j] < dist[j - 1]; j--) {
+            int t = dist[j];
+            dist[j] = dist[j - 1], dist[j - 1] = t;
+            t = pairA[j], pairA[j] = pairA[j - 1], pairA[j - 1] = t;
+            t = pairB[j], pairB[j] = pairB[j - 1], pairB[j - 1] = t;
+        }
+    }
+    for (i = 0; i < pairs; i++) {
+        routeLink(pairA[i], pairB[i]);
+    }
+    for (i = 0; i < sRouteCount; i++) { /* (tests: what is left crossed, each crossing counted once) */
+        if (sRoutes[i].a != sRoutes[i].b) {
+            int nb, nl;
+            routeScore(&sRoutes[i], i, &nb, &nl);
+            boxes += nb;
+            links += nl;
+            bends += sRoutes[i].n - 2;
+        }
+    }
+    printf("[warpmap] links %s: %d, %d bends, %d boxes crossed, %d links crossed\n", kPins[sPin].area, pairs, bends,
+           boxes, links);
+    fflush(stdout);
+}
+
 static void drawArea(WindowWork* wp, const Grid* g, f32 ox, f32 oy, int mini, int picked) {
     const char* here = hereRoom();
+    const f32 thick = mini ? 1.5f : 3.0f;
     int i, k;
     (void)wp;
-    /* the ways between them, then the ways out of the area */
+    /* the ways between them (routed), then the ways out of the area */
+    routesBuild();
+    for (i = 0; i < sRouteCount; i++) {
+        const Route* r = &sRoutes[i];
+        for (k = 0; r->a != r->b && k + 1 < r->n; k++) {
+            const f32 x0 = ox + g->left + r->x[k] * g->cell, y0 = oy + g->top - r->y[k] * g->cell;
+            const f32 x1 = ox + g->left + r->x[k + 1] * g->cell, y1 = oy + g->top - r->y[k + 1] * g->cell;
+            line(x0, y0, x1, y1, thick, kInk);
+            if (k > 0) { /* (the bend's corner filled) */
+                box(x0 - thick / 2.0f, y0 + thick / 2.0f, thick, thick, kInk);
+            }
+        }
+    }
     for (i = 0; i < portAreaExitCount; i++) {
         const PortAreaExit* e = &portAreaExits[i];
         const int to = e->toRoom >= 0 ? e->toRoom : roomIndex(e->to);
@@ -496,10 +797,7 @@ static void drawArea(WindowWork* wp, const Grid* g, f32 ox, f32 oy, int mini, in
         }
         roomAt(g, e->room, &ax, &ay);
         if (inArea(to)) {
-            if (to > e->room) {
-                roomAt(g, to, &bx, &by);
-                line(ox + ax, oy + ay, ox + bx, oy + by, mini ? 1.5f : 3.0f, kInk);
-            }
+            continue; /* (routed above) */
         } else if (e->dir > 0 && e->dir <= 8 && !mini && (!sTravel || portTravelWayKnown(i))) {
             bx = ax + kDir[e->dir][0] * g->cell * 0.55f;
             by = ay - kDir[e->dir][1] * g->cell * 0.55f;
@@ -534,11 +832,11 @@ static void drawArea(WindowWork* wp, const Grid* g, f32 ox, f32 oy, int mini, in
             if (k == picked) {
                 box(tx + 3.0f, ty - 3.0f, g->tileW - 6.0f, g->tileH - 6.0f, kPicked);
             }
-            if (sTravel && portTravelArriveRefusal(room) != NULL) {
+            if (sTravel && portTravelArriveRefusal(room) != NULL && strcmp(r->map, here) != 0) { /* (Mario's own: not shut) */
                 box(tx, ty, g->tileW, g->tileH, kShut);
             }
             snprintf(label, sizeof(label), "%s", r->map + 4); /* the room's number ("01") */
-            textMid(cx, cy + s * 13.0f, g->tileW - 4.0f, s, k == picked ? kBlack : kGrey, label);
+            textMid(cx, cy + s * 13.0f, g->tileW - 4.0f, s, kBlack, label); /* (grey read as a room that can't be picked) */
         }
         if (strcmp(r->map, here) == 0 && !mini) { /* Mario is here: the Journal's red */
             diamond(tx + g->tileW - 2.0f, ty - 2.0f, 5.0f, kMario);
@@ -548,20 +846,31 @@ static void drawArea(WindowWork* wp, const Grid* g, f32 ox, f32 oy, int mini, in
 
 /* --- the page --- */
 
+/* the rooms' hand: its size, so it fits in the gap under a room (the hand is about 30 long; at most the
+   Settings strip's 0.6) */
+static f32 areaHand(void) {
+    const Grid g = areaGrid();
+    const f32 s = (g.cell - g.tileH + 2.0f) / 30.0f;
+    return s > 0.6f ? 0.6f : s < 0.4f ? 0.4f : s;
+}
+
 static void pointAt(WindowWork* wp) {
     f32 x, y;
     if (sLevel == LEVEL_SPECIAL) {
         wp->helpTgtX = SP_X + 2.0f;
-        wp->helpTgtY = SP_ROWS_TOP - sSpecialCur * SP_STEP - SP_STEP / 2.0f + 4.0f;
+        wp->helpTgtY = SP_ROWS_TOP - (sSpecialCur - sSpecialTop) * SP_STEP - SP_STEP / 2.0f + 4.0f;
     } else if (sLevel == LEVEL_WORLD) {
         pinAt(sPin, &x, &y);
         wp->helpTgtX = x - 12.0f;
         wp->helpTgtY = y;
     } else if (sLevel == LEVEL_AREA) {
+        /* under the room's box, small and pointing up (areaHand), at its left half: beside it, the hand's
+           full size lay over the next room's number ("09" under it on 10, the Pirate's Grotto, playtest1),
+           and in the middle it lay on a link down */
         const Grid g = areaGrid();
         roomAt(&g, sRooms[sRoom], &x, &y);
-        wp->helpTgtX = x - g.tileW / 2.0f - 14.0f;
-        wp->helpTgtY = y;
+        wp->helpTgtX = x - g.tileW * 0.25f;
+        wp->helpTgtY = y - g.tileH / 2.0f - 15.0f * areaHand() + 2.0f;
     } else {
         wp->helpTgtX = waysX() + 2.0f;
         wp->helpTgtY = WAYS_TOP - 40.0f - (sWay - sWayTop) * WAY_STEP - WAY_STEP / 2.0f + 4.0f;
@@ -626,24 +935,29 @@ static int stickDir(WindowWork* wp, f32* dx, f32* dy) {
     return *dx != 0.0f || *dy != 0.0f;
 }
 
+/* why Practice's warp is refused now, one reason (portRoomWarpRefusal's), or NULL. (The help box is the game's
+   font: a mode isn't named, the Start menu's first row leaves it.) */
+static const char* warpWhy(void) {
+    const char* why = portRoomWarpRefusal();
+    if (why != NULL && why == portPracticeModeRefusal()) {
+        return "Not while a mode runs.";
+    }
+    return why;
+}
+
 static int warpNow(void) {
     const PortAreaExit* e = sWay >= SAFE_ROWS ? &portAreaExits[sWays[sWay - SAFE_ROWS]] : NULL;
     const char* map = portAreaRooms[sRooms[sRoom]].map;
-    if (gPortCompanionMenu) {
-        /* the second screen's map: the game warps or travels, at the point its own Start menu could open, with
-           the same rules (portWarpMapTapped, portTravelRequest); a refusal is said over the game's picture */
-        if (sTravel && e == NULL) {
+    if (gPortCompanionMenu && sTravel) {
+        /* the second screen's fast travel: the game travels, at the point its own Start menu could open, with
+           the same rules (portTravelRequest); a refusal is said over the game's picture. (The warp itself is
+           Practice's, on the game's own screen only.) */
+        if (e == NULL) {
             sMessage = "Mario hasn't been here yet.";
             return 0;
         }
-        if (sTravel) {
-            portCompanionTapValue(PORT_COMPANION_TAP_TRAVEL, (unsigned)sWays[sWay - SAFE_ROWS]);
-        } else {
-            portCompanionTapValue(PORT_COMPANION_TAP_WARP,
-                                  ((unsigned)sRooms[sRoom] << 16) | (e != NULL ? (unsigned)sWays[sWay - SAFE_ROWS] + 1 : 0u));
-        }
-        printf("[warpmap] the second screen's %s: %s %s, sent to the game\n", sTravel ? "trip" : "warp", map,
-               e != NULL ? e->hit : "(safe spawn)");
+        portCompanionTapValue(PORT_COMPANION_TAP_TRAVEL, (unsigned)sWays[sWay - SAFE_ROWS]);
+        printf("[warpmap] the second screen's trip: %s %s, sent to the game\n", map, e->hit);
         fflush(stdout);
         return 1;
     }
@@ -652,9 +966,7 @@ static int warpNow(void) {
         return sMessage == NULL;
     }
     if (!portRoomWarpRequest(map, e != NULL ? e->hit : NULL)) {
-        /* (the help box is the game's font: the mode isn't named, the Start menu's first row leaves it) */
-        sMessage = portPracticeModeRefusal() != NULL ? "Not while a mode runs."
-                                                     : "Only in the field, and not online or in a replay.";
+        sMessage = warpWhy() != NULL ? warpWhy() : "Only in the field.";
         return 0;
     }
     printf("[warpmap] warp %s %s\n", map, e != NULL ? e->hit : "(safe spawn)");
@@ -671,13 +983,19 @@ static int pointer(void) {
         return 0;
     }
     if (sLevel == LEVEL_SPECIAL) {
-        for (i = 0; i < sSpecialCount; i++) {
-            const f32 top = SP_ROWS_TOP - i * SP_STEP;
+        for (i = sSpecialTop; i < sSpecialCount && i < sSpecialTop + SP_SHOWN; i++) {
+            const f32 top = SP_ROWS_TOP - (i - sSpecialTop) * SP_STEP;
             if (gx >= SP_X && gx < SP_X + SP_W && gy <= top && gy > top - SP_STEP) {
                 if (i == sSpecialCur) {
                     return kind == 1;
                 }
                 sSpecialCur = i;
+                /* (a click or tap on the first or last row shown scrolls one on: the list by mouse and touch) */
+                if (i == sSpecialTop + SP_SHOWN - 1 && i + 1 < sSpecialCount) {
+                    sSpecialTop++;
+                } else if (i == sSpecialTop && sSpecialTop > 0) {
+                    sSpecialTop--;
+                }
                 psndSFXOn((const char*)0x20005);
                 return 0;
             }
@@ -804,7 +1122,7 @@ static int wmMain(WindowWork* wp) {
     }
     if ((wp->buttonTrg & PAD_BUTTON_X) && !sTravel) { /* the list: the full settings page, on the warp's tab */
         psndSFXOn((const char*)0x20012);
-        portSettingsOpenAt("Enhancements");
+        portSettingsOpenAt("Practice");
         return 0;
     }
     if (sLevel == LEVEL_SPECIAL) {
@@ -821,6 +1139,7 @@ static int wmMain(WindowWork* wp) {
             const int to = sSpecialCur + ((wp->dirRep & DEMO_STICK_UP) ? -1 : 1);
             if (to >= 0 && to < sSpecialCount) {
                 sSpecialCur = to;
+                sSpecialTop = to < sSpecialTop ? to : to >= sSpecialTop + SP_SHOWN ? to - SP_SHOWN + 1 : sSpecialTop;
                 sMessage = NULL;
                 psndSFXOn((const char*)0x20005);
             }
@@ -834,8 +1153,13 @@ static int wmMain(WindowWork* wp) {
         if (sLevel == LEVEL_WORLD) {
             enterArea(sPin);
         } else if (sLevel == LEVEL_AREA && sTravel && sRoomCount > 0 &&
-                   (sMessage = portTravelArriveRefusal(sRooms[sRoom])) != NULL) {
-            psndSFXOn((const char*)0x20014); /* (the buzzer; stays: the help box says why) */
+                   portTravelArriveRefusal(sRooms[sRoom]) != NULL) {
+            /* (the buzzer; the help box already says why, per room: wmHelp. Set as the message it read the story's
+               refusal on Mario's own room, and kept it as the cursor moved on) */
+            psndSFXOn((const char*)0x20014);
+            printf("[warpmap] room %s refused: %s\n", portAreaRooms[sRooms[sRoom]].map,
+                   portTravelArriveRefusal(sRooms[sRoom]));
+            fflush(stdout);
         } else if (sLevel == LEVEL_AREA && sRoomCount > 0) {
             waysBuild();
             sLevel = LEVEL_WAYS;
@@ -870,6 +1194,7 @@ static int wmMain(WindowWork* wp) {
             to = nearest(px[sRoom], py[sRoom], dx, dy, px, py, sRoomCount, sRoom);
             if (to >= 0) {
                 sRoom = to;
+                sMessage = NULL; /* (a refusal was the room before's) */
             }
         }
         if (to >= 0) {
@@ -885,17 +1210,75 @@ static int wmMain(WindowWork* wp) {
     return 0;
 }
 
+/* the reason the help box gives (English), logged as it changes: "[warpmap] says: <why>" (tests) */
+static void saidWhy(const char* why) {
+    static const char* sSaid;
+    if (why != sSaid) {
+        sSaid = why;
+        if (why != NULL) {
+            printf("[warpmap] says: %s\n", why);
+            fflush(stdout);
+        }
+    }
+}
+
 static const char* wmHelp(void) {
     const char* t;
     char line[384];
+    saidWhy(NULL);
     if (sMessage != NULL) {
+        saidWhy(sMessage);
         t = portTrGame(sMessage);
     } else if (sLevel == LEVEL_SPECIAL) {
-        t = portTrGame("{A}: go there. {B}: back.");
+        /* a greyed place says why as it is picked (not only once {A} buzzes) */
+        const int place = sSpecialCount > 0 ? sSpecial[sSpecialCur] : -2;
+        const char* why = place >= 0 ? portSpecialRefusal(place) : NULL;
+        if (why != NULL) {
+            saidWhy(why);
+            snprintf(line, sizeof(line), "%s %s", portTrGame(why), portTrGame("{B}: the map."));
+            t = line;
+        } else {
+            t = portTrGame("{A}: go there. {B}: back.");
+        }
+    } else if (sTravel && sLevel == LEVEL_AREA && sRoomCount > 0) {
+        /* the picked room, why or how at once (not only when {A} buzzes): Mario's own room says so (it read
+           "The story doesn't let Mario go there now." on the room he stood in, playtest1); then the room's own
+           refusal (not been, the story, no way in known); then what keeps Mario from leaving (a scene, Only
+           Mario, a follower...); else {A} */
+        const int room = sRooms[sRoom];
+        const char* leave = portTravelDepartRefusal();
+        const char* why = portTravelArriveRefusal(room);
+        if (why == NULL) {
+            why = leave;
+        }
+        if (strcmp(portAreaRooms[room].map, hereRoom()) == 0 && leave == NULL) {
+            snprintf(line, sizeof(line), "%s %s", portTrGame("Mario is here."),
+                     portTrGame(why == NULL ? "{A}: this room's ways in. {B}: the map." : "{B}: the map."));
+        } else if (strcmp(portAreaRooms[room].map, hereRoom()) == 0) {
+            /* (what keeps him: "Not now: the story keeps Mario here." says he's here; two lines in the box) */
+            saidWhy(leave);
+            snprintf(line, sizeof(line), "%s %s", portTrGame(leave), portTrGame("{B}: the map."));
+        } else if (why != NULL) {
+            saidWhy(why);
+            snprintf(line, sizeof(line), "%s %s", portTrGame(why), portTrGame("{B}: the map."));
+        } else {
+            snprintf(line, sizeof(line), "%s", portTrGame("{A}: this room's ways in. {B}: the map."));
+        }
+        t = line;
     } else if (sTravel && sLevel == LEVEL_AREA) {
         t = portTrGame("{A}: this room's ways in. {B}: the map.");
+    } else if (sTravel && portTravelDepartRefusal() != NULL) {
+        /* the ways in: what keeps Mario from leaving, as the room said it, before {A} */
+        saidWhy(portTravelDepartRefusal());
+        snprintf(line, sizeof(line), "%s %s", portTrGame(portTravelDepartRefusal()), portTrGame("{B}: the map."));
+        t = line;
     } else if (sTravel) {
         t = portTrGame("{A}: travel there. {B}: back.");
+    } else if (sLevel == LEVEL_WAYS && warpWhy() != NULL) {
+        /* Practice's warp: why it can't go now, as the way is picked */
+        saidWhy(warpWhy());
+        snprintf(line, sizeof(line), "%s %s", portTrGame(warpWhy()), portTrGame("{B}: back."));
+        t = line;
     } else if (sLevel == LEVEL_WORLD) {
         t = portTrGame("{A}: this area's rooms. {X}: the room list. {B}: back.");
     } else if (sLevel == LEVEL_AREA) {
@@ -916,7 +1299,7 @@ static void worldDisp(WindowWork* wp, f32 x, f32 y) {
     /* the Journal's map in a dark rule */
     box(x + MAP_X - 2.0f, y + MAP_TOP + 2.0f, MAP_W + 4.0f, MAP_H + 4.0f, kFrame);
     if (sMapRes != NULL) {
-        wmImage(x + MAP_X, y + MAP_TOP, MAP_W, MAP_H);
+        wmImage(*(TEXPalette**)sMapRes->data, x + MAP_X, y + MAP_TOP, MAP_W, MAP_H);
     } else {
         box(x + MAP_X, y + MAP_TOP, MAP_W, MAP_H, kPaper);
     }
@@ -939,13 +1322,13 @@ static void worldDisp(WindowWork* wp, f32 x, f32 y) {
         }
     }
     /* beside it: the picked area's name, its rooms */
-    text(x + SIDE_X, y + PANEL_TOP - 14.0f, SIDE_W, 0.8f, kHeading, pinName(sPin, name, sizeof(name)), 0);
+    text(x + SIDE_X, y + PANEL_TOP - 14.0f, SIDE_W, 0.8f * GROW, kHeading, pinName(sPin, name, sizeof(name)), 0);
     snprintf(line, sizeof(line), portTrGame("%d rooms"), roomCountOf(kPins[sPin].area));
-    text(x + SIDE_X, y + PANEL_TOP - 44.0f, SIDE_W, 0.65f, kGrey, line, 0);
+    text(x + SIDE_X, y + PANEL_TOP - 14.0f - 30.0f * GROW, SIDE_W, 0.65f * GROW, kGrey, line, 0);
     if (strncmp(kPins[sPin].area, hereArea, 3) == 0) {
         snprintf(line, sizeof(line), "%s", portTrGame("Mario is here."));
         plain(line);
-        text(x + SIDE_X, y + PANEL_TOP - 66.0f, SIDE_W, 0.65f, kMario, line, 0);
+        text(x + SIDE_X, y + PANEL_TOP - 14.0f - 52.0f * GROW, SIDE_W, 0.65f * GROW, kMario, line, 0);
     }
     {
         Grid g;
@@ -961,15 +1344,138 @@ static void worldDisp(WindowWork* wp, f32 x, f32 y) {
     }
 }
 
+/* --- fast travel's side column --- */
+
+/* a pin's place on the small map (the column's) */
+static void miniPinAt(int pin, f32 x, f32 y, f32* px, f32* py) {
+    const f32 s = MINI_H / 480.0f;
+    *px = x + COL_X + COL_W / 2.0f + kPins[pin].x * s;
+    *py = y + MINI_TOP - MINI_H / 2.0f + kPins[pin].y * s;
+}
+
+/* the picked room's picture as it shows now: 2 a picture, 1 Mario hasn't been in it (a hub the story has
+   passed), 0 no picture of it yet; logged as it changes (tests) */
+static void previewSaid(const char* map, int kind) {
+    static char sSaidRoom[8];
+    static int sSaidKind = -1;
+    if (strcmp(sSaidRoom, map) == 0 && sSaidKind == kind) {
+        return;
+    }
+    snprintf(sSaidRoom, sizeof(sSaidRoom), "%s", map);
+    sSaidKind = kind;
+    printf("[travel] preview %s: %s\n", map, kind == 2 ? "picture" : kind == 1 ? "not visited yet" : "no picture yet");
+    fflush(stdout);
+}
+
+static void travelSide(WindowWork* wp, f32 x, f32 y) {
+    static const GXColor kShade = {0x00, 0x00, 0x00, 0x90};
+    static const GXColor kFlag = {0xE0, 0x30, 0x28, 0xFF};
+    const int room = sRooms[sRoom];
+    const char* map = portAreaRooms[room].map;
+    const char* hereArea = gp != NULL ? gp->currentAreaName : "";
+    const int here = strcmp(map, hereRoom()) == 0;
+    const char* shut = portTravelArriveRefusal(room);
+    const u32 t = gp != NULL ? gp->retraceCount : 0;
+    FileEntry* res = wp->mapRes != NULL ? wp->mapRes : sMapRes; /* (the Journal's own: its chapter's map) */
+    char line[96];
+    f32 dx, dy, hx = 0.0f, hy = 0.0f, sx, sy, bob;
+    int i, herePin = -1, steps;
+
+    /* the Journal's map, small, in a dark rule */
+    if (res == NULL) {
+        wmLoad();
+    }
+    box(x + COL_X - 2.0f, y + MINI_TOP + 2.0f, COL_W + 4.0f, MINI_H + 4.0f, kFrame);
+    if (res != NULL) {
+        wmImage(*(TEXPalette**)res->data, x + COL_X, y + MINI_TOP, COL_W, MINI_H);
+    } else {
+        box(x + COL_X, y + MINI_TOP, COL_W, MINI_H, kPaper);
+    }
+    miniPinAt(sPin, x, y, &dx, &dy);
+    for (i = 0; i < PINS; i++) {
+        if (strncmp(kPins[i].area, hereArea, 3) == 0) {
+            herePin = i;
+            miniPinAt(i, x, y, &hx, &hy);
+            break;
+        }
+    }
+    winTexInit(*(TEXPalette**)wp->res->data);
+    /* the way there: the Journal's small dots from Mario's place to the pin's, walking along it */
+    if (herePin >= 0 && herePin != sPin) {
+        const f32 len = sqrtf((dx - hx) * (dx - hx) + (dy - hy) * (dy - hy));
+        steps = (int)(len / 7.0f);
+        for (i = 1; i < steps; i++) {
+            const f32 k = ((f32)i + (f32)(t % 20u) / 20.0f) / (f32)steps;
+            if (k < 1.0f) {
+                winTexSet(0xB8, (Vec){hx + (dx - hx) * k, hy + (dy - hy) * k, 0.0f}, (Vec){0.45f, 0.45f, 1.0f},
+                          kWhite);
+            }
+        }
+    }
+    /* the place: the Journal's blinking dot, a paper flag on it bobbing (the map pins' flag, small) */
+    winTexSet(((t >> 4) & 1) ? 0xB9 : 0xBA, (Vec){dx, dy, 0.0f}, (Vec){0.6f, 0.6f, 1.0f}, kWhite);
+    bob = 2.0f * fabsf(sinf((f32)t / 9.0f));
+    box(dx - 2.0f, dy + 21.0f + bob, 4.0f, 22.0f, kWhite);
+    box(dx - 2.0f, dy + 21.0f + bob, 17.0f, 12.0f, kWhite);
+    box(dx - 1.0f, dy + 20.0f + bob, 2.0f, 20.0f, kFrame);
+    box(dx - 1.0f, dy + 20.0f + bob, 15.0f, 10.0f, kFrame);
+    box(dx + 1.0f, dy + 19.0f + bob, 12.0f, 8.0f, kFlag);
+    /* Mario's place: the Journal's red, pulsing */
+    if (herePin >= 0) {
+        const f32 r = 4.0f + 1.0f * sinf((f32)t / 6.0f);
+        diamond(hx, hy, r + 1.5f, kWhite);
+        diamond(hx, hy, r, kMario);
+    }
+
+    /* the room's picture, or its name card */
+    sx = x + SNAP_X;
+    sy = y + SNAP_TOP;
+    box(sx - SNAP_EDGE - 1.0f, sy + SNAP_EDGE + 1.0f, SNAP_W + 2.0f * SNAP_EDGE + 2.0f, SNAP_H + 2.0f * SNAP_EDGE + 2.0f,
+        kFrame);
+    box(sx - SNAP_EDGE, sy + SNAP_EDGE, SNAP_W + 2.0f * SNAP_EDGE, SNAP_H + 2.0f * SNAP_EDGE, kWhite);
+    if (portAreaMineVisited(room) && portRoomThumbDraw(map, sx, sy, SNAP_W, SNAP_H)) {
+        previewSaid(map, 2);
+        if (shut != NULL && !here) {
+            box(sx, sy, SNAP_W, SNAP_H, kShut);
+        }
+    } else {
+        char name[64];
+        const int seen = portAreaMineVisited(room);
+        previewSaid(map, seen ? 0 : 1);
+        winKirinukiGX(wp, 0, sx, sy, SNAP_W, SNAP_H);
+        pinName(sPin, name, sizeof(name));
+        textMid(sx + SNAP_W / 2.0f, sy - 18.0f, SNAP_W - 14.0f, 0.62f, kHeading, name);
+        roomLabel(map, line, sizeof(line));
+        textMid(sx + SNAP_W / 2.0f, sy - 40.0f, SNAP_W - 14.0f, 0.62f, kBlack, line);
+        snprintf(line, sizeof(line), "%s", portTrGame(seen ? "No picture yet" : "Not visited yet"));
+        plain(line);
+        textMid(sx + SNAP_W / 2.0f, sy - 66.0f, SNAP_W - 14.0f, 0.55f, kGrey, line);
+    }
+    /* across its foot: Mario is here, or that it can't be gone to now */
+    if (here || shut != NULL) {
+        snprintf(line, sizeof(line), "%s", portTrGame(here ? "Mario is here." : "Can't go there now."));
+        plain(line);
+        box(sx, sy - SNAP_H + 20.0f, SNAP_W, 20.0f, kShade);
+        textMid(sx + SNAP_W / 2.0f, sy - SNAP_H + 19.0f, SNAP_W - 10.0f, 0.55f, here ? kPicked : kWhite, line);
+    }
+}
+
 static void areaDisp(WindowWork* wp, f32 x, f32 y) {
     char name[64], line[64];
     const Grid g = areaGrid();
     const char* map = portAreaRooms[sRooms[sRoom]].map;
-    text(x + PANEL_X + 20.0f, y + PANEL_TOP - (sTravel ? 22.0f : 12.0f), 300.0f, 0.75f, kHeading, pinName(sPin, name, sizeof(name)), 0);
-    snprintf(line, sizeof(line), "%s", map);
-    text(x + PANEL_X + PANEL_W - 20.0f, y + PANEL_TOP - (sTravel ? 22.0f : 12.0f), 160.0f, 0.75f,
+    text(x + PANEL_X + 20.0f, y + PANEL_TOP - (sTravel ? 22.0f : 12.0f), 300.0f, 0.75f * HEAD_GROW, kHeading, pinName(sPin, name, sizeof(name)), 0);
+    roomLabel(map, line, sizeof(line));
+    text(x + PANEL_X + PANEL_W - 20.0f, y + PANEL_TOP - (sTravel ? 22.0f : 12.0f), 160.0f, 0.75f * HEAD_GROW,
          strcmp(map, hereRoom()) == 0 ? kMario : kBlack, line, 1);
     drawArea(wp, &g, x, y, 0, sRoom);
+    if (sTravel) {
+        travelSide(wp, x, y);
+    }
+    if (sLevel == LEVEL_AREA) { /* (the hand under the room, pointing up: pointAt) */
+        portPauseHandScale(areaHand());
+        portPauseHandTurn(90.0f);
+    }
 }
 
 static void waysDisp(WindowWork* wp, f32 x, f32 y) {
@@ -978,21 +1484,31 @@ static void waysDisp(WindowWork* wp, f32 x, f32 y) {
     const int rows = sWayCount + SAFE_ROWS;
     const int shown = rows < WAYS_SHOWN ? rows : WAYS_SHOWN;
     int i;
-    winKirinukiGX(wp, 0, x0, y + WAYS_TOP, WAYS_W, 52.0f + shown * WAY_STEP);
-    snprintf(line, sizeof(line), "%s  %s", portTrGame("Ways in"), portAreaRooms[sRooms[sRoom]].map);
+    f32 tabW;
+    (void)wp;
+    /* the game's list window (winmgr's: white, the blue title tab), not a second sheet of the page's paper: on
+       the panel of the same paper it had no edge to see at its foot */
+    portUiWindow(x0, y + WAYS_TOP - 8.0f, WAYS_W, 44.0f + shown * WAY_STEP, PORT_UI_WHITE, 1.0f, 0.0f);
+    if (sTravel) {
+        snprintf(line, sizeof(line), "%s", portTrGame("Ways in"));
+    } else {
+        snprintf(line, sizeof(line), "%s  %s", portTrGame("Ways in"), portAreaRooms[sRooms[sRoom]].map);
+    }
     plain(line);
-    text(x0 + 14.0f, y + WAYS_TOP - 10.0f, WAYS_W - 28.0f, 0.7f, kHeading, line, 0);
+    tabW = portUiTextWidth(line, 0.8f) + 32.0f;
+    tabW = tabW < 110.0f ? 110.0f : tabW > WAYS_W - 80.0f ? WAYS_W - 80.0f : tabW;
+    portUiTitleTab(x0 + 16.0f + tabW / 2.0f, y + WAYS_TOP + 6.0f, tabW, line, 0xFF);
     for (i = 0; i < shown; i++) {
         const int k = sWayTop + i;
         const f32 top = y + WAYS_TOP - 40.0f - i * WAY_STEP;
         if (k == sWay) {
             box(x0 + 10.0f, top, WAYS_W - 20.0f, WAY_STEP - 2.0f, kPicked);
         }
-        text(x0 + 24.0f, top - 1.0f, WAYS_W - 40.0f, 0.62f, k == sWay ? kBlack : kGrey, wayName(k, line, sizeof(line)), 0);
+        text(x0 + 24.0f, top - 1.0f, WAYS_W - 40.0f, 0.62f * GROW, kBlack, wayName(k, line, sizeof(line)), 0);
     }
     if (rows > WAYS_SHOWN) {
         snprintf(line, sizeof(line), "%d-%d/%d", sWayTop + 1, sWayTop + shown, rows);
-        text(x0 + WAYS_W - 14.0f, y + WAYS_TOP - 10.0f, 80.0f, 0.55f, kGrey, line, 1);
+        text(x0 + WAYS_W - 14.0f, y + WAYS_TOP - 14.0f, 60.0f, 0.6f, kGrey, line, 1);
     }
 }
 
@@ -1010,17 +1526,29 @@ static const char* specialName(int k, char* out, size_t size) {
 static void specialDisp(WindowWork* wp, f32 x, f32 y) {
     char line[96];
     int i;
-    winKirinukiGX(wp, 0, x + SP_X, y + SP_TOP, SP_W, 56.0f + sSpecialCount * SP_STEP);
+    f32 tabW;
+    const int shown = sSpecialCount < SP_SHOWN ? sSpecialCount : SP_SHOWN;
+    (void)wp;
+    /* the game's list window with its blue title tab, as the Ways in list's (waysDisp): a grey inset panel with
+       its name inside read as another kind of window */
+    portUiWindow(x + SP_X, y + SP_TOP - 8.0f, SP_W, 48.0f + shown * SP_STEP, PORT_UI_WHITE, 1.0f, 0.0f);
     snprintf(line, sizeof(line), "%s", portTrGame("Special places"));
     plain(line);
-    text(x + SP_X + 16.0f, y + SP_TOP - 12.0f, SP_W - 32.0f, 0.75f, kHeading, line, 0);
-    for (i = 0; i < sSpecialCount; i++) {
-        const f32 top = y + SP_ROWS_TOP - i * SP_STEP;
+    tabW = portUiTextWidth(line, 0.8f) + 32.0f;
+    tabW = tabW < 110.0f ? 110.0f : tabW > SP_W - 40.0f ? SP_W - 40.0f : tabW;
+    portUiTitleTab(x + SP_X + 16.0f + tabW / 2.0f, y + SP_TOP + 6.0f, tabW, line, 0xFF);
+    if (sSpecialCount > SP_SHOWN) {
+        snprintf(line, sizeof(line), "%d-%d/%d", sSpecialTop + 1, sSpecialTop + shown, sSpecialCount);
+        text(x + SP_X + SP_W - 14.0f, y + SP_TOP - 14.0f, 60.0f, 0.6f, kGrey, line, 1);
+    }
+    for (i = sSpecialTop; i < sSpecialTop + shown; i++) {
+        const f32 top = y + SP_ROWS_TOP - (i - sSpecialTop) * SP_STEP;
         const int shut = sSpecial[i] >= 0 && portSpecialRefusal(sSpecial[i]) != NULL;
         if (i == sSpecialCur) {
             box(x + SP_X + 10.0f, top, SP_W - 20.0f, SP_STEP - 2.0f, kPicked);
         }
-        text(x + SP_X + 26.0f, top - 2.0f, SP_W - 44.0f, 0.68f, i == sSpecialCur ? kBlack : shut ? kGrey : kInk,
+        /* (every open place in black ink, as the game's lists; grey for one that can't be gone to now) */
+        text(x + SP_X + 26.0f, top - 2.0f, SP_W - 44.0f, 0.68f * SP_GROW, shut ? kGrey : kBlack,
              specialName(i, line, sizeof(line)), 0);
     }
 }
@@ -1030,7 +1558,9 @@ static void wmDisp(WindowWork* wp, float x, float y) {
         specialDisp(wp, x, y);
         return;
     }
-    winKirinukiGX(wp, 0, x + PANEL_X, y + PANEL_TOP, PANEL_W, PANEL_H);
+    /* (an area's paper 6 higher: the world map's frame under it showed a strip and its arrow over the top) */
+    winKirinukiGX(wp, 0, x + PANEL_X, y + PANEL_TOP + (sLevel == LEVEL_WORLD ? 0.0f : 6.0f), PANEL_W,
+                  PANEL_H + (sLevel == LEVEL_WORLD ? 0.0f : 6.0f));
     if (sLevel == LEVEL_WORLD) {
         worldDisp(wp, x, y);
     } else {
@@ -1052,34 +1582,10 @@ void portWarpMapOpen(void) {
 static int sWantOpen; /* winMain opened the Start menu for the map: win_root.c opens it on the Settings tab */
 
 const char* portWarpMapRefusal(void) {
-    /* (the second screen's copy too: its warp goes to the game as a tap, warpNow) */
-    if (!portPracticeInGame() || seqGetSeq() != SEQ_GAME || portReplayActive() || portStateSyncOn()) {
-        return "Only in the field, and not online or in a replay.";
-    }
-    return NULL;
-}
-
-const char* portWarpMapTapped(int room, int exit) {
-    const char* map;
-    const char* hit = NULL;
-    const char* why = portWarpMapRefusal();
-    if (why != NULL) {
-        return why;
-    }
-    if (room < 0 || room >= portAreaRoomCount || exit >= portAreaExitCount ||
-        (exit >= 0 && portAreaExits[exit].room != room)) {
-        return "Not now.";
-    }
-    map = portAreaRooms[room].map;
-    if (exit >= 0) {
-        hit = portAreaExits[exit].hit;
-    }
-    if (!portRoomWarpRequest(map, hit)) {
-        return portPracticeModeRefusal() != NULL ? "Not while a mode runs." : "Only in the field, and not online or in a replay.";
-    }
-    printf("[warpmap] warp %s %s (the second screen's)\n", map, hit != NULL ? hit : "(safe spawn)");
-    fflush(stdout);
-    return NULL;
+    /* (one reason, each its own line, not "Only in the field, and not online or in a replay." for all: GitHub #79,
+       #94. A mode running is said on the page, as a way is picked) */
+    const char* why = portRoomWarpRefusal();
+    return why != NULL && why == portPracticeModeRefusal() ? NULL : why;
 }
 
 int portWarpMapAvailable(void) {
@@ -1128,20 +1634,67 @@ GXColor portTravelJournalDot(const char* area, GXColor c) {
     return portTravelOn() && !travelRooms(pinOf(area)) ? kDark : c;
 }
 
+/* the Journal's map: the place {A} was refused on and why, said in the help box until the glove leaves it (it was
+   the buzzer alone: GitHub #79, #94, playtest2 "warp not working") */
+static char sWhyArea[4];
+static const char* sWhyText;
+
+const char* portTravelJournalWhy(const char* area) {
+    if (sWhyText == NULL || area == NULL || strncmp(area, sWhyArea, 3) != 0) {
+        sWhyText = NULL; /* (the glove moved on) */
+        return NULL;
+    }
+    return sWhyText;
+}
+
 int portTravelJournalOpen(WindowWork* wp, const char* area) {
-    const char* want = getenv("TTYD_TRAVEL_AREA"); /* (tests: another area than the cursor's) */
+    /* (tests: another area than the cursor's; "gor,nok": each open the next of the list, the last kept) */
+    static int sOpens;
+    const char* want = getenv("TTYD_TRAVEL_AREA");
+    int k;
+    for (k = 0; want != NULL && k < sOpens && strchr(want, ',') != NULL; k++) {
+        want = strchr(want, ',') + 1;
+    }
+    sOpens++;
     const int pin = pinOf(want != NULL ? want : area);
     if (!portTravelOn() || pin < 0 || !travelRooms(pin)) {
-        psndSFXOn((const char*)0x20014); /* the buzzer: never been there */
+        psndSFXOn((const char*)0x20014); /* the buzzer, and why in the help box */
+        snprintf(sWhyArea, sizeof(sWhyArea), "%.3s", area != NULL ? area : "");
+        sWhyText = !portTravelOn() ? "Fast travel is off (Settings, Helpers)."
+                   : pin < 0       ? "Can't go there now." /* (a place of the Journal's with no rooms of its own) */
+                                   : "Mario hasn't been here yet.";
+        printf("[travel] place %.3s refused: %s\n", want != NULL ? want : area != NULL ? area : "", sWhyText);
+        fflush(stdout);
         return 0;
     }
+    sWhyText = NULL;
     psndSFXOn((const char*)0x20012);
     sTravel = 1;
     sTour = 0;
     enterArea(pin);
-    sMessage = portTravelDepartRefusal(); /* (said at once: browsing is still fine) */
+    /* (what keeps Mario from leaving is said at once, by the help box per room: wmHelp; browsing is still fine) */
+    sMessage = NULL;
+    if (portTravelDepartRefusal() != NULL) {
+        printf("[travel] map opened; can't leave: %s\n", portTravelDepartRefusal());
+        fflush(stdout);
+    }
     pointAt(wp);
     return 1;
+}
+
+int portTravelRoomAt(const char* map, float* gx, float* gy) {
+    int i;
+    if (!sTravel || (sLevel != LEVEL_AREA && sLevel != LEVEL_WAYS) || map == NULL) {
+        return 0;
+    }
+    for (i = 0; i < sRoomCount; i++) {
+        if (strncmp(portAreaRooms[sRooms[i]].map, map, 6) == 0) {
+            const Grid g = areaGrid();
+            roomAt(&g, sRooms[i], gx, gy);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int portTravelJournalMain(WindowWork* wp) {
@@ -1179,6 +1732,7 @@ static void specialBuild(void) {
     int i;
     sSpecialCount = 0;
     sSpecialCur = 0;
+    sSpecialTop = 0;
     if (portSpecialVisiting() >= 0) {
         sSpecial[sSpecialCount++] = -1; /* the way back first */
     }
@@ -1189,11 +1743,12 @@ static void specialBuild(void) {
     }
 }
 
-/* the tab: above the map's frame, at its right (the Journal's map panel's coordinates) */
+/* the key: in the map's frame at its foot, left (the Journal's map panel's coordinates), on the line of the
+   pin's key at the right (journal_quests_aurora.c). Above the frame it was cut by the menu's tabs. */
 #define TAB_W 190.0f
-#define TAB_H 30.0f
-#define TAB_X (230.0f - TAB_W)
-#define TAB_TOP (120.0f + 8.0f + TAB_H)
+#define TAB_H 24.0f
+#define TAB_X (-226.0f)
+#define TAB_TOP (-94.0f)
 
 int portTravelJournalSpecialShown(void) {
     int i;
@@ -1218,9 +1773,10 @@ void portTravelJournalSpecialTab(WindowWork* wp, float x, float y) {
     if (!portTravelJournalSpecialShown()) {
         return;
     }
-    winKirinukiGX(wp, 0, x + TAB_X, y + TAB_TOP, TAB_W, TAB_H);
+    (void)wp;
+    portUiKey(x + TAB_X, y + TAB_TOP, TAB_W, TAB_H, 0, 0xFF); /* (the kit's key, as the pin's) */
     snprintf(line, sizeof(line), "{X} %s", portTrGame("Special places"));
-    textMid(x + TAB_X + TAB_W / 2.0f, y + TAB_TOP - 5.0f, TAB_W - 16.0f, 0.62f, kHeading, line);
+    textMid(x + TAB_X + TAB_W / 2.0f, y + TAB_TOP - 4.0f, TAB_W - 16.0f, 0.6f, kBlack, line);
 }
 
 int portTravelJournalSpecial(WindowWork* wp) {
@@ -1257,6 +1813,10 @@ void portSpecialBowserPauseDisp(void) {
 const char* portTravelJournalMsg(const char* tag) {
     if (strncmp(tag, "pc_menu_travel", 14) != 0) {
         return NULL;
+    }
+    if (strcmp(tag, "pc_menu_travel_why") == 0) { /* (a place {A} was refused on: portTravelJournalWhy) */
+        portPauseWrap(portTrGame(sWhyText != NULL ? sWhyText : "Can't go there now."), sHelp, sizeof(sHelp));
+        return sHelp;
     }
     if (strcmp(tag, "pc_menu_travel") == 0) { /* (the Journal's map, fast travel on) */
         portPauseWrap(portTrGame("{A} on a place Mario has been: travel there."), sHelp, sizeof(sHelp));

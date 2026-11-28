@@ -168,8 +168,8 @@ Suoni di dialogo
 A blip every few letters while someone speaks, in a voice for each kind of speaker, made from the game's own message sounds.
 Un suono ogni poche lettere mentre qualcuno parla, con una voce per ogni tipo di personaggio, fatto con i suoni dei messaggi del gioco stesso.
 
-The music of the usual battles here, from the disc's own battle tracks.
-La musica delle battaglie normali qui, dai brani di battaglia del disco stesso.
+The music of the usual battles here, from the disc's own battle tracks. A pick here stays when the music is shuffled.
+La musica delle battaglie normali qui, dai brani di battaglia del disco stesso. Una scelta qui resta anche con la musica mescolata.
 
 Whacka
 Whacka

@@ -5,7 +5,9 @@
 
 #include <SDL3/SDL.h>
 
+#include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <random>
 
 // the thread's own alternate signal stack for crash reports (port/platform.h)
@@ -40,6 +42,8 @@ Client::~Client() { stop(); }
 void Client::start(const Settings& settings) {
   stop();
   mSettings = settings;
+  mRefused = false;
+  mItemsHeld = 0;
 #ifdef __EMSCRIPTEN__ // (one thread: nothing to keep the connection with while the game runs)
   setStatus(Status::Failed, "connecting to a server isn't in the browser yet");
   return;
@@ -93,18 +97,46 @@ std::string Client::message() const {
   return mLink->message;
 }
 
-// The network thread: connect (wss:// then ws:// for an address without one),
-// then queue every command the server sends. Only its own link: the Client may be gone.
+std::vector<std::string> connectUrls(const std::string& typed, bool secure) {
+  // as pasted: spaces and line ends around it, and the text client's "/connect " before it
+  size_t a = typed.find_first_not_of(" \t\r\n"), b = typed.find_last_not_of(" \t\r\n");
+  std::string server = a == std::string::npos ? std::string() : typed.substr(a, b - a + 1);
+  if (server.rfind("/connect ", 0) == 0) {
+    server = server.substr(9);
+    a = server.find_first_not_of(" \t");
+    server = a == std::string::npos ? std::string() : server.substr(a);
+  }
+  if (server.empty()) return {};
+  if (server.find("://") != std::string::npos) return {server};
+  // this computer's or the home network's: a server there (Archipelago's own MultiServer) is ws:// unless
+  // it was given certificates, so that one first; a room on the internet (archipelago.gg's) is wss://
+  std::string host = server.substr(0, server.find('/'));
+  if (!host.empty() && host[0] == '[') {
+    host = host.substr(1, host.find(']') - 1);
+  } else if (host.find(':') == host.rfind(':')) {
+    host = host.substr(0, host.find(':'));
+  }
+  for (char& c : host) c = char(std::tolower(static_cast<unsigned char>(c)));
+  int o1 = -1, o2 = -1;
+  std::sscanf(host.c_str(), "%d.%d", &o1, &o2);
+  const bool near = host == "localhost" || host == "::1" || o1 == 127 || o1 == 10 || (o1 == 192 && o2 == 168) ||
+                    (o1 == 172 && o2 >= 16 && o2 <= 31) ||
+                    (host.size() > 6 && host.compare(host.size() - 6, 6, ".local") == 0);
+  std::vector<std::string> urls;
+  if (near || !secure) urls.push_back("ws://" + server);
+  if (secure) urls.push_back("wss://" + server);
+  if (!near && secure) urls.push_back("ws://" + server);
+  return urls;
+}
+
+// The network thread: connect (connectUrls' tries in turn), then queue every command the server
+// sends. Only its own link: the Client may be gone.
 void Client::run(std::shared_ptr<Link> link, Settings settings) {
   portCrashThreadInit(); // (a stack overflow here reported too)
-  std::vector<std::string> urls;
-  if (settings.server.find("://") != std::string::npos) {
-    urls.push_back(settings.server);
-  } else {
-    if (WebSocket::secureSupported()) {
-      urls.push_back("wss://" + settings.server);
-    }
-    urls.push_back("ws://" + settings.server);
+  const std::vector<std::string> urls = connectUrls(settings.server, WebSocket::secureSupported());
+  if (urls.empty()) {
+    setStatusOf(*link, Status::Failed, "no server address");
+    return;
   }
   std::string error;
   std::shared_ptr<WebSocket> socket;
@@ -166,7 +198,19 @@ bool Client::send(const Json& packet) {
     std::lock_guard lock(mLink->lock);
     socket = mLink->socket;
   }
-  return socket && socket->send(port_json::dump(port_json::array({packet})));
+  const std::string text = port_json::dump(port_json::array({packet}));
+  if (mCallbacks.sent) mCallbacks.sent(text);
+  return socket && socket->send(text);
+}
+
+bool Client::inject(const std::string& text) {
+  Json packet;
+  std::string why;
+  if (!port_json::parseJson(std::vector<uint8_t>(text.begin(), text.end()), packet, why) || packet.type != Json::Array) {
+    return false;
+  }
+  for (const Json& cmd : packet.items) handle(cmd);
+  return true;
 }
 
 void Client::poll() {
@@ -182,7 +226,24 @@ void Client::poll() {
 
 void Client::handle(const Json& cmd) {
   const std::string name = cmd.str("cmd");
+  if (name == "RoomUpdate") {
+    if (cmd.get("hint_points") != nullptr) mHintPoints = int(num(cmd.get("hint_points")));
+    if (cmd.get("hint_cost") != nullptr) mHintCost = int(num(cmd.get("hint_cost")));
+    if (const Json* c = cmd.get("checked_locations"); c != nullptr) {
+      for (const Json& x : c->items) {
+        mChecked.insert(int64_t(x.n));
+        mMissing.erase(int64_t(x.n));
+      }
+    }
+    return;
+  }
   if (name == "RoomInfo") {
+    mSeedName = cmd.str("seed_name");
+    mHintCost = int(num(cmd.get("hint_cost")));
+    mPermissions.clear();
+    if (const Json* p = cmd.get("permissions"); p != nullptr) {
+      for (const auto& [k, v] : p->fields) mPermissions[k] = int(v.n);
+    }
     // the games' names first (a small data package), then the slot
     Json games = port_json::array();
     if (const Json* g = cmd.get("games"); g != nullptr && g->type == Json::Array) {
@@ -198,7 +259,7 @@ void Client::handle(const Json& cmd) {
         {"password", port_json::string(mSettings.password)},
         {"game", port_json::string(mSettings.game)},
         {"name", port_json::string(mSettings.slot)},
-        {"uuid", port_json::string(randomUuid())},
+        {"uuid", port_json::string(mSettings.uuid.empty() ? randomUuid() : mSettings.uuid)},
         {"version", port_json::object({{"major", port_json::number(0)}, {"minor", port_json::number(6)},
                                        {"build", port_json::number(2)}, {"class", port_json::string("Version")}})},
         {"items_handling", port_json::number(mSettings.itemsHandling)},
@@ -212,10 +273,12 @@ void Client::handle(const Json& cmd) {
         why += (why.empty() ? "" : ", ") + x.s;
       }
     }
+    mRefused = true;
     setStatus(Status::Failed, "the server refused: " + (why.empty() ? std::string("no reason given") : why));
   } else if (name == "Connected") {
     mSlot = int(num(cmd.get("slot")));
     mTeam = int(num(cmd.get("team")));
+    mHintPoints = int(num(cmd.get("hint_points")));
     if (const Json* players = cmd.get("players"); players != nullptr) {
       for (const Json& p : players->items) {
         mPlayers[int(num(p.get("slot")))] = p.str("alias").empty() ? p.str("name") : p.str("alias");
@@ -232,6 +295,13 @@ void Client::handle(const Json& cmd) {
         checked.insert(int64_t(x.n));
       }
     }
+    mChecked = checked;
+    mMissing.clear();
+    if (const Json* m = cmd.get("missing_locations"); m != nullptr) {
+      for (const Json& x : m->items) {
+        mMissing.insert(int64_t(x.n));
+      }
+    }
     setStatus(Status::Connected, "connected as " + mSettings.slot);
     if (mCallbacks.connected) {
       const Json* data = cmd.get("slot_data");
@@ -245,8 +315,22 @@ void Client::handle(const Json& cmd) {
                          int(num(i.get("flags")))});
       }
     }
+    // The protocol's rule: a batch starts where the last ended (index 0: every item again). One that starts
+    // past it means some were missed; they're asked for again (Sync: the server answers with all of them,
+    // from 0), never skipped, or every item after the gap would sit one place off for good.
+    const Json* at = cmd.get("index");
+    if (at == nullptr || at->type != Json::Number) {
+      return; // (not a batch: a reset to nothing it isn't)
+    }
+    const int index = int(at->n);
+    if (index < 0 || index > mItemsHeld) {
+      SDL_Log("archipelago: items from %d, but %d held: asking for them all again", index, mItemsHeld);
+      send(port_json::object({{"cmd", port_json::string("Sync")}}));
+      return;
+    }
+    mItemsHeld = index + int(items.size()); // (as the callback keeps them: from index on, replaced)
     if (mCallbacks.items) {
-      mCallbacks.items(int(num(cmd.get("index"))), items);
+      mCallbacks.items(index, items);
     }
   } else if (name == "DataPackage") {
     if (const Json* games = cmd.get("data") ? cmd.get("data")->get("games") : nullptr; games != nullptr) {
@@ -282,8 +366,28 @@ void Client::handle(const Json& cmd) {
         }
       }
     }
+    if (cmd.str("type") == "Hint" && mCallbacks.hint) {
+      // (item: the hinted NetworkItem, its player the finding slot; receiving: whose it is)
+      if (const Json* i = cmd.get("item"); i != nullptr) {
+        const NetworkItem item{int64_t(num(i->get("item"))), int64_t(num(i->get("location"))),
+                               int(num(i->get("player"))), int(num(i->get("flags")))};
+        const Json* found = cmd.get("found");
+        mCallbacks.hint(item, int(num(cmd.get("receiving"))), found != nullptr && found->b, text);
+      }
+    }
     if (!text.empty() && mCallbacks.print) {
       mCallbacks.print(text);
+    }
+  } else if (name == "LocationInfo") {
+    std::vector<NetworkItem> items;
+    if (const Json* list = cmd.get("locations"); list != nullptr) {
+      for (const Json& i : list->items) {
+        items.push_back({int64_t(num(i.get("item"))), int64_t(num(i.get("location"))), int(num(i.get("player"))),
+                         int(num(i.get("flags")))});
+      }
+    }
+    if (mCallbacks.locationInfo) {
+      mCallbacks.locationInfo(items);
     }
   } else if (name == "Bounced") {
     bool death = false;
@@ -336,6 +440,27 @@ void Client::setValue(const std::string& key, Json value) {
   }));
 }
 
+void Client::scout(const std::vector<int64_t>& locations) {
+  if (locations.empty()) {
+    return;
+  }
+  Json ids = port_json::array();
+  for (int64_t l : locations) {
+    ids.items.push_back(port_json::number(double(l)));
+  }
+  send(port_json::object(
+      {{"cmd", port_json::string("LocationScouts")}, {"locations", ids}, {"create_as_hint", port_json::number(0)}}));
+}
+
+void Client::setTags(const std::vector<std::string>& tags) {
+  mSettings.tags = tags;
+  Json list = port_json::array();
+  for (const std::string& t : tags) {
+    list.items.push_back(port_json::string(t));
+  }
+  send(port_json::object({{"cmd", port_json::string("ConnectUpdate")}, {"tags", list}}));
+}
+
 void Client::say(const std::string& text) {
   send(port_json::object({{"cmd", port_json::string("Say")}, {"text", port_json::string(text)}}));
 }
@@ -355,6 +480,16 @@ std::string Client::itemName(int64_t id, int slot) const {
     }
   }
   return "item " + std::to_string(id);
+}
+
+std::string Client::slotGame(int slot) const {
+  const auto g = mSlotGames.find(slot);
+  return g != mSlotGames.end() ? g->second : std::string();
+}
+
+int Client::permission(const std::string& name) const {
+  const auto p = mPermissions.find(name);
+  return p != mPermissions.end() ? p->second : -1;
 }
 
 std::string Client::locationName(int64_t id, int slot) const {

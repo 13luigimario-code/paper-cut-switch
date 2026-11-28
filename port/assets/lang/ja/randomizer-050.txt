@@ -213,8 +213,8 @@ Not found yet
 The randomizer's places: found, reachable now, or not yet.
 ランダマイザーの場所：発見済み、いま行ける、まだ行けない。
 
-L, R: turn the page. A: every place, the ones reachable now, the ones not found yet.
-L、R：ページをめくる。A：すべて、いま行ける場所、未発見の場所。
+{L}{R}: turn the page. {A}: every place, the ones reachable now, the ones not found yet.
+{L}{R}：ページをめくる。{A}：すべて、いま行ける場所、未発見の場所。
 
 No enabled code mod looks like the TTYD AP mod.
 有効なコードModに、TTYD APのModらしきものがありません。

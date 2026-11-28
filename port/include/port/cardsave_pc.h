@@ -72,6 +72,10 @@ void portCardReadCheckOnly(int check);
 #define PORT_CARD_EXTRA_MAGIC "pcx1\n"
 const char* portCardSlotExtra(int slot); /* "" when none */
 void portCardSlotExtraSet(int slot, const char* text);
+/* The slot's save file id (the block's "id=" line) into out; "" (0) when it has none: an empty slot, a new
+ * game not saved yet, a save from elsewhere not saved here yet, or no save files side (headless). A copy gets
+ * an id of its own; a save keeps its file's. Returns its length. */
+int portCardSlotId(int slot, char* out, int size);
 /* The block from a slot image (NULL when it has none). */
 const char* portCardImageExtra(const uint8_t* image);
 /* cardmgr's calls: a save into slot (cardWrite), a copy (cardCopy), an erase,
@@ -88,7 +92,13 @@ void portCardExtraKeepNext(int slot);
  * its save is loaded; a main slot's image just before it is written. */
 extern void (*gPortCardExtraForSave)(int slot, const char* old, int copy, char* out, int cap);
 extern void (*gPortCardExtraApply)(int slot, const char* text);
+/* a slot's block as its save is loaded with the settings kept as they are (quick resume's Continue, a warp):
+ * which file is being played */
+extern void (*gPortCardExtraPlaying)(int slot, const char* text);
 extern void (*gPortCardSlotWritten)(int slot, const uint8_t* image);
+/* ...and the same for quick resume (resume_aurora.c: a real save of the file being played is Continue's newest
+ * point until a snapshot comes after it); NULL in builds without it */
+extern void (*gPortCardSlotSaved)(int slot, const uint8_t* image);
 
 #ifdef __cplusplus
 }

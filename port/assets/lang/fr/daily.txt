@@ -12,7 +12,7 @@ Le randomizer ne marche qu'avec la version US, la graine du jour aussi.
 Today (%s, UTC): seed %s
 Aujourd'hui (%s, UTC) : graine %s
 
-Remix: each field enemy's fight drawn from its area's
+Remix: each field enemy's fight drawn from its area's fights
 Remix : le combat de chaque ennemi tiré de ceux de sa région
 
 A badge draft at each chapter's title card
@@ -74,3 +74,6 @@ La réponse du tableau n'a pas été comprise.
 
 Today's seed, rules and board: on the full page's Modes tab.
 La graine du jour, ses règles et le tableau sont dans l'onglet Modes de la page des réglages.
+
+(you)
+(vous)

@@ -11,6 +11,7 @@
 #include "port/pause_forms.h"
 #include "port/pause_settings.h"
 #include "port/practice.h"
+#include "port/text_scale.h"
 #include "port/tr.h"
 #include "battle/battle_monosiri.h"
 #include "battle/battle_unit.h"
@@ -216,12 +217,21 @@ static int pageMain(WindowWork* wp) {
         sScale = sScale > 0.6f ? sScale - 0.2f : sScale;
     }
     take();
+    /* the hand at the model's name (left at the chapter's row it pointed at the page's empty margin) */
+    wp->helpTgtX = -266.0f;
+    wp->helpTgtY = 92.0f;
+    portPauseHandScale(0.55f);
     return 0;
 }
 
+/* (Large text and a phone's floor, port/include/port/text_scale.h: the two lines grow, narrowed to the panel) */
+#define GROW portUiPageGrow()
+
 static void text(float x, float y, float s, GXColor c, const char* t) {
+    const float full = (float)FontGetMessageWidth(t);
+    const float k = full * s > 500.0f ? 500.0f / full : s;
     winFontInit();
-    winFontSet((Vec){x, y, 0.0f}, (Vec){s, s, s}, c, "%s", t);
+    winFontSet((Vec){x, y, 0.0f}, (Vec){k, s, s}, c, "%s", t);
 }
 
 static void pageDisp(WindowWork* wp, float x, float y) {
@@ -229,25 +239,45 @@ static void pageDisp(WindowWork* wp, float x, float y) {
     const int n = portGalleryModels(sChapter);
     char line[96];
     winKirinukiGX(wp, 0, x - 270.0f, y + 144.0f, 540.0f, 270.0f);
-    text(x - 250.0f, y + 132.0f, 0.75f, heading, portTrGame(portGalleryChapterName(sChapter)));
+    text(x - 250.0f, y + 132.0f, 0.75f * GROW, heading,portTrGame(portGalleryChapterName(sChapter)));
     if (n == 0) {
         return;
     }
     snprintf(line, sizeof(line), "%s  (%d/%d)", portGalleryModelName(sChapter, sModel), sModel + 1, n);
-    text(x - 250.0f, y + 104.0f, 0.7f, black, line);
+    text(x - 250.0f, y + 132.0f - 28.0f * GROW, 0.7f * GROW, black, line);
     stillOurs();
     if (sPose >= 0) {
         AnimData* anim = animPoseGetAnimDataPtr(sPose);
         Mtx m, sc, ry;
+        float fit;
         /* a full turn every ten seconds: the turnaround */
         const float angle = (float)(gp->retraceCount % 600) / 600.0f * 6.2831853f;
         if (anim != NULL && anim->loopInfo[2] > 0) {
             animPoseSetLocalTime(sPose, (float)(gp->retraceCount % (s32)anim->loopInfo[2]));
         }
         animPoseMain(sPose);
-        winKageGX(wp, (GXColor){0x00, 0x00, 0x00, 0x80}, x, y - 100.0f, 0.0f, sScale);
+        {
+            /* nearer only as far as the model stays on the panel, under the name line and inside its sides as it
+               turns: its pose's bounds (else its file's). At 3x the Paratroopa's wings covered the chapter's title
+               and stood over the panel's top, r62_e6 mx_gallery g3_near */
+            const AnimationPoseData* base = animPoseGetAnimBaseDataPtr(sPose);
+            const Vec* lo = anim != NULL && anim->bboxMax.y > anim->bboxMin.y ? &anim->bboxMin
+                            : base != NULL ? &base->bboxMin : NULL;
+            const Vec* hi = anim != NULL && anim->bboxMax.y > anim->bboxMin.y ? &anim->bboxMax
+                            : base != NULL ? &base->bboxMax : NULL;
+            const float room = (132.0f - 28.0f * GROW - 14.0f) + 100.0f;
+            fit = sScale;
+            if (lo != NULL && hi != NULL && hi->y > 1.0f) {
+                const float r = fmaxf(fmaxf(fabsf(lo->x), fabsf(hi->x)), fmaxf(fabsf(lo->z), fabsf(hi->z)));
+                fit = fminf(fit, room / hi->y);
+                if (r > 1.0f) {
+                    fit = fminf(fit, 250.0f / r);
+                }
+            }
+        }
+        winKageGX(wp, (GXColor){0x00, 0x00, 0x00, 0x80}, x, y - 100.0f, 0.0f, fit);
         PSMTXTrans(m, x, y - 100.0f, 0.0f);
-        PSMTXScale(sc, sScale, sScale, sScale);
+        PSMTXScale(sc, fit, fit, fit);
         PSMTXRotRad(ry, 'y', angle);
         PSMTXConcat(m, sc, m);
         PSMTXConcat(m, ry, m);

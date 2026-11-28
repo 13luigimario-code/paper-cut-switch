@@ -6,6 +6,7 @@
 // default; those that change play are locked by Console-accurate and kept
 // out of online sessions and replays by the game side.
 #include "port/postgame_extra.h"
+#include "../settings_ui.h"
 #include "port/companion_menu.h"
 #include "port/pause_forms.h"
 #include "port/settings.h"
@@ -99,7 +100,7 @@ void exhibitionSection(int inGame) {
     const char* why = nullptr;
     say(portChampionStart(&why), why, "The match starts once the menu is closed.");
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Fight Nighttail##nighttail"));
   if (ImGui::Button(portTrLabel("Fight Nighttail##nighttail"))) {
     const char* why = nullptr;
     say(portNighttailStart(&why), why, "The fight starts once the menu is closed.");
@@ -109,8 +110,56 @@ void exhibitionSection(int inGame) {
   }
 }
 
+// Champions' medals (Lab "exhibition_medals"): each team's row picks its challenge with left and right, the
+// gauntlet above them
+int sPickTier[PORT_EXHIBITION_TEAMS];
+constexpr int kGauntletRow = 1002;
+
+int medalRows(PortPauseRow* out, int max) {
+  int n = 0;
+  auto add = [&](const PortPauseRow& r) {
+    if (n < max) out[n++] = r;
+  };
+  int best = 0, last = -1;
+  portExhibitionGauntlet(&best, &last);
+  PortPauseRow r = portPauseRow("Champions' gauntlet",
+                                "The top five teams back to back, no rest between; the Golden Talon last after the "
+                                "credits.",
+                                nullptr, kGauntletRow,
+                                portExhibitionGauntletOpen() ? PORT_PAUSE_ROW_CONFIRM : PORT_PAUSE_ROW_DIM);
+  std::snprintf(r.value, sizeof(r.value), "%s %d", portTrGame("best"), best);
+  add(r);
+  int total = 0;
+  const int won = portExhibitionMedalCount(&total);
+  r = portPauseRow("Champions' medals", nullptr, nullptr, -1, PORT_PAUSE_ROW_HEADING);
+  std::snprintf(r.value, sizeof(r.value), "%d/%d", won, total);
+  add(r);
+  for (int i = 0; i < portExhibitionCount(); i++) {
+    if (!portExhibitionOpen(i)) continue;
+    r = portPauseRow(portExhibitionName(i),
+                     "Left and right: a win, Grubba's condition kept, or Heat (the condition, the team stronger).",
+                     nullptr, i, PORT_PAUSE_ROW_CONFIRM);
+    std::snprintf(r.value, sizeof(r.value), "%s  %d/3", portTrGame(portExhibitionTierName(sPickTier[i])),
+                  portExhibitionMedal(i));
+    add(r);
+  }
+  return n;
+}
+
 int exhibitionRows(PortPauseRow* out, int max) {
   int n = 0;
+  if (portExhibitionMedalsOn()) {
+    n = medalRows(out, max);
+    if (n < max) {
+      out[n++] = portPauseRow("The returning champion", "After the credits: the Golden Talon, back for his belt.",
+                              nullptr, 1000, portChampionOpen() ? PORT_PAUSE_ROW_CONFIRM : PORT_PAUSE_ROW_DIM);
+    }
+    if (n < max) {
+      out[n++] = portPauseRow("Nighttail", "After the credits: a super-boss in the Palace of Shadow.", nullptr, 1001,
+                              portNighttailOpen() ? PORT_PAUSE_ROW_CONFIRM : PORT_PAUSE_ROW_DIM);
+    }
+    return n;
+  }
   if (n < max) {
     out[n++] = portPauseRow("The returning champion", "After the credits: the Golden Talon, back for his belt.",
                             nullptr, 1000, portChampionOpen() ? PORT_PAUSE_ROW_CONFIRM : PORT_PAUSE_ROW_DIM);
@@ -132,8 +181,21 @@ int exhibitionRows(PortPauseRow* out, int max) {
 }
 
 const char* exhibitionAct(int id, int dir) {
+  if (portExhibitionMedalsOn() && dir != 0 && id >= 0 && id < PORT_EXHIBITION_TEAMS) {
+    sPickTier[id] = (sPickTier[id] + dir + PORT_EXHIBITION_TIERS) % PORT_EXHIBITION_TIERS; // (the page's own state)
+    return nullptr;
+  }
   if (dir != 0 || id < 0) {
     return nullptr;
+  }
+  if (portExhibitionMedalsOn() && (id == kGauntletRow || id < PORT_EXHIBITION_TEAMS)) {
+    if (gPortCompanionMenu) {
+      return portPauseSecondScreenAct(id, dir);
+    }
+    const char* why = nullptr;
+    const int ok =
+        id == kGauntletRow ? portExhibitionGauntletStart(&why) : portExhibitionStartTier(id, sPickTier[id], &why);
+    return ok ? "It starts once the menu is closed." : why;
   }
   if (gPortCompanionMenu) {
     return portPauseSecondScreenAct(id, dir);
@@ -250,12 +312,18 @@ struct Register {
                           "After chapter 7, the Rogueport paper's editor in the plaza needs three newsletters "
                           "delivered.",
                           kPlay, "pg_newsletter", "newsletter trouble delivery rogueport post game");
+    portSettingsDeclare("pg_hide_toadsworth", 0, 0, 1);
+    portSettingsAddToggle(kTab, "Hide Toadsworth after the ending",
+                          "After the ending, Toadsworth no longer stands in Rogueport's inn. Off, he stays there, "
+                          "as in the GameCube game.",
+                          kPlay, "pg_hide_toadsworth", "toadsworth inn rogueport hide post game ending");
     portSettingsDeclare("pg_crane_prizes", 0, 0, 1);
     portSettingsAddToggle(kTab, "Crane game prizes",
                           "After the story, the X-Naut crane game's coins are prizes, a new batch each visit. From "
                           "the next room.",
                           kPlay,
                           "pg_crane_prizes", "crane game x-naut fortress prizes post game");
+    portSettingsDeclare("pg_rawk_hawk", 0, 0, 1);
     portSettingsDeclare("pg_buy_tokens", 0, 0, 1);
     portSettingsAddToggle(kTab, "Buy Pianta tokens",
                           "A Pianta in the Pianta Parlor sells tokens: 50 for 150 coins, or 250 and 500 at once.",
@@ -291,7 +359,9 @@ struct Register {
       portSettingsDeclare(sKeys[a], 0, 0, themes - 1);
       sLabels[a] = std::string("Battle music: ") + portPgThemeAreaName(a);
       portSettingsAddChoice("Audio", sLabels[a].c_str(),
-                            "The music of the usual battles here, from the disc's own battle tracks.", 0, sKeys[a],
+                            "The music of the usual battles here, from the disc's own battle tracks. A pick here stays "
+                            "when the music is shuffled.",
+                            0, sKeys[a],
                             sThemeNames, themes, "battle music theme area track");
     }
   }

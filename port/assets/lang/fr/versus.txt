@@ -3,8 +3,8 @@
 Versus battle
 Combat en duel
 
-Mario and his partners against Luigi and his, two players on one screen: set up both sides, then fight in the Glitz Pit.
-Mario et ses partenaires contre Luigi et les siens, deux joueurs sur un écran : préparez les deux camps, puis combattez aux Arènes.
+Mario's team against Luigi's. Two players, one screen. Set up both sides, then fight in the Glitz Pit.
+L'équipe de Mario contre celle de Luigi. Deux joueurs, un écran. Préparez les deux camps, puis combattez aux Arènes.
 
 Mario and his partners against Luigi and his, two players on one screen, in the Glitz Pit's ring. Each side has a level to share between HP, FP and BP, up to three partners to swap between, badges up to its BP and a few items.
 Mario et ses partenaires contre Luigi et les siens, deux joueurs sur un écran, sur le ring des Arènes. Chaque camp a un niveau à répartir entre PC, PF et PB, jusqu'à trois partenaires à échanger, des badges selon ses PB et quelques objets.
@@ -114,6 +114,9 @@ Les badges de chance laissent les coups au hasard : désactivés par défaut.
 Starts the fight: Mario on controller 1, Luigi on 2.
 Lance le combat : Mario manette 1, Luigi manette 2.
 
+Starts the fight: Mario on controller 1, the computer plays Luigi.
+Lance le combat : Mario manette 1, l'ordinateur joue Luigi.
+
 {A} puts the badge on or takes it off. {B} goes back.
 {A} équipe le badge ou le retire. {B} revient.
 
@@ -201,3 +204,20 @@ Bête de scène met K.O.
 
 Off: Showstopper takes up to a third of each foe's HP instead of knocking them out. On: as in the story.
 Non : Bête de scène retire jusqu'au tiers des PV de chaque adversaire au lieu de le mettre K.O. Oui : comme dans l'histoire.
+
+# the set-up page's rules, short so a row's name and value fit their half at full size (u13_d)
+
+Showstopper KO
+K.-O. Bête de scène
+
+CPU: easy
+CPU : facile
+
+CPU: normal
+CPU : normal
+
+CPU: hard
+CPU : difficile
+
+%d/%d BP
+%d/%d PB

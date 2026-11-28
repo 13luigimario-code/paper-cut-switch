@@ -20,7 +20,12 @@
 #include "port/hook_list.h"
 #include "port/mod_host.h"
 #include "port/modes.h"
+#include "port/postgame_extra.h"
+#include "port/remix2.h"
 #include "port/settings.h"
+#include "port/tr.h"
+#include "battle/battle_monosiri.h"
+#include "driver/msgdrv.h"
 #include "port/versus.h"
 #include "battle/battle.h"
 #include "battle/battle_database_common.h"
@@ -416,6 +421,76 @@ static void armVariants(const PortMqSet* set, const BattleGroupSetup* g) {
     }
 }
 
+/* --- the remix's Tattle (port/include/port/remix2.h): its sentences after the game's own -------------------- */
+
+#define TOLD_MAX 8
+static const char* sTold[TOLD_MAX]; /* the Tattle tags changed for the last fight */
+static int sToldCount;
+
+/* the last fight's Tattles as the game has them again */
+static void untell(void) {
+    int i;
+    for (i = 0; i < sToldCount; i++) {
+        portModsSetMessage(sTold[i], NULL);
+    }
+    sToldCount = 0;
+}
+
+/* kind's battle Tattle with the remix's sentences for its changes after it (a page of their own) */
+static void tell(int kind, const PortMqEnemy* e) {
+    static char sOld[1600], sNew[2400];
+    const TattleEntry* t = battleGetUnitMonosiriPtr(kind);
+    const char* game;
+    const char* remix = portRemix2TattleText(e);
+    char said[700];
+    size_t n;
+    if (t == NULL || t->tattleBtlTag == NULL || remix[0] == '\0' || sToldCount >= TOLD_MAX ||
+        (game = msgSearch(t->tattleBtlTag)) == NULL) {
+        return;
+    }
+    portTextFromGame(game, sOld, sizeof(sOld));
+    /* (a letter of the game's text the way back can't carry, the JP release's: the Tattle stays the game's) */
+    if (strchr(sOld, '?') != NULL && strchr(game, '?') == NULL) {
+        return;
+    }
+    n = strlen(sOld);
+    while (n > 0 && (sOld[n - 1] == '\n' || sOld[n - 1] == ' ')) {
+        n--;
+    }
+    if (n >= 3 && strncmp(sOld + n - 3, "<k>", 3) == 0) {
+        n -= 3;
+    }
+    sOld[n] = '\0';
+    snprintf(said, sizeof(said), "%s<k>", remix);
+    snprintf(sNew, sizeof(sNew), "%s<p>%s", sOld, portGameLayout(said, 30, 3));
+    if (portModsSetMessage(t->tattleBtlTag, sNew)) {
+        sTold[sToldCount++] = t->tattleBtlTag;
+        printf("[remix] tattle of %s told: %s\n", t->tattleBtlTag, remix);
+        fflush(stdout);
+    }
+}
+
+/* each kind of this fight's enemies with changes from the set (and no variant's Tattle) told */
+static void tellFight(const PortMqSet* set, const BattleGroupSetup* g) {
+    const PortEnemyVariant* armed;
+    const int had = portEnemyVariantArmed(&armed);
+    int i, k;
+    for (i = 0; set != NULL && i < g->numEnemies; i++) {
+        const int type = g->enemyData[i].unitKindParams->unitType;
+        PortMqEnemy e;
+        int dup = 0;
+        for (k = 0; k < i; k++) {
+            dup |= g->enemyData[k].unitKindParams->unitType == type;
+        }
+        for (k = 0; k < had; k++) {
+            dup |= armed[k].baseKind == type;
+        }
+        if (!dup && changesFor(set, type, &e) && e.variant == 0) {
+            tell(type, &e);
+        }
+    }
+}
+
 /* Btl_UnitSetup(wp), before: whether this fight takes changes */
 static int unitSetupPre(BOOL* result, BattleWork** wpp) {
     BattleWork* wp = *wpp;
@@ -425,6 +500,7 @@ static int unitSetupPre(BOOL* result, BattleWork** wpp) {
     sBattleOn = 0;
     sOpened = 0;
     memset(sUnitHas, 0, sizeof(sUnitHas));
+    untell();
     if (info == NULL || gp == NULL || ownFightsNow() ||
         (portMasterQuestActive() == NULL && (hooks == NULL || hooks->enemy == NULL))) {
         return 0;
@@ -439,6 +515,9 @@ static int unitSetupPre(BOOL* result, BattleWork** wpp) {
     }
     sBattleOn = 1;
     armVariants(portMasterQuestActive(), info->groupSetup);
+    if (portRemix2Notes()) {
+        tellFight(portMasterQuestActive(), info->groupSetup);
+    }
     return 0;
 }
 

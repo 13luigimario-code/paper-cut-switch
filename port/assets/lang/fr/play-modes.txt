@@ -81,8 +81,8 @@ Redémarrer et enregistrer une partie hardcore
 Recording isn't possible here.
 L'enregistrement n'est pas possible ici.
 
-The game starts again at the title, recording (Practice > Replays): start a new file. The Game Over saves the run, a ghost to race in Ghost races.
-Le jeu redémarre à l'écran titre en enregistrant (Entraînement > Replays) : commencez une nouvelle partie. Le Game Over sauvegarde la course, un fantôme à affronter dans Courses de fantômes.
+The game starts again at the title, recording (Tools > Replays): start a new file. The Game Over saves the run, a ghost to race in Ghost races.
+Le jeu redémarre à l'écran titre en enregistrant (Outils > Replays) : commencez une nouvelle partie. Le Game Over sauvegarde la course, un fantôme à affronter dans Courses de fantômes.
 
 Badge draft: choose one for this chapter
 Choix de badge : choisissez-en un pour ce chapitre
@@ -180,8 +180,8 @@ Ajouté à vos défis.
 That isn't a challenge code.
 Ce n'est pas un code de défi.
 
-The chapter's story again with this file's Mario: it begins once the menu is closed.
-L'histoire du chapitre à nouveau avec le Mario de cette partie : elle commence une fois le menu fermé.
+The chapter's story again with this file's Mario. It begins once the menu is closed.
+L'histoire du chapitre à nouveau avec le Mario de cette partie. Elle commence une fois le menu fermé.
 
 The chapter begins once the menu is closed.
 Le chapitre commence une fois le menu fermé.

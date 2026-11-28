@@ -255,7 +255,7 @@ Every move
 Every partner at Ultra Rank, Ultra Boots and Hammer, every Jump and Hammer badge, all Star Powers, lent for the dojo.
 なかま　ぜんいん　ウルトラランク　ウルトラブーツと　ハンマー　バッジ　スターパワーを　かします
 
-The dummy attacks
+Dummy attacks
 あいての　こうげき
 
 Its attacks are for practising guards and Superguards.
@@ -264,8 +264,8 @@ Its attacks are for practising guards and Superguards.
 Every turn
 まいターン
 
-When you choose Defend
-ぼうぎょ　したとき
+On Defend
+ぼうぎょ　のとき
 
 Never
 しない
@@ -387,7 +387,7 @@ Your own randomizer and challenge settings are back.
 The randomizer works on the US version only, so the daily seed does too.
 この　バージョンでは　つかえません
 
-Remix: each field enemy's fight drawn from its area's
+Remix: each field enemy's fight drawn from its area's fights
 リミックス　てきの　たたかいを　くみかえ
 
 A badge draft at each chapter's title card

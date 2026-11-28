@@ -29,3 +29,18 @@ The host started the Pit of 100 Trials for everyone.
 
 The host started the Paper Tower for everyone.
 ホストが全員のペーパータワーを始めました。
+
+Each in their own game
+それぞれ自分のゲーム
+
+Everyone plays their own adventure instead of yours together, the progress shared both ways. Off: your adventure together again.
+みんなでいっしょにあなたの冒険をするかわりに、それぞれが自分の冒険をします。進み具合はおたがいに共有されます。オフ：またいっしょにあなたの冒険。
+
+Not while a party game is on: once it's over.
+パーティーゲームの間はできません：終わってから。
+
+Each in their own game: everyone plays their own adventure now.
+それぞれ自分のゲーム：みんな自分の冒険をしています。
+
+Together again: the room plays your adventure.
+またいっしょに：ルームはあなたの冒険をします。

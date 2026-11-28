@@ -31,7 +31,10 @@
  * game's frame, so every game of an online session decides the same; the
  * drawing keeps the game's random numbers as they were. */
 #include "port/dungeon_master.h"
+#include "port/text_scale.h"
 #include "port/hook_list.h"
+#include "port/mode_hud.h"
+#include "port/ui_kit.h"
 #include "port/statesync.h"
 #include "port/mod_host.h"
 #include "port/platform.h"
@@ -188,9 +191,16 @@ typedef struct Option {
     EvtWord* choicePc;       /* the btlevtcmd_ChoiceSamplingEnemy that picks its target, or NULL */
     Target targets[MAX_TARGETS];
     int nTargets;
+    PortDmMove source; /* a move from the move source (its name set), not the look ahead's */
 } Option;
 
 enum { PH_IDLE, PH_MENU, PH_TARGET, PH_RUN, PH_LIVE };
+
+static PortDmMoveSource sMoveSource;
+
+void portDmSetMoveSource(PortDmMoveSource source) {
+    sMoveSource = source;
+}
 
 static struct {
     int evtId;               /* the attack event decided (its eventId), 0 none */
@@ -221,6 +231,11 @@ static struct {
     char bannerName[64];     /* the move it is about (its name first), or "" */
     int noPadTold;
 } sDm;
+
+/* tests (port/src/common/input_pc.c's wait_dm): the dungeon master's move menu or target choice up */
+int portDmMenuUp(void) {
+    return sDm.phase == PH_MENU || sDm.phase == PH_TARGET;
+}
 
 /* the call held for the menu (portDmUserFunc returned BLOCK on its first call, so the function itself hasn't
    run yet): kept past resetTurn and the dungeon master going, so its first run (isFirstCall) still comes */
@@ -258,6 +273,36 @@ static void resetTurn(void) {
     sDm.liveEntry = NULL;
     sDm.nLive = 0;
     sDm.armed = sDm.moved = sDm.hit = sDm.held = sDm.holdFrames = 0;
+}
+
+int portDmPickedMove(const BattleUnit* unit) {
+    const Option* o;
+    if (gPortDmLive != DM_ON || unit == NULL || unit->unitId != sDm.unitId || sDm.picked < 0 ||
+        sDm.picked >= sDm.nOpts) {
+        return -1;
+    }
+    o = &sDm.opts[sDm.picked];
+    return o->kind == OPT_OTHER && o->source.name != NULL ? o->source.id : -1;
+}
+
+/* the move source's moves for this turn's unit in place of the look ahead's: 1 when it has some */
+static int sourceMoves(const BattleUnit* unit) {
+    PortDmMove moves[MAX_OPTS];
+    int n, i;
+    if (sMoveSource == NULL || (n = sMoveSource(unit, moves, MAX_OPTS)) <= 0) {
+        return 0;
+    }
+    sDm.nOpts = 0;
+    sDm.unknown = 0.0;
+    for (i = 0; i < n && i < MAX_OPTS; i++) {
+        Option* o = &sDm.opts[sDm.nOpts++];
+        memset(o, 0, sizeof(*o));
+        o->kind = OPT_OTHER;
+        o->source = moves[i];
+        o->key = (void*)(size_t)(i + 1);
+        o->share = 1.0 / (double)n;
+    }
+    return 1;
 }
 
 static void say(const char* english) {
@@ -1314,6 +1359,9 @@ static const char* baseName(const Option* o) {
     if (o->kind == OPT_AI) {
         return "Enemy's choice";
     }
+    if (o->source.name != NULL) {
+        return o->source.name;
+    }
     if (o->kind == OPT_SPAWN) {
         return "Call for help";
     }
@@ -1827,12 +1875,18 @@ int portDmUserFunc(EventEntry* entry, int first, int* result) {
             sDm.aiAll = 1;
             return runCall(entry, first, result);
         }
-        lookAhead(entry);
+        if (sourceMoves(unit)) {
+            printf("[dm] %d move(s) from its own list\n", sDm.nOpts);
+            fflush(stdout);
+        } else {
+            lookAhead(entry);
+        }
         sDm.cursor = 0;
         sDm.top = 0;
         sDm.frames = 0;
         /* one move, where its script could take others by chance (a set opening, a phase): the script's */
-        sDm.scripted = sDm.nOpts == 1 && sDm.unknown < 0.001 && hasChance((EvtWord*)unit->attackEventCode, 0);
+        sDm.scripted = sDm.nOpts == 1 && sDm.unknown < 0.001 && sDm.opts[0].source.name == NULL &&
+                       hasChance((EvtWord*)unit->attackEventCode, 0);
         if (sDm.nOpts == 0) {
             say("Its script decides this turn.");
             sDm.phase = PH_RUN; /* (its targets may still be asked for) */
@@ -1941,8 +1995,13 @@ static void quad(f32 x, f32 y, f32 w, f32 h, GXColor c) {
     GXPosition3f32(x + w, y, 0.0f);
 }
 
+/* (Large text and a phone's floor, port/include/port/text_scale.h: the panels' letters, rows and heights grow by DK,
+   to a quarter: six moves' rows and eight enemies' still fit the screen) */
+#define DK portUiGameScaleK(0.7f, 0.875f)
+
 /* text from its top left, fitted into room */
 static void text(f32 x, f32 y, f32 scale, f32 room, GXColor c, const char* t) {
+    scale *= DK;
     const f32 full = (f32)FontGetMessageWidth(t);
     const f32 s = full * scale > room && full > 0.0f ? room / full : scale;
     FontDrawStart();
@@ -1954,17 +2013,17 @@ static void text(f32 x, f32 y, f32 scale, f32 room, GXColor c, const char* t) {
 /* a line at the bottom of the screen, white with the font's edge (over the stage) */
 static void hint(const char* t) {
     const f32 full = (f32)FontGetMessageWidth(t);
-    const f32 s = full * 0.6f > 520.0f && full > 0.0f ? 520.0f / full : 0.6f;
+    const f32 s = full * (0.6f * DK) > 520.0f && full > 0.0f ? 520.0f / full : (0.6f * DK);
     FontDrawStart();
     FontDrawEdge();
     FontDrawColor((GXColor){0xFF, 0xFF, 0xFF, 0xFF});
-    FontDrawScaleVec((Vec){s, 0.6f, 1.0f});
+    FontDrawScaleVec((Vec){s, (0.6f * DK), 1.0f});
     FontDrawString(-full * s * 0.5f, -186.0f, t);
     FontDrawEdgeOff();
 }
 
 static void textRight(f32 x, f32 y, f32 scale, GXColor c, const char* t) {
-    text(x - (f32)FontGetMessageWidth(t) * scale, y, scale, 999.0f, c, t);
+    text(x - (f32)FontGetMessageWidth(t) * scale * DK, y, scale, 999.0f, c, t);
 }
 
 static const GXColor kBlack = {0x00, 0x00, 0x00, 0xFF};
@@ -2022,6 +2081,10 @@ static void helpWindow(const Option* o, int target) {
     l1[0] = l2[0] = '\0';
     if (o->kind == OPT_AI) {
         snprintf(l1, sizeof(l1), "%s", portTrGame("The enemy picks its move and target as it would."));
+    } else if (o->source.name != NULL && o->source.power > 0) {
+        /* (a move from its own list: its power before defence) */
+        snprintf(l1, sizeof(l1), "%s %d%s%s", portTrGame("Damage"), o->source.power, o->source.all ? " - " : "",
+                 o->source.all ? portTrGame("Hits all of them") : "");
     } else if (o->kind == OPT_SPAWN) {
         snprintf(l1, sizeof(l1), "%s", portTrGame("It calls another enemy into the battle."));
     } else if (o->kind == OPT_OTHER || o->weapon == NULL) {
@@ -2048,10 +2111,10 @@ static void helpWindow(const Option* o, int target) {
     } else if (o->kind != OPT_AI && o->share >= 0.005 && sDm.nOpts > 2) { /* (more than one move of its own) */
         snprintf(l2, sizeof(l2), "%s %d%%", portTrGame("The enemy's own pick:"), (int)(o->share * 100.0 + 0.5));
     }
-    windowDispGX_Waku_col(0, kPanel, x, y, 400.0f, 50.0f, 10.0f);
+    windowDispGX_Waku_col(0, kPanel, x, y, 400.0f, 50.0f * DK, 10.0f);
     text(x + 16.0f, y - 6.0f, 0.7f, 368.0f, kBlack, l1);
     if (l2[0] != '\0') {
-        text(x + 16.0f, y - 26.0f, 0.6f, 368.0f, kGrey, l2);
+        text(x + 16.0f, y - 6.0f - 20.0f * DK, 0.6f, 368.0f, kGrey, l2);
     }
 }
 
@@ -2081,7 +2144,7 @@ static void targetCursor(const Target* t) {
 /* the move list: the enemy's name over it, a row a move, the hand at the cursor */
 static void menuDraw(void) {
     BattleUnit* unit = unitById(sDm.unitId);
-    const f32 x = -100.0f, y = 120.0f, w = 250.0f, rowH = 24.0f; /* (left of the enemies' panel) */
+    const f32 x = -100.0f, y = 120.0f, w = 250.0f, rowH = 24.0f * DK; /* (left of the enemies' panel) */
     const int rows = sDm.nOpts - sDm.top < 6 ? sDm.nOpts - sDm.top : 6;
     char tag[8], name[64], num[16];
     int i;
@@ -2089,14 +2152,14 @@ static void menuDraw(void) {
         return;
     }
     if (sDm.phase == PH_MENU) {
-        windowDispGX_Waku_col(0, kPanel, x, y, w, 34.0f + rows * rowH + 8.0f, 10.0f);
+        windowDispGX_Waku_col(0, kPanel, x, y, w, 34.0f * DK + rows * rowH + 8.0f, 10.0f);
         playerTag(tag, sizeof(tag));
         text(x + 12.0f, y - 6.0f, 0.65f, 30.0f, kBlue, tag);
         text(x + 44.0f, y - 6.0f, 0.75f, w - 56.0f, kBlack, msgSearch(unit->kindParams->name));
         for (i = 0; i < rows; i++) {
             const int k = sDm.top + i;
             const Option* o = &sDm.opts[k];
-            const f32 ry = y - 34.0f - i * rowH;
+            const f32 ry = y - 34.0f * DK - i * rowH;
             const GXColor c = k == sDm.cursor ? kBlack : kGrey;
             int dmg;
             optionName(k, name, sizeof(name));
@@ -2113,30 +2176,30 @@ static void menuDraw(void) {
         }
         /* the hand at the cursor (the game's list cursor) and the arrows when there are more */
         {
-            Vec hand = {x + 18.0f, y - 54.0f - (sDm.cursor - sDm.top) * rowH, 0.0f};
+            Vec hand = {x + 18.0f, y - 54.0f * DK - (sDm.cursor - sDm.top) * rowH, 0.0f};
             iconDispGx(&hand, ICON_FLAG_2D | ICON_FLAG_FLIP_X, ICON_1F0, 0.8f);
             if (sDm.top > 0) {
                 iconDispGx(&(Vec){x + w - 20.0f, y - 22.0f, 0.0f}, ICON_DISP_2D, ICON_1B5, 0.6f);
             }
             if (sDm.top + 6 < sDm.nOpts) {
-                iconDispGx(&(Vec){x + w - 20.0f, y - 34.0f - 6 * rowH, 0.0f}, ICON_DISP_2D, ICON_1B6, 0.6f);
+                iconDispGx(&(Vec){x + w - 20.0f, y - 34.0f * DK - 6 * rowH, 0.0f}, ICON_DISP_2D, ICON_1B6, 0.6f);
             }
         }
         helpWindow(&sDm.opts[sDm.cursor], -1);
         hint(portTrGame("{A}: this move   {Y}: the enemy's choice"));
     } else if (sDm.phase == PH_TARGET) {
         const Option* o = &sDm.opts[sDm.cursor];
-        windowDispGX_Waku_col(0, kPanel, x, y, w, 64.0f, 10.0f);
+        windowDispGX_Waku_col(0, kPanel, x, y, w, 64.0f * DK, 10.0f);
         playerTag(tag, sizeof(tag));
         text(x + 12.0f, y - 6.0f, 0.65f, 30.0f, kBlue, tag);
         text(x + 44.0f, y - 6.0f, 0.75f, w - 56.0f, kBlack, msgSearch(unit->kindParams->name));
         optionName(sDm.cursor, name, sizeof(name));
-        text(x + 44.0f, y - 32.0f, 0.7f, w - 100.0f, kBlack, name);
+        text(x + 44.0f, y - 6.0f - 26.0f * DK, 0.7f, w - 100.0f, kBlack, name);
         {
             const int dmg = optionDamage(o, sDm.target);
             if (dmg >= 0) {
                 snprintf(num, sizeof(num), "%d", dmg);
-                textRight(x + w - 14.0f, y - 32.0f, 0.7f, kBlack, num);
+                textRight(x + w - 14.0f, y - 6.0f - 26.0f * DK, 0.7f, kBlack, num);
             }
         }
         if (sDm.target >= 0 && sDm.target < o->nTargets) {
@@ -2152,7 +2215,7 @@ static void menuDraw(void) {
                 const int dmg = damageTo(self, sDm.liveWeapon, sDm.live[sDm.target].unit, sDm.live[sDm.target].part);
                 if (dmg >= 0) {
                     snprintf(num, sizeof(num), "%s %d", portTrGame("Damage"), dmg);
-                    windowDispGX_Waku_col(0, kPanel, x, y, w, 40.0f, 10.0f);
+                    windowDispGX_Waku_col(0, kPanel, x, y, w, 40.0f * DK, 10.0f);
                     playerTag(tag, sizeof(tag));
                     text(x + 12.0f, y - 6.0f, 0.65f, 30.0f, kBlue, tag);
                     text(x + 44.0f, y - 6.0f, 0.7f, w - 56.0f, kBlack, num);
@@ -2166,8 +2229,11 @@ static void menuDraw(void) {
 /* each enemy's HP and statuses, at the right (the dungeon master's side) */
 static void hudDraw(void) {
     BattleWork* wp = _battleWorkPointer;
-    const f32 x = 168.0f, w = 130.0f;
-    f32 y = 158.0f;
+    /* at the frame's right edge as the modes' box (16 in, the safe area's), under the status bar or under that box
+       when one is up (fixed at 168, 158 it lay on the Star Power gauge's end and the run's box) */
+    const f32 w = 130.0f, x = portUiSafeHalfWidth() - 16.0f - w;
+    const f32 hudBottom = portModeHudBottom();
+    f32 y = hudBottom > 0.0f ? 240.0f - hudBottom * 480.0f - 6.0f : portModeHudTop();
     BattleUnit* list[8];
     int n = 0, i, s;
     char tag[16], hp[24];
@@ -2182,26 +2248,26 @@ static void hudDraw(void) {
     if (n == 0) {
         return;
     }
-    windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xA0}, x, y, w, 22.0f + n * 30.0f, 8.0f);
+    windowDispGX_Waku_col(0, kPanel, x, y, w, (22.0f + n * 30.0f) * DK, 10.0f);
     snprintf(tag, sizeof(tag), "%dP", portDmPlayer() + 1);
     text(x + 8.0f, y - 4.0f, 0.55f, 24.0f, kBlue, tag);
     text(x + 32.0f, y - 4.0f, 0.55f, w - 40.0f, kBlack, portTrGame("Enemies"));
     for (i = 0; i < n; i++) {
         BattleUnit* u = list[i];
-        const f32 ry = y - 22.0f - i * 30.0f;
+        const f32 ry = y - (22.0f + i * 30.0f) * DK;
         const int acting = u->unitId == wp->activeUnitId && sDm.evtId != 0;
         const f32 frac = u->maxHp > 0 ? (f32)u->currentHp / (f32)u->maxHp : 0.0f;
         int icons = 0;
         text(x + 8.0f, ry, 0.55f, 74.0f, acting ? kRed : kBlack, msgSearch(u->kindParams->name));
         snprintf(hp, sizeof(hp), "%d/%d", u->currentHp, u->maxHp);
         textRight(x + w - 8.0f, ry, 0.55f, kBlack, hp);
-        quad(x + 8.0f, ry - 16.0f, w - 16.0f, 4.0f, (GXColor){0x40, 0x40, 0x40, 0xC0});
-        quad(x + 8.0f, ry - 16.0f, (w - 16.0f) * (frac > 1.0f ? 1.0f : frac), 4.0f,
+        quad(x + 8.0f, ry - 16.0f * DK, w - 16.0f, 4.0f, (GXColor){0x40, 0x40, 0x40, 0xC0});
+        quad(x + 8.0f, ry - 16.0f * DK, (w - 16.0f) * (frac > 1.0f ? 1.0f : frac), 4.0f,
              frac <= 0.25f ? (GXColor){0xE0, 0x40, 0x30, 0xFF} : (GXColor){0x50, 0xC0, 0x40, 0xFF});
         for (s = 0; s < STATUS_INVALID && icons < 6; s++) {
             const s32 id = portStatusIconId(s);
             if (id >= 0 && BtlUnit_CheckStatus(u, (StatusEffectType)s)) {
-                iconDispGx(&(Vec){x + 14.0f + icons * 13.0f, ry - 24.0f, 0.0f}, ICON_DISP_2D, (u16)id, 0.35f);
+                iconDispGx(&(Vec){x + 14.0f + icons * 13.0f, ry - 24.0f * DK, 0.0f}, ICON_DISP_2D, (u16)id, 0.35f);
                 icons++;
             }
         }
@@ -2229,7 +2295,7 @@ static void bannerDraw(void) {
     }
     FontDrawStart_alpha(a);
     FontDrawEdge();
-    FontDrawColor((GXColor){0xFF, 0xFF, 0xFF, a});
+    FontDrawColor((GXColor){0xFF, 0xFF, 0xFF, 0xFF});
     FontDrawScale(k);
     FontDrawString(-w * 0.5f, -150.0f, t);
 }

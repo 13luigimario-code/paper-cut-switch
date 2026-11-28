@@ -24,8 +24,8 @@ Sali sul piedistallo per leggere le targhe.
 Plaques: %d of %d
 Targhe: %d su %d
 
-And %d more on the Achievements tab
-E altre %d nella scheda Obiettivi
+And %d more in Journal > Progress
+E altre %d in Diario > Progressi
 
 Visit it from the field, with a file loaded.
 Visitala dal campo, con un salvataggio caricato.

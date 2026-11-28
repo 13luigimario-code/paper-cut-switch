@@ -9,7 +9,9 @@
  * 0.5.0: grouped on the page (a category each), each with an item's icon; Paper
  * Mario 64's listed only with a ROM linked; secrets named once earned. In co-op
  * every game present counts what the party does (its own record). */
+#include "port/turn_replay.h"
 #include "port/file_pc.h"
+#include "port/labs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +21,7 @@
 #include "battle/battle_monosiri.h"
 #include "battle/battle_unit.h"
 #include "data/item_data.h"
+#include "driver/fadedrv.h"
 #include "driver/npcdrv.h"
 #include "driver/seqdrv.h"
 #include "driver/swdrv.h"
@@ -30,16 +33,26 @@
 #include "party.h"
 #include "port/file_write.h"
 #include "port/achievements.h"
+#include "port/screen_live.h"
 #include "port/area_maps.h"
 #include "port/battlex.h"
 #include "port/brothers.h"
 #include "port/luigi.h"
 #include "port/master_quest.h"
+#include "port/legend_rank.h"
+#include "port/pixl.h"
+#include "port/flip3d.h"
+#include "port/pm64_spin.h"
+#include "port/remix2.h"
+#include "port/spm.h"
+#include "port/platform.h"
 #include "port/player_menu.h"
+#include "port/menu_buttons.h"
 #include "port/players.h"
 #include "port/pm64.h"
 #include "port/pm64_enemy.h"
 #include "port/pm64_media.h"
+#include "port/pm64_save.h"
 #include "port/postgame_extra.h"
 #include "port/practice.h"
 #include "port/mode_lending.h"
@@ -81,6 +94,7 @@ typedef enum Kind {
     K_BROKE,     /* no coins after chapter 1 */
     K_PM64_DISHES, /* Paper Mario 64 dishes cooked (a; 0 all) */
     K_PM64_FOES,   /* Paper Mario 64 enemies met (a; 0 all) */
+    K_PM64_SAVE,   /* a Paper Mario 64 save found on this device (port/include/port/pm64_save.h) */
 } Kind;
 
 /* the page's groups (portAchievementCategoryName) */
@@ -90,6 +104,7 @@ static const char* const kCategories[C_COUNT] = {
 };
 #define F_PM64 1   /* listed only with a Paper Mario 64 ROM linked */
 #define F_SECRET 2 /* named once earned */
+#define F_SPM 4    /* listed only with Super Paper Mario linked (port/include/port/spm.h) */
 
 typedef struct Achievement {
     const char* id; /* in the file: never renamed */
@@ -101,7 +116,9 @@ typedef struct Achievement {
     int b;           /* K_BIT's bit, K_STAT's stat */
     int cat;         /* C_* */
     int flags;       /* F_* */
-    int item;        /* the item whose icon is its picture */
+    int item;        /* the item whose icon is its picture (never the Contact Lens: a small blue dot low in its frame) */
+    const char* lab; /* the feature (port/include/port/labs.h) it is earned in: not listed while that is off and it
+                        isn't earned (an Experimental mode off by default never stands unearnable on the page) */
 } Achievement;
 
 static const Achievement kList[] = {
@@ -139,9 +156,9 @@ static const Achievement kList[] = {
     {"badges_all", "Badge Log Complete", "Find every kind of badge.", K_BADGES, 0, NULL, 0, C_COLLECT, 0,
      ITEM_POWER_PLUS_P},
     {"tattles_half", "Know Your Enemy", "Tattle 60 kinds of enemy.", K_TATTLES, 60, NULL, 0, C_COLLECT, 0,
-     ITEM_CONTACT_LENS},
+     ITEM_PEEKABOO},
     {"tattles_all", "Tattle Log Complete", "Tattle every enemy in the Tattle Log.", K_TATTLES, 0, NULL, 0, C_COLLECT, 0,
-     ITEM_CONTACT_LENS},
+     ITEM_PEEKABOO},
     {"pit_50", "Halfway Down", "Reach the 50th floor of the Pit of 100 Trials.", K_FLAG, GSWF_JON_FLOOR50_CHEST_OPENED,
      NULL, 0, C_BATTLE, 0, ITEM_STRANGE_SACK},
     {"pit_cleared", "Pit of 100 Trials", "Defeat Bonetail at the bottom of the Pit.", K_FLAG, GSWF_JON_BONETAIL_DEFEATED,
@@ -191,9 +208,10 @@ static const Achievement kList[] = {
      C_MODES, 0, ITEM_EMERALD_STAR},
     {"rando_7", "Seed Master", "Hold all seven Crystal Stars on an open-world file.", K_COUNTER, 7, "rando_stars", 0,
      C_MODES, 0, ITEM_CRYSTAL_STAR},
-    {"ghost_race", "Racing a Ghost", "Race a ghost.", K_COUNTER, 1, "ghost_race", 0, C_MODES, 0, ITEM_BOOS_SHEET},
+    {"ghost_race", "Racing a Ghost", "Race a ghost.", K_COUNTER, 1, "ghost_race", 0, C_MODES, 0, ITEM_BOOS_SHEET,
+     "ghost_races"},
     {"ghost_ahead", "Faster Than Your Shadow", "Get 10 seconds ahead of a ghost.", K_COUNTER, 1, "ghost_ahead", 0,
-     C_MODES, 0, ITEM_STOPWATCH},
+     C_MODES, 0, ITEM_STOPWATCH, "ghost_races"},
     {"pitcoop_25", "Better Together", "Reach the 25th floor of the Pit in co-op.", K_COUNTER, 25, "pitcoop_floor", 0,
      C_MULTI, 0, ITEM_STRANGE_SACK},
     {"pitcoop_100", "Rock Bottom, Together", "Reach the Pit's 100th floor in co-op.", K_COUNTER, 100, "pitcoop_floor", 0,
@@ -201,13 +219,24 @@ static const Achievement kList[] = {
     {"bossrush_won", "Boss Rush", "Win a boss rush.", K_COUNTER, 1, "bossrush_won", 0, C_MODES, 0, ITEM_SKULL_GEM},
     {"glitz_10", "Crowd Favorite", "Win 10 rounds in one endless Glitz Pit run.", K_COUNTER, 10, "glitz_rounds", 0,
      C_MODES, 0, ITEM_CHAMPS_BELT},
+    /* the Glitz Pit career (port/include/port/glitz_career.h): listed while its feature is on */
+    {"gc_major", "Big League", "Reach the major league in a Glitz Pit career.", K_COUNTER, 1, "gc_major", 0, C_MODES,
+     0, ITEM_POWER_PUNCH, "glitz_career"},
+    {"gc_belt", "Champ of the Glitz Pit", "Win the champion's belt in a Glitz Pit career.", K_COUNTER, 1, "gc_belt", 0,
+     C_MODES, 0, ITEM_CHAMPS_BELT, "glitz_career"},
+    {"gc_hall", "Hall of Famer", "Beat Macho Grubba's title challenge in a Glitz Pit career.", K_COUNTER, 1, "gc_hall",
+     0, C_MODES, 0, ITEM_CHAMPS_BELT, "glitz_career"},
+    {"gc_sponsors", "Sponsored", "Sign all 8 sponsors in one Glitz Pit career.", K_COUNTER, 8, "gc_sponsors", 0,
+     C_MODES, 0, ITEM_SUPER_APPEAL, "glitz_career"},
+    {"gc_fast", "Fast Track", "Win the belt in under an hour of a Glitz Pit career.", K_COUNTER, 1, "gc_fast", 0,
+     C_MODES, 0, ITEM_TIMING_TUTOR, "glitz_career"},
     {"refight_won", "Rematch", "Win a boss refight.", K_COUNTER, 1, "refight_won", 0, C_MODES, 0, ITEM_QUAKE_HAMMER},
     {"chapter_replay", "Once More, With Feeling", "Finish a chapter again in chapter select.", K_COUNTER, 1,
      "chapter_replay", 0, C_MODES, 0, ITEM_RAGGED_DIARY},
     {"hardcore_ch1", "One Life", "Finish chapter 1 on a hardcore (one-life) file.", K_COUNTER, 1, "hardcore_ch1", 0,
      C_MODES, 0, ITEM_LAST_STAND},
-    {"remix_chapter", "Remixed", "Finish a chapter with Remix: enemies on.", K_COUNTER, 1, "remix_chapter", 0, C_MODES, 0,
-     ITEM_MYSTERY},
+    {"remix_chapter", "Remixed", "Finish a chapter with remixed fights.", K_COUNTER, 1, "remix_chapter", 0, C_MODES,
+     0, ITEM_MYSTERY},
     {"luigi_chapter", "Green Thunder", "Finish a chapter playing as Luigi.", K_COUNTER, 1, "luigi_chapter", 0, C_PLAYAS,
      0, ITEM_L_EMBLEM},
     {"photo_first", "Say Cheese", "Take a picture in photo mode.", K_COUNTER, 1, "photos", 0, C_MODES, 0,
@@ -239,7 +268,7 @@ static const Achievement kList[] = {
     /* --- 0.5.0's batch ------------------------------------------------------------------------------------ */
     /* Paper Mario 64 (a ROM linked): the partners out with Mario (bit = PM64_PARTNER_*), then their field moves */
     {"pm64_goombario", "Goomba Scholar", "Have Goombario join you.", K_BIT, 0, "pm64_party", PM64_PARTNER_GOOMBARIO,
-     C_PM64, F_PM64, ITEM_CONTACT_LENS},
+     C_PM64, F_PM64, ITEM_PEEKABOO},
     {"pm64_kooper", "Shell Shocked", "Have Kooper join you.", K_BIT, 0, "pm64_party", PM64_PARTNER_KOOPER, C_PM64, F_PM64,
      ITEM_COURAGE_SHELL},
     {"pm64_bombette", "Pink and Explosive", "Have Bombette join you.", K_BIT, 0, "pm64_party", PM64_PARTNER_BOMBETTE,
@@ -257,7 +286,7 @@ static const Achievement kList[] = {
     {"pm64_party_all", "Old Friends", "Have all eight Paper Mario 64 partners join you.", K_BITS, 8, "pm64_party", 0,
      C_PM64, F_PM64, ITEM_HAPPY_HEART},
     {"pm64_move_goombario", "Know-It-All", "Use Goombario's move in the field.", K_BIT, 0, "pm64_field",
-     PM64_PARTNER_GOOMBARIO, C_PM64, F_PM64, ITEM_CONTACT_LENS},
+     PM64_PARTNER_GOOMBARIO, C_PM64, F_PM64, ITEM_PEEKABOO},
     {"pm64_move_kooper", "Shell Game", "Toss Kooper's shell in the field.", K_BIT, 0, "pm64_field", PM64_PARTNER_KOOPER,
      C_PM64, F_PM64, ITEM_COURAGE_SHELL},
     {"pm64_move_bombette", "Blast Radius", "Set off Bombette in the field.", K_BIT, 0, "pm64_field",
@@ -303,9 +332,9 @@ static const Achievement kList[] = {
     {"pm64_rowf_all", "Rowf's Best Customer", "Own every badge from Rowf's shop.", K_BITS, 0, "pm64_rowf", 0, C_PM64,
      F_PM64, ITEM_POWER_PLUS},
     {"pm64_foes_20", "Mushroom Kingdom Field Guide", "Meet 20 kinds of Paper Mario 64 enemy.", K_PM64_FOES, 20, NULL, 0,
-     C_PM64, F_PM64, ITEM_CONTACT_LENS},
+     C_PM64, F_PM64, ITEM_PEEKABOO},
     {"pm64_foes_all", "Know Your Goombas", "Meet every Paper Mario 64 enemy in its Tattle Log.", K_PM64_FOES, 0, NULL, 0,
-     C_PM64, F_PM64, ITEM_CONTACT_LENS},
+     C_PM64, F_PM64, ITEM_PEEKABOO},
     {"pm64_spirit", "Star Spirit Sighting", "See a Star Spirit cheer on a Special move.", K_BITS, 1, "pm64_spirits", 0,
      C_PM64, F_PM64, ITEM_SHOOTING_STAR},
     {"pm64_spirits_all", "All Seven Stars", "See all seven Star Spirits cheer on Special moves.", K_BITS, 7,
@@ -333,6 +362,13 @@ static const Achievement kList[] = {
     {"versus_won", "Bragging Rights", "Win a versus battle.", K_COUNTER, 1, "versus_won", 0, C_MULTI, 0, ITEM_W_EMBLEM},
     {"quiz_won", "Quiz Whiz", "Win the party quiz.", K_COUNTER, 1, "quiz_won", 0, C_MULTI, 0, ITEM_DUBIOUS_PAPER},
     {"cards_won", "Card Shark", "Win a Tattle-card duel.", K_COUNTER, 1, "cards_won", 0, C_MULTI, 0, ITEM_SPECIAL_CARD},
+    /* the card players across the journey (port/src/aurora/cards_journey_aurora.c) */
+    {"card_circuit", "On the Card Circuit", "Beat 5 card players on your journey.", K_COUNTER, 5, "card_players", 0,
+     C_MODES, 0, ITEM_SILVER_CARD},
+    {"card_all", "Card Sharp of the Realm", "Beat every card player on your journey.", K_COUNTER, 27, "card_players",
+     0, C_MODES, 0, ITEM_GOLD_CARD},
+    {"card_grandmaster", "Grand Master", "Beat the grand master of Tattle cards.", K_COUNTER, 1, "card_grandmaster", 0,
+     C_MODES, 0, ITEM_PLATINUM_CARD},
     {"bingo_line", "Bingo!", "Complete a line in Bingo.", K_COUNTER, 1, "bingo_line", 0, C_MULTI, 0, ITEM_LOTTERY_PICK},
     {"party_all", "Party Animal", "Win each party game: Versus, Raid, Boss rush, Quiz, Tattle-card duel and Bingo.",
      K_PARTY, 6, NULL, 0, C_MULTI, 0, ITEM_CAKE},
@@ -423,7 +459,7 @@ static const Achievement kList[] = {
      ITEM_SHOOTING_STAR},
     {"level_50", "Veteran", "Reach level 50.", K_LEVEL, 50, NULL, 0, C_COLLECT, 0, ITEM_UP_ARROW},
     {"level_99", "Maxed Out", "Reach level 99.", K_LEVEL, 99, NULL, 0, C_COLLECT, 0, ITEM_UP_ARROW},
-    {"coins_spent", "Big Spender", "Spend 9,999 coins.", K_COUNTER, 9999, "coins_spent", 0, C_COLLECT, 0,
+    {"coins_spent", "Big Spender", "Spend 5,000 coins.", K_COUNTER, 5000, "coins_spent", 0, C_COLLECT, 0,
      ITEM_GOLD_BAR_X3},
     {"coins_10000", "Coin Magnet", "Collect 10,000 coins.", K_STAT, 10000, NULL, PORT_STAT_COINS, C_COLLECT, 0,
      ITEM_COIN},
@@ -468,6 +504,44 @@ static const Achievement kList[] = {
      ITEM_COIN},
     {"secret_fp_1000", "Flower Power", "Spend 1,000 FP in battle.", K_STAT, 1000, NULL, PORT_STAT_FP_SPENT, C_SECRET,
      F_SECRET, ITEM_FP_PLUS},
+    /* 0.6.0: a Paper Mario 64 save of the player's own found on this device (port/include/port/pm64_save.h): no ROM
+       needed, so listed without one */
+    {"pm64_save", "Star Rod Veteran",
+     "Show Paper Cut a Paper Mario 64 save of your own (Games and mods: A Paper Mario save).", K_PM64_SAVE, 1, NULL, 0,
+     C_PM64, 0, ITEM_SHOOTING_STAR, "pm64_save"},
+
+    /* --- 0.6.0's modes and moves (a small set each, as the older modes have) ----------------------------------- */
+    /* the Roguelike (rogue_meta_aurora.c) and the Pit of 1000 (pit1000_aurora.c, a run from the first floor) */
+    {"rogue_won", "Rave Reviews", "Win a Roguelike run.", K_COUNTER, 1, "rogue_won", 0, C_MODES, 0, ITEM_STAR_PIECE,
+     "rogue"},
+    {"rogue_encore", "Encore!", "Win a Roguelike run at encore 3 or higher.", K_COUNTER, 3, "rogue_encore", 0, C_MODES,
+     0, ITEM_STAR_PIECE, "rogue"},
+    {"pit1000_100", "Deeper Still", "Reach floor 100 of the Pit of 1000.", K_COUNTER, 100, "pit1000_floor", 0, C_MODES,
+     0, ITEM_SKULL_GEM, "pit1000"},
+    {"pit1000_won", "A Thousand Trials", "Reach the bottom of the Pit of 1000.", K_COUNTER, 1, "pit1000_won", 0,
+     C_MODES, 0, ITEM_SKULL_GEM, "pit1000"},
+    /* the Box Office (playbill_aurora.c): a ticket spent, a mode's top rank */
+    {"box_bought", "Front Row Seat", "Buy something at the Box Office.", K_COUNTER, 1, "box_bought", 0, C_MODES, 0,
+     ITEM_TRAIN_TICKET, "playbill"},
+    {"box_superstar", "Superstar", "Reach a mode's Superstar rank at the Box Office.", K_COUNTER, 1, "box_superstar", 0,
+     C_MODES, 0, ITEM_GOLD_STAR, "playbill"},
+    /* Brothers mode: the Bros. Attacks (bros_attacks_pc.c, bit = the move), Luigi as the partner (watchChapter) */
+    {"bros_attack", "Bros. Moves", "Use a Bros. Attack in Brothers mode.", K_BITS, 1, "bros_attacks", 0, C_BATTLE, 0,
+     ITEM_L_EMBLEM},
+    {"bros_attacks_all", "Every Bros. Attack", "Use all seven Bros. Attacks.", K_BITS, 7, "bros_attacks", 0, C_BATTLE,
+     0, ITEM_W_EMBLEM},
+    {"luigi_partner", "Green Sidekick", "Finish a chapter with Luigi as your partner in Brothers mode.", K_COUNTER, 1,
+     "luigi_partner", 0, C_MULTI, 0, ITEM_L_EMBLEM},
+    /* moves and ranks: the Spin Dash, Legend rank (port/include/port/pm64_spin.h, legend_rank.h) */
+    {"spin_dash_100", "Spin Cycle", "Spin Dash 100 times.", K_COUNTER, 100, "spin_dashes", 0, C_EXPLORE, 0,
+     ITEM_TORNADO_JUMP},
+    {"legend_rank", "Legendary", "Raise a partner to Legend rank.", K_COUNTER, 1, "legend_rank", 0, C_COLLECT, 0,
+     ITEM_ULTRA_STONE},
+    /* Super Paper Mario linked (port/include/port/spm.h): a Pixl out with Mario, Flip to 3D with Tippi */
+    {"pixl_partner", "Pixl Pal", "Travel with a Pixl.", K_COUNTER, 1, "pixl_out", 0, C_EXPLORE, F_SPM, ITEM_SHINE_SPRITE,
+     "spm_pixls"},
+    {"flip_3d", "A New Dimension", "Flip to 3D with Tippi.", K_COUNTER, 1, "flip_3d", 0, C_EXPLORE, F_SPM,
+     ITEM_DIZZY_DIAL, "spm_pixls"},
 };
 #define COUNT ((int)(sizeof(kList) / sizeof(kList[0])))
 
@@ -480,7 +554,7 @@ static int* sOn;
 static int sGuest; /* the record is a co-op guest's (guestRecord) */
 
 /* the modes' counters (port/include/port/achievements.h), kept in the record as "c <key> <value>" */
-#define COUNTERS 128
+#define COUNTERS 192 /* (0.6.0: about 100 used) */
 static struct {
     char key[24];
     int value;
@@ -593,6 +667,10 @@ int portAchievementCounter(const char* key) {
 static int sToasts[TOASTS];
 static double sToastTimes[TOASTS];
 static int sToastCount;
+
+int portAchievementToastsPending(void) {
+    return sToastCount;
+}
 
 /* --- counting ---------------------------------------------------------------- */
 
@@ -837,6 +915,9 @@ static int progress(const Achievement* a, int* goal) {
             n += portPm64EnemySeen(i) ? 1 : 0;
         }
         break;
+    case K_PM64_SAVE:
+        *goal = 1;
+        return portLabOn("pm64_save") ? portPm64SaveFound() : 0;
     }
     *goal = a->a != 0 && a->a < total ? a->a : total;
     return n;
@@ -844,6 +925,10 @@ static int progress(const Achievement* a, int* goal) {
 
 static int pm64Shown(void) {
     return portPm64Linked() != PM64_NONE;
+}
+
+static int spmShown(void) {
+    return portSpmLinked() != 0;
 }
 
 /* --- what the game does, watched (each poll; the battle's end and a Special move from the battle) --- */
@@ -932,6 +1017,9 @@ void portAchievementsBattleOver(BattleWork* wp, int result) {
 
 void portAchievementsSpecialUsed(const void* weapon) {
     int i;
+    if (portTurnReplayPlaying()) {
+        return; /* (a turn's instant replay: counted when it was played) */
+    }
     if (lentPouch()) {
         return; /* (a loadout lends every Star Power: "Star Studded" isn't the file's) */
     }
@@ -976,6 +1064,16 @@ static void watch(const PouchData* pouch) {
         int total;
         portAchievementCounterMax("shines_early", countNamed("SHINE_SPRITE", 0, 0x7FFFFFFF, &total));
     }
+    /* 0.6.0: a Pixl out with Mario; a partner at Legend rank */
+    if (spmShown() && pixlOut() > PIXL_NONE) {
+        portAchievementCounterMax("pixl_out", 1);
+    }
+    for (i = 1; i <= 7; i++) {
+        if (portLegendRank(i)) {
+            portAchievementCounterMax("legend_rank", 1);
+            break;
+        }
+    }
     /* Paper Mario 64: the partner out, Rowf's badges owned */
     if (pm64Shown()) {
         const int out = portPm64PartnerOut();
@@ -1005,6 +1103,9 @@ static void watchChapter(void) {
                 }
                 if (portBrothersOn()) {
                     portAchievementCounterMax("brothers_chapter", 1);
+                    if (portBrothersLuigiPartner()) {
+                        portAchievementCounterMax("luigi_partner", 1);
+                    }
                 }
                 if (as == PORT_PLAY_AS_LUIGI || as == PORT_PLAY_AS_PEACH || as == PORT_PLAY_AS_BOWSER) {
                     portAchievementCounterBit("playas", as - 1); /* (bits 0-2: Luigi, Peach, Bowser) */
@@ -1018,7 +1119,11 @@ static void watchChapter(void) {
                 if (i == 0 && portAchievementCounter("quick_start") > 0) {
                     portAchievementCounterMax("quick_start_ch1", 1);
                 }
-                if (portMasterQuestActive() != NULL) {
+                if (portMasterQuestActive() != NULL && (portRemix2Fights() == PORT_RX_FIGHTS_MASTER ||
+                                                        portRemix2Fights() == PORT_RX_FIGHTS_CUSTOM)) {
+                    /* (Master Quest's fights, its own or a set of the player's; since Remix took Master Quest in,
+                       its Remixed fights or area traits alone made portMasterQuestActive too, and a plain Remix
+                       chapter gave "Quest Master") */
                     portAchievementCounterMax("mq_chapter", 1);
                     if (i == 7) {
                         portAchievementCounterMax("mq_done", 1);
@@ -1032,9 +1137,21 @@ static void watchChapter(void) {
 
 /* each frame: Paper Mario 64's partners' field moves (short, so not left to the poll) */
 static void watchFrame(void) {
+    static int sSpinning;
     const MarioWork* mario;
     const PartyEntry* party;
     int out;
+    /* 0.6.0: a Spin Dash begun (TTYD's own or Paper Mario 64's), Flip to 3D turned */
+    {
+        const int spinning = seqGetSeq() == SEQ_GAME && portSpinDashMoving();
+        if (spinning && !sSpinning) {
+            portAchievementCounterAdd("spin_dashes", 1);
+        }
+        sSpinning = spinning;
+    }
+    if (seqGetSeq() == SEQ_GAME && spmShown() && portFlip3dFlipped()) {
+        portAchievementCounterMax("flip_3d", 1);
+    }
     if (seqGetSeq() != SEQ_GAME || !pm64Shown() || (out = portPm64PartnerOut()) <= 0) {
         return;
     }
@@ -1222,10 +1339,12 @@ static void loadRecord(void) {
     sCountersChanged = sAdopted; /* (a kept co-op copy's: written again under the file's name) */
     sFirstCheck = 1;
     {
-        /* $TTYD_ACHIEVEMENT_TOAST=<n> (tests): achievement n's toast shown as the file loads */
+        /* $TTYD_ACHIEVEMENT_TOAST=<n> or <id> (tests): achievement n's (or the one with that id's) toast shown as
+           the file loads (by id: a number moved when achievements were added, r57_toast showed another one) */
         const char* test = getenv("TTYD_ACHIEVEMENT_TOAST");
-        if (test != NULL && atoi(test) >= 0 && atoi(test) < COUNT && sToastCount < TOASTS) {
-            sToasts[sToastCount] = atoi(test);
+        const int n = test == NULL ? -1 : (test[0] >= '0' && test[0] <= '9') ? atoi(test) : portAchievementFind(test);
+        if (n >= 0 && n < COUNT && sToastCount < TOASTS) {
+            sToasts[sToastCount] = n;
             sToastTimes[sToastCount++] = 0.0;
         }
     }
@@ -1303,8 +1422,8 @@ void portAchievementsFrame(void) {
         if (lend && !countersOnly(kList[i].kind)) {
             continue; /* (a mode lends: see lending) */
         }
-        if ((kList[i].flags & F_PM64) && !pm64Shown()) {
-            continue; /* (none to earn without the ROM) */
+        if (((kList[i].flags & F_PM64) && !pm64Shown()) || ((kList[i].flags & F_SPM) && !spmShown())) {
+            continue; /* (none to earn without the ROM or the disc) */
         }
         done = progress(&kList[i], &goal) >= goal && goal > 0;
         if (done && sEarned[i][0] == '\0') {
@@ -1328,7 +1447,8 @@ void portAchievementsFrame(void) {
             }
             printf("[achievement] %s%s\n", kList[i].name, before ? " (already done)" : "");
             fflush(stdout);
-        } else if (sFirstCheck && !done) {
+        } else if (sFirstCheck && !done && !portAchievementHidden(i)) {
+            /* (one the page doesn't list, a Lab's that is off, isn't counted here either) */
             printf("[achievement] %s: %d of %d\n", kList[i].name, progress(&kList[i], &goal), goal);
             fflush(stdout);
         }
@@ -1368,8 +1488,12 @@ const char* portAchievementCategoryName(int category) {
     return category >= 0 && category < C_COUNT ? kCategories[category] : "";
 }
 
+/* (one earned stays listed whatever is linked or on now: never taken back) */
 int portAchievementHidden(int i) {
-    return i < 0 || i >= COUNT || ((kList[i].flags & F_PM64) && !pm64Shown() && portAchievementEarned(i) == NULL);
+    return i < 0 || i >= COUNT ||
+           (portAchievementEarned(i) == NULL &&
+            (((kList[i].flags & F_PM64) && !pm64Shown()) || ((kList[i].flags & F_SPM) && !spmShown()) ||
+             (kList[i].lab != NULL && !portLabOn(kList[i].lab))));
 }
 
 int portAchievementSecret(int i) {
@@ -1380,6 +1504,21 @@ int portAchievementSecret(int i) {
 int portAchievementIcon(int i) {
     const int item = i >= 0 && i < COUNT ? kList[i].item : 0;
     return item > 0 && item < BADGE_MAX ? (int)itemDataTable[item].icon_id : -1;
+}
+
+int portAchievementItem(int i) {
+    const int item = i >= 0 && i < COUNT ? kList[i].item : 0;
+    return item > 0 && item < BADGE_MAX ? item : 0;
+}
+
+int portAchievementFind(const char* id) {
+    int i;
+    for (i = 0; id != NULL && i < COUNT; i++) {
+        if (strcmp(kList[i].id, id) == 0) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 int portAchievementProgress(int i, int* goal) {
@@ -1398,6 +1537,92 @@ const char* portAchievementFile(void) {
     return sPath[0] != '\0' ? sFile : "";
 }
 
+/* $TTYD_ACHIEVEMENT_SHOTS (tests): a named capture as achievement ID's toast comes up ("achv_ID") and as it
+ * goes ("achv_ID_end"): the marks a review clip of a toast earned by real play starts and ends at (testpass.py
+ * "clip": "@achv_ID" .. "@achv_ID_end") */
+static void toastMark(int i, const char* suffix) {
+    char name[64];
+    if (getenv("TTYD_ACHIEVEMENT_SHOTS") == NULL || i < 0 || i >= COUNT) {
+        return;
+    }
+    snprintf(name, sizeof(name), "achv_%s%s", kList[i].id, suffix);
+    portShotRequest(name);
+}
+
+/* A menu is up that a toast at the top would cover: any player's card or emote wheel, and outside a battle any
+ * menu the game or the port marks (port/menu_buttons.h; the Start menu and its tabs, a shop's or an item's
+ * list, the Multiplayer page, the port's pages). In a battle its opening and its command wheel and lists hold one
+ * (portToastHeldByBattle). */
+/* seconds between one toast going and the next coming, or after a menu that held one: a window's close
+ * (PORT_UI_OPEN_FRAMES) played out before the next opens in its place */
+#define TOAST_GAP 0.3
+static double sToastGapUntil;
+
+#ifdef TTYD_BACKEND_AURORA
+int portHudBattleMenuShown(void); /* hud_aurora.c: the battle's command wheel or a list of it drawn now */
+int portSettingsIsOpen(void);     /* port/settings/settings_ui.cpp: the settings page (F1) is up */
+#endif
+
+/* in a battle: its opening (the curtain rising, the first turn's start) not yet a second behind it, or its
+   command wheel or one of its lists up (the toast at the top lay over the wheel above Mario's head) */
+static int portToastHeldByBattle(void) {
+    static unsigned sTurnSince;
+    static int sWasTurn;
+    const int turn = _battleWorkPointer != NULL && BattleGetSeq(_battleWorkPointer, SEQ_UNKNOWN) == 2;
+    if (!turn) {
+        sWasTurn = 0;
+        return 1;
+    }
+    if (!sWasTurn) {
+        sWasTurn = 1;
+        sTurnSince = gp->retraceCount;
+    }
+    if (gp->retraceCount - sTurnSince < 60) {
+        return 1;
+    }
+#ifdef TTYD_BACKEND_AURORA
+    if (portHudBattleMenuShown()) {
+        return 1;
+    }
+#endif
+    return 0;
+}
+
+int portMsgWindowUp(void);     /* driver/msgdrv.c: a message or choice window of the game is up */
+int portItemGetShowing(void); /* driver/itemdrv.c: a field item's "You got ...!" sequence is running */
+
+#ifdef TTYD_BACKEND_AURORA
+int portTowerToastHold(void); /* paper_tower_aurora.c */
+#endif
+static int portToastHeldByMenu(void) {
+    if (portPlayerMenuAny()) {
+        return 1;
+    }
+    if (portItemGetShowing()) {
+        return 1; /* (the "You got a Mushroom!" banner and the full bag's list: a toast flashed in between them) */
+    }
+    if (portMsgWindowUp()) {
+        return 1; /* (a text box: the toast took its place under it, "You got an item!" over all but its tab) */
+    }
+#ifdef TTYD_BACKEND_AURORA
+    if (portSettingsIsOpen()) {
+        return 1; /* (the settings page over the game: a toast under it showed its tab above the page's top) */
+    }
+    if (portTowerToastHold()) {
+        return 1; /* (a Paper Tower floor's title card: the toast opened over its rows) */
+    }
+#endif
+    if (seqGetSeq() == SEQ_BATTLE) {
+        return portToastHeldByBattle();
+    }
+    return portMenuUpAny();
+}
+
+/* how long a toast stays: 5 s, 3 in a battle (it waits for the wheel to go: the moves play under it) */
+static double portToastSeconds(void) {
+    return seqGetSeq() == SEQ_BATTLE ? 3.0 : 5.0;
+}
+
 int portAchievementToast(double* age) {
     const double now = portHostSeconds();
     if (portCleanFrame() && getenv("TTYD_ACHIEVEMENT_TOAST") == NULL) {
@@ -1406,19 +1631,87 @@ int portAchievementToast(double* age) {
         sToastCount = 0;
         return -1;
     }
+    if (sToastCount > 0 && seqGetSeq() == SEQ_BATTLE && _battleWorkPointer != NULL &&
+        BattleGetSeq(_battleWorkPointer, SEQ_UNKNOWN) >= 3) {
+        /* any battle's end (3 its end, 4 over): "You got N Star Points!" flies across the top. A toast waits for
+           the room after it, whole: one already up (a win's achievement, earned a moment before) goes back to
+           the queue's head and shows again from the start, not through the banner */
+        if (sToastTimes[0] != 0.0) {
+            sToastTimes[0] = 0.0;
+            printf("[achievement] toast held for the battle's Star Points: %s\n",
+                   sToasts[0] >= 0 && sToasts[0] < COUNT ? kList[sToasts[0]].name : "?");
+            fflush(stdout);
+        }
+        return -1;
+    }
+    if (sToastCount > 0 && portToastHeldByMenu()) {
+        /* a menu up (the Start menu and its pages, a player's card, a shop's list, the port's own pages): a
+           toast never draws over it. It waits, whole, and shows from the start once the menu closes; one
+           already up goes back to the queue's head the same way */
+        static int sHeldLogged = -1;
+        static int sRestartOf = -1, sRestarts;
+        if (sToastTimes[0] != 0.0) {
+            /* (one read at least half way, or cut by a menu twice already, is done: the next menu doesn't start it
+               over. Chapter 4's end talks in one message after another, and "Name Recalled" began again under every
+               one, five times, its close never came, r62_gencheck gm_achv_chapter4) */
+            if (sRestartOf != sToasts[0]) {
+                sRestartOf = sToasts[0];
+                sRestarts = 0;
+            }
+            /* (a cut before its window stood open, 0.4 s, isn't counted: in the credits one flashed open and shut
+               three times and was done unseen, fin35 gm_achv_credits) */
+            if (now - sToastTimes[0] >= 0.5 * portToastSeconds() || (now - sToastTimes[0] >= 0.4 && ++sRestarts > 2)) {
+                printf("[achievement] toast done as a menu opens: %s\n",
+                       sToasts[0] >= 0 && sToasts[0] < COUNT ? kList[sToasts[0]].name : "?");
+                toastMark(sToasts[0], "_end");
+                memmove(sToasts, sToasts + 1, sizeof(int) * (TOASTS - 1));
+                memmove(sToastTimes, sToastTimes + 1, sizeof(double) * (TOASTS - 1));
+                sToastCount--;
+                sToastGapUntil = now + TOAST_GAP;
+                return -1;
+            }
+            sToastTimes[0] = 0.0;
+        }
+        sToastGapUntil = now + TOAST_GAP; /* (and the menu's own close played out first) */
+        if (sHeldLogged != sToasts[0]) {
+            sHeldLogged = sToasts[0];
+            printf("[achievement] toast held while a menu is up: %s\n",
+                   sToasts[0] >= 0 && sToasts[0] < COUNT ? kList[sToasts[0]].name : "?");
+            fflush(stdout);
+        }
+        return -1;
+    }
     while (sToastCount > 0) {
         if (sToastTimes[0] == 0.0) {
-            if (seqGetSeq() != SEQ_GAME && seqGetSeq() != SEQ_BATTLE) {
-                return -1; /* shown once the room or battle is up, not over a load */
+            char why[64];
+            if ((seqGetSeq() != SEQ_GAME && seqGetSeq() != SEQ_BATTLE) || !fadeIsFinish() ||
+                (seqGetSeq() == SEQ_GAME && !portScreenLive(why, sizeof(why)))) {
+                return -1; /* shown once the room or battle is up and its fade in over, not over a load or the
+                              black of a room still coming in (r57_toast: its picture was black every time),
+                              nor over a field a fade out left black (the Shadow Queen's fall into gor_11: "The
+                              Door Closes" opened and closed on a black screen, fin35 gm_achv_chapter8) */
+            }
+            if (now < sToastGapUntil) {
+                return -1; /* the last one's close plays out alone: the next opening on it was an empty box */
             }
             sToastTimes[0] = now;
             printf("[achievement] toast shown: %s\n", sToasts[0] >= 0 && sToasts[0] < COUNT ? kList[sToasts[0]].name : "?");
             fflush(stdout);
         }
         *age = now - sToastTimes[0];
-        if (*age < 5.0) {
+        {
+            /* (the test's picture once its window stands open: at its first frame there was none yet) */
+            static double sMarked;
+            if (*age >= 0.4 && sMarked != sToastTimes[0]) {
+                sMarked = sToastTimes[0];
+                toastMark(sToasts[0], "");
+            }
+        }
+        if (*age < portToastSeconds()) {
             return sToasts[0];
         }
+        toastMark(sToasts[0], "_end");
+        sToastGapUntil = now + TOAST_GAP;
         memmove(sToasts, sToasts + 1, sizeof(int) * (TOASTS - 1));
         memmove(sToastTimes, sToastTimes + 1, sizeof(double) * (TOASTS - 1));
         sToastCount--;

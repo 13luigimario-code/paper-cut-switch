@@ -452,6 +452,20 @@ static void onExit(void) {
     writeNow();
 }
 
+void portFlightQuit(const char* why) {
+    static char sWhy[96];
+    if (!sOn) {
+        return;
+    }
+    SDL_LockMutex(sLock);
+    if (sEnd == NULL) {
+        snprintf(sWhy, sizeof(sWhy), "a clean exit (%s)", why != NULL ? why : "quit");
+        sEnd = sWhy;
+    }
+    SDL_UnlockMutex(sLock);
+    writeNow();
+}
+
 static bool SDLCALL onEvent(void* data, SDL_Event* e) {
     (void)data;
     switch (e->type) {

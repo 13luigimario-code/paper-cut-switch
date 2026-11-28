@@ -164,3 +164,125 @@ Ein Gespräch mit ihnen startet auch ein Duell
 
 Knocked out  ATK %d  DEF %d  %s
 K.o.  ANG %d  ABW %d  %s
+
+# Tattle cards 2.0 on the battle stage (port/src/aurora/cards_stage_aurora.c)
+
+SP %d/%d
+SP %d/%d
+
+Deck %d
+Deck %d
+
+Turn %d: your turn
+Runde %d: du bist dran
+
+Turn %d: %s
+Runde %d: %s
+
+Curtain!
+Vorhang auf!
+
+Turns: %d   Units fallen: %d - %d   Best hit: %d
+Runden: %d   Gefallen: %d - %d   Bester Treffer: %d
+
+{A}: leave the stage.
+{A}: die Bühne verlassen.
+
+{Y} Curtain!
+{Y} Vorhang auf!
+
+Pick a row on the stage for the card: {A} play it, {B} back.
+Wähle eine Reihe auf der Bühne für die Karte: {A} ausspielen, {B} zurück.
+
+No ability: plain numbers.
+Keine Fähigkeit: nur Werte.
+
+End your turn: your units on stage attack across their rows.
+Zug beenden: deine Einheiten auf der Bühne greifen über ihre Reihe an.
+
+%s is thinking...
+%s überlegt...
+
+You are thinking...
+Du überlegst...
+
+Miss!
+Daneben!
+
+Spiky: whoever hits it takes 1.
+Stachelig: Wer sie trifft, erleidet 1.
+
+Shock: whoever hits it takes 1.
+Strom: Wer sie trifft, erleidet 1.
+
+Flying: its hit flies over a unit on the ground to the duelist.
+Fliegend: Ihr Treffer fliegt über eine Einheit am Boden hinweg zum Duellanten.
+
+Fiery: what it hits burns, 1 a turn for 2 turns.
+Feurig: Was sie trifft, brennt 2 Runden lang je 1.
+
+Icy: what it hits freezes and misses its next attack.
+Eisig: Was sie trifft, friert ein und verpasst seinen nächsten Angriff.
+
+Sleepy: what it hits falls asleep and misses its next attack.
+Schläfrig: Was sie trifft, schläft ein und verpasst seinen nächsten Angriff.
+
+Poison: what it hits loses 1 HP every turn.
+Gift: Was sie trifft, verliert jede Runde 1 KP.
+
+Charge: +1 Attack each turn, +2 at most.
+Aufladen: +1 Angriff pro Runde, höchstens +2.
+
+Fade: the first hit on it misses.
+Verblassen: Der erste Treffer gegen sie geht daneben.
+
+Pierce: its hits ignore Defense.
+Durchbohren: Ihre Treffer ignorieren die Abwehr.
+
+Blast: when it falls, 2 damage to what stands across.
+Explosion: Fällt sie, erleidet das Gegenüber 2 Schaden.
+
+HP left
+Übrige KP
+
+Units fallen
+Gefallene Einheiten
+
+Best hit
+Bester Treffer
+
+Rematch
+Revanche
+
+End turn
+Zug beenden
+
+Your turn!
+Du bist dran!
+
+Their turn
+Gegner ist dran
+
+Hand %d
+Hand %d
+
+Last turn!
+Letzter Zug!
+
+Across: %s
+Gegenüber: %s
+
+Not enough SP.
+Nicht genug SP.
+
+No empty row for it.
+Keine freie Reihe dafür.
+
+{A} Play this card   {X} Look at the stage
+{A} Karte ausspielen   {X} Bühne ansehen
+
+Left and right: another unit. {B} back.
+Links und rechts: eine andere Einheit. {B} zurück.
+
+Just on stage: it attacks from the next turn.
+Gerade auf der Bühne: greift ab dem nächsten Zug an.

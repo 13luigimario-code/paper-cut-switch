@@ -6,18 +6,26 @@
 #include "port/file_pc.h"
 #include "port/file_write.h"
 #include "port/achievements.h"
+#include "port/badge_builder.h"
 #include "port/battlex.h"
 #include "port/postgame_extra.h"
 #include "port/enemy_variant.h"
 #include "port/pm64_media.h"
+#include "port/player_trouble.h"
+#include "port/rules.h"
 #include "port/settings.h"
 #include "port/stats.h"
+#include "port/results.h"
+#include "port/turn_replay.h"
+#include "port/wrapped.h"
+#include "port/directors_cut.h"
 #include "battle/battle.h"
 #include "battle/battle_database_common.h"
 #include "data/item_data.h"
 #include "mario/mario_pouch.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 extern BattleWeapon ItemWeaponData_CookingItem;
@@ -116,6 +124,9 @@ static BattleWeapon sDishWeapons[PORT_DISH_COUNT];
 /* --- names and the table --- */
 
 static char sTags[PORT_ITEM_END - PORT_ITEM_MIN][2][16]; /* the message tags: name, description */
+/* the badge folder's badges' (the set's, the badge maker's) Start menu descriptions: their own tags, so the Start
+ * menu can say where a badge came from (Lab badge_stall, battlex_aurora.c) while the shop's list keeps the plain one */
+static char sMenuTags[PORT_BADGE_SET_COUNT + PORT_BADGE_CUSTOM_COUNT][16];
 static char sIds[PORT_ITEM_END - PORT_ITEM_MIN][16];
 static int sInit;
 
@@ -126,7 +137,7 @@ static int clampi(int v, int lo, int hi) {
 int portItemIsBadge(int id) {
     return id >= PORT_BADGE_SET_MIN && id < PORT_BADGE_SET_MIN + PORT_BADGE_SET_COUNT ||
            id >= PORT_BADGE_CUSTOM_MIN && id < PORT_BADGE_CUSTOM_MIN + PORT_BADGE_CUSTOM_COUNT ||
-           portPm64BadgeIndex(id) >= 0;
+           portPm64BadgeIndex(id) >= 0 || portBadgeComboIs(id) >= 0;
 }
 
 int portItemIsHeld(int id) {
@@ -191,6 +202,11 @@ void portItemsInit(void) {
     }
     for (i = 0; i < PORT_BADGE_CUSTOM_COUNT; i++) {
         fillBadge(PORT_BADGE_CUSTOM_MIN + i, sCustom[i], sCustomIcon[i]);
+    }
+    for (i = 0; i < PORT_BADGE_SET_COUNT + PORT_BADGE_CUSTOM_COUNT; i++) {
+        const int id = i < PORT_BADGE_SET_COUNT ? PORT_BADGE_SET_MIN + i : PORT_BADGE_CUSTOM_MIN + i - PORT_BADGE_SET_COUNT;
+        snprintf(sMenuTags[i], sizeof(sMenuTags[i]), "pc_mn_%03x", id);
+        itemDataTable[id].menu_description = sMenuTags[i];
     }
     for (i = 0; i < PORT_DISH_COUNT; i++) {
         const PcDish* s = &kDishes[i];
@@ -276,6 +292,8 @@ int portBadgeGrants(int id, const short** grants) {
         g = sCustom[id - PORT_BADGE_CUSTOM_MIN];
     } else if (portPm64BadgeIndex(id) >= 0) {
         return portPm64BadgeGrants(id, grants); /* Paper Mario 64's (pm64_badges_pc.c) */
+    } else if (portBadgeComboIs(id) >= 0) {
+        return portBadgeComboGrants(id, grants); /* the badge builder's (badge_builder_pc.c) */
     } else {
         *grants = NULL;
         return 0;
@@ -319,12 +337,15 @@ int portRecipeCook(int a, int b) {
     if (jp != 0) {
         return jp;
     }
-    if (!settingOn("pc_recipes")) {
-        return portPm64RecipeCook(a, b); /* Tayce T.'s (pm64_food_pc.c) */
-    }
     for (i = 0; i < PORT_DISH_COUNT; i++) {
         if ((kDishes[i].a == a && kDishes[i].b == b) || (kDishes[i].a == b && kDishes[i].b == a)) {
-            return PORT_DISH_MIN + i;
+            /* ($TTYD_RULE_TRACE: the rule's decision on a pair that is one of Paper Cut's dishes) */
+            portRuleTrace("pc_recipes", settingOn("pc_recipes"), "0x%x + 0x%x: %s 0x%x", (unsigned)a, (unsigned)b,
+                          settingOn("pc_recipes") ? "Paper Cut's dish" : "not Paper Cut's dish", PORT_DISH_MIN + i);
+            if (settingOn("pc_recipes")) {
+                return PORT_DISH_MIN + i;
+            }
+            break;
         }
     }
     return portPm64RecipeCook(a, b);
@@ -449,6 +470,7 @@ int portMerchantStock(int* out, int max) {
             out[n++] = PORT_BADGE_CUSTOM_MIN + i;
         }
     }
+    n += portDirectorsCutCoinStock(out + n, max - n); /* (Director's Cut's badges, for coins) */
     return n;
 }
 
@@ -460,7 +482,7 @@ int portMerchantListStock(int* out, int max) {
 
 static int sStylish, sSuperguards, sEnemies;
 /* the recap's (port/include/port/stats.h): guards, damage dealt, the best hit, enemies defeated */
-static int sGuards, sDealt, sBestHit, sDefeated;
+static int sGuards, sDealt, sBestHit, sDefeated, sHits;
 static PortBattleRecap sRecap;
 static unsigned sRecapSerial;
 static PortBattleGrade sLast;
@@ -542,34 +564,72 @@ void portBattlexBattleStart(int numEnemies) {
     sGuards = 0;
     sDealt = 0;
     sBestHit = 0;
+    sHits = 0;
     sDefeated = 0;
+    portWrappedBattleStart(); /* the story bosses' tries (port/include/port/wrapped.h) */
 }
 
 void portBattlexStylish(void) {
     sStylish++;
+    portTurnReplayNote(PORT_TURN_STYLISH, 1); /* a stylish turn's instant replay (port/include/port/turn_replay.h) */
 }
+
+void (*gPortPuzzleBattleHook)(int ev, int a, int b, int c);
 
 void portBattlexSuperguard(void) {
     sSuperguards++;
+    if (gPortPuzzleBattleHook != NULL) {
+        gPortPuzzleBattleHook(PORT_PUZZLE_EV_SUPERGUARD, 0, 0, 0);
+    }
+    portTurnReplayNote(PORT_TURN_SUPERGUARD, 1);
 }
 
 void portBattlexGuard(void) {
     sGuards++;
 }
 
+void portBattlexStyleCounts(int* stylish, int* superguards, int* guards) {
+    if (stylish != NULL) {
+        *stylish = sStylish;
+    }
+    if (superguards != NULL) {
+        *superguards = sSuperguards;
+    }
+    if (guards != NULL) {
+        *guards = sGuards;
+    }
+}
+
 void portBattlexHit(int attackerAlliance, int targetAlliance, int damage, int heal) {
+    if (gPortPuzzleBattleHook != NULL && !heal) {
+        gPortPuzzleBattleHook(PORT_PUZZLE_EV_HIT, attackerAlliance, targetAlliance, damage);
+    }
     /* Mario's side's hits on the enemies (or no one's: a Superguard's counter, poison) */
     if (damage > 0 && !heal && targetAlliance == 1 && (attackerAlliance == 0 || attackerAlliance < 0)) {
         sDealt += damage;
+        sHits++;
+        portTurnReplayNote(PORT_TURN_DAMAGE, damage);
         if (damage > sBestHit) {
             sBestHit = damage;
+        }
+        if (getenv("TTYD_INPUT") != NULL) { /* (scripted runs: each hit the recap counts, to check its sums) */
+            printf("[recap] hit %d: %d damage (dealt %d, best %d)\n", sHits, damage, sDealt, sBestHit);
+            fflush(stdout);
         }
     }
 }
 
 void portBattlexDefeated(int kind) {
     sDefeated++;
+    if (gPortPuzzleBattleHook != NULL) {
+        gPortPuzzleBattleHook(PORT_PUZZLE_EV_DEFEAT, kind, 0, 0);
+    }
+    portTurnReplayNote(PORT_TURN_DEFEAT, 1);
+    if (portTurnReplayPlaying()) {
+        return; /* (a turn played back: the lifetime counts live outside the state, counted the first time) */
+    }
     portStatsEnemyDefeated(kind);
+    portPlayerTroubleDefeated(kind); /* a Player Trouble's defeats (port/include/port/player_trouble.h) */
 }
 
 unsigned portBattleRecapLast(PortBattleRecap* out) {
@@ -599,6 +659,11 @@ int portBattlexBattleWon(BattleWork* wp) {
     sRecap.starPoints = wp->stockExp <= 0 ? 1 : wp->stockExp >= 100 ? 100 : wp->stockExp; /* (BattleGetStockExp's) */
     sRecap.grade = -1;
     sRecap.serial = ++sRecapSerial;
+    printf("[recap] battle won: %d damage dealt in %d hits (best %d), %d defeated, %d turns\n", sDealt, sHits,
+           sBestHit, sDefeated, sRecap.turns);
+    fflush(stdout);
+    portRuleTrace("battle_grades", settingOn("battle_grades"), "a battle won: %s",
+                  settingOn("battle_grades") ? "graded" : "no grade");
     if (!settingOn("battle_grades")) {
         return coins;
     }
@@ -635,6 +700,13 @@ void portBattlexBattleOver(BattleWork* wp, int result) {
                         r->marioAttackItems + r->marioSupportItems + r->partnerAttackItems + r->partnerSupportItems,
                         r->marioFpSpent + r->partnerFpSpent, r->marioAppeals + r->partnerAppeals, r->turnCount,
                         r->marioDamageTaken + r->partnerDamageTaken);
+    /* the run's numbers for a mode's results screen (port/include/port/results.h): every battle, lost ones too */
+    portRunStatsBattleOver(result, sDealt, r->marioDamageTaken + r->partnerDamageTaken, sBestHit, r->turnCount, sStylish,
+                           sSuperguards, sGuards,
+                           r->marioAttackItems + r->marioSupportItems + r->partnerAttackItems + r->partnerSupportItems,
+                           r->marioSpecialAttacks + r->marioSpecialSupports, r->marioFpSpent + r->partnerFpSpent,
+                           sDefeated, result == 1 ? sRecap.starPoints : 0);
+    portWrappedBattleOver(wp, result); /* the partner's and the badges' battles (port/include/port/wrapped.h) */
     portAchievementsBattleOver(wp, result); /* the battle feats (port/include/port/achievements.h) */
     if (gPortBattlexOverHook != NULL) {
         gPortBattlexOverHook(wp, result);

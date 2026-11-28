@@ -63,7 +63,7 @@ const Rule kRules[] = {
     {"challenge_commands", "Attack commands", kChoice, kCommands, 3, 0, 0},
     {"challenge_no_battle_items", "No items in battle", kToggle, nullptr, 0, 0, 0},
     {"remix_enemies", "Remix: enemies", kToggle, nullptr, 0, 0, 0},
-    {"remix_badge_draft", "Remix: badge draft", kToggle, nullptr, 0, 0, 0},
+    {"remix_badge_draft", "Badge draft", kToggle, nullptr, 0, 0, 0},
     {"remix_seed", "Remix seed", kSlider, nullptr, 0, 0, 99999},
     {"hardcore_next", "The next new file is a hardcore file", kToggle, nullptr, 0, 0, 0},
     {"master_quest", "Master Quest", kToggle, nullptr, 0, 0, 0},
@@ -226,7 +226,7 @@ void readList() {
 
 // false when the file couldn't be written (the page says so)
 bool writeList() {
-  std::string text = "# Paper Cut challenges: Challenges > Your challenges (a code a line)\n";
+  std::string text = "# Paper Cut challenges: Tools > Your challenges (a code a line)\n";
   for (const RuleSet& s : sSets) {
     text += codeOf(s) + "\n";
   }

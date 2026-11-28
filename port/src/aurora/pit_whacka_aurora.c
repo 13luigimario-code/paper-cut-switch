@@ -559,6 +559,7 @@ void portPitWhackaFrame(void) {
     if (__atomic_exchange_n(&sMoverAsked, 0, __ATOMIC_SEQ_CST)) {
         if (portPitMoverReady() && !seqCheckSeq()) {
             swByteSet(GSW_JON_FLOOR, 49); /* the 50th floor's rest room */
+            marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
             seqSetSeq(SEQ_MAP_CHANGE, "jon_04", "dokan_2");
             printf("[postgame] Pit Mover: to the 50th floor\n");
             fflush(stdout);

@@ -2,8 +2,10 @@
 // page's controls for the options, all off by default, and the quick-swap
 // control's keyboard key and controller button.
 #include "port/bindings.h"
+#include "port/labs.h"
 #include "port/brothers.h"
 #include "port/gameplus.h"
+#include "port/mem_guard.h"
 #include "port/fast_travel.h"
 #include "port/companion_menu.h"
 #include "port/pause_forms.h"
@@ -16,6 +18,8 @@
 // Hints for coins (port/settings/features/qol.cpp): the Journal's rows after n, and their act
 int portQolJournalRows(PortPauseRow* out, int n, int max);
 const char* portQolJournalAct(int id, int dir);
+// Character pack, after Play as (port/settings/features/char_packs.cpp)
+extern "C" void portCharPackSettings(const char* tab);
 
 namespace {
 
@@ -23,7 +27,51 @@ constexpr unsigned kPlay = PORT_SETTING_CHANGES_PLAY;
 constexpr unsigned kSaves = PORT_SETTING_CHANGES_PLAY | PORT_SETTING_CHANGES_SAVES;
 constexpr const char* kTab = "Enhancements";
 
-// Q on the keyboard, or a controller's left stick pressed in (Controls > Bindings)
+// Play as's picks (the setting playable_luigi: 0 Mario .. 6 Vivian) and the Labs the partner picks are behind
+// (port/include/port/labs.h): the list offers Mario, Luigi, Peach, Bowser and each partner whose Lab is on, and
+// nothing else (a saved pick whose Lab is off plays as Mario, luigi_pc.c, and shows as Mario here)
+const char* const kPlayAs[] = {"Mario", "Luigi", "Peach", "Bowser", "Goombella", "Yoshi", "Vivian"};
+const char* const kPlayAsLab[] = {nullptr, nullptr, nullptr, nullptr, "goombella", "yoshi_pick", "vivian_pick"};
+constexpr int kPlayAsCount = 7;
+int sOffered[kPlayAsCount];
+const char* sOfferedNames[kPlayAsCount];
+int sOfferedCount = 0;
+
+int playAsOffer() {
+  int n = 0;
+  for (int i = 0; i < kPlayAsCount; i++) {
+    if (kPlayAsLab[i] == nullptr || portLabOn(kPlayAsLab[i])) {
+      sOffered[n] = i;
+      sOfferedNames[n++] = kPlayAs[i];
+    }
+  }
+  if (n != sOfferedCount) {
+    sOfferedCount = n;
+    portSettingsSetChoices("play_as", sOfferedNames, n);
+  }
+  return n;
+}
+
+int playAsGet() {
+  const int* v = portSettingsFind("playable_luigi");
+  const int n = playAsOffer();
+  for (int k = 0; v != nullptr && k < n; k++) {
+    if (sOffered[k] == *v) {
+      return k;
+    }
+  }
+  return 0;
+}
+
+void playAsSet(int k) {
+  int* v = portSettingsFind("playable_luigi");
+  const int n = playAsOffer();
+  if (v != nullptr && k >= 0 && k < n && !portBrothersSetting()) {
+    *v = sOffered[k];
+  }
+}
+
+// V on the keyboard, or a controller's left stick pressed in (Controls > Bindings)
 int quickSwapHeld() { return portBindingsHeld(PORT_BIND_QUICK_SWAP); }
 
 // Fast travel: a button per hub, those not reached yet greyed out
@@ -41,6 +89,11 @@ void fastTravel(int) {
       portFastTravelRequest(i);
     }
     ImGui::EndDisabled();
+    if (!open) {
+      // a greyed hub's own reason as the pointer rests on it (the line under the buttons gives one for all)
+      ImGui::SetItemTooltip("%s", portTr(portFastTravelWhyNot(i) != nullptr ? portFastTravelWhyNot(i)
+                                                                           : "Can't go there now."));
+    }
     if ((i + 1) % 4 != 0 && i + 1 < portFastTravelCount()) {
       ImGui::SameLine();
     }
@@ -75,8 +128,8 @@ void journal(int) {
 // The Start menu's forms (port/include/port/pause_forms.h): the hubs, and the file's progress
 
 // why a hub can't be travelled to now (fast travel's rules, port/include/port/fast_travel.h)
-const char* travelWhyNot(int) {
-  const char* why = portTravelDepartRefusal();
+const char* travelWhyNot(int i) {
+  const char* why = portFastTravelWhyNot(i); // (the room's own reason, as the Journal's map says it)
   return why != nullptr ? why : "Not yet: walk there once (or the story keeps it closed now).";
 }
 
@@ -127,7 +180,7 @@ int journalRows(PortPauseRow* out, int max) {
     return n;
   }
   const auto add = [&](const char* label, int have, int total) {
-    PortPauseRow r = portPauseRow(label, "This file's progress.", nullptr, n);
+    PortPauseRow r = portPauseRow(label, "How much this file has found and done of everything, each counted against all there is.", nullptr, n);
     if (total > 0) {
       std::snprintf(r.value, sizeof(r.value), portTrGame("%d of %d"), have, total);
     } else {
@@ -172,12 +225,16 @@ const char* journalAct(int id, int dir) { return portQolJournalAct(id, dir); }
 const PortPauseForm kTravelForm = {kTab, "Travel to", travelRows, travelAct};
 const PortPauseForm kJournalForm = {kTab, "Journal", journalRows, journalAct};
 
+// the "Automatic action commands (on, off)" binding (none by default; GitHub #89): gameplus_pc.c does it
+int acAutoBinding(int down, int repeat) { return down && !repeat ? portAcAutoToggle() : 0; }
+
 struct Register {
   Register() {
     portGameplusDeclare();
+    portBindingsSetHandler(PORT_BIND_AC_AUTO, acAutoBinding);
     gPortQuickSwapHeld = quickSwapHeld;
     portSettingsAddToggle(kTab, "Partner quick-swap",
-                          "Switches to the next partner in the field without the pause menu: {SWAP}, or the "
+                          "Changes to the next partner in the field without the pause menu: {SWAP}, or the "
                           "on-screen swap button.",
                           kPlay, "quick_swap", "partner switch swap change party");
     portSettingsAddToggle(kTab, "Save Blocks save at once",
@@ -193,17 +250,20 @@ struct Register {
                           "After a battle, a partner who fell is back at 1 HP.", kPlay, "partner_revive",
                           "partner hp revive faint knocked out");
     portSettingsAddToggle(kTab, "Level up with the D-pad",
-                          "The level-up screen (HP, FP, BP) also takes the {DPAD}.", kPlay,
+                          "On the level-up screen, the {DPAD} moves between HP, FP and BP, as the stick does.", kPlay,
                           "levelup_dpad", "level up dpad stick hp fp bp");
-    portSettingsAddToggle(kTab, "Healing items heal every partner",
+    portSettingsAddToggle(kTab, "Items heal every partner",
                           "In the field, healing one partner heals all of them.", kPlay,
                           "heal_all_partners", "heal item partner mushroom hp");
+    portSettingsAddToggle(kTab, "Shared partner HP",
+                          "A partner, its Paper Mario 64 partner and its Pixls share one HP. Off: each has its own.", kPlay,
+                          "shared_partner_hp", "partner hp share pool pixl pm64 paper mario 64 own health");
     static const char* const kSkip[] = {"Off", "Seen only", "Always"};
     portSettingsAddChoice(kTab, "Skip scenes",
                           "Long repeated scenes go fast or straight to their end: Crystal Star fanfares, cooking, "
                           "Glitz Pit matches, tickets, inn rests, upgrades, ship and train trips and more. Seen "
                           "only: once you've seen them on this file. Always: the first time too. You still get "
-                          "everything they give.",
+                          "everything they give. To skip any scene by hand: Helpers, Skip any scene.",
                           0, "skip_scenes", kSkip, 3,
                           "skip cutscene scene crystal star cooking zess inn charm ship train boss prologue always");
     static const char* const kRogueport[] = {"Off", "Offer", "Always"};
@@ -215,7 +275,7 @@ struct Register {
                           "start new file rogueport skip opening prologue intro goombella quick start");
     portSettingsAddToggle(kTab, "Fast travel",
                           "From the Journal's map, {A} takes Mario to any room he has already reached on foot, or to "
-                          "a town from Travel to. Never out of a part of the story that keeps him in place.", kPlay,
+                          "a town from Travel to. Not while a timer runs.", kPlay,
                           "fast_travel", "fast travel warp hub teleport");
     portSettingsAddToggle(kTab, "Faster battle menus", "The battle command wheel opens and turns twice as fast.",
                           0, "fast_battle_menus", "battle menu speed wheel fast");
@@ -232,9 +292,9 @@ struct Register {
                           "goes back to it. A short pause at each room's start.",
                           kPlay, "gameover_retry", "game over retry continue save state death");
     portSettingsAddToggle(kTab, "Remake balance",
-                          "Star Power as the remake gives it (more from the crowd, less from commands, Danger and "
-                          "BINGO), Power Bounce's timing narrowing twice as fast, First Attack at 0 BP, Hammer "
-                          "Throw a fixed 2 damage through defense.",
+                          "The remake's battle numbers: Star Power fills as it does there (more from the crowd; less "
+                          "from commands, Danger and BINGO), Power Bounce's timing narrows twice as fast, First Attack "
+                          "costs 0 BP, and Hammer Throw always does 2 damage, through defense.",
                           kPlay, "remake_balance", "remake balance star power power bounce first attack hammer throw");
     portSettingsAddToggle(kTab, "Pit of 100 Trials extras",
                           "Coins for each floor cleared (1 more per 10 floors down), and the Mover on every floor "
@@ -243,30 +303,52 @@ struct Register {
     portSettingsAddToggle(kTab, "Glitz Pit kindness",
                           "A lost match costs no rank, and a match's bonus condition stays at the top of the screen.",
                           kPlay, "glitz_pit_kind", "glitz pit rank lose condition rule");
-    /* (the key is still playable_luigi: 1 was Luigi when this was a toggle) */
-    static const char* const kPlayAs[] = {"Mario", "Luigi", "Peach", "Bowser"};
+    /* (the key is still playable_luigi: 1 was Luigi when this was a toggle). Its own row stays declared but is
+     * never shown: the row people see is "play_as", the picks offered (kPlayAs above: those whose Lab is off
+     * aren't in the list, so it has no gaps), written into playable_luigi */
     portSettingsAddChoice(kTab, "Play as",
                           "Who takes Mario's place, with Mario's moves, in the field, battles, menus and scenes; "
                           "the text calls them by their name. Bowser breathes fire for the hammer and has Fire Breath in "
                           "battle. Saves are not changed.",
-                          0, "playable_luigi", kPlayAs, 4,
-                          "play as character luigi peach bowser koopa princess mario green brother");
+                          0, "playable_luigi", kPlayAs, kPlayAsCount, "");
+    portSettingsAddChoiceOf(kTab, "Play as",
+                            "Who takes Mario's place, with Mario's moves, in the field, battles, menus and scenes; "
+                            "the text calls them by their name. Bowser breathes fire for the hammer and has Fire Breath in "
+                            "battle. Saves are not changed.",
+                            0, "play_as", playAsGet, playAsSet, kPlayAs, 4,
+                            "play as character luigi peach bowser koopa princess mario green brother goombella partner "
+                            "yoshi vivian");
     portSettingsAddToggle(kTab, "Luigi's higher jump",
                           "While Luigi is picked, his jump goes a little higher and hangs a little longer at the "
                           "top, as in his own games. Battles are unchanged.",
                           kPlay, "luigi_high_jump", "luigi jump higher float hang air");
     portSettingsSetShown("luigi_high_jump", [] { return portGameplus("playable_luigi") == 1 ? 1 : 0; });
+    // the picks offered follow the Labs (asked as the row shows)
+    portSettingsSetShown("playable_luigi", [] { return 0; });
+    portSettingsSetShown("play_as", [] {
+      playAsOffer();
+      return 1;
+    });
+    portCharPackSettings(kTab);
     static const char* const kNewGamePlus[] = {"Off", "Level and stats", "Level, stats and badges",
                                                "Level, stats, badges and Tattle Log"};
     portSettingsAddChoice(kTab, "New Game+",
-                          "A new file starts with what you choose here, taken from the file New Game+ from file "
-                          "names. Choose before starting the new file.",
+                          "A new file starts with what you choose here, copied from the save file picked in New Game+ "
+                          "from file, the next setting. Choose before starting the new file.",
                           kPlay, "new_game_plus", kNewGamePlus, 4, "new game plus ng+ carry level badges tattle");
     portSettingsAddSlider(kTab, "New Game+ from file", "The save file New Game+ copies from.", kPlay,
                           "new_game_plus_from", 1, 4, "File %d",
                           "new game plus file");
+    static const char* const kStatCaps[] = {"Original: 200 HP, 200 FP, 99 BP", "Doubled: 400 HP, 400 FP, 198 BP",
+                                            "Up to 999"};
+    portSettingsAddChoice(kTab, "Stat caps",
+                          "How high level-ups can raise Mario's HP, FP and BP; with Level sync "
+                          "on, enemies grow to match. Changes saves; a copy for Dolphin or a "
+                          "GameCube keeps the original caps.",
+                          kSaves, "stat_caps", kStatCaps, 3,
+                          "stat caps max hp fp bp level up limit 200 99 999 new game plus ng+");
     portSettingsAddSection(kTab, "Travel to", nullptr, PORT_SETTING_IN_GAME, fastTravel, "fast travel warp hub");
-    portSettingsAddSection(kTab, "Journal", "This file's progress.", PORT_SETTING_IN_GAME, journal,
+    portSettingsAddSection(kTab, "Journal", "How much this file has found and done of everything, each counted against all there is.", PORT_SETTING_IN_GAME, journal,
                            "journal progress completion trouble center badges recipes tattle star pieces");
     portPauseAddForm(&kTravelForm);
     portPauseAddForm(&kJournalForm);
@@ -298,10 +380,32 @@ struct Register {
 
 } // namespace
 
+extern "C" const char* portRemakeVivianWhyLocked(const int* value); // (remake_vivian.cpp)
+extern "C" const char* portRemakeLookWhyLocked(const int* value);   // (remake_look.cpp)
+extern "C" const char* portPixlsWhyLocked(const int* value);        // (pixls.cpp)
+
 // Play as while Brothers mode is on: the pick is kept but not used (luigi_pc.c's portPlayAs)
 extern "C" const char* portSettingWhyLocked(const int* value) {
-  if (value != nullptr && value == portSettingsFind("playable_luigi") && portBrothersSetting()) {
+  // (the row shown is play_as, the picks offered: its copy is asked; playable_luigi's own by the Start menu's own)
+  if (value != nullptr && (value == portSettingsFind("playable_luigi") || value == portSettingsChoiceOfValue("play_as")) &&
+      portBrothersSetting()) {
     return "Not while Brothers mode is on.";
+  }
+  // Vivian's lines as in the remake: greyed until a remake is linked (remake_vivian.cpp)
+  if (const char* why = portRemakeVivianWhyLocked(value)) {
+    return why;
+  }
+  // the Remake look: greyed until a remake is linked too (remake_look.cpp)
+  if (const char* why = portRemakeLookWhyLocked(value)) {
+    return why;
+  }
+  // the Pixls' one switch: greyed until Super Paper Mario is linked (pixls.cpp)
+  if (const char* why = portPixlsWhyLocked(value)) {
+    return why;
+  }
+  // the stylish turn replay keeps whole game states in memory (turn_replay_aurora.c): not on a device short of it
+  if (value != nullptr && value == portSettingsFind("lab_stylish_replay") && portMemGuardLow()) {
+    return "Unavailable: this device is low on memory.";
   }
   return nullptr;
 }

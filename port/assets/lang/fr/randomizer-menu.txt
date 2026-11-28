@@ -72,5 +72,5 @@ Graine de l'aléatoire intégré, prise au prochain lancement.
 A new seed: from the next start.
 Une nouvelle graine : dès le prochain démarrage.
 
-An Archipelago seed is chosen on the Archipelago tab; it is used instead of this one.
-Une graine Archipelago est choisie dans l'onglet Archipelago ; elle est utilisée à la place de celle-ci.
+An Archipelago seed is chosen on the Archipelago page; it is used instead of this one.
+Une graine Archipelago est choisie sur la page Archipelago ; elle est utilisée à la place de celle-ci.

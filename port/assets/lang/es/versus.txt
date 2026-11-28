@@ -3,8 +3,8 @@
 Versus battle
 Combate versus
 
-Mario and his partners against Luigi and his, two players on one screen: set up both sides, then fight in the Glitz Pit.
-Mario y sus compañeros contra Luigi y los suyos, dos jugadores en una pantalla: prepara los dos bandos y luchad en el Coliseo.
+Mario's team against Luigi's. Two players, one screen. Set up both sides, then fight in the Glitz Pit.
+El equipo de Mario contra el de Luigi. Dos jugadores, una pantalla. Prepara los dos bandos y luchad en el Coliseo.
 
 Mario and his partners against Luigi and his, two players on one screen, in the Glitz Pit's ring. Each side has a level to share between HP, FP and BP, up to three partners to swap between, badges up to its BP and a few items.
 Mario y sus compañeros contra Luigi y los suyos, dos jugadores en una pantalla, en el ring del Coliseo. Cada bando tiene un nivel que repartir entre PC, PF y PM, hasta tres compañeros entre los que cambiar, medallas hasta sus PM y unos pocos objetos.
@@ -114,6 +114,9 @@ Las medallas de suerte dejan los golpes al azar: desactivadas de serie.
 Starts the fight: Mario on controller 1, Luigi on 2.
 Empieza el combate: Mario con el mando 1, Luigi con el 2.
 
+Starts the fight: Mario on controller 1, the computer plays Luigi.
+Empieza el combate: Mario con el mando 1, la CPU juega con Luigi.
+
 {A} puts the badge on or takes it off. {B} goes back.
 {A} se pone la medalla o se la quita. {B} vuelve.
 
@@ -201,3 +204,20 @@ Estrella del Show noquea
 
 Off: Showstopper takes up to a third of each foe's HP instead of knocking them out. On: as in the story.
 No: Estrella del Show quita hasta un tercio de los PS de cada rival en vez de noquearlo. Sí: como en la historia.
+
+# the set-up page's rules, short so a row's name and value fit their half at full size (u13_d)
+
+Showstopper KO
+KO Estrella del Show
+
+CPU: easy
+CPU: fácil
+
+CPU: normal
+CPU: normal
+
+CPU: hard
+CPU: difícil
+
+%d/%d BP
+%d/%d PM

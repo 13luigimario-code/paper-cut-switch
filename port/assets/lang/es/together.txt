@@ -197,3 +197,9 @@ Todos juegan tu aventura. Fiesta... empieza un juego para todos.
 
 Room open. Party... starts a game for everyone, no save needed. Or close this page and choose Play: once you're in a file, everyone joins your adventure.
 Sala abierta. Fiesta... empieza un juego para todos, sin partida guardada. O cierra esta página y elige Jugar: en cuanto estés en un archivo, todos se unen a tu aventura.
+
+Everyone plays your adventure.
+Todos juegan tu aventura.
+
+Watching the host's game.
+Estás viendo la partida del anfitrión.

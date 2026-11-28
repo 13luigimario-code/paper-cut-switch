@@ -12,6 +12,7 @@
  *
  * Every hook returns at once unless a versus fight is on (sState), so the
  * game's own battles, replays and online play are as they were. */
+#include "port/hud.h"
 #include "port/file_pc.h"
 #include "port/file_write.h"
 #include "port/versus.h"
@@ -55,7 +56,12 @@
 #include "port/luigi.h"
 #include "port/replay.h"
 #include "port/statesync.h"
+#include "port/text_scale.h"
 #include "port/tr.h"
+#include "port/labs.h"
+#include "port/crowd.h"
+#include "port/results.h"
+#include "port/playbill.h"
 
 #include <SDL3/SDL_timer.h>
 #include <dolphin/pad.h>
@@ -110,6 +116,11 @@ void portVersusSetupDefaults(PortVersusSetup* s) {
     s->rules.turnTimer = 0;
     s->rules.luckBadges = 0;
     s->rules.showstopperKo = 0;
+    s->rules.format = PORT_VERSUS_FORMAT_ONE;
+    s->rules.cards = 1;
+    s->rules.underdog = 1;
+    s->rules.crowd = 1;
+    s->rules.entrants = 3;
 }
 
 static void setupPath(char* out, size_t size) {
@@ -148,6 +159,27 @@ static void parseLine(char* line) {
         sSetup.rules.luckBadges = atoi(eq) != 0;
     } else if (strcmp(line, "showko") == 0) {
         sSetup.rules.showstopperKo = atoi(eq) != 0;
+    } else if (strcmp(line, "format") == 0) {
+        sSetup.rules.format = atoi(eq);
+    } else if (strcmp(line, "cards") == 0) {
+        sSetup.rules.cards = atoi(eq) != 0;
+    } else if (strcmp(line, "underdog") == 0) {
+        sSetup.rules.underdog = atoi(eq) != 0;
+    } else if (strcmp(line, "crowd") == 0) {
+        sSetup.rules.crowd = atoi(eq) != 0;
+    } else if (strcmp(line, "entrants") == 0) {
+        sSetup.rules.entrants = atoi(eq);
+    } else if (strncmp(line, "name", 4) == 0 && line[4] >= '0' && line[4] < '0' + PORT_VERSUS_ENTRANTS &&
+               line[5] == '\0') {
+        /* (printable ASCII only: the pause page's letters, which the game's font draws as they are) */
+        char* n = sSetup.rules.names[line[4] - '0'];
+        int k = 0;
+        for (; *eq != '\0' && k < PORT_VERSUS_NAME - 1; eq++) {
+            if (*eq >= 0x20 && *eq < 0x7F && *eq != '<' && *eq != '>') {
+                n[k++] = *eq;
+            }
+        }
+        n[k] = '\0';
     }
     if (line[0] != 's' || (line[1] != '0' && line[1] != '1') || line[2] != '.') {
         return;
@@ -220,6 +252,13 @@ static void clampSetup(void) {
     }
     sSetup.rules.turnTimer = sSetup.rules.turnTimer < 0 ? 0 : sSetup.rules.turnTimer > 120 ? 120 : sSetup.rules.turnTimer;
     sSetup.rules.stage = sSetup.rules.stage < 0 || sSetup.rules.stage >= PORT_VERSUS_STAGES ? 0 : sSetup.rules.stage;
+    if (sSetup.rules.format != PORT_VERSUS_FORMAT_BO3 && sSetup.rules.format != PORT_VERSUS_FORMAT_BO5 &&
+        sSetup.rules.format != PORT_VERSUS_FORMAT_KING && sSetup.rules.format != PORT_VERSUS_FORMAT_ROBIN) {
+        sSetup.rules.format = PORT_VERSUS_FORMAT_ONE;
+    }
+    sSetup.rules.entrants = sSetup.rules.entrants < 2                      ? 2
+                            : sSetup.rules.entrants > PORT_VERSUS_ENTRANTS ? PORT_VERSUS_ENTRANTS
+                                                                           : sSetup.rules.entrants;
 }
 
 static void readSetup(void) {
@@ -305,6 +344,21 @@ int portVersusSetupText(char* out, unsigned size) {
     out[0] = '\0';
     put(out, size, &at, "stage=%d\ntimer=%d\nluck=%d\nshowko=%d\n", s->rules.stage, s->rules.turnTimer,
         s->rules.luckBadges, s->rules.showstopperKo);
+    /* the Showdown's, only when not the default (otherwise the text is as it was before the Showdown) */
+    if (s->rules.format != PORT_VERSUS_FORMAT_ONE) {
+        put(out, size, &at, "format=%d\n", s->rules.format);
+    }
+    if (!s->rules.cards || !s->rules.underdog || !s->rules.crowd) {
+        put(out, size, &at, "cards=%d\nunderdog=%d\ncrowd=%d\n", s->rules.cards, s->rules.underdog, s->rules.crowd);
+    }
+    if (s->rules.entrants != 3) {
+        put(out, size, &at, "entrants=%d\n", s->rules.entrants);
+    }
+    for (i = 0; i < PORT_VERSUS_ENTRANTS; i++) {
+        if (s->rules.names[i][0] != '\0') {
+            put(out, size, &at, "name%d=%s\n", i, s->rules.names[i]);
+        }
+    }
     for (i = 0; i < 2; i++) {
         const PortVersusSide* d = &s->side[i];
         short p[PORT_VERSUS_PARTNERS];
@@ -588,7 +642,19 @@ static void livePouch(int side) {
     }
 }
 
+/* the Showdown's (below): a side's turn over, the other's begun (the crowd meter); a side's pouch made */
+static void crowdTurn(int from, int to);
+static void showdownPouch(int side, PouchData* p);
+
+/* a side's pouch, live or kept aside */
+static PouchData* sidePouch(int side) {
+    return side == sLive ? pouchGetPtr() : &sOther;
+}
+
 static void setSide(int side) {
+    if (side != sSide && sState == STATE_FIGHT) {
+        crowdTurn(sSide, side);
+    }
     livePouch(side);
     if (side != sSide) {
         BattleWork* wp = _battleWorkPointer;
@@ -630,7 +696,7 @@ static int computer(int side) {
 /* --- the pouches --- */
 
 /* the side's pouch, made in the game's from the file's (its colours, Yoshi's name) */
-static void buildPouch(const PortVersusSide* d) {
+static void buildPouch(const PortVersusSide* d, int side) {
     PouchData* p = pouchGetPtr();
     int i, k;
     *p = sFilePouch;
@@ -688,14 +754,15 @@ static void buildPouch(const PortVersusSide* d) {
     for (i = 1; i <= PARTNER_MSMOWZ; i++) {
         p->partyData[i].currentHP = p->partyData[i].maximumHP;
     }
+    showdownPouch(side, p);
 }
 
 /* Both sides' pouches: Luigi's kept aside, Mario's the game's. */
 static void buildPouches(void) {
     sFilePouch = *pouchGetPtr();
-    buildPouch(&sFight.side[1]);
+    buildPouch(&sFight.side[1], 1);
     sOther = *pouchGetPtr();
-    buildPouch(&sFight.side[0]);
+    buildPouch(&sFight.side[0], 0);
     sLive = 0;
     sSide = 0;
 }
@@ -704,6 +771,7 @@ static void restorePouch(void) {
     if (sState == STATE_FIGHT || sState == STATE_OVER) {
         livePouch(0);
         *pouchGetPtr() = sFilePouch;
+        portStatusWinSnap(); /* (the file's pouch shown as it is, never counted down from the mode's and blinked) */
         printf("[versus] the file's own pouch back (level %d, coins %d)\n", sFilePouch.level, sFilePouch.coins);
         fflush(stdout);
     }
@@ -851,6 +919,564 @@ static void ladderSide(int rung, PortVersusSide* d) {
     d->skill = rung <= 2 ? PORT_VERSUS_EASY : rung <= 5 ? PORT_VERSUS_NORMAL : PORT_VERSUS_HARD;
 }
 
+/* --- the Glitz Pit Showdown (Lab "versus_sets") ---
+ *
+ * A best-of set between the two sides, or a night of bouts for 2 to 4 players passing the two controllers:
+ * winner stays on (three straight wins take the belt) or a round robin (every pair once, the most wins take it,
+ * the crowd breaking a tie). Bout after bout in the rings, as the ladder's rungs: each bout a map change to the next
+ * ring, each side fresh from the set-up, with Grubba's card for both sides and, in a set, the underdog's cheer.
+ * The crowd meter runs through every bout: Star Power the audience gives a side fills it, a turn that gives
+ * nothing drains it; full, the side gets a Star Power unit and the crowd cheers; empty, the crowd turns away and
+ * the other side gets half a unit.
+ *
+ * Everything here comes from the set-up (the host's online) and the bouts' results, never a clock or one game's
+ * input, so the games of an online session count the same set. Nights are for one screen. */
+
+#define CROWD_START 50
+#define CROWD_FULL 100
+#define CROWD_DULL 8     /* a turn the audience gave nothing for */
+#define KING_STREAK 3    /* straight wins that take the belt */
+#define NIGHT_MAX 15     /* a winner-stays-on night's bouts at most: then the most wins */
+
+static struct {
+    int running, done;
+    int format;
+    int bout;              /* the bout now, 1.. */
+    int sideWins[2];       /* a set's */
+    int seat[2];           /* a night's: the entrant on each side (-1: a set) */
+    int wins[PORT_VERSUS_ENTRANTS], crowdTotal[PORT_VERSUS_ENTRANTS];
+    int queue[PORT_VERSUS_ENTRANTS], queued; /* winner stays on: the challengers waiting */
+    int holder, streak;    /* winner stays on: the one holding the ring, their straight wins */
+    int pair;              /* round robin: the pair now */
+    int card, lastCard;
+    int underdog;          /* the side the crowd is behind this bout (-1 none) */
+    int champion;          /* when done: a set's side, a night's entrant */
+    int stage;             /* this bout's ring */
+    unsigned seed;         /* the set-up text's, for the cards */
+    /* each bout so far (the results card's splits): its winner's side, its card, who fought on each side */
+    signed char boutWinner[NIGHT_MAX], boutCard[NIGHT_MAX], boutSeat[NIGHT_MAX][2];
+} sShow;
+static int sCardWait; /* the results card up: 1 between bouts, 2 at the end (evt_versus_battle_end waits) */
+static int sCrowd[2] = {CROWD_START, CROWD_START};
+static int sCrowdSp[2]; /* each side's Star Power as its turn began */
+
+/* round robin's order: each plays Mario's side and Luigi's as evenly as can be, nobody twice in a row where it
+   can be helped (2 players: each side once) */
+static const signed char kRobin[5][6][2] = {
+    {{0}},
+    {{0}},
+    {{0, 1}, {1, 0}},
+    {{0, 1}, {2, 0}, {1, 2}},
+    {{0, 1}, {2, 3}, {0, 2}, {1, 3}, {3, 0}, {1, 2}},
+};
+static const int kRobinCount[5] = {0, 0, 2, 3, 6};
+
+int portVersusShowdownOn(void) {
+    return portLabOn("versus_sets");
+}
+
+int portVersusShowdownRunning(void) {
+    return sShow.running;
+}
+
+static int nightFormat(int format) {
+    return format == PORT_VERSUS_FORMAT_KING || format == PORT_VERSUS_FORMAT_ROBIN;
+}
+
+static int setFormat(int format) {
+    return format == PORT_VERSUS_FORMAT_BO3 || format == PORT_VERSUS_FORMAT_BO5;
+}
+
+const char* portVersusCardName(int card) {
+    static const char* const kNames[PORT_VERSUS_CARDS] = {
+        "Plain match", "No items", "Badges off", "Partners sit out", "Boots and hammer only", "Danger!",
+        "Crowd-pleaser", "Sudden death",
+    };
+    return card >= 0 && card < PORT_VERSUS_CARDS ? kNames[card] : "";
+}
+
+const char* portVersusCardNote(int card) {
+    static const char* const kNotes[PORT_VERSUS_CARDS] = {
+        "No card this bout: the set-up as it is.",
+        "Both bags are empty this bout.",
+        "No badges on either side this bout.",
+        "Mario and Luigi fight alone this bout.",
+        "Both sides with the plain boots and hammer this bout.",
+        "Both sides start with a third of their HP.",
+        "Both sides start with three units of Star Power.",
+        "1 HP each: the first clean hit wins. Guard well!",
+    };
+    return card >= 0 && card < PORT_VERSUS_CARDS ? kNotes[card] : "";
+}
+
+const char* portVersusFormatName(int format) {
+    switch (format) {
+        case PORT_VERSUS_FORMAT_BO3: return "Best of 3";
+        case PORT_VERSUS_FORMAT_BO5: return "Best of 5";
+        case PORT_VERSUS_FORMAT_KING: return "Winner stays on";
+        case PORT_VERSUS_FORMAT_ROBIN: return "Round robin";
+        default: return "One fight";
+    }
+}
+
+void portVersusEntrantName(int entrant, char* out, unsigned size, int game) {
+    const PortVersusSetup* s = portVersusSetup();
+    if (size == 0) {
+        return;
+    }
+    if (entrant >= 0 && entrant < PORT_VERSUS_ENTRANTS && s->rules.names[entrant][0] != '\0') {
+        snprintf(out, size, "%s", s->rules.names[entrant]);
+    } else {
+        snprintf(out, size, game ? portTrGame("Player %d") : portTr("Player %d"), entrant + 1);
+    }
+}
+
+void portVersusShowdownInfo(PortVersusShowdownInfo* out) {
+    int i;
+    memset(out, 0, sizeof(*out));
+    out->running = sShow.running;
+    out->done = sShow.done;
+    out->format = sShow.format;
+    out->bout = sShow.bout;
+    out->card = sShow.card;
+    out->champion = sShow.done ? sShow.champion : -1;
+    for (i = 0; i < 2; i++) {
+        out->sideWins[i] = sShow.sideWins[i];
+        out->seat[i] = sShow.seat[i];
+        out->crowdNow[i] = sCrowd[i];
+    }
+    for (i = 0; i < PORT_VERSUS_ENTRANTS; i++) {
+        out->wins[i] = sShow.wins[i];
+        out->crowd[i] = sShow.crowdTotal[i];
+    }
+}
+
+/* --- the record --- */
+
+static PortVersusRecord sRecord;
+static int sRecordRead;
+
+static void recordPath(char* out, size_t size) {
+    snprintf(out, size, "%s/versus_record.txt", portSettingsUserPath());
+}
+
+static void recordRead(void) {
+    char path[512], line[128];
+    FILE* f;
+    if (sRecordRead) {
+        return;
+    }
+    sRecordRead = 1;
+    memset(&sRecord, 0, sizeof(sRecord));
+    recordPath(path, sizeof(path));
+    if ((f = portFopen(path, "r")) == NULL) {
+        return;
+    }
+    while (fgets(line, sizeof(line), f) != NULL) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (sscanf(line, "sets=%d,%d", &sRecord.sets[0], &sRecord.sets[1]) == 2 ||
+            sscanf(line, "bouts=%d,%d", &sRecord.bouts[0], &sRecord.bouts[1]) == 2 ||
+            sscanf(line, "run=%d,%d,%d", &sRecord.run, &sRecord.runSide, &sRecord.bestRun) == 3 ||
+            sscanf(line, "nights=%d", &sRecord.nights) == 1) {
+            continue;
+        }
+        if (strncmp(line, "champion=", 9) == 0) {
+            snprintf(sRecord.lastChampion, sizeof(sRecord.lastChampion), "%s", line + 9);
+        }
+    }
+    fclose(f);
+}
+
+static void recordWrite(void) {
+    char path[512];
+    FILE* f;
+    if (portReplayActive()) {
+        return;
+    }
+    recordPath(path, sizeof(path));
+    if ((f = portFileWriteOpen(path, "w")) == NULL) {
+        return;
+    }
+    fprintf(f, "sets=%d,%d\nbouts=%d,%d\nrun=%d,%d,%d\nnights=%d\nchampion=%s\n", sRecord.sets[0], sRecord.sets[1],
+            sRecord.bouts[0], sRecord.bouts[1], sRecord.run, sRecord.runSide, sRecord.bestRun, sRecord.nights,
+            sRecord.lastChampion);
+    portFileWriteClose(f, path);
+}
+
+void portVersusRecordGet(PortVersusRecord* out) {
+    recordRead();
+    *out = sRecord;
+}
+
+void portVersusSwapSides(void) {
+    PortVersusSetup* s = portVersusSetup();
+    PortVersusSide t = s->side[0];
+    int k;
+    s->side[0] = s->side[1];
+    s->side[1] = t;
+    /* (who plays a side stays with the side: Mario's is always a player, Luigi's may be the computer) */
+    k = s->side[0].controller;
+    s->side[0].controller = s->side[1].controller;
+    s->side[1].controller = k;
+    k = s->side[0].skill;
+    s->side[0].skill = s->side[1].skill;
+    s->side[1].skill = k;
+    portVersusSave();
+    printf("[versus] showdown: the sides' loadouts swapped\n");
+    fflush(stdout);
+}
+
+/* --- the bouts --- */
+
+static unsigned showMix(unsigned x) {
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x;
+}
+
+/* the bout's card: none one time in three, else one of the seven, never the last bout's again */
+static int drawCard(void) {
+    unsigned r;
+    int c;
+    if (!sFight.rules.cards) {
+        return PORT_VERSUS_CARD_NONE;
+    }
+    if (getenv("TTYD_VERSUS_CARD") != NULL) { /* (tests: every bout this card) */
+        c = atoi(getenv("TTYD_VERSUS_CARD"));
+        return c >= 0 && c < PORT_VERSUS_CARDS ? c : PORT_VERSUS_CARD_NONE;
+    }
+    r = showMix(sShow.seed ^ (unsigned)sShow.bout * 0x9E3779B1u);
+    if (r % 3u == 0) {
+        return PORT_VERSUS_CARD_NONE;
+    }
+    c = 1 + (int)((r >> 8) % (unsigned)(PORT_VERSUS_CARDS - 1));
+    if (c == sShow.lastCard) {
+        c = c % (PORT_VERSUS_CARDS - 1) + 1;
+    }
+    return c;
+}
+
+static void showdownStop(const char* why) {
+    if (sShow.running) {
+        printf("[versus] showdown: over with no result (%s) after %d bout(s)\n", why, sShow.bout);
+        fflush(stdout);
+    }
+    sShow.running = 0;
+    sShow.done = 0;
+}
+
+/* Fight! with a Showdown format: the first bout's state (0 and why when it can't be) */
+static int showdownBegin(const char** why) {
+    const PortVersusSetup* s = portVersusSetup();
+    char text[2048];
+    int i, n;
+    memset(&sShow, 0, sizeof(sShow));
+    sShow.seat[0] = sShow.seat[1] = -1;
+    sShow.underdog = -1;
+    sShow.champion = -1;
+    if (!portVersusShowdownOn() || (!setFormat(s->rules.format) && !nightFormat(s->rules.format))) {
+        return 1; /* (one fight, as before) */
+    }
+    if (nightFormat(s->rules.format) && portStateSyncLinked()) {
+        *why = "A night of bouts is for one screen; online, play a set.";
+        return 0;
+    }
+    n = portVersusSetupText(text, sizeof(text));
+    sShow.seed = 2166136261u;
+    for (i = 0; i < n; i++) {
+        sShow.seed = (sShow.seed ^ (unsigned char)text[i]) * 16777619u;
+    }
+    sShow.running = 1;
+    sShow.format = s->rules.format;
+    sShow.bout = 1;
+    sShow.stage = s->rules.stage < 0 || s->rules.stage >= PORT_VERSUS_STAGES ? 0 : s->rules.stage;
+    if (sShow.format == PORT_VERSUS_FORMAT_KING) {
+        sShow.seat[0] = 0;
+        sShow.seat[1] = 1;
+        for (i = 2; i < s->rules.entrants; i++) {
+            sShow.queue[sShow.queued++] = i;
+        }
+        sShow.holder = -1;
+    } else if (sShow.format == PORT_VERSUS_FORMAT_ROBIN) {
+        sShow.seat[0] = kRobin[s->rules.entrants][0][0];
+        sShow.seat[1] = kRobin[s->rules.entrants][0][1];
+    }
+    printf("[versus] showdown: %s begins (%d players)\n", portVersusFormatName(sShow.format),
+           nightFormat(sShow.format) ? s->rules.entrants : 2);
+    fflush(stdout);
+    return 1;
+}
+
+/* the fight's set-up for this bout (evt_versus_battle, sFight just made): the card on both sides; a night's both
+   sides are players; the crowd fresh */
+static void showdownBout(void) {
+    int i, k;
+    sCrowd[0] = sCrowd[1] = CROWD_START;
+    if (!sShow.running) {
+        return;
+    }
+    sShow.card = drawCard();
+    if (nightFormat(sShow.format) && getenv("TTYD_VERSUS_NIGHT_CPU") == NULL) {
+        /* (the night's players, each on their own pad; tests: $TTYD_VERSUS_NIGHT_CPU keeps the set-up's computer) */
+        sFight.side[1].controller = PORT_VERSUS_LOCAL;
+    }
+    for (i = 0; i < 2; i++) {
+        PortVersusSide* d = &sFight.side[i];
+        switch (sShow.card) {
+            case PORT_VERSUS_CARD_NO_ITEMS:
+                memset(d->items, 0, sizeof(d->items));
+                break;
+            case PORT_VERSUS_CARD_NO_BADGES:
+                memset(d->badges, 0, sizeof(d->badges));
+                break;
+            case PORT_VERSUS_CARD_SOLO:
+                for (k = 0; k < PORT_VERSUS_PARTNERS; k++) {
+                    d->partners[k] = 0;
+                }
+                break;
+            case PORT_VERSUS_CARD_BASIC_GEAR:
+                d->gear = 1;
+                break;
+            default:
+                break;
+        }
+    }
+    if (sShow.card != PORT_VERSUS_CARD_NONE) {
+        portCoopNotice(portVersusCardNote(sShow.card)); /* (Grubba's card read out as the bout begins) */
+    }
+    if (sShow.seat[0] >= 0) {
+        char a[PORT_VERSUS_NAME + 16], b[PORT_VERSUS_NAME + 16];
+        portVersusEntrantName(sShow.seat[0], a, sizeof(a), 0);
+        portVersusEntrantName(sShow.seat[1], b, sizeof(b), 0);
+        printf("[versus] showdown: bout %d, %s (Mario) vs %s (Luigi), card: %s\n", sShow.bout, a, b,
+               portVersusCardName(sShow.card));
+    } else {
+        printf("[versus] showdown: bout %d, %d-%d, card: %s%s\n", sShow.bout, sShow.sideWins[0], sShow.sideWins[1],
+               portVersusCardName(sShow.card),
+               sShow.underdog == 0 ? ", the crowd behind Mario" : sShow.underdog == 1 ? ", the crowd behind Luigi" : "");
+    }
+    fflush(stdout);
+}
+
+/* a side's pouch as the bout begins: the card's HP and Star Power, the underdog's cheer */
+static void showdownPouch(int side, PouchData* p) {
+    int i;
+    if (!sShow.running) {
+        return;
+    }
+    switch (sShow.card) {
+        case PORT_VERSUS_CARD_DANGER:
+            p->currentHP = (s16)(p->maximumHP / 3 > 0 ? p->maximumHP / 3 : 1);
+            break;
+        case PORT_VERSUS_CARD_SUDDEN:
+            p->currentHP = 1;
+            for (i = 1; i <= PARTNER_MSMOWZ; i++) {
+                p->partyData[i].currentHP = 1;
+            }
+            break;
+        case PORT_VERSUS_CARD_CROWD:
+            p->currentSP = 300;
+            break;
+        default:
+            break;
+    }
+    if (sShow.underdog == side && sFight.rules.underdog) {
+        p->currentSP = (s16)(p->currentSP + 200 > p->maximumSP ? p->maximumSP : p->currentSP + 200);
+        p->maximumHP = (s16)(p->maximumHP + 5);
+        p->currentHP = (s16)(p->currentHP + 5);
+    }
+}
+
+/* the crowd meter: a side's turn over (from), the next side's begun (to) */
+static void crowdTurn(int from, int to) {
+    PouchData* p;
+    int gain;
+    if (!sShow.running || !sFight.rules.crowd || !portVersusShowdownOn()) {
+        return;
+    }
+    p = sidePouch(from);
+    gain = p->currentSP - sCrowdSp[from];
+    if (gain > 0) {
+        sCrowd[from] += gain / 4; /* (a whole unit of Star Power: a quarter of the meter) */
+    } else {
+        sCrowd[from] -= CROWD_DULL;
+    }
+    if (sCrowd[from] >= CROWD_FULL) {
+        p->currentSP = (s16)(p->currentSP + 100 > p->maximumSP ? p->maximumSP : p->currentSP + 100);
+        sCrowd[from] = 70;
+        portCrowdPushGame(PORT_CROWD_CHEER);
+        printf("[versus] showdown: the crowd is on its feet for %s's side (a Star Power unit)\n",
+               from ? "Luigi" : "Mario");
+        fflush(stdout);
+    } else if (sCrowd[from] <= 0) {
+        PouchData* q = sidePouch(!from);
+        q->currentSP = (s16)(q->currentSP + 50 > q->maximumSP ? q->maximumSP : q->currentSP + 50);
+        sCrowd[from] = 25;
+        portCrowdPushGame(PORT_CROWD_LEAVE);
+        printf("[versus] showdown: the crowd turns away from %s's side\n", from ? "Luigi" : "Mario");
+        fflush(stdout);
+    }
+    sCrowdSp[from] = p->currentSP;
+    sCrowdSp[to] = sidePouch(to)->currentSP;
+}
+
+/* the night's champion when bouts run out: the most wins, the crowd then, the first entrant then */
+static int nightLeader(int entrants) {
+    int i, best = 0;
+    for (i = 1; i < entrants; i++) {
+        if (sShow.wins[i] > sShow.wins[best] ||
+            (sShow.wins[i] == sShow.wins[best] && sShow.crowdTotal[i] > sShow.crowdTotal[best])) {
+            best = i;
+        }
+    }
+    return best;
+}
+
+/* a bout over with a winner (0 Mario's side, 1 Luigi's): 1 when another bout follows, 0 when the set or night is
+   done (sShow.done, the record kept) */
+static int showdownNext(int winner) {
+    const int entrants = sFight.rules.entrants;
+    const int loser = !winner;
+    int i;
+    if (!sShow.running) {
+        return 0;
+    }
+    recordRead();
+    sRecord.bouts[winner]++;
+    sShow.lastCard = sShow.card;
+    if (sShow.bout >= 1 && sShow.bout <= NIGHT_MAX) {
+        sShow.boutWinner[sShow.bout - 1] = (signed char)winner;
+        sShow.boutCard[sShow.bout - 1] = (signed char)sShow.card;
+        sShow.boutSeat[sShow.bout - 1][0] = (signed char)sShow.seat[0];
+        sShow.boutSeat[sShow.bout - 1][1] = (signed char)sShow.seat[1];
+    }
+    if (setFormat(sShow.format)) {
+        const int need = sShow.format == PORT_VERSUS_FORMAT_BO3 ? 2 : 3;
+        sShow.sideWins[winner]++;
+        sShow.underdog = loser;
+        printf("[versus] showdown: bout %d to %s's side, %d-%d\n", sShow.bout, winner ? "Luigi" : "Mario",
+               sShow.sideWins[0], sShow.sideWins[1]);
+        if (sShow.sideWins[winner] >= need) {
+            sShow.champion = winner;
+            sRecord.sets[winner]++;
+            if (sRecord.runSide == winner && sRecord.run > 0) {
+                sRecord.run++;
+            } else {
+                sRecord.run = 1;
+                sRecord.runSide = winner;
+            }
+            sRecord.bestRun = sRecord.run > sRecord.bestRun ? sRecord.run : sRecord.bestRun;
+            /* (no notice: the results card says it, and a two-line pill under it lost its first line, J1 r60_versus) */
+        } else if (portStateSyncOn() || portStateSyncLinked()) {
+            /* (online the card waits for the set's end (showdownCard): the bout said by the notice meanwhile) */
+            portCoopNotice(winner ? "Luigi's side takes the bout." : "Mario's side takes the bout.");
+        }
+    } else {
+        const int w = sShow.seat[winner], l = sShow.seat[loser];
+        for (i = 0; i < 2; i++) {
+            sShow.crowdTotal[sShow.seat[i]] += sCrowd[i];
+        }
+        sShow.wins[w]++;
+        printf("[versus] showdown: bout %d to player %d (over player %d)\n", sShow.bout, w + 1, l + 1);
+        if (sShow.format == PORT_VERSUS_FORMAT_KING) {
+            if (sShow.holder == w) {
+                sShow.streak++;
+            } else {
+                sShow.holder = w;
+                sShow.streak = 1;
+            }
+            if (sShow.streak >= KING_STREAK) {
+                sShow.champion = w;
+            } else if (sShow.bout >= NIGHT_MAX) {
+                sShow.champion = nightLeader(entrants);
+            } else {
+                /* the loser to the back of the line; the next challenger takes the loser's side */
+                sShow.queue[sShow.queued++] = l;
+                sShow.seat[loser] = sShow.queue[0];
+                for (i = 1; i < sShow.queued; i++) {
+                    sShow.queue[i - 1] = sShow.queue[i];
+                }
+                sShow.queued--;
+            }
+        } else {
+            sShow.pair++;
+            if (sShow.pair >= kRobinCount[entrants]) {
+                sShow.champion = nightLeader(entrants);
+            } else {
+                sShow.seat[0] = kRobin[entrants][sShow.pair][0];
+                sShow.seat[1] = kRobin[entrants][sShow.pair][1];
+            }
+        }
+        if (sShow.champion >= 0) {
+            sRecord.nights++;
+            portVersusEntrantName(sShow.champion, sRecord.lastChampion, sizeof(sRecord.lastChampion), 0);
+            portCoopNotice(sShow.format == PORT_VERSUS_FORMAT_KING ? "A new champion of the ring!"
+                                                                   : "The round robin is over!");
+        } else {
+            portCoopNotice("Next bout: pass the controllers!");
+        }
+    }
+    recordWrite();
+    if (sShow.champion >= 0) {
+        if (nightFormat(sShow.format)) {
+            printf("[versus] showdown: %s over, champion player %d (%s), %d bout(s)\n",
+                   portVersusFormatName(sShow.format), sShow.champion + 1, sRecord.lastChampion, sShow.bout);
+        } else {
+            printf("[versus] showdown: %s over, %s's side wins it %d-%d\n", portVersusFormatName(sShow.format),
+                   sShow.champion ? "Luigi" : "Mario", sShow.sideWins[0], sShow.sideWins[1]);
+        }
+        fflush(stdout);
+        sShow.running = 0;
+        sShow.done = 1;
+        return 0;
+    }
+    sShow.bout++;
+    sShow.stage = (sShow.stage + 1) % PORT_VERSUS_STAGES;
+    fflush(stdout);
+    return 1;
+}
+
+/* the HUD's middle while a Showdown bout runs: the score or who's fighting, the card, the crowd */
+static void showdownHud(void) {
+    char t[160], a[PORT_VERSUS_NAME + 16], b[PORT_VERSUS_NAME + 16];
+    /* (Large text and a phone's floor, port/include/port/text_scale.h: to half again, the lines' steps with it) */
+    const f32 k = portUiGameScale(0.6f, 0.9f), step = 18.0f * k / 0.6f;
+    f32 y = 112.0f;
+    if (!sShow.running) {
+        return;
+    }
+    if (sShow.seat[0] >= 0) {
+        portVersusEntrantName(sShow.seat[0], a, sizeof(a), 1);
+        portVersusEntrantName(sShow.seat[1], b, sizeof(b), 1);
+        snprintf(t, sizeof(t), "%s %d: %s - %s", portTrGame("Bout"), sShow.bout, a, b);
+    } else {
+        snprintf(t, sizeof(t), "%s %d: %d - %d", portTrGame("Bout"), sShow.bout, sShow.sideWins[0], sShow.sideWins[1]);
+    }
+    winFontInit();
+    winFontSet((Vec){-(f32)FontGetMessageWidth(t) * k / 2.0f, y, 0.0f}, (Vec){k, k, k},
+               (GXColor){0xFF, 0xE0, 0x60, 0xFF}, "%s", t);
+    y -= step;
+    if (sShow.card != PORT_VERSUS_CARD_NONE) {
+        snprintf(t, sizeof(t), "%s", portTrGame(portVersusCardName(sShow.card)));
+        winFontInit();
+        winFontSet((Vec){-(f32)FontGetMessageWidth(t) * k / 2.0f, y, 0.0f}, (Vec){k, k, k},
+                   (GXColor){0xFF, 0xFF, 0xFF, 0xFF}, "%s", t);
+        y -= step;
+    }
+    if (sFight.rules.crowd) {
+        snprintf(t, sizeof(t), "%d  %s  %d", sCrowd[0], portTrGame("Crowd"), sCrowd[1]);
+        winFontInit();
+        winFontSet((Vec){-(f32)FontGetMessageWidth(t) * k / 2.0f, y, 0.0f}, (Vec){k, k, k},
+                   sCrowd[0] > sCrowd[1]   ? (GXColor){0xFF, 0x90, 0x80, 0xFF}
+                   : sCrowd[1] > sCrowd[0] ? (GXColor){0x90, 0xFF, 0x90, 0xFF}
+                                           : (GXColor){0xFF, 0xFF, 0xFF, 0xFF},
+                   "%s", t);
+    }
+}
+
 /* --- the stages --- */
 
 /* Where the fight is: a map of the fight's own in a chapter's area (the
@@ -890,6 +1516,9 @@ static int sStage;
 
 static int fightStage(void) {
     const int first = clampStage(portVersusSetup()->rules.stage);
+    if (sShow.running) {
+        return clampStage(sShow.stage); /* (the Showdown's: the set-up's ring first, the next ring each bout) */
+    }
     return sLadder > 0 ? (first + sLadder - 1) % PORT_VERSUS_STAGES : first;
 }
 
@@ -962,11 +1591,13 @@ USER_FUNC(evt_versus_battle) {
                    sReturnMap[0] != '\0' ? sReturnMap : "gor_01");
             fflush(stdout);
             portCoopNotice("The fight couldn't be set up here: versus ended.");
+            showdownStop("the fight couldn't be set up");
             if (sLadder > 0) {
                 sLadderLast = sLadder - 1;
                 sLadder = 0;
             }
             sState = STATE_OVER;
+            marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
             seqSetSeq(SEQ_MAP_CHANGE, sReturnMap[0] != '\0' ? sReturnMap : "gor_01", NULL);
         }
         evtSetValue(event, args[1], 0);
@@ -976,6 +1607,7 @@ USER_FUNC(evt_versus_battle) {
     if (sLadder > 0) {
         ladderSide(sLadder, &sFight.side[1]);
     }
+    showdownBout(); /* (the Showdown's card on both sides; a night's both sides players) */
     sInfo = tbl[stage->setup]; /* its stage, audience and music */
     sInfo.name = "versus";
     sInfo.fixedItem = 0;
@@ -998,6 +1630,8 @@ USER_FUNC(evt_versus_battle) {
     sInfo.select = sSelect;
     npcSetupBattleInfo(npc, &sInfo);
     buildPouches();
+    sCrowdSp[0] = pouchGetPtr()->currentSP;
+    sCrowdSp[1] = sOther.currentSP;
     sController[0] = PORT_VERSUS_LOCAL;
     sController[1] = sFight.side[1].controller;
     if (getenv("TTYD_VERSUS_LUIGI") != NULL && strcmp(getenv("TTYD_VERSUS_LUIGI"), "player") == 0) {
@@ -1018,10 +1652,129 @@ USER_FUNC(evt_versus_battle) {
     return EVT_RETURN_DONE;
 }
 
+/* the Showdown's next bout: the next ring (the map again: its script starts the next fight) */
+static void showdownGoOn(void) {
+    sState = STATE_GOING;
+    sStage = fightStage();
+    printf("[versus] showdown: bout %d next, in %s\n", sShow.bout, kStages[sStage].map);
+    fflush(stdout);
+    marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
+    seqSetSeq(SEQ_MAP_CHANGE, kStages[sStage].map, NULL);
+}
+
+/* The Showdown's results card (port/include/port/results.h) after a bout: between bouts (more), the score, the
+ * bouts so far and Next bout or Leave; at the end, the winner, every bout, the night's table, and Rematch, Swap
+ * sides (a set) or Leave. 1 when it was shown to be waited on (one screen); online, none between bouts and the
+ * last only to read (each game shows its own: nothing to pick, the next start is the host's), 0. */
+static int showdownCard(int more) {
+    const int online = portStateSyncOn() || portStateSyncLinked();
+    const int night = nightFormat(sShow.format);
+    char line[160], name[PORT_VERSUS_NAME + 16], other[PORT_VERSUS_NAME + 16];
+    int i, bouts;
+    if (more && online) {
+        return 0;
+    }
+    portResultsBegin(night ? "versus.night" : "versus.set", "Glitz Pit Showdown", PORT_RESULTS_WON,
+                     PORT_RESULTS_NO_RECORDS | (more ? PORT_RESULTS_QUIET : 0));
+    if (night && !more) {
+        portVersusEntrantName(sShow.champion, name, sizeof(name), 0);
+        snprintf(line, sizeof(line), "%s %s", portTr("The night's champion:"), name);
+    } else if (!more) {
+        snprintf(line, sizeof(line), "%s %d - %d",
+                 portTr(sShow.champion ? "Luigi's side took the set:" : "Mario's side took the set:"),
+                 sShow.sideWins[0], sShow.sideWins[1]);
+    } else if (night) {
+        portVersusEntrantName(sShow.seat[0], name, sizeof(name), 0);
+        portVersusEntrantName(sShow.seat[1], other, sizeof(other), 0);
+        snprintf(line, sizeof(line), "%s %d: %s - %s", portTr("Bout"), sShow.bout, name, other);
+    } else {
+        snprintf(line, sizeof(line), "%s %d - %d",
+                 portTr(sShow.boutWinner[sShow.bout - 2] ? "Luigi's side takes the bout."
+                                                         : "Mario's side takes the bout."),
+                 sShow.sideWins[0], sShow.sideWins[1]);
+    }
+    portResultsSubtitle(line);
+    /* every bout so far: its winner, its card */
+    bouts = more ? sShow.bout - 1 : sShow.bout;
+    for (i = 0; i < bouts && i < NIGHT_MAX; i++) {
+        char label[48];
+        snprintf(label, sizeof(label), "%s %d", portTr("Bout"), i + 1);
+        portResultsSplit(label, 0, 1);
+        if (sShow.boutSeat[i][0] >= 0) {
+            portVersusEntrantName(sShow.boutSeat[i][(int)sShow.boutWinner[i]], name, sizeof(name), 0);
+        } else {
+            snprintf(name, sizeof(name), "%s", portTr(sShow.boutWinner[i] ? "Luigi" : "Mario"));
+        }
+        if (sShow.boutCard[i] != PORT_VERSUS_CARD_NONE) {
+            snprintf(line, sizeof(line), "%s, %s", name, portTr(portVersusCardName(sShow.boutCard[i])));
+            portResultsSplitNote(line);
+        } else {
+            portResultsSplitNote(name);
+        }
+    }
+    if (night) {
+        for (i = 0; i < sFight.rules.entrants; i++) {
+            portVersusEntrantName(i, name, sizeof(name), 0);
+            portResultsStatInt(name, sShow.wins[i], PORT_RESULTS_PLAIN);
+        }
+    } else if (sFight.rules.crowd) {
+        snprintf(line, sizeof(line), "%d - %d", sCrowd[0], sCrowd[1]);
+        portResultsStat("Crowd", line);
+    }
+    if (more || online) {
+        portResultsNextLabel("Next bout");
+        portResultsActions(more ? PORT_RESULTS_NEXT | PORT_RESULTS_LEAVE : PORT_RESULTS_LEAVE, NULL);
+    } else {
+        portResultsRetryLabel("Rematch");
+        portResultsNextLabel("Swap sides");
+        portResultsActions(night ? PORT_RESULTS_RETRY | PORT_RESULTS_LEAVE
+                                 : PORT_RESULTS_RETRY | PORT_RESULTS_NEXT | PORT_RESULTS_LEAVE,
+                           NULL);
+    }
+    portResultsShow(PORT_RESULTS_IN_FIELD);
+    printf("[versus] showdown: the results card (%s)\n", more ? "between bouts" : online ? "the end, online" : "the end");
+    fflush(stdout);
+    return !online;
+}
+
 /* in: the battle's result (1 Mario's side won, 3 lost) */
 USER_FUNC(evt_versus_battle_end) {
     const s32 result = evtGetValue(event, event->args[0]);
-    (void)isFirstCall;
+    if (!isFirstCall && sCardWait != 0) {
+        /* the Showdown's results card up: the script waits on it, then does what was picked */
+        unsigned action;
+        const int was = sCardWait;
+        if (portResultsUp() != 0) {
+            return EVT_RETURN_BLOCK;
+        }
+        sCardWait = 0;
+        action = portResultsLastAction(NULL);
+        printf("[versus] showdown: the card closed (%s)\n", action == PORT_RESULTS_RETRY  ? "rematch"
+                                                            : action == PORT_RESULTS_NEXT ? (was == 1 ? "next bout"
+                                                                                                      : "swap sides")
+                                                                                          : "leave");
+        fflush(stdout);
+        if (was == 1 && action != PORT_RESULTS_LEAVE) {
+            showdownGoOn();
+            return EVT_RETURN_DONE;
+        }
+        if (was == 1) {
+            showdownStop("left between bouts");
+        } else if (action == PORT_RESULTS_RETRY || action == PORT_RESULTS_NEXT) {
+            const char* why = NULL;
+            if (action == PORT_RESULTS_NEXT) {
+                portVersusSwapSides();
+            }
+            if (showdownBegin(&why) && sShow.running) {
+                showdownGoOn();
+                return EVT_RETURN_DONE;
+            }
+        }
+        sState = STATE_OVER;
+        marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
+        seqSetSeq(SEQ_MAP_CHANGE, sReturnMap[0] != '\0' ? sReturnMap : "gor_01", NULL);
+        return EVT_RETURN_DONE;
+    }
     if (sState != STATE_FIGHT) {
         return EVT_RETURN_DONE;
     }
@@ -1035,10 +1788,32 @@ USER_FUNC(evt_versus_battle_end) {
         printf("[versus] no winner: the fight was interrupted (result %d)\n", (int)result);
     } else {
         printf("[versus] %s's side wins (result %d)\n", sWinner ? "Luigi" : "Mario", (int)result);
+        /* the Playbill (each device its own, online-safe): a match played; a win when a player took it (not
+           the computer's Luigi) */
+        portModePlayed(PB_VERSUS);
+        portModeGoal(PB_VERSUS, "played");
+        if (sWinner == 0 || !computer(1)) {
+            portModeGoal(PB_VERSUS, "won");
+        }
     }
     fflush(stdout);
     restorePouch();
     fileWordsBack("the fight's over");
+    if (sShow.running && sWinner < 0) {
+        showdownStop("a bout with no winner");
+    } else if (sShow.running) {
+        const int more = showdownNext(sWinner);
+        /* the results card (one screen, local: the script waits on it); online, no card between bouts and the
+           last one only to read (each game its own, nothing to pick that the other game wouldn't) */
+        if (showdownCard(more)) {
+            sCardWait = more ? 1 : 2;
+            return EVT_RETURN_BLOCK;
+        }
+        if (more) {
+            showdownGoOn();
+            return EVT_RETURN_DONE;
+        }
+    }
     if (sLadder > 0 && sWinner == 0) {
         /* the ladder: the next rung in the same ring (the map again: its script starts the next fight) */
         ladderRecord(sLadder);
@@ -1047,6 +1822,7 @@ USER_FUNC(evt_versus_battle_end) {
         fflush(stdout);
         sState = STATE_GOING;
         sStage = fightStage();
+        marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
         seqSetSeq(SEQ_MAP_CHANGE, kStages[sStage].map, NULL);
         return EVT_RETURN_DONE;
     }
@@ -1055,6 +1831,7 @@ USER_FUNC(evt_versus_battle_end) {
         sLadder = 0;
     }
     sState = STATE_OVER;
+    marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
     seqSetSeq(SEQ_MAP_CHANGE, sReturnMap[0] != '\0' ? sReturnMap : "gor_01", NULL);
     return EVT_RETURN_DONE;
 }
@@ -1116,6 +1893,7 @@ int portVersusLadderStart(const char** why) {
         *why = bad;
         return 0;
     }
+    showdownStop("the ladder instead");
     portVersusSave();
     sLadder = 1;
     if (getenv("TTYD_VERSUS_RUNG") != NULL && atoi(getenv("TTYD_VERSUS_RUNG")) > 1) {
@@ -1181,12 +1959,14 @@ static void abortFrame(int seq) {
         if (seq == SEQ_GAME && !seqCheckSeq() && gp != NULL && !gp->inBattle && versusMap(gp->currentMapName)) {
             sAbort = 0;
             sState = STATE_OVER;
+            showdownStop("taken back");
             if (sLadder > 0) {
                 sLadderLast = sLadder - 1;
                 sLadder = 0;
             }
             printf("[versus] taken back: out of the ring to %s\n", sReturnMap[0] != '\0' ? sReturnMap : "gor_01");
             fflush(stdout);
+            marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
             seqSetSeq(SEQ_MAP_CHANGE, sReturnMap[0] != '\0' ? sReturnMap : "gor_01", NULL);
         }
     } else if (sState == STATE_FIGHT) {
@@ -1209,6 +1989,9 @@ static void abortFrame(int seq) {
 
 int portVersusStart(const char** why) {
     if (!portVersusCanStart(why)) {
+        return 0;
+    }
+    if (!showdownBegin(why)) {
         return 0;
     }
     portVersusSave();
@@ -1470,10 +2253,11 @@ static void versusHud(CameraId camId, void* param) {
     portLuigiFaceForce(1);
     portStatusWinDispOther(camId, param);
     portLuigiFaceForce(-1);
+    showdownHud();
     if (sLadder > 0) {
         /* the ladder's rung, over the turn timer, in the middle */
         char t[64];
-        const f32 k = 0.7f;
+        const f32 k = portUiGameScale(0.7f, 1.0f); /* (Large text: text_scale.h) */
         snprintf(t, sizeof(t), "%s %d", portTrGame("Rung"), sLadder);
         winFontInit();
         winFontSet((Vec){-(f32)FontGetMessageWidth(t) * k / 2.0f, 80.0f, 0.0f}, (Vec){k, k, k},
@@ -1804,11 +2588,13 @@ static void frameHook(void) {
         sStage = fightStage();
         printf("[versus] to %s (back to %s after)\n", kStages[sStage].map, sReturnMap);
         fflush(stdout);
+        marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
         seqSetSeq(SEQ_MAP_CHANGE, kStages[sStage].map, NULL);
     }
     abortFrame(seq);
     if ((sState == STATE_FIGHT || sState == STATE_GOING) && (seq == SEQ_GAME_OVER || seq == SEQ_TITLE)) {
         restorePouch();
+        showdownStop(seq == SEQ_TITLE ? "the title" : "a Game Over");
         sState = STATE_NONE;
         if (sLadder > 0) {
             sLadderLast = sLadder - 1;

@@ -29,3 +29,18 @@ The host started the Pit of 100 Trials for everyone.
 
 The host started the Paper Tower for everyone.
 ホストが　みんなの　ペーパータワーを　はじめました
+
+Each in their own game
+それぞれ　じぶんの　ゲーム
+
+Everyone plays their own adventure instead of yours together, the progress shared both ways. Off: your adventure together again.
+みんなで　いっしょに　あなたの　ぼうけんを　するかわりに　それぞれが　じぶんの　ぼうけんを　します　すすみぐあいは　おたがいに　つたわります　オフ：また　いっしょに　あなたの　ぼうけん
+
+Not while a party game is on: once it's over.
+パーティーゲームの　あいだは　できません：おわってから
+
+Each in their own game: everyone plays their own adventure now.
+それぞれ　じぶんの　ゲーム：みんな　じぶんの　ぼうけんを　しています
+
+Together again: the room plays your adventure.
+また　いっしょに：ルームは　あなたの　ぼうけんを　します

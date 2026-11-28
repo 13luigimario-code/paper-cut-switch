@@ -10,6 +10,7 @@
 // enum and a case in rows() and act().
 #include "port/offscreen.h"
 #include "port/pause_forms.h"
+#include "port/restart.h"
 #include "port/settings.h"
 #include "port/companion_menu.h"
 #include "../../archipelago/ttyd_ap.h"
@@ -90,6 +91,7 @@ enum {
   kPreset,    // the presets (left and right choose, A applies)
   kPermalink, // the permalink shown; A types one in
   kSpoilerFolder, // the spoiler logs' folder opened (desktops)
+  kRestart,       // Restart now: a change made this run applies (the seed is placed into the game as it starts)
   kTrickBase = 200,
   kToggleBase = 100,
 };
@@ -98,6 +100,7 @@ int sPreset = 0; // the preset row's choice
 const char* const kLevels[] = {"Glitchless", "Tricks", "No logic"};
 
 std::string sCheck; // the last "Check this seed"
+bool sChangedThisRun; // a change that waits for the next start: Restart now offered
 
 // text for the game's font as it is: plain letters (a '<' would start a tag)
 void plainCopy(char* out, size_t size, const char* in) {
@@ -201,12 +204,17 @@ int rows(PortPauseRow* out, int max) {
     plainCopy(r.value, sizeof(r.value), portRandoPermalink());
     add(r);
   }
+  if (sChangedThisRun && portRestartSupported()) {
+    add(portPauseRow("Restart now", "Press {A} twice to restart; quick resume brings you back.", nullptr, kRestart,
+                     PORT_PAUSE_ROW_CONFIRM));
+  }
   return n;
 }
 
 void permalinkTyped(const char* text) {
   const char* why = portRandoApplyPermalink(text);
   sCheck = why != nullptr ? why : "";
+  sChangedThisRun = sChangedThisRun || why == nullptr;
 }
 
 void seedTyped(const char* text) {
@@ -215,11 +223,13 @@ void seedTyped(const char* text) {
   std::snprintf(s->seed, sizeof(s->seed), "%s", text != nullptr ? text : "");
   sCheck.clear();
   portRandoSaveSettings();
+  sChangedThisRun = true;
 }
 
 const char* changed() {
   sCheck.clear();
   portRandoSaveSettings();
+  sChangedThisRun = true;
   return "Changes apply the next time the game starts.";
 }
 
@@ -268,6 +278,7 @@ const char* act(int id, int dir) {
   case kUseBuiltIn:
     if (dir == 0) {
       portApSetSeed("");
+      sChangedThisRun = true;
       return "The built-in randomizer's seed is used from the next start.";
     }
     return nullptr;
@@ -283,12 +294,18 @@ const char* act(int id, int dir) {
     if (dir == 0) {
       portRandoNewSeed();
       sCheck.clear();
+      sChangedThisRun = true;
       return "A new seed: from the next start.";
     }
     return nullptr;
   case kCheck:
     if (dir == 0) {
       sCheck = portRandoCheck();
+    }
+    return nullptr;
+  case kRestart:
+    if (dir == 0) {
+      portRestartRequest(1); // (quick resume brings the player back, with the seed placed)
     }
     return nullptr;
 #ifdef RANDO_OPEN_FOLDER

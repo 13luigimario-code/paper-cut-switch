@@ -44,7 +44,9 @@ extern "C" {
 #define PORT_PM64_BADGE2_COUNT 4
 #define PORT_PM64_FOOD_MIN 0x1B0 /* Paper Mario 64's dishes and ingredients (Tayce T.'s recipes), same */
 #define PORT_PM64_FOOD_COUNT 32
-#define PORT_ITEM_END 0x1D0
+#define PORT_BADGE_COMBO_MIN 0x1D0 /* the badge builder's combined badges (port/include/port/badge_builder.h) */
+#define PORT_BADGE_COMBO_COUNT 16
+#define PORT_ITEM_END 0x1E0
 #define PORT_ITEM_TABLE_SIZE PORT_ITEM_END /* itemDataTable's length on PC */
 
 #define PORT_BADGE_GRANTS 4 /* a made badge's effects: up to four of the game's badges */
@@ -121,6 +123,9 @@ void portBattlexBattleStart(int numEnemies);
 void portBattlexStylish(void);
 /* battle_damage.c: a Superguard. */
 void portBattlexSuperguard(void);
+/* This battle's Stylish moves, Superguards and guards so far (any may be NULL): the raid's applause meter
+ * (raid_aurora.c) counts them as they come. */
+void portBattlexStyleCounts(int* stylish, int* superguards, int* guards);
 /* battle_damage.c, for the recap (port/include/port/stats.h): a guard; a
  * hit's damage (BattleDamageDirect: the alliances, -1 no attacker); an enemy
  * of unit kind defeated. */
@@ -144,19 +149,75 @@ enum {
     PORT_PUZZLE_NO_DAMAGE = 2,  /* neither Mario nor the partner hurt */
     PORT_PUZZLE_NO_JUMP = 4,    /* Jump greyed out */
     PORT_PUZZLE_NO_HAMMER = 8,  /* Hammer greyed out */
+    PORT_PUZZLE_NO_SPECIAL = 16, /* no Star Power used */
 };
+/* The tracks (puzzles v2): the 0.5 set is the tutorial; each later track is built around a family of goals */
+enum {
+    PORT_PUZZLE_TRACK_TUTORIAL,
+    PORT_PUZZLE_TRACK_LETHAL,   /* everything down this turn, on an exact budget */
+    PORT_PUZZLE_TRACK_HOLD,     /* survive, keep the partner up, Superguard */
+    PORT_PUZZLE_TRACK_CROWD,    /* Star Power from the audience */
+    PORT_PUZZLE_TRACK_HITLIST,  /* the order of knock-outs, the finisher */
+    PORT_PUZZLE_TRACK_ODD,      /* status only, items only, no action commands */
+    PORT_PUZZLE_TRACK_GAUNTLET, /* waves */
+    PORT_PUZZLE_TRACK_COUNT
+};
+/* The goal kinds: each is "win within maxTurns" plus this */
+enum {
+    PORT_PUZZLE_GOAL_WIN,       /* nothing more */
+    PORT_PUZZLE_GOAL_SURVIVE,   /* still standing as turn maxTurns + 1 begins (or won before) */
+    PORT_PUZZLE_GOAL_SP,        /* goalArg hundredths of Star Power earned (100: a bar) */
+    PORT_PUZZLE_GOAL_PARTNER,   /* the partner never down */
+    PORT_PUZZLE_GOAL_STATUS,    /* no direct damage by Mario's side: statuses, blown or scared away, confusion */
+    PORT_PUZZLE_GOAL_ITEMS,     /* items only: no jump, hammer, Star Power or partner's move */
+    PORT_PUZZLE_GOAL_NO_AC,     /* no action command landed */
+    PORT_PUZZLE_GOAL_FINISHER,  /* the last knock-out by act goalArg (PORT_PUZZLE_ACT_*) */
+    PORT_PUZZLE_GOAL_FIRST,     /* unit kind goalArg the first knocked out */
+    PORT_PUZZLE_GOAL_LAST,      /* unit kind goalArg the last knocked out */
+    PORT_PUZZLE_GOAL_COUNT
+};
+enum { PORT_PUZZLE_ACT_JUMP, PORT_PUZZLE_ACT_HAMMER, PORT_PUZZLE_ACT_ITEM, PORT_PUZZLE_ACT_SPECIAL,
+       PORT_PUZZLE_ACT_PARTNER, PORT_PUZZLE_ACT_COUNT };
+#define PORT_PUZZLE_MASTER_BIT 0x100 /* (the result hook's puzzle: its Master variant) */
 typedef struct PortPuzzleInfo {
     const char* name;  /* English */
-    const char* hint;  /* English */
+    const char* hint;  /* English: the first nudge */
     const char* foes;  /* English: who's fought */
     int difficulty;    /* 1-5 */
     int maxTurns;      /* win in this many turns or fewer */
     unsigned flags;    /* PORT_PUZZLE_*: the goal's other conditions */
+    /* v2 */
+    int track;         /* PORT_PUZZLE_TRACK_* */
+    int goal, goalArg; /* PORT_PUZZLE_GOAL_* */
+    int superguards;   /* at least this many Superguards (0: none asked) */
+    int par;           /* the proven solution's turns */
+    int waves;         /* battles back to back (1: one) */
+    const char* hint2; /* English: the second nudge, or NULL */
+    const char* goalName; /* English: the goal's object for the goal line (a foe's name), or NULL */
+    int hasMaster;     /* a Master variant */
 } PortPuzzleInfo;
 int portPuzzleCount(void);
 const PortPuzzleInfo* portPuzzleInfo(int i);
+/* The Master variant's goal (the same puzzle made tighter); NULL when it has none */
+const PortPuzzleInfo* portPuzzleMasterInfo(int i);
+/* The set-up as a line: level, HP, FP, Star Power, partner (English, "Level 5, 20 HP, 10 FP ...") */
+int portPuzzleSetup(int i, int master, char* out, int size);
+/* A track's name (English) and its puzzles in order (indices; the count) */
+const char* portPuzzleTrackName(int track);
+int portPuzzleTrackList(int track, int* out, int max);
+/* Stars earned: 0 none, 1 solved, 2 at par or better, 3 the Master variant solved too */
+int portPuzzleStars(int i);
+/* The Master variant solved (and its fewest turns) */
+int portPuzzleMasterSolved(int i, int* bestTurns);
 /* Starts puzzle i (from the field, a file loaded); 0 and why when it can't. */
 int portPuzzleStart(int i, int daily, const char** why);
+/* The same for its Master variant (unlocked once solved at par) */
+int portPuzzleStartMaster(int i, const char** why);
+/* The goal line (English, translated by tr; the game's or the menu's encoding by which tr) */
+int portPuzzleGoalText(const PortPuzzleInfo* p, const char* (*tr)(const char*), char* out, int size);
+/* The battle's events the puzzles judge from (battlex_pc.c): PORT_PUZZLE_EV_* */
+enum { PORT_PUZZLE_EV_HIT, PORT_PUZZLE_EV_DEFEAT, PORT_PUZZLE_EV_SUPERGUARD };
+extern void (*gPortPuzzleBattleHook)(int ev, int a, int b, int c);
 /* Drops the one being played, the pouch back (the game's thread: a start's clean slate; Mario stays). */
 void portPuzzleStop(void);
 /* Gives up (the settings page and the Start menu's form): on the game's next frame (online, every game's
@@ -165,10 +226,16 @@ void portPuzzleGiveUp(void);
 /* The puzzle being played (-1 none), whether it's the daily one, the
  * battle's turn and the limit. */
 int portPuzzleActive(int* daily, int* turn, int* maxTurns);
+/* The one being played is its Master variant; its goal's progress as a short line (English made, the menu's
+ * encoding by tr; "" none): "Star Power 1.5 of 3", "Superguards 1 of 2", "wave 2 of 3" */
+int portPuzzleActiveMaster(void);
+int portPuzzleProgress(const char* (*tr)(const char*), char* out, int size);
 /* One has ended and Mario isn't back in his spot in the room it started in yet. */
 int portPuzzleReturning(void);
 /* The last one's end: puzzle, 1 solved 0 not, turns; a count that changes. */
 unsigned portPuzzleLastResult(int* puzzle, int* solved, int* turns);
+/* that last one was a Master variant */
+int portPuzzleLastResultMaster(void);
 /* Solved before (kept in <user>/puzzles.txt), and the fewest turns. */
 int portPuzzleSolved(int i, int* bestTurns);
 /* Today's puzzle (the UTC day's number, picked from the hard half). */

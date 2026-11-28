@@ -34,6 +34,7 @@
 #include "port/playmodes.h"
 #include "port/replay.h"
 #include "port/resume.h"
+#include "port/save_files.h"
 #include "port/settings.h"
 #include "port/title_menu.h"
 #include "port/postgame_extra.h"
@@ -474,10 +475,49 @@ static void crashSafeForget(const char* gameId, int slot) {
     }
 }
 
+/* gPortCardSlotSaved (cardsave_pc.c): a real save (a Save Block's, autosave's) of the file being played is
+ * Continue's newest point until a snapshot comes after it. Before, Continue loaded the last snapshot whatever
+ * was saved since: a save where none is made (Practice's changes, inside a house, Mario held: safe(),
+ * portCardSnapshotHeld) left Continue on the place before it, and with quick resume off, a resume save from
+ * when it was on stayed Continue's for good, older than every save since (dropped here). Not a copy or a file
+ * put in place (only the played file's slot, in the field), nor a mode's lent or online game (as safe()). */
+static void slotSaved(int slot, const uint8_t* image) {
+    PortSaveInfo info;
+    if (gp == NULL || seqGetSeq() != SEQ_GAME || slot != gp->saveSlot || slot < 0 || slot > 3 ||
+        portReplayActive() || portGhostRacing() || portStateSyncCopyHeld() || portModeLending() ||
+        portTitleTempFile() || !portSaveImageInfo(image, &info)) {
+        return;
+    }
+    if (!on()) {
+        char path[1024];
+        portResumePath(path, sizeof(path), PORT_GAME_ID, 0);
+        if (portRemove(path) == 0) {
+            portResumePath(path, sizeof(path), PORT_GAME_ID, 1);
+            portRemove(path);
+            printf("[resume] quick resume is off: its old save dropped, file %d saved since\n", slot + 1);
+            fflush(stdout);
+        }
+        return;
+    }
+    memcpy(sImage, image, sizeof(sImage));
+    sHave = sDirty = 1;
+    sSlot = slot;
+    sSnapTime = (long long)time(NULL);
+    snprintf(sSnapMap, sizeof(sSnapMap), "%.15s", gp->currentMapName);
+    sSnapLuigiHp = sSnapLuigiFp = -1;
+    if (portBrothersOn()) {
+        portBrothersGetStats(&sSnapLuigiHp, &sSnapLuigiFp);
+    }
+    printf("[resume] file %d saved in %s: Continue's from here until a snapshot after it\n", slot + 1, sSnapMap);
+    fflush(stdout);
+    resumeWrite(1); /* (now: a crash right after the save still continues from it) */
+}
+
 /* once a retrace (vi_aurora.c); in replays, in memory even with the setting off
  * (a recording from where the player is starts from it); with crash-safe snapshots on, too */
 void portResumeFrame(void) {
     sFrame++;
+    gPortCardSlotSaved = slotSaved;
     if (sFrame % SNAP_EVERY == 0) {
         crashSafeFrame(); /* (the last snapshot's: this frame's comes next time) */
     }

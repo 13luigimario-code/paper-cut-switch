@@ -53,11 +53,43 @@ typedef struct PortVersusSide {
     int skill;                            /* the computer's: PORT_VERSUS_EASY .. PORT_VERSUS_HARD */
 } PortVersusSide;
 
+/* The Glitz Pit Showdown (Lab "versus_sets"): what Fight! starts. One fight and the
+ * ladder as before; a best-of set between the two sides; a night of bouts for 2 to 4 players taking turns on the
+ * two controllers: winner stays on (three straight wins take the belt) or a round robin (every pair once). */
+enum {
+    PORT_VERSUS_FORMAT_ONE = 0,
+    PORT_VERSUS_FORMAT_BO3 = 2,
+    PORT_VERSUS_FORMAT_BO5 = 3,
+    PORT_VERSUS_FORMAT_KING = 4,
+    PORT_VERSUS_FORMAT_ROBIN = 5,
+};
+#define PORT_VERSUS_ENTRANTS 4  /* the players of a night of bouts */
+#define PORT_VERSUS_NAME 16     /* an entrant's name (ASCII, as the pause page types it) */
+/* Grubba's cards: a bout's rule for both sides (portVersusCardName) */
+enum {
+    PORT_VERSUS_CARD_NONE,
+    PORT_VERSUS_CARD_NO_ITEMS,
+    PORT_VERSUS_CARD_NO_BADGES,
+    PORT_VERSUS_CARD_SOLO,
+    PORT_VERSUS_CARD_BASIC_GEAR,
+    PORT_VERSUS_CARD_DANGER,
+    PORT_VERSUS_CARD_CROWD,
+    PORT_VERSUS_CARD_SUDDEN,
+    PORT_VERSUS_CARDS
+};
+
 typedef struct PortVersusRules {
     int stage;      /* 0 the Glitz Pit .. PORT_VERSUS_STAGES - 1 (versus_aurora.c's kStages) */
     int turnTimer;  /* seconds for a command, 0 off */
     int luckBadges; /* Close Call, Pretty Lucky, Lucky Day, Lucky Start allowed */
     int showstopperKo; /* Showstopper knocks out by chance (else heavy damage: portVersusShowstopperSoft) */
+    /* the Showdown's (read only with the Lab on; written to versus.txt only when not the default) */
+    int format;     /* PORT_VERSUS_FORMAT_* */
+    int cards;      /* Grubba draws a card for each bout */
+    int underdog;   /* the last bout's loser starts the next with the crowd behind them */
+    int crowd;      /* the crowd meter: style fills it, dull turns drain it */
+    int entrants;   /* a night's players, 2..PORT_VERSUS_ENTRANTS */
+    char names[PORT_VERSUS_ENTRANTS][PORT_VERSUS_NAME]; /* "" : "Player N" */
 } PortVersusRules;
 
 typedef struct PortVersusSetup {
@@ -168,11 +200,37 @@ int portVersusCpuCommand(struct BattleWork* wp, struct BattleUnit* unit);
  * choice, at its hardest, for Mario's side in an ordinary battle (any enemy
  * a target; no Star Powers); items among the choices only with items set */
 int portVersusCpuCommandAuto(struct BattleWork* wp, struct BattleUnit* unit, int items);
+/* Tests ($TTYD_HANDS, story_test_aurora.c): the same choice made but not entered, so the test's hands can
+ * enter it through the menus press by press, as a player would. 1 once chosen (the menu up a moment first, as
+ * the computer's own wait), 0 while it still thinks. targetUnit/targetPart: the single target's unit and part
+ * index (-1: the move takes no single target). */
+typedef struct PortVersusPlan {
+    int type; /* the act ring's: 0 jumps, 1 hammers, 2 items, 4 Star Powers, 5 Tactics, 6 the partner's moves */
+    struct BattleWeapon* weapon;
+    int itemId;
+    int operation; /* Tactics: 0 change partner, 1 Charge, 5 Appeal, 6 Defend */
+    int partyKind; /* change partner: to whom */
+    int targetUnit, targetPart;
+    const char* name;
+    int row;       /* (a written plan: the list's row + 1 in place of the weapon; 0 none) */
+    int targetNth; /* (a written plan: the menu's target + 1 in place of the unit; 0 none) */
+} PortVersusPlan;
+int portVersusCpuPlanAuto(struct BattleWork* wp, struct BattleUnit* unit, int items, PortVersusPlan* out);
+/* Tests: a written plan for the hands (story_test_aurora.c) in place of the computer's (the battle puzzles'
+ * solutions, port/src/aurora/puzzle_solutions.c): 1 and out filled, or 0 (the computer's then) */
+extern int (*gPortHandsPlanHook)(struct BattleWork* wp, struct BattleUnit* unit, PortVersusPlan* out);
+/* the last plan entered as portVersusCpuCommandAuto would (the hands couldn't: a menu that refused it) */
+void portVersusCpuDecidePlan(struct BattleWork* wp, struct BattleUnit* unit);
 /* the tests' damage boost on enemies (TTYD_GOD_POWER), which its choices count on; Run Away chosen */
 void portVersusCpuAutoBoost(int boost);
+/* tests ($TTYD_HANDS_HEAL): Mario or the partner at or under this percent of their HP is healed before anything
+ * else, by an item of the bag (if items are allowed) or Sweet Treat / Sweet Feast; 0: off */
+void portVersusCpuAutoHeal(int percent);
 void portVersusCpuAutoReset(void); /* a new battle: what its hits did forgotten */
 /* commands running (Mario's and the partner's) where nothing the side had, items and partners weighed, hurt any foe */
 int portVersusCpuAutoHarmless(void);
+/* this battle every joined partner has been out with nothing that hurts (usefulPartner): no swap left to try */
+int portVersusCpuAutoPartnersSpent(void);
 int portVersusCpuEscape(struct BattleWork* wp, struct BattleUnit* unit);
 int portVersusCpuDefend(struct BattleWork* wp, struct BattleUnit* unit); /* (tests: Tactics, Defend) */
 int portVersusCpuLectureEnd(struct BattleWork* wp, struct BattleUnit* unit); /* a lesson's "End Lesson" */
@@ -188,6 +246,40 @@ typedef struct PortVersusCpuPad {
     int stickX, stickY;
 } PortVersusCpuPad;
 void portVersusCpuSacPad(PortVersusCpuPad* pad);
+
+/* --- The Glitz Pit Showdown (Lab "versus_sets") ---
+ * portVersusStart starts the set-up's format; the bouts follow one another in the rings (each a map change, as
+ * the ladder's rungs), each side fresh from the set-up, Grubba's card and the underdog's cheer on top. Online:
+ * sets only (the rules travel in the set-up's text; the cards come from a seed both games share). */
+int portVersusShowdownOn(void);       /* the Lab is on (the page's formats, the form) */
+int portVersusShowdownRunning(void);  /* a set or a night is under way */
+/* where it stands, for the form and the results card: the bout now (1..), the bouts each side won, the entrant on
+ * each side now (-1: a set, no entrants), each entrant's wins, its crowd total, the last bout's card */
+typedef struct PortVersusShowdownInfo {
+    int running, format, bout, done;
+    int sideWins[2];
+    int seat[2];
+    int wins[PORT_VERSUS_ENTRANTS];
+    int crowd[PORT_VERSUS_ENTRANTS];
+    int card;
+    int champion;   /* when done: the side (a set) or the entrant (a night) that won; -1 none */
+    int crowdNow[2]; /* the crowd meter in the bout running, 0..100 */
+} PortVersusShowdownInfo;
+void portVersusShowdownInfo(PortVersusShowdownInfo* out);
+const char* portVersusCardName(int card);   /* English, for portTr */
+const char* portVersusCardNote(int card);   /* English */
+const char* portVersusFormatName(int format); /* English */
+/* an entrant's name as shown: its own, or "Player N" in the menu language (game encoding: game 1) */
+void portVersusEntrantName(int entrant, char* out, unsigned size, int game);
+/* The record (<user>/versus_record.txt): sets and bouts each side won, the longest run of sets by one side, the
+ * nights played and the last night's champion's name */
+typedef struct PortVersusRecord {
+    int sets[2], bouts[2], bestRun, run, runSide, nights;
+    char lastChampion[PORT_VERSUS_NAME];
+} PortVersusRecord;
+void portVersusRecordGet(PortVersusRecord* out);
+/* The two sides' loadouts traded (the players keep their controllers): Swap sides */
+void portVersusSwapSides(void);
 
 /* The Start menu's set-up page (pause_forms.h's PortPausePage). */
 extern const struct PortPausePage gPortVersusSetupPage;

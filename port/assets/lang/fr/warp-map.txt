@@ -1,14 +1,5 @@
 # The warp map (port/src/aurora/warp_map_aurora.c, port/settings/features/practice_more.cpp)
 
-Warp map
-Carte de téléportation
-
-Every room on a map of the world: pick an area, a room and a way in.
-Toutes les salles sur une carte du monde : choisissez une zone, une salle et une entrée.
-
-Room list
-Liste des salles
-
 %d rooms
 %d salles
 

@@ -8,7 +8,7 @@
 "# few attacks gain a status; from chapter 4 most enemies have a little more HP;\n"
 "# from chapter 7 the strongest hit one harder. The Pit of 100 Trials grows the\n"
 "# same way floor by floor. Each fight's line is picked the same each time for\n"
-"# a room, an enemy and the remix seed (Modes > Remix seed).\n"
+"# a room, an enemy and the remix seed (Adventure > Remix seed).\n"
 "\n"
 "# --- Prologue and the sewers under Rogueport (tik) -------------------------\n"
 "fight tik GOOMBA = GOOMBA GOOMBA\n"

@@ -1,7 +1,10 @@
 // The Modes tab's play modes (port/include/port/playmodes.h): chapter select, hardcore and the Pit of
 // 100 Trials in co-op, here and in the Start menu's Settings tab (Modes, port/include/port/pause_forms.h).
+#include "port/boards.h"
 #include "port/companion_menu.h"
 #include "port/mod_host.h"
+#include "port/mode_hud.h"
+#include "port/ui_kit.h"
 #include "port/overlay_place.h"
 #include "port/pause_forms.h"
 #include "port/playmodes.h"
@@ -14,12 +17,14 @@
 #include <imgui.h>
 
 #include <cfloat>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 
 extern "C" int portWarpSettled(void); // trace_pc.c: the $TTYD_MAP warp done (or none asked)
 extern "C" int portDrawFrames(void);  // port/include/port/toggles.h: game frames since the last drawn one
+extern "C" int portReplayRaceBoardFrames(unsigned* frames); // replay.cpp: a leaderboard run raced: its time
 
 using portui::hint;
 
@@ -106,10 +111,28 @@ int chapterRows(PortPauseRow* out, int max) {
     return n;
   }
   const bool open = portChapterSelectUnlocked() != 0;
+  if (portChapterV2()) {
+    // the Playbill (the Lab chapters2): a row per chapter, its stamps on the right; A opens its page
+    for (int i = 1; i <= PORT_CHAPTERS; i++) {
+      PortPauseRow r = portPauseRow(nullptr,
+                                    open ? "The chapter's playbill: its stamp card, records and kit, and the curtain."
+                                         : "It opens once this file has finished the game (saved after the credits).",
+                                    nullptr, i, open ? 0 : PORT_PAUSE_ROW_DIM);
+      std::snprintf(r.text, sizeof(r.text), "%s %d", portTrGame("Chapter"), i);
+      const unsigned stamps = portChapterStamps(i);
+      unsigned got = 0;
+      for (int b = 0; b < PORT_CHAPTER_STAMPS; b++) {
+        got += (stamps >> b) & 1u;
+      }
+      std::snprintf(r.value, sizeof(r.value), "%s", portUiGameFormat("Stamps %u/%d", got, PORT_CHAPTER_STAMPS));
+      out[n++] = r;
+    }
+    return n;
+  }
   for (int i = 1; i <= PORT_CHAPTERS; i++) {
     PortPauseRow r = portPauseRow(nullptr,
-                                  open ? "The chapter's story again with this file's Mario: it begins once the menu "
-                                         "is closed."
+                                  open ? "The chapter's story again with this file's Mario. It begins once the menu "
+                                         "is closed." // (two sentences: the help box's pages break between them)
                                        : "It opens once this file has finished the game (saved after the credits).",
                                   nullptr, i, open ? PORT_PAUSE_ROW_CONFIRM : PORT_PAUSE_ROW_DIM);
     std::snprintf(r.text, sizeof(r.text), "%s %d", portTrGame("Chapter"), i);
@@ -128,6 +151,13 @@ const char* chapterAct(int id, int dir) {
   if (id == kRowLeave) {
     portChapterAbandon();
     return "The file's story is put back as it was.";
+  }
+  if (portChapterV2() && portChapterActive() == 0) {
+    if (!portChapterSelectUnlocked()) {
+      return "Chapter select opens once this file has finished the game.";
+    }
+    portChapterOpenPlaybill(id); // (the page's own row raises the curtain)
+    return nullptr;
   }
   const char* why = nullptr;
   return portChapterStart(id, &why) ? "The chapter begins once the menu is closed." : why;
@@ -158,7 +188,7 @@ void hardcoreSection(int) {
     }
     sHardMessage = portReplayRestartRecording("Hardcore run", 0) ? "" : portTr("Recording isn't possible here.");
   }
-  hint("The game starts again at the title, recording (Practice > Replays): start a new file. The Game Over "
+  hint("The game starts again at the title, recording (Tools > Replays): start a new file. The Game Over "
        "saves the run, a ghost to race in Ghost races.");
   if (!sHardMessage.empty()) {
     ImGui::TextWrapped("%s", sHardMessage.c_str());
@@ -237,13 +267,13 @@ void tricksSection(int inGame) {
   ImGui::SameLine();
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.f);
   ImGui::InputTextWithHint(portTrLabel("##spotname"), portTr("Name"), sSpot, sizeof(sSpot));
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Keep this spot##tricks"));
   if (ImGui::Button(portTrLabel("Keep this spot##tricks"))) {
     const char* why = nullptr;
     sTrickMessage = portTrickSaveHere(sSpot, &why) ? portTr("Kept in tricks.txt (marked *).") : portTr(why);
   }
   ImGui::EndDisabled();
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Read tricks.txt again##tricks"));
   if (ImGui::Button(portTrLabel("Read tricks.txt again##tricks"))) {
     portTricksReload();
   }
@@ -291,12 +321,10 @@ void frame(void*) {
     sLeaveIn = 0;
     portChapterAbandon();
   }
-  // the boxes at the top right, under the status bar's rows when they are out (port/overlay_place.h); none
-  // while a battle's speech bubble is up (never across its words)
-  if (portBattleBubbleUp()) {
+  if (portOverlayStepAside()) { // (a speech bubble up: not over its words)
     return;
   }
-  const float dy = portOverlayDrop480(8.0f, 4.0f);
+  // the boxes at the top right in the game's look, steady under the status bar's rows (port/mode_hud.h)
   // a ghost race: its time, and for a few seconds after each room how the player stands against the ghost
   if (portGhostRacing()) {
     static int sSeenDelta;
@@ -307,45 +335,129 @@ void frame(void*) {
       sSeenDelta = n;
       sDeltaUntil = SDL_GetTicks() + 4000;
     }
+    // the finish: the ghost's last room reached; the clock stops there and the result stays
+    double finishSeconds = 0.0;
+    float finishDelta = 0.0f;
+    const bool finished = portGhostFinished(&finishSeconds, &finishDelta) != 0;
     char line[128];
     std::snprintf(line, sizeof(line), "%s   %s", portTr("Ghost race"),
-                  clock(static_cast<unsigned long long>(portGhostRaceSeconds() * 1000.0)).c_str());
-    const bool showDelta = SDL_GetTicks() < sDeltaUntil;
-    char deltaText[64] = "";
+                  clock(static_cast<unsigned long long>((finished ? finishSeconds : portGhostRaceSeconds()) * 1000.0))
+                      .c_str());
+    // the last split stays (bright for 4 s after each room, dimmer after), and the end once there is one
+    const bool fresh = SDL_GetTicks() < sDeltaUntil;
+    const bool showDelta = n > 0;
+    char deltaText[96] = "";
     if (showDelta) {
-      std::snprintf(deltaText, sizeof(deltaText), delta <= 0.0f ? portTr("%.2f s ahead of the ghost")
-                                                                : portTr("%.2f s behind the ghost"),
+      char split[32];
+      std::snprintf(split, sizeof(split), portTr("Split %d:"), portGhostSplits());
+      char rest[64];
+      std::snprintf(rest, sizeof(rest), delta <= 0.0f ? portTr("%.2f s ahead of the ghost")
+                                                      : portTr("%.2f s behind the ghost"),
                     delta < 0.0f ? -delta : delta);
+      std::snprintf(deltaText, sizeof(deltaText), "%s %s", split, rest);
     }
-    float w = ImGui::GetFont()->CalcTextSizeA(14.0f, FLT_MAX, 0.0f, line).x;
-    if (showDelta) {
-      const float dw = ImGui::GetFont()->CalcTextSizeA(13.0f, FLT_MAX, 0.0f, deltaText).x;
-      w = dw > w ? dw : w;
+    // the end: a leaderboard run's time against the run's own, else when the ghost's run stopped
+    char endText[96] = "";
+    int endTone = PORT_MODE_HUD_BLUE;
+    unsigned ghostFrames = 0;
+    double ghostSeconds = 0.0;
+    // (the rogue daily board's is a score, the floor then the frames: times compared only on the same floor)
+    const bool boardRace = portReplayRaceBoardFrames(&ghostFrames) != 0;
+    unsigned mineFrames = portBoardRunFrames();
+    bool comparable = true;
+    {
+      int ghostFloor = 0, mineFloor = 0;
+      unsigned gf = 0, mf = 0;
+      const int gs = portBoardScore(ghostFrames, &ghostFloor, &gf), ms = portBoardScore(mineFrames, &mineFloor, &mf);
+      if (gs || ms) {
+        comparable = gs && ms && ghostFloor == mineFloor;
+        ghostFrames = gf;
+        mineFrames = mf;
+      }
     }
-    w += 16.0f;
-    portModHostDrawRect(632.0f - w, 36.0f + dy, w, showDelta ? 42.0f : 22.0f, 0x00000090u);
-    portModHostDrawText(638.0f - w, 38.0f + dy, 14.0f, 0xC0E0FFFFu, line);
+    if (boardRace && portBoardRunState() == PORT_BOARD_RUN_DONE && comparable) {
+      const float d = (static_cast<float>(mineFrames) - static_cast<float>(ghostFrames)) / 60.0f;
+      std::snprintf(endText, sizeof(endText),
+                    d <= 0.0f ? portTr("Finished %.2f s ahead of the ghost") : portTr("Finished %.2f s behind the ghost"),
+                    d < 0.0f ? -d : d);
+      endTone = d <= 0.0f ? PORT_MODE_HUD_GOOD : PORT_MODE_HUD_BAD;
+    } else if (finished) {
+      std::snprintf(endText, sizeof(endText),
+                    finishDelta <= 0.0f ? portTr("Finished %.2f s ahead of the ghost")
+                                        : portTr("Finished %.2f s behind the ghost"),
+                    finishDelta < 0.0f ? -finishDelta : finishDelta);
+      endTone = finishDelta <= 0.0f ? PORT_MODE_HUD_GOOD : PORT_MODE_HUD_BAD;
+    } else if (portGhostDone(&ghostSeconds)) {
+      std::snprintf(endText, sizeof(endText), portTr("The ghost's run ended at %s"),
+                    clock(static_cast<unsigned long long>(ghostSeconds * 1000.0)).c_str());
+    }
+    portModeHudBox(PORT_MODE_HUD_RIGHT, 0.0f);
+    portModeHudRow(line, PORT_MODE_HUD_BLUE, nullptr, 0, PORT_MODE_HUD_NORMAL);
     if (showDelta) {
-      portModHostDrawText(638.0f - w, 57.0f + dy, 13.0f, delta <= 0.0f ? 0x90FF90FFu : 0xFFB080FFu, deltaText);
+      // (grey once it isn't the room just entered)
+      portModeHudRow(deltaText, !fresh ? PORT_MODE_HUD_DIM : delta <= 0.0f ? PORT_MODE_HUD_GOOD : PORT_MODE_HUD_BAD,
+                     nullptr, 0, PORT_MODE_HUD_SMALL);
+    }
+    if (endText[0] != '\0') {
+      portModeHudRow(endText, endTone, nullptr, 0, PORT_MODE_HUD_SMALL);
     }
   }
   if (portPitCoopActive()) {
     char line[96];
     std::snprintf(line, sizeof(line), portTr("Pit co-op: floor %d   %s"), portPitCoopFloor(),
                   clock(portPitCoopElapsed()).c_str());
-    const float w = ImGui::GetFont()->CalcTextSizeA(14.0f, FLT_MAX, 0.0f, line).x + 16.0f;
-    portModHostDrawRect(632.0f - w, 8.0f + dy, w, 22.0f, 0x00000090u);
-    portModHostDrawText(638.0f - w, 10.0f + dy, 14.0f, 0xFFFFFFFFu, line);
+    portModeHudBox(PORT_MODE_HUD_RIGHT, 0.0f);
+    portModeHudRow(line, PORT_MODE_HUD_INK, nullptr, 0, PORT_MODE_HUD_NORMAL);
+  } else {
+    // its end: the result card every mode shows (port/mode_hud.h); it was on the settings page alone
+    int floor = 0;
+    unsigned long long ms = 0;
+    if (const int results = portPitCoopResult(&floor, &ms); results > 0) {
+      portModeHudResult("pitcoop-result", static_cast<unsigned>(results),
+                        portUiGameFormat("The run ended on floor %d after %s.", floor, clock(ms).c_str()));
+    }
   }
   const int active = portChapterActive();
   if (active == 0) {
     return;
   }
+  int kit = 0;
+  unsigned frames = 0;
+  if (portChapterV2Active(&kit, &frames)) {
+    // the clock in game frames, the kit, and after each split for 4 s its time against the best run's
+    static unsigned sSeenSplit;
+    static Uint64 sSplitUntil;
+    int index = 0, delta = 0;
+    const unsigned serial = portChapterSplitSerial(&index, &delta);
+    if (serial != sSeenSplit) {
+      sSeenSplit = serial;
+      sSplitUntil = SDL_GetTicks() + 4000;
+    }
+    char clockText[32], line[96];
+    portChapterClock(frames, clockText, sizeof(clockText));
+    std::snprintf(line, sizeof(line), "%s %d   %s", portTr("Chapter"), active, clockText);
+    portModeHudBox(PORT_MODE_HUD_RIGHT, 0.0f);
+    portModeHudRow(line, PORT_MODE_HUD_INK, nullptr, 0, PORT_MODE_HUD_NORMAL);
+    portModeHudRow(portTr(kit == PORT_CHAPTER_KIT_STAGE ? "Stage kit" : "This file's Mario"), PORT_MODE_HUD_DIM,
+                   nullptr, 0, PORT_MODE_HUD_SMALL);
+    if (serial > 0 && SDL_GetTicks() < sSplitUntil) {
+      const char* name = portChapterSplitName(active, index);
+      char deltaText[48] = "";
+      if (delta != INT_MIN) {
+        char d[32];
+        portChapterClock(static_cast<unsigned>(delta < 0 ? -delta : delta), d, sizeof(d));
+        std::snprintf(deltaText, sizeof(deltaText), "%s%s", delta <= 0 ? "-" : "+", d);
+      }
+      portModeHudRow(name != nullptr ? portTr(name) : "", PORT_MODE_HUD_BLUE, deltaText[0] ? deltaText : nullptr,
+                     delta == INT_MIN ? PORT_MODE_HUD_DIM : delta <= 0 ? PORT_MODE_HUD_GOOD : PORT_MODE_HUD_BAD,
+                     PORT_MODE_HUD_SMALL);
+    }
+    return;
+  }
   char line[96];
   std::snprintf(line, sizeof(line), "%s %d   %s", portTr("Chapter"), active, clock(portChapterElapsed()).c_str());
-  const float w = ImGui::GetFont()->CalcTextSizeA(14.0f, FLT_MAX, 0.0f, line).x + 16.0f;
-  portModHostDrawRect(632.0f - w, 8.0f + dy, w, 22.0f, 0x00000090u);
-  portModHostDrawText(638.0f - w, 10.0f + dy, 14.0f, 0xFFFFFFFFu, line);
+  portModeHudBox(PORT_MODE_HUD_RIGHT, 0.0f);
+  portModeHudRow(line, PORT_MODE_HUD_INK, nullptr, 0, PORT_MODE_HUD_NORMAL);
 }
 
 // --- the Start menu's forms: the same starts as the page's ---
@@ -461,13 +573,13 @@ struct Register {
                            "chapter select replay story again post game modes");
     portPauseAddForm(&kChapterForm);
     portRemixDeclare();
-    portSettingsAddToggle(kTab, "Remix: enemies",
-                          "Each field enemy leads to a random fight from its area (never a boss), the same every "
-                          "time for a room and seed. From the next room.",
-                          PORT_SETTING_CHANGES_PLAY, "remix_enemies", "remix random enemies placement shuffle");
-    portSettingsAddToggle(kTab, "Remix: badge draft",
+    // (Remix: enemies and Master Quest's switch are the Remix rows now: port/settings/features/remix2.cpp)
+    // the badge draft: a twist of its own on any file (Adventure > Twists), no longer inside Remix's panel; Remix's
+    // presets and Master Quest still turn it on (remix2_pc.c), the same key (remix_aurora.c's draftFrame)
+    portSettingsAddToggle("Adventure", "Badge draft",
                           "Each chapter's title card offers three badges: pick one.",
-                          PORT_SETTING_CHANGES_PLAY, "remix_badge_draft", "remix badge draft choose pick");
+                          PORT_SETTING_CHANGES_PLAY, "remix_badge_draft",
+                          "badge draft remix choose pick chapter title card twist");
     portSettingsAddSlider(kTab, "Remix seed",
                           "Same seed, same remix: share it with a challenge code. From the next room.",
                           PORT_SETTING_CHANGES_PLAY, "remix_seed", 0, 99999, "%d", "remix seed");

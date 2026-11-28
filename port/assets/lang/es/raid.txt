@@ -22,7 +22,7 @@ Next week: %s
 La semana que viene: %s
 
 Mario's side is lent the boss rush's late-game loadout for the fight (level 30, every partner upgraded); your badges stay as they are. Win or lose, Mario is back where he was.
-El bando de Mario recibe prestado para el combate el equipo de final de partida de la serie de jefes (nivel 30, todos los compañeros mejorados); tus medallas se quedan como están. Ganes o pierdas, Mario vuelve adonde estaba.
+El bando de Mario recibe prestado para el combate el equipo de partida avanzada de la serie de jefes (nivel 30, todos los compañeros mejorados); tus medallas se quedan como están. Ganes o pierdas, Mario vuelve adonde estaba.
 
 Start this week's raid
 Empezar la incursión de la semana
@@ -194,3 +194,275 @@ Cada jefe a su turno
 
 Beat each of the raid rotation's six bosses.
 Vence a cada uno de los seis jefes de la rotación de incursiones.
+
+Raid won: %s beaten in %d turns (%s)
+Incursión ganada: %s vencido en %d turnos (%s)
+
+Raid over: %s not beaten (it ended in phase %d)
+Incursión terminada: %s sin vencer (acabó en la fase %d)
+
+# Raid 2.0 (Showdown): menu strings, then the game's Start menu rows and notices
+
+Showdown
+Showdown
+
+The weekly raid in three acts with telegraphed attacks, an applause meter, open lobbies online and a real solo; once on: Modes > Party.
+La incursión semanal en tres actos con ataques anunciados, aplausómetro, salas abiertas en línea y un solo de verdad; una vez activado: Modos > Equipo.
+
+Showdown: one of the game's bosses in three acts, for one to four players. Its box shows its next attack each turn; Stylish moves, guards and duo moves fill the applause meter for a standing ovation. Open a lobby anyone can join, or play with friends or alone, from the Start menu: Modes, Party games, Raid boss. A new boss every Monday (UTC).
+Showdown: uno de los jefes del juego en tres actos, de uno a cuatro jugadores. Su recuadro muestra su próximo ataque cada turno; los Acrobáticos, las Defensas y los ataques a dúo llenan el aplausómetro para una ovación en pie. Abre una sala a la que cualquiera pueda unirse, o juega con amigos o solo, desde el menú Start: Modos, Juegos de grupo, Jefe de incursión. Un jefe nuevo cada lunes (UTC).
+
+HP: %d alone, %d with two, %d with three, %d with four
+PS: %d solo, %d con dos, %d con tres, %d con cuatro
+
+Its cues borrow %s and %s
+Sus ataques toman prestado %s y %s
+
+Par: %d turns for three stars
+Objetivo: %d turnos para tres estrellas
+
+Act I: the opening number
+Acto I: el número de apertura
+
+Act II: the twist
+Acto II: el giro
+
+Act III: the finale
+Acto III: el final
+
+Next: a heavy hit. Superguard it!
+Siguiente: un golpe fuerte. ¡Súper Defensa!
+
+Next: %s. Guard it!
+Siguiente: %s. ¡Defiéndete!
+
+Next: it pierces defence. Guard it!
+Siguiente: ignora la defensa. ¡Defiéndete!
+
+Next: it's winded. Set up!
+Siguiente: está agotado. ¡Prepárate!
+
+Next: %s and %s at once!
+Siguiente: ¡%s y %s a la vez!
+
+Standing ovation!
+¡Ovación en pie!
+
+Applause %d/%d
+Aplausos %d/%d
+
+It's dazed: hit it hard!
+Está aturdido: ¡golpéalo fuerte!
+
+Turn %d (par %d): the crowd grows restless
+Turno %d (objetivo %d): el público se impacienta
+
+The show must go on
+El espectáculo debe continuar
+
+Mixed reviews
+Críticas dispares
+
+Good reviews
+Buenas críticas
+
+Rave reviews
+Críticas entusiastas
+
+%s: %s beaten in %d turns (%s, par %d). %d coins%s
+%s: %s vencido en %d turnos (%s, objetivo %d). %d monedas%s
+
+ and a Star Piece
+ y una Pieza Estrella
+
+%s: %s not beaten (it ended in act %d)
+%s: %s sin vencer (acabó en el acto %d)
+
+%d open this week
+%d abiertas esta semana
+
+Asking for lobbies...
+Consultando...
+
+Raid board
+Tablón de incursiones
+
+Start menu: Modes, Party games, Raid boss
+Menú Start: Modos, Juegos de grupo, Jefe de incursión
+
+Raid: watching
+Incursión: espectador
+
+Raid lobby
+Sala de incursión
+
+Friends join with %s
+Los amigos se unen con %s
+
+HP: %d alone to %d with four. Par: %d turns.
+PS: %d solo a %d con cuatro. Objetivo: %d turnos.
+
+Three acts. Its box shows its next attack:
+Tres actos. Su recuadro anuncia su ataque:
+
+   %s, %s, heavy hits.
+   %s, %s, golpes fuertes.
+
+Stylish moves, guards and duo moves fill
+Acrobáticos, Defensas y ataques a dúo llenan
+
+   the applause: a standing ovation dazes it,
+   el aplauso: una ovación en pie lo aturde,
+
+   pays Star Power and throws a Life Shroom.
+   da Poder Estelar y lanza un Champiñón Vida.
+
+A lobby starts in 90 s, or once four are in.
+Una sala empieza en 90 s o al haber cuatro.
+
+Looking for a lobby
+Buscando una sala
+
+This week's open lobbies are being asked for.
+Consultando las salas abiertas de esta semana.
+
+Start now
+Empezar ya
+
+Start the raid with everyone in the lobby now (alone, it is a solo raid).
+Empieza la incursión ya con todos los de la sala (solo, es una incursión en solitario).
+
+Waiting for the host
+Esperando al anfitrión
+
+The host's game starts the raid: when four are in, when they say, or when its clock runs out.
+La partida del anfitrión empieza la incursión: al haber cuatro, cuando lo diga o cuando se acabe el tiempo.
+
+Leave the lobby
+Salir de la sala
+
+Leave this raid lobby (the host's leaving passes it on).
+Sal de esta sala de incursión (si sale el anfitrión, la pasa a otro).
+
+Leave this lobby. Friends join it by its code from the Multiplayer tab.
+Sal de esta sala. Los amigos se unen con su código desde la pestaña Multijugador.
+
+Quick join
+Unión rápida
+
+Join this week's open raid lobby with room for you; if none is open, yours opens for others to find.
+Únete a una sala de incursión abierta esta semana con sitio para ti; si no hay ninguna, la tuya se abre para que otros la encuentren.
+
+Open a lobby
+Abrir una sala
+
+Open this week's raid to anyone online: it starts in 90 s, once four are in, or when you say.
+Abre la incursión de la semana a todos en línea: empieza en 90 s, al haber cuatro o cuando digas.
+
+Friends only
+Solo amigos
+
+A lobby that isn't listed: friends join it by its code from the Multiplayer tab.
+Una sala sin listar: los amigos se unen con su código desde la pestaña Multijugador.
+
+Watch a raid
+Ver una incursión
+
+Watch an open lobby's raid as a spectator.
+Mira la incursión de una sala abierta como espectador.
+
+Play here
+Jugar aquí
+
+Alone, or with the players on this computer and Brothers mode's Luigi: it begins once the menu is closed.
+Solo, o con los jugadores de este ordenador y el Luigi del modo Hermanos: empieza al cerrar el menú.
+
+The boss, its acts and its cues.
+El jefe, sus actos y sus ataques.
+
+Join this lobby.
+Únete a esta sala.
+
+This lobby is full: watch its raid.
+Esta sala está llena: mira su incursión.
+
+Refresh the board
+Actualizar el tablón
+
+Ask again for this week's open raid lobbies.
+Vuelve a consultar las salas de incursión abiertas de esta semana.
+
+%d open
+%d abiertas
+
+Looking for this week's lobbies...
+Buscando las salas de esta semana...
+
+Looking for a raid to watch...
+Buscando una incursión para ver...
+
+Your lobby is open: the raid starts in 90 s, or once four are in.
+Tu sala está abierta: la incursión empieza en 90 s o al haber cuatro.
+
+Friends only: they join with the code beside Leave the lobby.
+Solo amigos: se unen con el código junto a Salir de la sala.
+
+You left the lobby.
+Has salido de la sala.
+
+Asking for this week's lobbies...
+Consultando las salas de esta semana...
+
+That lobby is gone: refresh the board.
+Esa sala ya no existe: actualiza el tablón.
+
+Joining the lobby...
+Uniéndose a la sala...
+
+Raid lobbies are Showdown's.
+Las salas de incursión son de Showdown.
+
+You're in a raid lobby already.
+Ya estás en una sala de incursión.
+
+You're in an online room: start the raid from Raid boss there, or leave the room first.
+Estás en una partida en línea: empieza allí la incursión desde Jefe de incursión, o sal antes de la partida.
+
+The lobby couldn't open.
+No se pudo abrir la sala.
+
+That lobby couldn't be joined.
+No se pudo entrar en esa sala.
+
+No raid to watch right now.
+Ahora no hay ninguna incursión para ver.
+
+The lobby list couldn't be reached.
+No se pudo conectar con la lista de salas.
+
+No lobby was open: yours is, for others to find.
+No había ninguna sala abierta: la tuya lo está, para que otros la encuentren.
+
+The lobby closed.
+La sala se cerró.
+
+# Raid 2.0: the results screen (raid_aurora.c showResultsV2)
+
+Reviews
+Críticas
+
+Standing ovations
+Ovaciones de pie
+
+Act I
+Acto I
+
+Act II
+Acto II
+
+Act III
+Acto III
+
+Raid again
+Otra incursión
+

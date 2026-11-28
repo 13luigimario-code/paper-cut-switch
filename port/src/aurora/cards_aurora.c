@@ -24,10 +24,14 @@
  * The field stands still while a duel is up (the system level the game's
  * item scenes use) and the game gets no input; the duel's random numbers are
  * our own. */
+#include "port/labs.h"
 #include "port/file_pc.h"
+#include "port/title_menu.h"
 #include "port/file_write.h"
 #include "port/achievements.h"
+#include "port/cards_journey.h"
 #include "port/party.h"
+#include "port/playbill.h"
 #include "port/pm64.h"
 #include "port/pm64_enemy.h"
 #include "port/platform.h"
@@ -35,6 +39,7 @@
 #include "port/statesync.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "driver/camdrv.h"
 #include "driver/dispdrv.h"
 #include "driver/seqdrv.h"
@@ -83,6 +88,9 @@ static int sRead;
 static const char* const kOpponents[] = {"Westside rookie", "Westside regular", "Westside champion"};
 
 const char* portCardsOpponent(int opponent) {
+    if (opponent >= 0 && opponent < PORT_DUEL_NPCS && portCardsJourneyCurrent() >= 0) {
+        return portCardsJourneyName(); /* (a card player of the journey: cards_journey_aurora.c) */
+    }
     if (opponent >= 0 && opponent < PORT_DUEL_NPCS) {
         return kOpponents[opponent];
     }
@@ -111,6 +119,21 @@ static const PortCardStats* rawStats(int unit) {
     const int i = pm64Card(unit);
     const Pm64EnemyInfo* e;
     const PortCardStats* host;
+    if (portCardsJourneyIndex(unit) >= 0) {
+        /* a card player's signature card: its host kind's numbers and its own bonus (cards_journey.h) */
+        static PortCardStats sSig;
+        short hp, atk, def;
+        if ((host = portPartyStats(portCardsHost(unit))) == NULL) {
+            return NULL;
+        }
+        portCardsJourneyBonus(unit, &hp, &atk, &def);
+        sSig = *host;
+        sSig.unit = (short)unit;
+        sSig.hp = (short)(host->hp + hp);
+        sSig.atk = (short)(host->atk + atk);
+        sSig.def = (short)(host->def + def);
+        return &sSig;
+    }
     if (i < 0) {
         return portPartyStats(unit);
     }
@@ -128,11 +151,17 @@ static const PortCardStats* rawStats(int unit) {
 
 static int cardListed(int unit) {
     const int i = pm64Card(unit);
+    if (portCardsJourneyIndex(unit) >= 0) {
+        return portPartyEnemyListed(portCardsHost(unit));
+    }
     return i >= 0 ? portPartyStats(portPm64EnemyInfo(i)->host) != NULL : portPartyEnemyListed(unit);
 }
 
 static int cardTattled(int unit) {
     const int i = pm64Card(unit);
+    if (portCardsJourneyIndex(unit) >= 0) {
+        return cardListed(unit) && portCardsJourneyOwned(unit); /* (won from its player) */
+    }
     return i >= 0 ? cardListed(unit) && portPm64EnemySeen(i) : portPartyEnemyTattled(unit);
 }
 
@@ -141,6 +170,9 @@ static const char* cardName(int unit) {
     static char sNames[64][48];
     const int i = pm64Card(unit);
     char n[40];
+    if (portCardsJourneyIndex(unit) >= 0) {
+        return portTrGame(portCardsJourneyCardName(unit));
+    }
     if (i < 0 || i >= 64) {
         return i < 0 ? portPartyEnemyName(unit) : "";
     }
@@ -150,7 +182,7 @@ static const char* cardName(int unit) {
 }
 
 /* every card id there may be now: the kinds, then PM64's */
-#define CARD_IDS (PORT_PARTY_UNITS + 64)
+#define CARD_IDS (PORT_PARTY_UNITS + 64 + PORT_CARDS_JOURNEY_MAX)
 static int cardIds(int* out) {
     int n = 0, i;
     for (i = 1; i < PORT_PARTY_UNITS; i++) {
@@ -161,7 +193,15 @@ static int cardIds(int* out) {
             out[n++] = PORT_CARDS_PM64 + i;
         }
     }
+    for (i = 0; i < portCardsJourneyCards() && i < PORT_CARDS_JOURNEY_MAX; i++) {
+        out[n++] = PORT_CARDS_JOURNEY + i; /* (the card players' signature cards: owned once won) */
+    }
     return n;
+}
+
+/* a card the computer may be dealt: any listed one but the card players' signature cards */
+static int dealable(int unit) {
+    return portCardsJourneyIndex(unit) < 0 && cardListed(unit);
 }
 
 static int power(const PortCardStats* s) {
@@ -290,6 +330,36 @@ int portCardsWins(int opponent) {
     return opponent >= 0 && opponent < PORT_DUEL_NPCS ? sWins[opponent] : 0;
 }
 
+/* Paper Mario 64 enemies in the modes ("pm64_enemies", port/include/port/pm64_enemy.h): a dealt deck's cards (the
+ * card players') in the setting's mix of PM64 cards (the order they're taken in: one in four, two, three or all
+ * first); without the setting, as they were shuffled. Offline only (the setting is). */
+static int mixShare(void) {
+    return portPm64EnemiesActive() ? portPm64ModeFoesMix() : -1;
+}
+
+static void mixPm64(int* cand, int n) {
+    int pm[CARD_IDS], other[CARD_IDS], np = 0, no = 0, ip = 0, io = 0, k;
+    const int share = mixShare();
+    if (share < 0) {
+        return;
+    }
+    for (k = 0; k < n; k++) {
+        if (pm64Card(cand[k]) >= 0) {
+            pm[np++] = cand[k];
+        } else {
+            other[no++] = cand[k];
+        }
+    }
+    for (k = 0; k < n; k++) {
+        /* a PM64 card while they're under their share of those taken so far */
+        if (ip < np && (io >= no || ip * 100 < share * (k + 1))) {
+            cand[k] = pm[ip++];
+        } else {
+            cand[k] = other[io++];
+        }
+    }
+}
+
 /* the strongest cards that fit, then the cheapest to fill it */
 static int autoDeck(int* out, int (*can)(int unit), int stars, int maxStars, PortPartyRand* shuffle) {
     int ids[CARD_IDS], cand[CARD_IDS], n = 0, i, j, count = 0, used = 0;
@@ -306,6 +376,7 @@ static int autoDeck(int* out, int (*can)(int unit), int stars, int maxStars, Por
             cand[i] = cand[k];
             cand[k] = t;
         }
+        mixPm64(cand, n);
     } else {
         for (i = 0; i < n; i++) {
             for (j = i + 1; j < n; j++) {
@@ -346,6 +417,143 @@ static int deckValid(const int* units, int n) {
     return stars <= PORT_CARDS_STARS;
 }
 
+const char* portCardsName(int unit) {
+    return cardName(unit);
+}
+
+/* Tattle cards 2.0's decks: a cost curve (Star Power grows a star a turn, so a deck of five-star cards plays
+ * nothing for four turns): for each slot's cost the strongest card of that cost (shuffle NULL) or a random one,
+ * a cheaper one when there is none; no two of a name */
+static int curveDeck(int* out, int (*can)(int unit), const int* costs, PortPartyRand* shuffle) {
+    int ids[CARD_IDS], n = 0, i, k, count = 0;
+    const int all = cardIds(ids);
+    for (i = 0; i < all; i++) {
+        if (can(ids[i]) && portCardStars(ids[i]) > 0) {
+            ids[n++] = ids[i];
+        }
+    }
+    for (k = 0; k < MAX_CARDS && n > 0; k++) {
+        int want, best = -1, seen = 0;
+        for (want = costs[k]; want >= 1 && best < 0; want--) {
+            for (i = 0; i < n; i++) {
+                int j, dup = 0;
+                if (portCardStars(ids[i]) != want) {
+                    continue;
+                }
+                for (j = 0; j < count; j++) {
+                    dup |= strcmp(cardName(out[j]), cardName(ids[i])) == 0;
+                }
+                if (dup) {
+                    continue;
+                }
+                seen++;
+                if (shuffle != NULL ? portPartyBelow(shuffle, seen) == 0
+                                    : best < 0 || cardPower(ids[i]) > cardPower(best)) {
+                    best = ids[i];
+                }
+            }
+        }
+        if (best >= 0) {
+            out[count++] = best;
+        }
+    }
+    return count;
+}
+
+/* the player's deck on the stage: the one built when it is valid, else a curve of the file's strongest */
+int portCardsStageDeck(int* out) {
+    static const int kCurve[MAX_CARDS] = {1, 1, 2, 2, 3, 3, 4, 4};
+    const char* force = getenv("TTYD_CARDS_DECK");
+    if (force != NULL && force[0] != '\0') {
+        /* (tests: the player's deck by card ids, "513,514,..." (PM64's from 512 with a linked ROM); the ones with
+           no numbers here dropped, never the file's deck) */
+        int n = 0;
+        char* end;
+        while (*force != '\0' && n < MAX_CARDS) {
+            const long id = strtol(force, &end, 0);
+            if (end == force) {
+                break;
+            }
+            if (id > 0 && rawStats((int)id) != NULL) {
+                out[n++] = (int)id;
+            }
+            force = *end == ',' ? end + 1 : end;
+        }
+        printf("[cards2] TTYD_CARDS_DECK: %d cards\n", n);
+        fflush(stdout);
+        if (n > 0) {
+            return n;
+        }
+    }
+    readSaved();
+    if (deckValid(sDeck, sDeckCount)) {
+        memcpy(out, sDeck, sizeof(int) * (size_t)sDeckCount);
+        return sDeckCount;
+    }
+    return curveDeck(out, portCardsOwned, kCurve, NULL);
+}
+
+/* a Westside card player's deck on the stage: dealt on a curve from the whole Tattle Log, dearer each */
+int portCardsDealt(int opponent, int* out, unsigned long long seed) {
+    static const int kCurves[PORT_DUEL_NPCS][MAX_CARDS] = {
+        {1, 1, 1, 1, 2, 2, 2, 2}, {1, 1, 2, 2, 3, 3, 4, 4}, {1, 2, 2, 3, 3, 4, 5, 5}};
+    PortPartyRand deal;
+    if (opponent < 0 || opponent >= PORT_DUEL_NPCS) {
+        return 0;
+    }
+    if (portCardsJourneyCurrent() >= 0) {
+        return portCardsJourneyDeal(out, seed); /* (a card player of the journey: their own deck) */
+    }
+    deal.s = seed ^ 0xC0FFEEull * (unsigned long long)(opponent + 1);
+    return curveDeck(out, dealable, kCurves[opponent], &deal);
+}
+
+/* a duel finished: played, and against a Westside card player won, its goal and rank (the rookie 1, the
+   regular 2, the champion 3); local to this device, so an online duel counts in each game alike */
+void portCardsPlaybill(int opponent, int won) {
+    static const char* const kGoal[PORT_DUEL_NPCS] = {"first_win", "regular", "champion"};
+    portModePlayed(PB_CARDS);
+    if (portCardsJourneyCurrent() >= 0 && opponent >= 0 && opponent < PORT_DUEL_NPCS) {
+        /* a card player of the journey: their record, card and goals (cards_journey_aurora.c), not the Westside's */
+        if (won) {
+            portModeGoal(PB_CARDS, "first_win");
+        }
+        portCardsJourneyResult(won);
+        return;
+    }
+    if (won && opponent >= 0 && opponent < PORT_DUEL_NPCS) {
+        portModeGoal(PB_CARDS, "first_win");
+        portModeGoal(PB_CARDS, kGoal[opponent]);
+        portModeRank(PB_CARDS, opponent + 1);
+    }
+    /* past the champion, the collection (cards come from the adventure's tattles): half the Tattle Log's cards
+       owned 4, every one 5 */
+    if (portCardsWins(PORT_DUEL_NPCS - 1) > 0 || (won && opponent == PORT_DUEL_NPCS - 1)) {
+        int i, listed = 0, owned = 0;
+        for (i = 1; i < PORT_PARTY_UNITS; i++) {
+            if (portCardStars(i) > 0) {
+                listed++;
+                owned += portCardsOwned(i) != 0;
+            }
+        }
+        printf("[cards] playbill: %d of %d Tattle Log cards owned\n", owned, listed);
+        if (listed > 0 && owned >= listed) {
+            portModeRank(PB_CARDS, 5);
+        } else if (listed > 0 && owned * 2 >= listed) {
+            portModeRank(PB_CARDS, 4);
+        }
+    }
+}
+
+void portCardsStageWon(int opponent, int prize) {
+    readSaved();
+    if (opponent >= 0 && opponent < PORT_DUEL_NPCS && portCardsJourneyCurrent() < 0) {
+        sWins[opponent]++;
+        save();
+    }
+    pouchAddCoin(prize); /* the game's: in every game of a session alike */
+}
+
 int portCardsDeck(int* units) {
     const int* deck = sDeck;
     int count;
@@ -366,7 +574,9 @@ int portCardsDeck(int* units) {
 static int sRemote;                /* a guest: the host's duel shown here */
 static int sWatch;                 /* ...to a player who isn't in it (player 3 or 4): watched, its presses not sent */
 static int sLeftDuel;              /* a guest that left the host's duel (Z): not shown again until it is over */
-static unsigned short sNow[2];     /* this frame's presses, each side's controller */
+static int sHosted;                /* the host: this duel is against player 2's game (begun online) */
+static int sEndOwed;               /* the host: such a duel ended while no one was linked: its end said on relinking */
+static unsigned short sNow[2];    /* this frame's presses, each side's controller */
 
 static int duelOnline(void) {
     return sRemote || (sOpponent == PORT_DUEL_PLAYER && portStateSyncPartyRole() == 1);
@@ -465,9 +675,16 @@ static int netValid(const DuelNet* n) {
 static int guestFrame(void) {
     static unsigned sSeen;
     DuelNet n;
+    static unsigned char sBuf[4096];
     unsigned version = 0;
-    if (portStateSyncPartyStateGet(PORT_PARTY_CARDS, &n, sizeof(n), &version) == (int)sizeof(n) &&
-        version != sSeen && (sState == D_OFF || sRemote)) {
+    const int got = portStateSyncPartyStateGet(PORT_PARTY_CARDS, sBuf, sizeof(sBuf), &version);
+    if (got > 0 && got != (int)sizeof(n) && !sRemote && portCardsStageGuest(sBuf, got, version)) {
+        return portCardsStageActive(); /* (Tattle cards 2.0: the host's duel on this game's stage) */
+    }
+    if (got == (int)sizeof(n)) {
+        memcpy(&n, sBuf, sizeof(n));
+    }
+    if (got == (int)sizeof(n) && version != sSeen && (sState == D_OFF || sRemote)) {
         sSeen = version;
         if (sLeftDuel) {
             if (n.state == D_OFF) {
@@ -561,19 +778,23 @@ shown:
 }
 
 int portCardsAtTable(void) {
-    return gp != NULL && seqGetSeq() == SEQ_GAME && strcmp(gp->currentMapName, "gor_02") == 0;
+    /* (or the title's Modes hub: a duel picked there is played at the Westside's table, title_menu.h) */
+    return (gp != NULL && seqGetSeq() == SEQ_GAME && strcmp(gp->currentMapName, "gor_02") == 0) ||
+           portTitleModesOverTitle();
 }
 
 int portCardsActive(void) {
-    return sState != D_OFF;
+    return sState != D_OFF || portCardsStageActive();
 }
 
 int portCardsPad(void) {
-    return sState != D_OFF;
+    return sState != D_OFF || portCardsStageActive();
 }
 
 int portCardsDuel(int opponent, const char** why) {
     int deck[MAX_CARDS];
+    const int journey = portCardsJourneyCurrent() >= 0 && opponent < PORT_DUEL_PLAYER;
+    portCardsJourneyCancel(); /* (unless it is the journey's own ask: cards_journey_aurora.c) */
     if (portReplayActive()) {
         *why = "Not during a replay.";
         return 0;
@@ -582,7 +803,7 @@ int portCardsDuel(int opponent, const char** why) {
         *why = "Start it in the field, with a file loaded.";
         return 0;
     }
-    if (sState != D_OFF || portQuizActive()) {
+    if (sState != D_OFF || portCardsStageActive() || portQuizActive()) {
         *why = "A party game is already up.";
         return 0;
     }
@@ -591,7 +812,7 @@ int portCardsDuel(int opponent, const char** why) {
         return 0;
     }
     if (opponent < PORT_DUEL_PLAYER) {
-        if (!portCardsAtTable()) {
+        if (!portCardsAtTable() && !journey) {
             *why = "The card players sit at Rogueport's Westside.";
             return 0;
         }
@@ -604,15 +825,33 @@ int portCardsDuel(int opponent, const char** why) {
     return 1;
 }
 
-/* gor_02.c: a Westside card player's talk is over (args[0]: which one); the
+/* gor_02.c (PORT_CARDS_TALK_ASK): a Westside card player asks before any duel (args[0]: which one); out:
+ * args[1] 1 when one is offered (the texts set), 0 the talk only */
+int portEvtCardsAsk(EventEntry* event, int isFirstCall) {
+    const int* on = portSettingsFind("cards_talk");
+    const int offered = (on == NULL || *on) && portModeOn("cards") && sAsk == 0;
+    (void)isFirstCall;
+    if (offered) {
+        portCardsJourneyAskTexts();
+        printf("[cards] %s asks: a duel?\n", portCardsOpponent(evtGetValue(event, event->args[0])));
+    }
+    evtSetValue(event, event->args[1], offered);
+    return EVT_RETURN_DONE;
+}
+
+/* gor_02.c: a Westside card player's ask answered (args[0]: which one, args[1]: the row, 0 Yes); on Yes the
  * duel begins once Mario is free, as from the menu, when one can now (online
  * too: the talk is the game's, the same frame in every game of the session) */
 int portEvtCardsTalk(EventEntry* event, int isFirstCall) {
     const int* on = portSettingsFind("cards_talk");
     const char* why = NULL;
+    const int opponent = evtGetValue(event, event->args[0]);
     (void)isFirstCall;
-    if ((on == NULL || *on) && sAsk == 0) {
-        const int opponent = evtGetValue(event, event->args[0]);
+    if (evtGetValue(event, event->args[1]) != 0) {
+        printf("[cards] %s: no duel, No chosen\n", portCardsOpponent(opponent));
+        return EVT_RETURN_DONE;
+    }
+    if ((on == NULL || *on) && portModeOn("cards") && sAsk == 0) { /* (Tattle cards switched off: talk only) */
         if (opponent >= 0 && opponent < PORT_DUEL_NPCS && !portCardsDuel(opponent, &why)) {
             printf("[cards] no duel on talking: %s\n", why);
             if (why != NULL) {
@@ -739,13 +978,25 @@ static void begin(int opponent) {
     sRand.s = (unsigned long long)portLockstepClock() ^ 0xC0FFEEull * (unsigned long long)(opponent + 1);
     sSide[0].pad = 0;
     sSide[1].pad = opponent == PORT_DUEL_PLAYER ? 1 : -1;
+    sHosted = opponent == PORT_DUEL_PLAYER && portStateSyncPartyRole() == 1;
+    sEndOwed = 0;
     if (opponent < PORT_DUEL_PLAYER) {
         static const int kStars[] = {14, 20, 26};
         static const int kMax[] = {2, 4, 5};
         sSide[0].count = portCardsDeck(sSide[0].cards);
-        {
+        if (portCardsJourneyCurrent() >= 0) {
+            sSide[1].count = portCardsJourneyDeal(sSide[1].cards, sRand.s); /* (a card player of the journey) */
+        } else {
             PortPartyRand deal = sRand;
-            sSide[1].count = autoDeck(sSide[1].cards, cardListed, kStars[opponent], kMax[opponent], &deal);
+            sSide[1].count = autoDeck(sSide[1].cards, dealable, kStars[opponent], kMax[opponent], &deal);
+        }
+        if (mixShare() >= 0) {
+            int pm = 0;
+            for (k = 0; k < sSide[1].count; k++) {
+                pm += pm64Card(sSide[1].cards[k]) >= 0;
+            }
+            printf("[cards] %s's deck: %d of %d Paper Mario 64 cards (mix %d%%)\n", portCardsOpponent(opponent), pm,
+                   sSide[1].count, mixShare());
         }
         startRound();
     } else {
@@ -758,7 +1009,8 @@ static void begin(int opponent) {
             for (at = 0; at < all; at++) {
                 int j, dup = 0;
                 i = ids[at];
-                if (portCardStars(i) == 0 || (pass == 0 && !portCardsOwned(i))) {
+                if (portCardStars(i) == 0 || (pass == 0 && !portCardsOwned(i)) ||
+                    (pass == 1 && portCardsJourneyIndex(i) >= 0)) {
                     continue;
                 }
                 for (j = 0; j < sPoolCount; j++) {
@@ -769,8 +1021,22 @@ static void begin(int opponent) {
                 }
             }
             while (n > 0 && sPoolCount < POOL) {
-                const int j = portPartyBelow(&sRand, n);
+                int j = portPartyBelow(&sRand, n);
                 int d, dup = 0;
+                if (mixShare() >= 0) {
+                    /* Paper Mario 64's cards in the setting's share of the pool (the next of the kind wanted) */
+                    int pm = 0, k;
+                    for (d = 0; d < sPoolCount; d++) {
+                        pm += pm64Card(sPool[d]) >= 0;
+                    }
+                    for (k = 0; k < n; k++) {
+                        const int c = (j + k) % n;
+                        if ((pm64Card(cand[c]) >= 0) == (pm * 100 < mixShare() * (sPoolCount + 1))) {
+                            j = c;
+                            break;
+                        }
+                    }
+                }
                 for (d = 0; d < sPoolCount; d++) {
                     dup |= strcmp(cardName(sPool[d]), cardName(cand[j])) == 0;
                 }
@@ -804,6 +1070,10 @@ static void end(void) {
     }
     sState = D_OFF;
     netSend(); /* (online, each in their own game: the other player's game closes it too) */
+    if (sHosted && portStateSyncPartyRole() != 1) {
+        sEndOwed = 1; /* (not sent: the room had no link; a guest whose session resumes still shows it) */
+    }
+    sHosted = 0;
 }
 
 /* the snake draft: 1 2 2 1 1 2 2 1 1 2 */
@@ -868,11 +1138,11 @@ static void cardLine(float x, float y, int unit, unsigned rgba, int hp) {
     if (hp == 0) {
         /* a clash's card that fell: said so, in red ("HP 0" read as a wrong number) */
         snprintf(line, sizeof(line), portTrGame("Knocked out  ATK %d  DEF %d  %s"), s->atk, s->def, st);
-        portPartyText(x + 10.0f, y - 17.0f, 0.5f, 0xFF8060FFu, 0.0f, line);
+        portPartyText(x + 10.0f, y - 17.0f, 0.55f, PORT_UI_RED, 0.0f, line);
         return;
     }
     snprintf(line, sizeof(line), portTrGame("HP %d  ATK %d  DEF %d  %s"), hp >= 0 ? hp : s->hp, s->atk, s->def, st);
-    portPartyText(x + 10.0f, y - 17.0f, 0.5f, (rgba & 0xFFFFFF00u) == 0xFFFFFF00u ? 0xB0B8D0FFu : rgba, 0.0f, line);
+    portPartyText(x + 10.0f, y - 17.0f, 0.55f, rgba == PORT_UI_INK ? PORT_UI_HEAD : rgba, 0.0f, line);
 }
 
 /* a hand from y down to no lower than bottom (the help's top): rows closer together when it's long, and past
@@ -899,17 +1169,17 @@ static void handDisp(float x, float y, float bottom, const Side* s, int showCurs
     if (shown < s->count) {
         y -= 14.0f;
         if (first > 0) {
-            portPartyText(x, y + 12.0f, 0.5f, 0xB0B8D0FFu, 0.0f, "...");
+            portPartyText(x, y + 12.0f, 0.5f, PORT_UI_HEAD, 0.0f, "...");
         }
         if (first + shown < s->count) {
-            portPartyText(x, y - (float)(shown - 1) * step - ROW_HEIGHT - 2.0f, 0.5f, 0xB0B8D0FFu, 0.0f, "...");
+            portPartyText(x, y - (float)(shown - 1) * step - ROW_HEIGHT - 2.0f, 0.5f, PORT_UI_HEAD, 0.0f, "...");
         }
     }
     for (i = first; i < first + shown; i++) {
         const float row = y - (float)(i - first) * step;
-        unsigned c = unused(s, i) ? 0xFFFFFFFFu : 0x606880FFu;
+        unsigned c = unused(s, i) ? PORT_UI_INK : PORT_UI_GREY;
         if (showCursor && i == s->cursor && unused(s, i)) {
-            c = s->pick >= 0 ? 0x90FF90FFu : 0xFFE050FFu;
+            c = s->pick >= 0 ? PORT_UI_GOOD : PORT_UI_BLUE;
             portPartyCursor(x - 14.0f, row - 8.0f, 0.6f);
         }
         cardLine(x, row, s->cards[i], c, -1);
@@ -931,7 +1201,7 @@ static const char* sideName(int k) {
         }
     } else {
         snprintf(sName[k], sizeof(sName[k]), "%s",
-                 portTrGame(k == 0 ? "You" : kOpponents[sOpponent]));
+                 portTrGame(k == 0 ? "You" : portCardsOpponent(sOpponent)));
     }
     return sName[k];
 }
@@ -942,17 +1212,26 @@ static void disp(CameraId camId, void* param) {
     const int bothHere = sOpponent == PORT_DUEL_PLAYER && !duelOnline();
     const char* help = sRemote && sWatch ? portTrGame("{Z}: stop watching.") : portTrGame(sState == D_OVER ? "{A}: leave the table." :
                                   "Up and down (left and right): a card. {A}: take it or play it. {Z} on the first controller: leave.");
+    /* the help's room: the window's, short of a touch control over its foot (the C disc on a phone held
+       sideways sat on "take it or play it", J1 mm_cards_touch); three lines of it at most */
+    const float helpW = portUiTouchRight(WIN_X + 26.0f, WIN_Y - WIN_H + 34.0f + 3.0f * 24.0f * 0.6f, WIN_W - 52.0f,
+                                         3.0f * 24.0f * 0.6f + 6.0f) - (WIN_X + 26.0f);
     /* the help's top (it goes up a line for each it wraps to): the lists end above it */
     const float listBottom = WIN_Y - WIN_H + 34.0f + 12.0f + 6.0f +
-                             (float)(portPartyTextLines(0.5f, WIN_W - 52.0f, help) - 1) * 24.0f * 0.5f;
+                             (float)(portPartyTextLines(0.6f, helpW, help) - 1) * 24.0f * 0.6f;
     char line[160];
+    static PortUiOpen sUi; /* the window opening and closing as the game's (port/ui_kit.h) */
     int i;
     (void)camId;
     if (sState == D_OFF) {
         return; /* (queued before a save state or rewind put this frame back, and since closed) */
     }
     (void)param;
-    portPartyWindow(WIN_X, WIN_Y, WIN_W, WIN_H);
+    sUi.sound = 1;
+    if (!portPartyWindowOpen(&sUi, WIN_X, WIN_Y, WIN_W, WIN_H)) { /* (opening as the game's windows: party.h) */
+        portRandSetState(seed);
+        return;
+    }
     {
         /* the top line: the score at the right edge, the title before it made smaller to fit (a long
            opponent's name, a language's longer words) */
@@ -963,14 +1242,14 @@ static void disp(CameraId camId, void* param) {
                      sideName(back));
             w = portPartyTextWidth(line, 0.6f);
             w = w > (WIN_W - 52.0f) * 0.5f ? (WIN_W - 52.0f) * 0.5f : w;
-            portPartyText(WIN_X + WIN_W - 26.0f - w, WIN_Y - 28.0f, 0.6f, 0xFFFFFFFFu, w + 1.0f, line);
+            portPartyText(WIN_X + WIN_W - 26.0f - w, WIN_Y - 28.0f, 0.6f, PORT_UI_INK, w + 1.0f, line);
             titleRoom -= w + 16.0f;
         }
         snprintf(line, sizeof(line), portTrGame("Tattle cards: %s"), portTrGame(portCardsOpponent(sOpponent)));
         if (portPartyTextWidth(line, scale) > titleRoom) {
             scale = titleRoom / portPartyTextWidth(line, 1.0f);
         }
-        portPartyText(WIN_X + 26.0f, WIN_Y - 26.0f - (0.75f - scale) * 12.0f, scale, 0xFFE050FFu, 0.0f, line);
+        portPartyText(WIN_X + 26.0f, WIN_Y - 26.0f - (0.75f - scale) * 12.0f, scale, PORT_UI_BLUE, 0.0f, line);
     }
     if (sState == D_DRAFT) {
         const int who = drafter(sPoolTaken);
@@ -994,20 +1273,20 @@ static void disp(CameraId camId, void* param) {
             snprintf(line, sizeof(line), portTrGame("The draft: %s takes a card (%d of %d each)"), sideName(who),
                      sSide[who].count + 1, PORT_CARDS_HAND);
         }
-        portPartyText(WIN_X + 26.0f, WIN_Y - 56.0f, 0.6f, 0xFFFFFFFFu, WIN_W - 52.0f, line);
+        portPartyText(WIN_X + 26.0f, WIN_Y - 56.0f, 0.6f, PORT_UI_INK, WIN_W - 52.0f, line);
         for (i = 0; i < sPoolCount; i++) {
             const float x = WIN_X + 40.0f + (i % 2) * 280.0f;
             const float y = WIN_Y - 90.0f - (i / 2) * 44.0f;
-            unsigned c = (taken >> i & 1u) ? 0x606880FFu : 0xFFFFFFFFu;
+            unsigned c = (taken >> i & 1u) ? PORT_UI_GREY : PORT_UI_INK;
             if (i == sPoolCursor) {
-                c = 0xFFE050FFu;
+                c = PORT_UI_BLUE;
                 portPartyCursor(x - 14.0f, y - 8.0f, 0.6f);
             }
             cardLine(x, y, sPool[i], c, -1);
         }
     } else if (sState == D_PICK) {
         snprintf(line, sizeof(line), portTrGame("Round %d: play a card"), sRound);
-        portPartyText(WIN_X + 26.0f, WIN_Y - 56.0f, 0.6f, 0xFFFFFFFFu, 0.0f, line);
+        portPartyText(WIN_X + 26.0f, WIN_Y - 56.0f, 0.6f, PORT_UI_INK, 0.0f, line);
         handDisp(WIN_X + 46.0f, WIN_Y - 90.0f, listBottom, &sSide[front], 1);
         if (bothHere) {
             handDisp(WIN_X + 330.0f, WIN_Y - 90.0f, listBottom, &sSide[back], 1);
@@ -1017,8 +1296,8 @@ static void disp(CameraId camId, void* param) {
                 left += unused(&sSide[back], i);
             }
             snprintf(line, sizeof(line), portTrGame("%s: %d cards left"), sideName(back), left);
-            portPartyText(WIN_X + 330.0f, WIN_Y - 90.0f, 0.6f, 0xFFFFFFFFu, 250.0f, line);
-            portPartyText(WIN_X + 330.0f, WIN_Y - 120.0f, 0.6f, sSide[back].pick >= 0 ? 0x90FF90FFu : 0xB0B8D0FFu,
+            portPartyText(WIN_X + 330.0f, WIN_Y - 90.0f, 0.6f, PORT_UI_INK, 250.0f, line);
+            portPartyText(WIN_X + 330.0f, WIN_Y - 120.0f, 0.6f, sSide[back].pick >= 0 ? PORT_UI_GOOD : PORT_UI_HEAD,
                           0.0f, portTrGame(sSide[back].pick >= 0 ? "Ready!" : "Choosing..."));
         }
     } else if (sState == D_CLASH || sState == D_OVER) {
@@ -1032,10 +1311,10 @@ static void disp(CameraId camId, void* param) {
                 if (s->pick < 0) {
                     continue;
                 }
-                portPartyText(x, WIN_Y - 70.0f, 0.55f, 0xB0B8D0FFu, 0.0f, sideName(side));
-                cardLine(x, WIN_Y - 96.0f, s->cards[s->pick], 0xFFFFFFFFu, sStepHp[step][side]);
+                portPartyText(x, WIN_Y - 70.0f, 0.6f, PORT_UI_HEAD, 0.0f, sideName(side));
+                cardLine(x, WIN_Y - 96.0f, s->cards[s->pick], PORT_UI_INK, sStepHp[step][side]);
             }
-            portPartyText(WIN_X + 280.0f, WIN_Y - 100.0f, 0.8f, 0xFF8060FFu, 0.0f, "VS");
+            portPartyText(WIN_X + 280.0f, WIN_Y - 100.0f, 0.8f, PORT_UI_RED, 0.0f, "VS");
         }
         if (sState == D_CLASH && step >= sSteps) {
             if (sRoundWinner < 0) {
@@ -1045,7 +1324,7 @@ static void disp(CameraId camId, void* param) {
             } else {
                 snprintf(line, sizeof(line), portTrGame("%s takes the round!"), sideName(sRoundWinner));
             }
-            portPartyText(WIN_X + 40.0f, WIN_Y - 190.0f, 0.75f, 0x90FF90FFu, WIN_W - 80.0f, line);
+            portPartyText(WIN_X + 40.0f, WIN_Y - 190.0f, 0.75f, PORT_UI_GOOD, WIN_W - 80.0f, line);
         }
         if (sState == D_OVER) {
             if (sWinner < 0) {
@@ -1055,14 +1334,14 @@ static void disp(CameraId camId, void* param) {
             } else {
                 snprintf(line, sizeof(line), "%s", portTrGame(sWinner == front ? "You win the duel!" : "You lose the duel."));
             }
-            portPartyText(WIN_X + 40.0f, WIN_Y - 230.0f, 0.9f, 0xFFE050FFu, WIN_W - 80.0f, line);
+            portPartyText(WIN_X + 40.0f, WIN_Y - 230.0f, 0.9f, PORT_UI_BLUE, WIN_W - 80.0f, line);
             if (sPrize > 0) {
                 snprintf(line, sizeof(line), portTrGame("A prize of %d coins."), sPrize);
-                portPartyText(WIN_X + 40.0f, WIN_Y - 270.0f, 0.65f, 0xFFFFFFFFu, 0.0f, line);
+                portPartyText(WIN_X + 40.0f, WIN_Y - 270.0f, 0.65f, PORT_UI_INK, 0.0f, line);
             }
         }
     }
-    portPartyTextAbove(WIN_X + 26.0f, WIN_Y - WIN_H + 34.0f, 0.5f, 0xB0B8D0FFu, WIN_W - 52.0f, help);
+    portPartyTextAbove(WIN_X + 26.0f, WIN_Y - WIN_H + 34.0f, 0.6f, PORT_UI_HEAD, helpW, help);
     portRandSetState(seed);
 }
 
@@ -1102,14 +1381,32 @@ void portCardsFrame(void) {
             printf("[cards] test duel refused: %s\n", why);
         }
     }
+    portCardsStageFrame();
+    portCardsJourneyFrame(); /* (the card players of the journey: cards_journey_aurora.c) */
     if (portStateSyncPartyRole() == 2 && guestFrame()) {
         return; /* (online: the host's duel against this player, shown here) */
     }
+    if (sRemote && portStateSyncPartyRole() != 2) {
+        /* a guest whose link to the host ended with the host's duel shown: it is gone with the host (else this
+           game took the shown duel as its own, side 1 on a controller no one holds, and waited for ever) */
+        sRemote = 0;
+        sLeftDuel = 0;
+        end();
+        printf("[cards] the host's duel is gone with the link: over\n");
+        fflush(stdout);
+        return;
+    }
+    if (portCardsStageActive()) {
+        sAsk = 0;
+        sNow[0] = sNow[1] = 0;
+        return; /* (Tattle cards 2.0: the duel is on the stage, cards_stage_aurora.c) */
+    }
     readPresses();
-    if (portStateSyncPartyRole() == 1) {
+    if (sHosted || portStateSyncPartyRole() == 1) {
         /* online: the other player left the duel against them (their Z, or gone from the room): it ends here,
-           and so on every guest's game (end's state) */
-        const unsigned left = portStateSyncPartyLeft(PORT_PARTY_CARDS);
+           and so on every guest's game (end's state). Gone with the room's last link too: the host is no longer
+           linked then (a party role of 0, the room waiting), and side 1's presses would never come again */
+        const unsigned left = portStateSyncPartyRole() == 1 ? portStateSyncPartyLeft(PORT_PARTY_CARDS) : 0;
         if (sState != D_OFF && sOpponent == PORT_DUEL_PLAYER &&
             ((left >> 2 & 1u) || !portStateSyncPlayerInRoom(2))) {
             printf("[cards] player 2 left the duel: over\n");
@@ -1120,12 +1417,19 @@ void portCardsFrame(void) {
             return;
         }
     }
+    if (sEndOwed && sState == D_OFF && portStateSyncPartyRole() == 1) {
+        sEndOwed = 0;
+        sOpponent = PORT_DUEL_PLAYER;
+        netSend(); /* (the duel's end to the guest back in the room) */
+        printf("[cards] the duel's end said to the room again (it ended while no one was linked)\n");
+        fflush(stdout);
+    }
     if (sState == D_OFF) {
         if (sAsk == 0) {
             return;
         }
         if (portReplayActive() || seqGetSeq() != SEQ_GAME ||
-            (sAsk - 1 < PORT_DUEL_PLAYER && !portCardsAtTable())) {
+            (sAsk - 1 < PORT_DUEL_PLAYER && !portCardsAtTable() && portCardsJourneyCurrent() < 0)) {
             sAsk = 0;
             return;
         }
@@ -1134,6 +1438,14 @@ void portCardsFrame(void) {
         }
         k = sAsk - 1;
         sAsk = 0;
+        if (portCardsStageOn() && !sRemote) {
+            int deck[MAX_CARDS];
+            const int n = portCardsStageDeck(deck);
+            if (n > 0) {
+                portCardsStageBegin(k, n, deck, (unsigned long long)portLockstepClock() ^ 0x7A77E5ull);
+                return;
+            }
+        }
         begin(k);
     }
     if (seqGetSeq() != SEQ_GAME || gp == NULL || gp->inBattle) {
@@ -1230,11 +1542,14 @@ void portCardsFrame(void) {
                 if (sWinner == 0 && sOpponent < PORT_DUEL_PLAYER) {
                     static const int kPrize[] = {10, 30, 60};
                     readSaved();
-                    sWins[sOpponent]++;
-                    save();
+                    if (portCardsJourneyCurrent() < 0) {
+                        sWins[sOpponent]++; /* (the Westside's; a journey player's record is cards_journey's) */
+                        save();
+                    }
                     sPrize = kPrize[sOpponent];
                     pouchAddCoin(sPrize); /* the game's: in every game of a session alike */
                 }
+                portCardsPlaybill(sOpponent, sWinner == 0 && sOpponent < PORT_DUEL_PLAYER);
                 if (sWinner == me()) {
                     portAchievementCounterMax("cards_won", 1); /* (Card Shark, port/include/port/achievements.h) */
                 }

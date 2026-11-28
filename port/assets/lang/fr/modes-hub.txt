@@ -10,7 +10,7 @@ Mid-game
 Milieu de partie
 
 Late game
-Fin de partie
+Partie avancée
 
 The boss rush is over.
 L'enchaînement des boss est terminé.

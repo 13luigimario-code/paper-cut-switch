@@ -3,8 +3,8 @@
 Versus battle
 たいせんバトル
 
-Mario and his partners against Luigi and his, two players on one screen: set up both sides, then fight in the Glitz Pit.
-マリオと仲間たち対ルイージと仲間たち、ひとつの画面で二人対戦。両方のチームを準備して、とうぎ場で戦います。
+Mario's team against Luigi's. Two players, one screen. Set up both sides, then fight in the Glitz Pit.
+マリオのチーム対ルイージのチーム。ひとつの画面で二人対戦。両方のチームを準備して、とうぎ場で戦います。
 
 Mario and his partners against Luigi and his, two players on one screen, in the Glitz Pit's ring. Each side has a level to share between HP, FP and BP, up to three partners to swap between, badges up to its BP and a few items.
 マリオと仲間たち対ルイージと仲間たち、ひとつの画面で二人対戦、とうぎ場のリングで。各チームはHP・FP・BPに振り分けるレベル、入れ替えられる仲間を3人まで、BPの分のバッジ、いくつかのアイテムを持ちます。
@@ -114,6 +114,9 @@ Close Call, Pretty Lucky, Lucky Day and Lucky Start leave hits to chance: off by
 Starts the fight: Mario on controller 1, Luigi on 2.
 対戦開始。マリオは1番目、ルイージは2番目のコントローラー。
 
+Starts the fight: Mario on controller 1, the computer plays Luigi.
+対戦開始。マリオは1番目のコントローラー、ルイージはコンピューター。
+
 {A} puts the badge on or takes it off. {B} goes back.
 {A}でバッジを付けたり外したりします。{B}でもどる。
 
@@ -201,3 +204,20 @@ Showstopper knocks out
 
 Off: Showstopper takes up to a third of each foe's HP instead of knocking them out. On: as in the story.
 オフ：ショーストッパーは気絶させるかわりに、相手のHPを最大で3分の1けずります。オン：本編と同じ。
+
+# the set-up page's rules, short so a row's name and value fit their half at full size (u13_d)
+
+Showstopper KO
+ショーストッパーで気絶
+
+CPU: easy
+CPU：やさしい
+
+CPU: normal
+CPU：ふつう
+
+CPU: hard
+CPU：むずかしい
+
+%d/%d BP
+%d/%d BP

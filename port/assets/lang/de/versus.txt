@@ -3,8 +3,8 @@
 Versus battle
 Versus-Kampf
 
-Mario and his partners against Luigi and his, two players on one screen: set up both sides, then fight in the Glitz Pit.
-Mario und seine Partner gegen Luigi und seine, zwei Spieler an einem Bildschirm: stelle beide Seiten zusammen, dann kämpft in der Arena.
+Mario's team against Luigi's. Two players, one screen. Set up both sides, then fight in the Glitz Pit.
+Marios Team gegen Luigis. Zwei Spieler, ein Bildschirm. Stelle beide Seiten zusammen, dann kämpft in der Arena.
 
 Mario and his partners against Luigi and his, two players on one screen, in the Glitz Pit's ring. Each side has a level to share between HP, FP and BP, up to three partners to swap between, badges up to its BP and a few items.
 Mario und seine Partner gegen Luigi und seine, zwei Spieler an einem Bildschirm, im Ring der Arena. Jede Seite hat ein Level, das auf KP, BP und OP verteilt wird, bis zu drei Partner zum Wechseln, Orden bis zu ihren OP und ein paar Items.
@@ -114,6 +114,9 @@ Die Glücksorden überlassen Treffer dem Zufall: standardmäßig aus.
 Starts the fight: Mario on controller 1, Luigi on 2.
 Startet den Kampf: Mario an Controller 1, Luigi an 2.
 
+Starts the fight: Mario on controller 1, the computer plays Luigi.
+Startet den Kampf: Mario an Controller 1, der Computer spielt Luigi.
+
 {A} puts the badge on or takes it off. {B} goes back.
 {A} legt den Orden an oder ab. {B} geht zurück.
 
@@ -201,3 +204,20 @@ Showstar schaltet aus
 
 Off: Showstopper takes up to a third of each foe's HP instead of knocking them out. On: as in the story.
 Aus: Showstar nimmt jedem Gegner bis zu einem Drittel seiner KP, statt ihn auszuschalten. An: wie in der Geschichte.
+
+# the set-up page's rules, short so a row's name and value fit their half at full size (u13_d)
+
+Showstopper KO
+Showstar-K.O.
+
+CPU: easy
+CPU: leicht
+
+CPU: normal
+CPU: normal
+
+CPU: hard
+CPU: schwer
+
+%d/%d BP
+%d/%d OP

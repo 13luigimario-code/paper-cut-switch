@@ -126,8 +126,11 @@ Dans le public : {A} acclamer, {B} huer, {X} applaudir, {Y} sauter. Maintiens {L
 Start in Rogueport: Goombella with you in the plaza, the prologue done and Lord Crump's Star Points. Items and coins as any new file's.
 Commencer à Port-Lacanaïe : Goomélie avec toi sur la place, le prologue fini et les Points Étoile de Cruxéroce. Objets et pièces comme toute nouvelle partie.
 
+Notes from other players: face one and press {A} to read it. Turn them off in Settings: Multiplayer.
+Des notes d'autres joueurs : tourne-toi vers une et appuie sur {A} pour la lire. Désactive-les dans Réglages : Multijoueur.
+
 Notes from other players: {NOTE} reads one. Turn them off in Settings: Multiplayer.
-Des notes d'autres joueurs : {NOTE} en lit une. Désactive-les dans Réglages : Multijoueur.
+Des notes d'autres joueurs : {NOTE} en lit une. Désactive-les dans Réglages : Multijoueur.
 
 ? How multiplayer works
 ? Comment marche le multijoueur
@@ -137,3 +140,35 @@ Sur un écran et en ligne : rejoindre, les places, les cartes, le public, les sa
 
 Left and right turn the pages; {B} goes back.
 Gauche et droite tournent les pages ; {B} revient.
+
+# 0.6.0: the What's new card's lines (launcher_onboard.cpp kNews)
+
+Super Paper Mario's Pixls join your party
+Les Pixies de Super Paper Mario rejoignent ton équipe
+
+Paper Mario 64's bosses in their chapters, and its partners in TTYD's style
+Les boss de Paper Mario 64 dans leurs chapitres, ses partenaires au style TTYD
+
+Remake characters, menus and soundtrack
+Personnages, menus et bande-son du remake
+
+New modes: a Roguelike, the Pit of 1000 and more
+Nouveaux modes : un Roguelike, le Donjon aux 1000 étages et plus
+
+Seven new Bros. Attacks, Luigi as a partner, and better duo moves
+Sept nouvelles attaques Bros., Luigi en partenaire et de meilleures attaques en duo
+
+HD textures made from your own disc
+Textures HD faites à partir de ton propre disque
+
+A new launcher, with mods by drag and drop
+Un nouveau lanceur, avec des mods par glisser-déposer
+
+Settings regrouped into 13 tabs, with search
+Paramètres regroupés en 13 onglets, avec recherche
+
+Each save file keeps its own hero, rules and seed
+Chaque sauvegarde garde son héros, ses règles et sa graine
+
+Menus in 11 languages, or your own language pack
+Menus en 11 langues, ou ton propre pack de langue

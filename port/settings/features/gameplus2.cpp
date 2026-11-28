@@ -4,12 +4,17 @@
 // Shine Sprite tracker (in a corner over the game), faster field text, the
 // jukebox and the shops' junk-item helper. All off by default.
 #include "port/bindings.h"
+#include "../settings_ui.h"
+#include "port/text_scale.h"
+#include "port/labs.h"
 #include "port/gameplus.h"
-#include "port/overlay_place.h"
 #include "port/companion_menu.h"
 #include "port/pause_forms.h"
+#include "port/remake_music.h"
+#include "port/rules.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "../launcher_style.h"
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -32,7 +37,36 @@ int walkBoostHeld(int port) {
   if (sTest != nullptr && port >= 0 && port < 4 && std::strchr(sTest, '1' + port) != nullptr) {
     return 1;
   }
-  return portBindingsHeldOn(PORT_BIND_WALK_BOOST, port);
+  if (gPortSprintTouch != 0 && gPortSprintTouch == port + 1) {
+    return 1; // (the touch controls' Sprint button, on)
+  }
+  const int held = portBindingsHeldOn(PORT_BIND_WALK_BOOST, port);
+  // Hold or toggle (Accessibility, "hold_toggle"): a tap of it (let go within a quarter second) runs until a tap
+  // again; held longer, it runs while held, as ever (asked any number of times a frame: by its changes)
+  static int* sToggle = portSettingsDeclare("hold_toggle", 0, 0, 1);
+  static int sWas[4], sOn[4];
+  static Uint64 sDownAt[4];
+  if (port < 0 || port >= 4 || !*sToggle || !portLabOn("tap_hold")) {
+    if (port >= 0 && port < 4) {
+      sWas[port] = held;
+      sOn[port] = 0;
+    }
+    return held;
+  }
+  if (held && !sWas[port]) {
+    sDownAt[port] = SDL_GetTicks();
+    if (sOn[port]) {
+      sOn[port] = -1; // (a tap that ends the run: off as it is let go too)
+    }
+  } else if (!held && sWas[port]) {
+    if (sOn[port] < 0) {
+      sOn[port] = 0;
+    } else {
+      sOn[port] = SDL_GetTicks() - sDownAt[port] < 250 ? 1 : 0;
+    }
+  }
+  sWas[port] = held;
+  return sOn[port] > 0 || (held && sOn[port] == 0);
 }
 
 // what they are now
@@ -44,12 +78,12 @@ void boostKeys(int) {
   ImGui::TextDisabled("%s", portTr("Change them under Controls > Bindings."));
 }
 
-// Badge loadouts: a row per loadout, its name editable
-void loadouts(int) {
+// Badge loadouts, under its row (portSettingsSetBelow) while it is on and a game runs: a row per loadout,
+// its name editable
+void loadouts(int inGame) {
   static char sNames[PORT_LOADOUT_COUNT][PORT_LOADOUT_NAME];
   static char sMessage[128];
-  if (!portGameplus("badge_loadouts")) {
-    ImGui::TextDisabled("%s", portTr("Turn on Badge loadouts above to use them."));
+  if (!inGame || !portGameplus("badge_loadouts")) {
     return;
   }
   if (portLoadoutGet(0, nullptr, 0) < 0) {
@@ -75,7 +109,7 @@ void loadouts(int) {
     } else {
       ImGui::TextDisabled("%s", portTr("  empty  "));
     }
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Store worn"));
     if (ImGui::Button(portTrLabel("Store worn"))) {
       const int n = portLoadoutStore(i);
       std::snprintf(sMessage, sizeof(sMessage), "%s", portTrf("Loadout %d: the %d badges worn now.", i + 1, n));
@@ -118,6 +152,34 @@ void collectibles(int) {
   }
 }
 
+// The Switch remake's tracks (port/include/port/remake_music.h): with its soundtrack on and its folder set, every
+// music file found there, the game's track it plays for after it; one picked plays as the jukebox's track does
+int sRemakePlaying = -1; // the remake track the jukebox plays, -1 none
+int sRemakeTrack;        // the Start menu's Remake track row's
+
+void remakeTracks() {
+  if (!portRemakeMusicOn() || portRemakeMusicTrackCount() == 0) {
+    return;
+  }
+  if (portJukeboxPlaying() < 0) {
+    sRemakePlaying = -1;
+  }
+  portui::dottedHeading(portTr("The remake's tracks"));
+  if (ImGui::BeginChild("##remake_tracks", ImVec2(0.f, ImGui::GetFontSize() * 8.f), ImGuiChildFlags_Borders)) {
+    for (int i = 0; i < portRemakeMusicTrackCount(); i++) {
+      const int bgm = portRemakeMusicTrackBgm(i);
+      char label[160];
+      std::snprintf(label, sizeof(label), "%s%s%s##remake%d", portRemakeMusicTrackName(i), bgm > 0 ? "  >  " : "",
+                    bgm > 0 ? portBgmName(bgm) : "", i);
+      if (ImGui::Selectable(label, sRemakePlaying == i)) {
+        portRemakeMusicJukeboxPlay(i);
+        sRemakePlaying = i;
+      }
+    }
+  }
+  ImGui::EndChild();
+}
+
 // Jukebox: the tracks heard on this file
 void jukebox(int) {
   if (!portGameplus("jukebox")) {
@@ -135,6 +197,7 @@ void jukebox(int) {
     portJukeboxPlay(-1);
   }
   ImGui::EndDisabled();
+  remakeTracks();
   if (heard == 0) {
     return;
   }
@@ -151,7 +214,7 @@ void jukebox(int) {
 
 // --- The Start menu's forms (port/include/port/pause_forms.h) ---
 
-// Loadouts: each one's name over its Wear, Store worn and Rename
+// Badge loadouts, under its row: each one's name over its Wear, Store worn and Rename
 enum { kWear, kStore, kRename, kLoadoutRows };
 char sLoadoutMessage[128]; // portLoadoutWear's answer (English), shown under the loadouts
 int sRenaming = -1;
@@ -169,8 +232,7 @@ int loadoutRows(PortPauseRow* out, int max) {
   }
   int n = 0;
   if (!portGameplus("badge_loadouts")) {
-    out[n++] = portPauseRow("Turn on Badge loadouts above to use them.", nullptr, nullptr, -1, PORT_PAUSE_ROW_DIM);
-    return n;
+    return 0; // (under Badge loadouts' own row: nothing until it is on)
   }
   if (portLoadoutGet(0, nullptr, 0) < 0) {
     out[n++] = portPauseRow("Shown while a game is being played.", nullptr, nullptr, -1, PORT_PAUSE_ROW_DIM);
@@ -308,6 +370,27 @@ int trackRows(PortPauseRow* out, int max) {
   if (sTrack <= 0 || sTrack >= portBgmCount() || !portJukeboxKnown(sTrack)) {
     sTrack = portJukeboxPlaying() > 0 ? portJukeboxPlaying() : heardFrom(0, 1);
   }
+  const int remake = portRemakeMusicOn() ? portRemakeMusicTrackCount() : 0;
+  if (remake > 0 && max >= 4) { // the Switch remake's tracks (remake_music.h): one row through them, as Track
+    if (sRemakeTrack < 0 || sRemakeTrack >= remake) {
+      sRemakeTrack = 0;
+    }
+    if (portJukeboxPlaying() < 0) {
+      sRemakePlaying = -1;
+    }
+    // (short sentences: the help box ends a page where a sentence fits one, so none reads cut off mid-sentence;
+    // "...the remake's music in the folder you picked." ran over two pages)
+    PortPauseRow r = portPauseRow("Remake track", "Left and right: the remake's tracks. {A} plays one until the next "
+                                                  "room's music.",
+                                  nullptr, 2);
+    // (the playing one marked "> " through portTextForGame: the font's look-alike, a » (a JP release's →); a bare
+    // '>' became the pause book's ')' in front of the track's name)
+    char name[160];
+    std::snprintf(name, sizeof(name), "%s%s", sRemakePlaying == sRemakeTrack ? "> " : "",
+                  portRemakeMusicTrackName(sRemakeTrack));
+    portTextForGame(name, r.value, sizeof(r.value));
+    out[n++] = r;
+  }
   if (sTrack <= 0) {
     out[n++] = portPauseRow("No tracks heard on this file yet.", nullptr, nullptr, -1, PORT_PAUSE_ROW_DIM);
     return n;
@@ -315,7 +398,11 @@ int trackRows(PortPauseRow* out, int max) {
   PortPauseRow r = portPauseRow("Track", "Left and right: the tracks heard on this file. {A} plays it, until the next "
                                          "room's music.",
                                 nullptr, 0);
-  std::snprintf(r.value, sizeof(r.value), "%s%s", portJukeboxPlaying() == sTrack ? "> " : "", portBgmName(sTrack));
+  {
+    char name[96];
+    std::snprintf(name, sizeof(name), "%s%s", portJukeboxPlaying() == sTrack ? "> " : "", portBgmName(sTrack));
+    portTextForGame(name, r.value, sizeof(r.value)); // (its '>' as the font's », as above; its '_' drawn)
+  }
   out[n++] = r;
   out[n++] = portPauseRow("Back to the map's music", nullptr, nullptr, 1,
                           portJukeboxPlaying() < 0 ? PORT_PAUSE_ROW_DIM : 0);
@@ -325,6 +412,22 @@ int trackRows(PortPauseRow* out, int max) {
 const char* trackAct(int id, int dir) {
   if (id == 0 && dir != 0) {
     sTrack = heardFrom(sTrack, dir);
+    return nullptr;
+  }
+  if (id == 2) { // the remake's tracks (trackRows)
+    const int count = portRemakeMusicTrackCount();
+    if (count <= 0) {
+      return nullptr;
+    }
+    if (dir != 0) {
+      sRemakeTrack = ((sRemakeTrack + dir) % count + count) % count;
+      return nullptr;
+    }
+    if (gPortCompanionMenu) {
+      return portPauseSecondScreenAct(id, dir);
+    }
+    portRemakeMusicJukeboxPlay(sRemakeTrack);
+    sRemakePlaying = sRemakeTrack;
     return nullptr;
   }
   if (dir != 0) {
@@ -337,31 +440,34 @@ const char* trackAct(int id, int dir) {
   return nullptr;
 }
 
-const PortPauseForm kLoadoutForm = {kTab, "Loadouts", loadoutRows, loadoutAct, PORT_PAUSE_FORM_OWN};
+// (named as the Badge loadouts row: its rows under that row, pause_settings_aurora.c)
+const PortPauseForm kLoadoutForm = {kTab, "Badge loadouts", loadoutRows, loadoutAct, PORT_PAUSE_FORM_OWN};
 const PortPauseForm kBoostForm = {kTab, "Boost key", boostRows, boostAct};
 const PortPauseForm kMapForm = {kTab, "On this map", mapRows, mapAct};
 const PortPauseForm kTrackForm = {kTab, "Tracks", trackRows, trackAct};
 
-// over the game: the tracker in its corner
-void overlay(int pageOpen) {
+// over the game: the tracker in its corner (1-4: TL TR BL BR), the game's edged text (port/ui_kit.h; the top ones
+// under the HUD's rows), posted in the game's frame
+extern "C" int portSettingsIsOpen(void); // settings_ui.cpp
+
+void overlay() {
+  const int pageOpen = portSettingsIsOpen();
   const int corner = portGameplus("collectible_tracker");
   char text[96];
+  if (portRuleTracing() && !pageOpen && collectiblesText(text, sizeof(text))) {
+    // (tests, $TTYD_RULE_TRACE: the tracker's decision on a map that has Star Pieces or Shine Sprites)
+    portRuleTrace("collectible_tracker", corner != 0, "the tracker %s: %s", corner != 0 ? "drawn" : "not drawn", text);
+  }
   if (corner == 0 || pageOpen || !collectiblesText(text, sizeof(text))) {
     return;
   }
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
-  const ImVec2 display = ImGui::GetIO().DisplaySize;
-  // (the page's text font, which has the menu language's letters; at the overlays' size)
-  ImFont* font = gLauncherFonts.body != nullptr ? gLauncherFonts.body : ImGui::GetFont();
-  const float fs = ImGui::GetFontSize();
-  const ImVec2 size = font->CalcTextSizeA(fs, FLT_MAX, 0.f, text);
-  const float pad = 12.f;
-  const ImVec2 at(corner == 1 || corner == 3 ? pad : display.x - size.x - pad,
-                  corner <= 2 ? portOverlayTopClear(pad, display.x, display.y, 6.f) // (under the HUD's rows)
-                              : display.y - size.y - pad);
-  dl->AddRectFilled(ImVec2(at.x - 6, at.y - 4), ImVec2(at.x + size.x + 6, at.y + size.y + 4), IM_COL32(0, 0, 0, 150),
-                    5.f);
-  dl->AddText(font, fs, at, IM_COL32(255, 235, 140, 240), text);
+  // (bigger on a small screen and with Large text: the kit's read scale, port/ui_kit.h; narrowed to the screen past it)
+  const float kScale = 0.7f * portUiReadScale(), kPad = 16.f;
+  const bool left = corner == 1 || corner == 3;
+  portUiPostText("collectibles", left ? -portUiSafeHalfWidth() + kPad : portUiSafeHalfWidth() - kPad,
+                 corner <= 2 ? portUiTopClearCorner(left, 8.f * portUiReadScale()) : portUiSafeBottom() + kPad + 24.f * kScale, kScale, 0xFFEB8CFFu,
+                 PORT_UI_EDGE | PORT_UI_SQUEEZE | (left ? PORT_UI_LEFT : PORT_UI_RIGHT), portUiSafeHalfWidth() * 2.f - kPad * 2.f,
+                 portUiGameTextMade(text)); // (made of translations)
 }
 
 struct Register {
@@ -369,18 +475,24 @@ struct Register {
     portGameplusDeclare();
     gPortWalkBoostHeld = walkBoostHeld;
     portSettingsAddToggle(kTab, "Badge loadouts",
-                          "Store the badges worn as one of four named sets and wear a set again from the settings "
-                          "page (All settings, Loadouts), in the field (only when Mario's BP covers it). Kept "
-                          "beside the save, not in it.",
+                          "Store the badges worn as one of four named sets and wear a set again from the list "
+                          "under this row, in the field (only when Mario's BP covers it). Kept beside the save, "
+                          "not in it.",
                           kPlay, "badge_loadouts", "badge loadout set preset swap bp equip");
-    portSettingsAddSection(kTab, "Loadouts", nullptr, PORT_SETTING_IN_GAME, loadouts, "badge loadout set preset");
+    portSettingsSetBelow("badge_loadouts", loadouts); // (the sets: one row with it)
+    portSettingsAddToggle(kTab, "Co-op players' own badges",
+                          "In co-op on one screen, players 2 to 4 each pick a badge loadout on "
+                          "their card, worn by the partner they play. Not online.",
+                          kPlay, "coop_own_badges", "coop co-op player 2 partner badge loadout own bp");
     portSettingsAddToggle(kTab, "Storage at every Save Block",
                           "A Save Block also offers to store items and take them out, as the Rogueport shop's "
                           "counter does, before saving.",
                           kPlay, "storage_anywhere", "item storage save block keep stored items");
-    portSettingsAddToggle(kTab, "Walk-speed boost", "Mario moves faster while the Boost key or button is held.",
-                          kPlay, "walk_boost", "walk run speed boost sprint hold");
-    portSettingsAddSlider(kTab, "Boost speed", "How much faster Mario moves while the boost is held.", kPlay,
+    portSettingsAddToggle(kTab, "Sprint",
+                          "Mario runs faster while the Sprint key or button is held (Left Shift, the right stick "
+                          "pressed in; on a touch screen, the Sprint button: a tap runs, a tap again walks).",
+                          kPlay, "walk_boost", "walk run speed boost sprint hold walk-speed");
+    portSettingsAddSlider(kTab, "Boost speed", "How much faster Mario moves while Sprint is held.", kPlay,
                           "walk_boost_speed", 110, 200, "%d %%", "walk run speed boost sprint");
     portSettingsAddSection(kTab, "Boost key", nullptr, 0, boostKeys, "walk boost key keyboard button controller gamepad");
     static const char* const kTimes[] = {"x1", "x1.5", "x2", "x2.5", "x3"};
@@ -401,15 +513,15 @@ struct Register {
                           "Messages in the field print three times as fast, and their windows open, turn pages and "
                           "close faster (on top of Text speed).",
                           0, "fast_field_text", "text speed fast field dialogue message");
-    portSettingsAddToggle(kTab, "Jukebox", "Lists the music heard on this file on the settings page (All settings, "
-                                           "Tracks); pick a track to play it.", 0,
+    portSettingsAddToggle(kTab, "Jukebox", "Lists the music heard on this file on the settings page (Tracks, "
+                                           "below); pick a track to play it.", 0,
                           "jukebox", "jukebox sound test music bgm track");
     portSettingsAddSection(kTab, "Tracks", nullptr, PORT_SETTING_IN_GAME, jukebox, "jukebox sound test music bgm");
     portSettingsAddToggle(kTab, "Mark duplicates when selling",
                           "When selling, items and badges Mario has more than one of show how many he holds; worn "
                           "badges are never marked.",
                           0, "sell_helper", "sell shop junk spare duplicate item badge");
-    portSettingsAddOverlay(overlay, nullptr);
+    portUiAddPoster(overlay); // (a poster: drawn in the game frame; hidden under the settings page)
     portPauseAddForm(&kLoadoutForm);
     portPauseAddForm(&kBoostForm);
     portPauseAddForm(&kMapForm);

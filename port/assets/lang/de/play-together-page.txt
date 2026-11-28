@@ -2,7 +2,7 @@
 # invites (launcher_ui.cpp, pause_online_aurora.c, launcher_onboard.cpp)
 
 Online...
-Online ...
+Online...
 
 Host a room or join one: by code, from the room list, or by address.
 Einen Raum eröffnen oder einem beitreten: mit Code, aus der Raumliste oder über Adresse.
@@ -27,6 +27,9 @@ Freie Plätze: %s. Ein Controller tritt mit {PADSTART} bei.
 
 {B} Close
 {B} Schließen
+
+Close
+Schließen
 
 {B} Back
 {B} Zurück

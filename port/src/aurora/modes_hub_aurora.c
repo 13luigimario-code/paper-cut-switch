@@ -1,6 +1,9 @@
 /* The Start menu's Modes hub (port/include/port/modes_hub.h): which hub
  * button each group of the Modes tab is under, the buttons' names, and their
- * pictures. The pictures are the art recipes' (port/assets/luigi/art/recipes/
+ * pictures. From 0.6.0 the buttons are the six pages of the Modes tab's strip
+ * (Party, Battles, Runs, Story, Daily, Shown), so the title's Modes over the
+ * title art and the Start menu's Modes tab list the same pages in the same
+ * order; the hub is drawn only where the strip is not (the title's Modes). The pictures are the art recipes' (port/assets/luigi/art/recipes/
  * modes_hub.recipe), made from the player's own disc at Preparing graphics:
  * the game's own icons as stickers. Here they become GX textures, once, kept
  * for the run (outside the Start menu's statics: the second screen's menu
@@ -25,14 +28,26 @@ static const struct {
     const char* picture;
     int icon;
 } kButtons[] = {
-    {"Party games", NULL, NULL, "art/menu/modes/party.png", ICON_19E},
+    /* the strip's six pages, in its order (the pictures the recipe makes: the group photo, the hammer and boot,
+       the Magical Map with its flag for the runs, the Crystal Stars for the story's replays, the sun and moon) */
+    {"Party", NULL, NULL, "art/menu/modes/party.png", ICON_19E},
     {"Battles", NULL, NULL, "art/menu/modes/battles.png", ICON_09D},
-    {"After the story", NULL, NULL, "art/menu/modes/after.png", ICON_19B},
-    {"Every day", NULL, NULL, "art/menu/modes/daily.png", ICON_112},
-    {"New ways through the story", NULL, "Story twists", "art/menu/modes/story.png", ICON_132},
+    {"Runs", NULL, NULL, "art/menu/modes/story.png", ICON_132},
+    {"Story", NULL, NULL, "art/menu/modes/after.png", ICON_19B},
+    {"Daily", NULL, NULL, "art/menu/modes/daily.png", ICON_112},
+    /* every mode's own on/off and Modes in the world: the cog, as General's button (pause_settings_aurora.c) */
+    {"Shown", NULL, NULL, NULL, ICON_107},
+    /* a group still under its 0.5 name: under its page's button */
+    {"Party games", "Party", NULL, NULL, -1},
+    {"After the story", "Story", NULL, NULL, -1},
+    {"Every day", "Daily", NULL, NULL, -1},
+    {"Modes shown", "Shown", NULL, NULL, -1},
+    /* rows that are no modes (they moved to Settings in 0.6.0: Adventure > Twists, Extras, Tools): a button of
+       their own, last, only while the Modes tab's layout still lists their group */
+    {"Story twists", NULL, NULL, NULL, ICON_132},
     {"Just for fun", NULL, NULL, "art/menu/modes/fun.png", ICON_184},
     /* the Director's Cut journal: with the Director's Cut itself */
-    {"Journal", "New ways through the story", NULL, NULL, -1},
+    {"Journal", "Story twists", NULL, NULL, -1},
 };
 #define BUTTONS ((int)(sizeof(kButtons) / sizeof(kButtons[0])))
 

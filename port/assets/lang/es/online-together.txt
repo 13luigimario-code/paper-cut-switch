@@ -29,3 +29,18 @@ El anfitrión ha iniciado las Cien Mazmorras para todos.
 
 The host started the Paper Tower for everyone.
 El anfitrión ha iniciado la Torre de papel para todos.
+
+Each in their own game
+Cada uno en su propia partida
+
+Everyone plays their own adventure instead of yours together, the progress shared both ways. Off: your adventure together again.
+Cada jugador juega su propia aventura en vez de la tuya juntos, con el progreso compartido en ambos sentidos. No: otra vez tu aventura juntos.
+
+Not while a party game is on: once it's over.
+No mientras haya un juego de grupo: cuando termine.
+
+Each in their own game: everyone plays their own adventure now.
+Cada uno en su propia partida: ahora cada jugador juega su propia aventura.
+
+Together again: the room plays your adventure.
+Juntos otra vez: la sala juega tu aventura.

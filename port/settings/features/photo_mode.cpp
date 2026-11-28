@@ -17,6 +17,7 @@
 #include <dolphin/pad.h>
 
 #include "port/menu_buttons.h"
+#include "port/text_scale.h"
 #include "port/bindings.h"
 #include "port/button_markup.h"
 #include "port/picture.h"
@@ -25,9 +26,8 @@
 #include "port/savestate.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "port/view.h"
-
-#include "../launcher_style.h"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -39,6 +39,8 @@
 
 extern "C" void portShotRequestUser(void);            // shot_aurora.c (port/platform.h, C only)
 extern "C" void portShotRequest(const char* name);    // the same, for tests
+extern "C" int portShotUserPending(void);             // the player's picture asked for or being taken
+extern "C" int portSettingsPageIsOpen(void);          // settings_ui.cpp
 
 namespace {
 
@@ -74,6 +76,18 @@ int sFilter, sFrame, sDof;
 // the last one changed, said for a moment (the help is hidden with the HUD)
 const char* sSaid;
 Uint64 sSaidAt;
+
+// A picture asked for: taken by the held pass (heldPoster), in the redraw that leaves the help out, so the
+// help (the kit's, drawn into the game's picture) is never in it. name: a test's capture; nullptr the player's.
+struct {
+  bool asked;
+  const char* name;
+} sShoot;
+
+void takePicture(const char* name = nullptr) {
+  sShoot.asked = true;
+  sShoot.name = name;
+}
 
 void apply() {
   portPhotoSet(sPhoto.on, sPhoto.yaw, sPhoto.pitch, sPhoto.zoom, sPhoto.hideHud);
@@ -125,6 +139,7 @@ void stop() {
     return;
   }
   sPhoto.on = false;
+  sShoot.asked = false;
   apply();
   portFrameAdvanceHold(sPhoto.wasHeld);
 }
@@ -143,7 +158,8 @@ float stick(SDL_Gamepad* p, SDL_GamepadAxis a) {
 }
 
 // Tests: $TTYD_PHOTO_TEST=<frame>:<yaw>:<pitch>:<zoom>[:<filter>:<frame>:<dof>] (presented frames, radians): photo
-// mode from that frame at that view (and look), a picture (photo_hud), the HUD hidden and another (photo_clean),
+// mode from that frame at that view (and look), the screen with its help (photo_help, a capture of the hold), a
+// picture (photo_hud: taken as the player's are, the help left out), the HUD hidden and another (photo_clean),
 // then back to the game; the pictures in $TTYD_SHOT_DIR. $TTYD_PHOTO_USER=1: the second one as the player's (to
 // the user folder's Photos with $TTYD_USER_DIR set), read back from the picture as shown.
 void testFrame() {
@@ -172,32 +188,58 @@ void testFrame() {
     apply();
     std::printf("[photo] test: %s\n", sPhoto.on ? "on" : "not available here");
     std::fflush(stdout);
+  } else if (frame == at + 20 && sPhoto.on) {
+    portShotRequest("photo_help"); // (the screen as shown, the help on it: a capture of the hold, not a picture)
   } else if (frame == at + 40 && sPhoto.on) {
-    portShotRequest("photo_hud");
+    takePicture("photo_hud"); // (as the player's: the help left out of it)
   } else if (frame == at + 80 && sPhoto.on) {
     sPhoto.hideHud = true;
     apply();
   } else if (frame == at + 120 && sPhoto.on) {
-    if (SDL_getenv("TTYD_PHOTO_USER") != nullptr) {
-      portShotRequestUser();
-    } else {
-      portShotRequest("photo_clean");
-    }
+    takePicture(SDL_getenv("TTYD_PHOTO_USER") != nullptr ? nullptr : "photo_clean");
   } else if (frame == at + 200) {
     stop();
   }
 }
 
-// a line of text in a dark rounded box, its middle at x, its bottom at bottom
-void helpLine(ImDrawList* dl, const char* text, float x, float bottom) {
-  const ImVec2 ts = ImGui::CalcTextSize(text);
-  const ImVec2 at(std::floor(x - ts.x * 0.5f), bottom - ts.y);
-  dl->AddRectFilled(ImVec2(at.x - 12.f, at.y - 6.f), ImVec2(at.x + ts.x + 12.f, at.y + ts.y + 6.f),
-                    IM_COL32(20, 16, 30, 190), 8.f);
-  dl->AddText(at, kPaper, text);
+// The help, the kit's low notices over the held frame (port/ui_kit.h portUiAddHeldPoster: photo mode holds the
+// game, so its redraws are where they are drawn). They are in the game's picture: a picture asked for is taken
+// here, in a redraw they are left out of, and while the player's is on its way (portShotUserPending) they stay
+// out, so no picture ever has them.
+void heldPoster() {
+  if (!sPhoto.on) {
+    return;
+  }
+  if (sShoot.asked) {
+    sShoot.asked = false;
+    if (sShoot.name != nullptr) {
+      portShotRequest(sShoot.name); // (taken after this pass, of this redraw: portShotHeld)
+    } else {
+      portShotRequestUser(); // (the next picture shown: this one)
+    }
+    return;
+  }
+  if (portShotUserPending() || portSettingsPageIsOpen()) {
+    return;
+  }
+  if (!sPhoto.hideHud) { // (hidden with the HUD: nothing over the picture)
+    // the look first (the lowest), the controls over it (the kit stacks low notices up in the order posted);
+    // the buttons as the controller in use has them (port/include/port/button_markup.h, the game's font)
+    char look[256];
+    std::snprintf(look, sizeof(look), sTouch.used ? "{X}: %s   {L}: %s   {R}: %s" : "{CLEAR:1}: %s   {LB:2}: %s   {RB:3}: %s",
+                  portTr(kFilters[sFilter]), portTr(kDof[sDof]), portTr(kFrames[sFrame]));
+    portUiPostNotice("photo-look", PORT_UI_AT_BOTTOM, 0, portUiGameText(look));
+    portUiPostNotice("photo-keys", PORT_UI_AT_BOTTOM, 0,
+                     portUiGameText(sTouch.used ? "Photo mode   {STICK} or a drag: turn   {CSTICK}: in and out   {A}: "
+                                                  "picture   {Y}: hide the HUD   {B}: back"
+                                                : "Photo mode   {STICK}: turn   {CSTICK}: in and out   {OK:Return}: "
+                                                  "picture   {NORTH:H}: hide the HUD   {BACK:Escape}: back"));
+  } else if (sSaid != nullptr && SDL_GetTicks() - sSaidAt < 1500) {
+    portUiPostNotice("photo-said", PORT_UI_AT_BOTTOM, 0, portUiGameText(sSaid));
+  }
 }
 
-// each presented frame: the camera from the sticks and keys, the help line
+// each presented frame: the camera from the sticks and keys
 void tick(int pageOpen) {
   testFrame();
   static int sSince = -1; // presented frames since the Start menu's row started it (tests)
@@ -237,30 +279,7 @@ void tick(int pageOpen) {
     sPhoto.pitch = std::clamp(sPhoto.pitch + std::clamp(y, -1.f, 1.f) * kTilt * dt, kPitchMin, kPitchMax);
     sPhoto.zoom = std::clamp(sPhoto.zoom * std::exp(-std::clamp(z, -1.f, 1.f) * kZoomRate * dt), kZoomMin, kZoomMax);
   }
-  apply(); // (the focus follows Mario through the turned camera)
-  if (pageOpen) {
-    return;
-  }
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
-  const ImVec2 size = ImGui::GetIO().DisplaySize;
-  if (!sPhoto.hideHud) { // (hidden with the HUD: nothing over the picture)
-    char look[256];
-    // (the buttons as the controller in use has them: port/include/port/button_markup.h)
-    std::snprintf(look, sizeof(look),
-                  portButtonsUi(sTouch.used ? "{X}: %s   {L}: %s   {R}: %s" : "{CLEAR:1}: %s   {LB:2}: %s   {RB:3}: %s"),
-                  portTr(kFilters[sFilter]), portTr(kDof[sDof]), portTr(kFrames[sFrame]));
-    const float line = ImGui::GetTextLineHeight() + 16.f;
-    helpLine(dl,
-             sTouch.used
-                 ? portTr("Photo mode   {STICK} or a drag: turn   {CSTICK}: in and out   {A}: picture   {Y}: hide the "
-                          "HUD   {B}: back")
-                 : portTr("Photo mode   {STICK}: turn   {CSTICK}: in and out   {OK:Return}: picture   {NORTH:H}: "
-                          "hide the HUD   {BACK:Escape}: back"),
-             size.x * 0.5f, size.y - 18.f - line);
-    helpLine(dl, look, size.x * 0.5f, size.y - 18.f);
-  } else if (sSaid != nullptr && SDL_GetTicks() - sSaidAt < 1500) {
-    helpLine(dl, portTr(sSaid), size.x * 0.5f, size.y - 18.f); // (not in the picture: it isn't the game's)
-  }
+  apply(); // (the focus follows Mario through the turned camera; the help: heldPoster)
 }
 
 int event(const void* e) {
@@ -280,7 +299,7 @@ int event(const void* e) {
       sPhoto.hideHud = !sPhoto.hideHud;
       apply();
     } else if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) {
-      portShotRequestUser();
+      takePicture();
     } else if (k == SDL_SCANCODE_1) {
       nextFilter();
     } else if (k == SDL_SCANCODE_2) {
@@ -305,7 +324,7 @@ int event(const void* e) {
       sPhoto.hideHud = !sPhoto.hideHud;
       apply();
     } else if (role == PORT_MENU_CONFIRM) {
-      portShotRequestUser();
+      takePicture();
     } else if (role == PORT_MENU_THIRD) {
       nextFilter();
     } else if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) {
@@ -342,6 +361,7 @@ const bool sAdded = [] {
                          0, section, "photo mode picture screenshot camera pose hide hud freeze filter frame depth "
                                      "field blur sepia gallery");
   portSettingsAddOverlay(tick, nullptr);
+  portUiAddHeldPoster(heldPoster); // (the help, over the held frame, never in a picture)
   portSettingsAddEventFirst(event); // (before the bindings: H hides the HUD here, not the partner hint)
   // the Photo mode binding (Controls > Bindings): on, and off again
   portBindingsSetHandler(PORT_BIND_PHOTO, [](int, int repeat) {
@@ -414,7 +434,7 @@ extern "C" int portPhotoTouchButton(unsigned int button) {
     sPhoto.hideHud = !sPhoto.hideHud;
     apply();
   } else if (button == PAD_BUTTON_A) {
-    portShotRequestUser();
+    takePicture();
   } else if (button == PAD_BUTTON_X) {
     nextFilter();
   } else if (button == PAD_TRIGGER_L) {

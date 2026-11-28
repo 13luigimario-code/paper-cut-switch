@@ -2,10 +2,12 @@
  * marioStMain runs each mode's frame. Nothing happens in them until a mode
  * is started or turned on. */
 #include "port/playmodes.h"
+#include "port/courses.h"
 #include "port/party.h"
 #include "port/master_quest.h"
 #include "port/battlex.h"
 #include "port/pm64.h"
+#include "port/pixl.h"
 #include "port/pm64_enemy.h"
 #include "port/mod_host.h"
 #include "port/hook_list.h"
@@ -19,6 +21,7 @@ static void frameHook(void) {
     portRemixFrame();
     portTricksFrame();
     portGhostFrame();
+    portCourseFrame(); /* time trials (port/include/port/courses.h): after the ghost's, which keeps its run */
     portPitCoopFrame();
 }
 
@@ -34,5 +37,6 @@ void portPlayModesInit(void) {
     portMasterQuestInit(); /* after the remix: it remixes the remixed fight */
     portBattlexInit(); /* battle grades, the badge set and merchant, puzzles (port/include/port/battlex.h) */
     portPm64Init(); /* the Paper Mario 64 partners: the corner, their moves (port/include/port/pm64.h) */
+    portPixlInit(); /* Pixls v2: each Pixl's own field ability in its host's place (port/include/port/pixl.h) */
     portPm64MediaInit(); /* Paper Mario 64 enemies, badges and touches (port/include/port/pm64_enemy.h) */
 }

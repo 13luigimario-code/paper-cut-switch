@@ -16,7 +16,7 @@
 //   this disc (chalk_outline.cpp: Mario's outline traced from his own
 //   picture, an art recipe, and the stains of the room's own texture, where
 //   the Japanese release has them).
-// The Restorations section says which is in use. Nothing of the game's is
+// The chalk outline's row says which is in use, under it. Nothing of the game's is
 // shipped or committed.
 #include "chalk_outline.h"
 #include "port/mods.h"
@@ -105,14 +105,11 @@ std::string cachePath() {
   return std::string(portSettingsUserPath()) + "/restorations/G8MJ01" + kRoom;
 }
 
-void statusSection(int) {
+// under the chalk outline's row (portSettingsSetBelow): which outline is in use
+void chalkStatus(int) {
   if (isJp()) {
-    portui::hint("The Japanese release is already this way: these are for the US and European ones.");
-    return;
+    return; // (the row is hidden there: the Japanese release has it already)
   }
-  portui::hint("What the Japanese release had and the US and European releases changed, put back from your "
-               "own discs. Text (Vivian's lines and the like) comes from fan text packs: see "
-               "docs/DELOCALIZATION.md.");
   const char* chalk = nullptr;
   switch (sChalk) {
   case kChalkJapanese:
@@ -151,8 +148,6 @@ struct Register {
     for (int i = 0; i < PORT_RESTORE_COUNT; i++) {
       portSettingsDeclare(portRestoreKey(i), 0, 0, 1);
     }
-    portSettingsAddSection(kTab, "Restorations", nullptr, 0, statusSection,
-                           "restorations japanese release censored changed localization delocalization");
     portSettingsAddToggle(kTab, "Rogueport's chalk outline",
                           "The chalk outline and the marks on a Rogueport house's floor, under the flies, as in the "
                           "Japanese release. With your own Japanese disc in the launcher's library, the Japanese "
@@ -160,6 +155,7 @@ struct Register {
                           "traced from his own picture.",
                           PORT_SETTING_NEXT_START, portRestoreKey(PORT_RESTORE_CHALK_OUTLINE),
                           "chalk outline rogueport body flies japanese restoration");
+    portSettingsSetBelow(portRestoreKey(PORT_RESTORE_CHALK_OUTLINE), chalkStatus);
     portSettingsAddToggle(kTab, "The Parlor Boo's bunny ears",
                           "The Pianta Parlor's Boo, and her turn in the credits, in her Japanese bunny ears instead of "
                           "cat ears. From your disc's own Japanese model.",

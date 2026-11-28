@@ -6,9 +6,6 @@ Restaurations
 The Japanese release is already this way: these are for the US and European ones.
 La version japonaise est déjà ainsi : ces options sont pour les versions américaine et européenne.
 
-What the Japanese release had and the US and European releases changed, put back from your own discs. Text (Vivian's lines and the like) comes from fan text packs: see docs/DELOCALIZATION.md.
-Ce que la version japonaise avait et que les versions américaine et européenne ont changé, remis depuis vos propres disques. Le texte (les répliques de Vivian, etc.) vient de packs de texte de fans : voir docs/DELOCALIZATION.md.
-
 Chalk outline: in use, from your Japanese disc.
 Silhouette à la craie : active, depuis votre disque japonais.
 

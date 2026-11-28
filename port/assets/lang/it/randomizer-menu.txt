@@ -72,5 +72,5 @@ Il seme del casuale integrato si usa dal prossimo avvio.
 A new seed: from the next start.
 Un nuovo seme: dal prossimo avvio.
 
-An Archipelago seed is chosen on the Archipelago tab; it is used instead of this one.
-Nella scheda Archipelago è scelto un seme Archipelago; viene usato al posto di questo.
+An Archipelago seed is chosen on the Archipelago page; it is used instead of this one.
+Nella pagina Archipelago è scelto un seme Archipelago; viene usato al posto di questo.

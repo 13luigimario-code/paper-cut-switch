@@ -23,6 +23,7 @@
 #include "port/mod_host.h"
 #include "port/open_world.h"
 #include "port/remake_maps.h"
+#include "port/rules.h"
 #include "port/statesync.h"
 #include "system.h"
 #include "data/npc_data.h"
@@ -53,15 +54,27 @@
 #include "mario/mario.h"
 #include "mario/mario_pouch.h"
 #include "mario/mariost.h"
+#include "battle/battle_unit.h"
+#include "data/mapdata.h"
+#include "driver/msgdrv.h"
+#include "driver/seqdrv.h"
+#include "evt/evt_snd.h"
+#include "npc_event.h"
+#include "party.h"
+#include "pmario_sound.h"
+#include "port/sound_shuffle.h"
+#include "port/tr.h"
 
 ItemWork* portItemGetWork(void); /* itemdrv.c (PC port) */
+MapObjectWork* portMobjGetWork(void); /* mobjdrv.c (PC port) */
 
 /* --- things --- */
 
 static const char* const kTypeNames[PORT_MT_COUNT] = {
     "pipe",       "save_block", "heart_block", "jump_stand",     "block",      "badge_block", "brick",
     "hidden_block", "switch",   "sign",        "item",           "npc",        "zone",        "hide_collision",
-    "hide_model", "remove_mobj", "remove_npc", "remove_item",    "exit",
+    "hide_model", "remove_mobj", "remove_npc", "remove_item",    "exit",       "coin",        "enemy",
+    "start",      "goal",       "show_collision", "show_model",  "move",       "music",       "light",
 };
 
 void portMapThingInit(PortMapThing* t, int type) {
@@ -87,7 +100,22 @@ const char* portMapThingTypeName(int type) {
 }
 
 int portMapThingPlaced(int type) {
-    return type >= PORT_MT_PIPE && type <= PORT_MT_ZONE;
+    return (type >= PORT_MT_PIPE && type <= PORT_MT_ZONE) || type == PORT_MT_COIN || type == PORT_MT_ENEMY ||
+           type == PORT_MT_START || type == PORT_MT_GOAL;
+}
+
+int portMapThingHasPos(int type) {
+    return portMapThingPlaced(type) || type == PORT_MT_MOVE;
+}
+
+int portMapThingTargets(int type) {
+    return (type >= PORT_MT_HIDE_COLLISION && type <= PORT_MT_EXIT) || type == PORT_MT_SHOW_COLLISION ||
+           type == PORT_MT_SHOW_MODEL || type == PORT_MT_MOVE;
+}
+
+int portMapThingBlock(int type) {
+    return type == PORT_MT_SAVE_BLOCK || type == PORT_MT_HEART_BLOCK || type == PORT_MT_BLOCK ||
+           type == PORT_MT_BADGE_BLOCK || type == PORT_MT_BRICK || type == PORT_MT_HIDDEN_BLOCK;
 }
 
 /* --- the store --- */
@@ -96,6 +124,7 @@ typedef struct Entry {
     char source[64];
     char room[16];
     PortMapThing t;
+    int serial; /* a level's thing: its index in the level's set + 1 (0: another set's) */
 } Entry;
 
 typedef struct Store {
@@ -109,6 +138,11 @@ static int sUse = -1, sFill = -1;
 static Store sLive; /* the editor's set for one room */
 static char sLiveSource[64], sLiveRoom[16];
 static int sLiveOn;
+static Store sLevel; /* a level's set (levels.h): its rooms show its things only while it is on */
+static int sLevelOn;
+static unsigned char* sLevelGone; /* by serial - 1: taken or beaten since the level's reset */
+static int sLevelGoneCap;
+static int sTakenItems, sTakenCoins, sBeaten;
 static char sError[256];
 
 static void storeAdd(Store* s, const char* source, const char* room, const PortMapThing* t) {
@@ -123,6 +157,7 @@ static void storeAdd(Store* s, const char* source, const char* room, const PortM
         s->cap = cap;
     }
     e = &s->e[s->n++];
+    e->serial = 0;
     snprintf(e->source, sizeof(e->source), "%s", source != NULL ? source : "");
     snprintf(e->room, sizeof(e->room), "%s", room != NULL ? room : "");
     e->t = *t;
@@ -156,11 +191,31 @@ static int liveCovers(const Entry* e) {
     return sLiveOn && strcmp(e->source, sLiveSource) == 0 && strcmp(e->room, sLiveRoom) == 0;
 }
 
-/* each entry of the room (every source, or one), in order: the built-in, the mods', the editor's */
+int portMapEditsLevelHas(const char* room) {
+    int i;
+    for (i = 0; room != NULL && i < sLevel.n; i++) {
+        if (strcmp(sLevel.e[i].room, room) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* each entry of the room (every source, or one), in order: the built-in, the mods', the editor's; a level's
+   room while the level is on: the level's only */
 typedef int (*EntryFn)(const Entry* e, void* user);
 static int eachEntry(const char* source, const char* room, EntryFn fn, void* user) {
     const Store* stores[3];
     int s, i;
+    if (sLevelOn && portMapEditsLevelHas(room)) {
+        for (i = 0; i < sLevel.n; i++) {
+            const Entry* e = &sLevel.e[i];
+            if (strcmp(e->room, room) == 0 && (source == NULL || strcmp(e->source, source) == 0) && fn(e, user)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
     stores[0] = &sBuiltin;
     stores[1] = sUse >= 0 ? &sStores[sUse] : NULL;
     stores[2] = sLiveOn ? &sLive : NULL;
@@ -245,10 +300,14 @@ typedef struct Slot {
     char tag[48];        /* its words' message tag */
     EvtWord code[CODE];  /* the script that makes it */
     EvtWord act[CODE];   /* its action (a switch's, a sign's, a talk) */
+    int keysFrom, keysTo; /* act[] words between which the action holds Mario's keys off (a sign's; 0 0 none) */
     NpcSetupInfo setup[2];
     s32 caseId;          /* a pipe's case event, one up (0 none) */
     s32 evtId;           /* a zone's watching event (0 none) */
     s32 placeId;         /* the script making it, while it may still run (its code is the slot's) */
+    int serial;          /* a level's thing's (Entry.serial), 0 none */
+    int moved;           /* PORT_MT_MOVE: the room's thing was moved from was[] */
+    float was[3];
 } Slot;
 
 static Slot sSlots[SLOTS];
@@ -455,7 +514,128 @@ static USER_FUNC(evt_me_pipe_entry) {
     mobj->mainFunc = pipeMain;
     mobjCalcMtx(mobj);
     animPoseSetAnim(mobj->poseId, "S_1", 1);
+    {
+        const int i = slotOfName(name);
+        if (i >= 0 && sSlots[i].t.tint == PORT_MT_TINT_BLUE) {
+            printf("[map edits] %s: %s blue\n", gp->currentMapName, name);
+            fflush(stdout);
+        }
+    }
     return EVT_RETURN_DONE;
+}
+
+/* --- a pipe's colour (PortMapThing.tint) --- */
+
+static int sTintNow; /* the pose being drawn is a blue pipe's */
+
+void portMapEditsTintPose(const void* pose) {
+    int i;
+    sTintNow = 0;
+    if (pose == NULL) {
+        return;
+    }
+    for (i = 0; i < SLOTS; i++) {
+        MapObjectEntry* mobj;
+        if (!sSlots[i].used || sSlots[i].t.type != PORT_MT_PIPE || sSlots[i].t.tint != PORT_MT_TINT_BLUE) {
+            continue;
+        }
+        mobj = mobjNameToPtrNoAssert(sSlots[i].name);
+        if (mobj != NULL && (const void*)animPoseGetAnimPosePtr(mobj->poseId) == pose) {
+            sTintNow = 1;
+            return;
+        }
+    }
+}
+
+/* the blue copies: each texture's own texels (to tell a reused address) and its copy */
+#define TINTS 8
+static struct {
+    const void* data;
+    int size;
+    unsigned char* was;
+    unsigned char* blue;
+} sTints[TINTS];
+
+/* RGB565 (big-endian, as the disc's) with green and blue swapped: the 6-bit green to 5 bits and back */
+static unsigned swapGB(unsigned c) {
+    const unsigned r = c >> 11 & 31, g = c >> 5 & 63, b = c & 31;
+    return r << 11 | (b << 1 | b >> 4) << 5 | g >> 1;
+}
+
+/* CMPR (DXT1 blocks of 8 bytes: two RGB565 ends, then 16 two-bit picks): the ends' green and blue swapped, kept
+ * in their order (c0 > c1: four colours; else three and clear), the picks remapped where they turn round */
+static void tintCmpr(unsigned char* p, int size) {
+    int at;
+    for (at = 0; at + 8 <= size; at += 8) {
+        const unsigned c0 = (unsigned)p[at] << 8 | p[at + 1], c1 = (unsigned)p[at + 2] << 8 | p[at + 3];
+        unsigned n0 = swapGB(c0), n1 = swapGB(c1);
+        const int four = c0 > c1;
+        int k;
+        if (four && n0 == n1) {
+            n0 = n0 < 0xFFFF ? n0 + 1 : n0;
+            n1 = n0 == n1 ? n1 - 1 : n1;
+        }
+        if ((four && n0 < n1) || (!four && n0 > n1)) {
+            const unsigned t = n0;
+            n0 = n1;
+            n1 = t;
+            for (k = 4; k < 8; k++) {
+                unsigned char b = p[at + k], out = 0;
+                int s;
+                for (s = 0; s < 8; s += 2) {
+                    unsigned v = (unsigned)(b >> s) & 3;
+                    v = four ? v ^ 1 : (v < 2 ? v ^ 1 : v);
+                    out = (unsigned char)(out | v << s);
+                }
+                p[at + k] = out;
+            }
+        }
+        p[at] = (unsigned char)(n0 >> 8);
+        p[at + 1] = (unsigned char)n0;
+        p[at + 2] = (unsigned char)(n1 >> 8);
+        p[at + 3] = (unsigned char)n1;
+    }
+}
+
+const void* portMapEditsTintTex(const void* data, int width, int height, int fmt) {
+    int i, size, freeAt = -1;
+    if (!sTintNow || data == NULL || fmt != 0xE /* GX_TF_CMPR */ || width <= 0 || height <= 0) {
+        return data;
+    }
+    size = ((width + 7) & ~7) * ((height + 7) & ~7) / 2;
+    for (i = 0; i < TINTS; i++) {
+        if (sTints[i].data == data && sTints[i].size == size) {
+            if (memcmp(sTints[i].was, data, (size_t)size) == 0) {
+                return sTints[i].blue;
+            }
+            freeAt = i; /* (the address reused by another texture: made again) */
+            break;
+        }
+        if (sTints[i].data == NULL && freeAt < 0) {
+            freeAt = i;
+        }
+    }
+    if (freeAt < 0) {
+        freeAt = 0;
+    }
+    free(sTints[freeAt].was);
+    free(sTints[freeAt].blue);
+    sTints[freeAt].was = (unsigned char*)malloc((size_t)size);
+    sTints[freeAt].blue = (unsigned char*)malloc((size_t)size);
+    if (sTints[freeAt].was == NULL || sTints[freeAt].blue == NULL) {
+        free(sTints[freeAt].was);
+        free(sTints[freeAt].blue);
+        memset(&sTints[freeAt], 0, sizeof(sTints[freeAt]));
+        return data;
+    }
+    memcpy(sTints[freeAt].was, data, (size_t)size);
+    memcpy(sTints[freeAt].blue, data, (size_t)size);
+    tintCmpr(sTints[freeAt].blue, size);
+    sTints[freeAt].data = data;
+    sTints[freeAt].size = size;
+    printf("[map edits] blue pipe texture made (%dx%d)\n", width, height);
+    fflush(stdout);
+    return sTints[freeAt].blue;
 }
 
 /* Down the pipe: LW(12) its slot, LW(13), LW(14) the room and entrance (the
@@ -685,6 +865,313 @@ static USER_FUNC(evt_me_remove) {
     return EVT_RETURN_DONE;
 }
 
+/* --- a level's things: enemies, taken things, the room's light and music, moved things --- */
+
+static void markGone(int serial) {
+    if (serial > 0 && serial - 1 < sLevelGoneCap && sLevelGone != NULL) {
+        sLevelGone[serial - 1] = 1;
+    }
+}
+
+static int gone(int serial) {
+    return serial > 0 && serial - 1 < sLevelGoneCap && sLevelGone != NULL && sLevelGone[serial - 1];
+}
+
+/* (slot): its item or coin taken (the item's pickup event) */
+static USER_FUNC(evt_me_taken) {
+    const int i = slotOfEvent(event);
+    (void)isFirstCall;
+    if (i >= 0) {
+        if (sSlots[i].t.type == PORT_MT_COIN) {
+            sTakenCoins++;
+        } else {
+            sTakenItems++;
+        }
+        markGone(sSlots[i].serial);
+        printf("[map edits] %s: %s taken (items %d, coins %d)\n", gp->currentMapName,
+               portMapThingTypeName(sSlots[i].t.type), sTakenItems, sTakenCoins);
+        fflush(stdout);
+    }
+    return EVT_RETURN_DONE;
+}
+
+/* an enemy beaten (its dead event, before the game's own): its slot by the NPC's name */
+static USER_FUNC(evt_me_enemy_dead) {
+    const NpcEntry* npc = event->ownerNPC;
+    const int i = npc != NULL ? slotOfName(npc->description) : -1;
+    (void)isFirstCall;
+    if (i >= 0) {
+        sBeaten++;
+        markGone(sSlots[i].serial);
+        printf("[map edits] %s: enemy beaten (%d)\n", gp->currentMapName, sBeaten);
+        fflush(stdout);
+    }
+    return EVT_RETURN_DONE;
+}
+
+static EVT_BEGIN(me_enemy_dead)
+    CALL(evt_me_enemy_dead)
+    CALL_CHILD(enemy_common_dead_event)
+    RETURN
+EVT_END()
+
+/* LW(0) name, LW(1) model, LW(2) tribe, LW(3..5) where, LW(6) facing, LW(7) setup */
+static EVT_BEGIN(me_enemy_spawn)
+    CALL(evt_npc_entry, LW(0), LW(1))
+    CALL(evt_npc_set_tribe, LW(0), LW(2))
+    CALL(evt_npc_set_position, LW(0), LW(3), LW(4), LW(5))
+    CALL(evt_npc_set_ry, LW(0), LW(6))
+    CALL(evt_npc_setup, LW(7))
+    RETURN
+EVT_END()
+
+/* the room's area's battle table (its REL loaded with the room), its entries counted; NULL none */
+static const NpcSetupBattleInfo* areaBattles(int* count) {
+    char area[4];
+    const AreaData* a;
+    const NpcSetupBattleInfo* tbl;
+    int n = 0;
+    *count = 0;
+    if (gp == NULL || strlen(gp->currentMapName) < 3) {
+        return NULL;
+    }
+    memcpy(area, gp->currentMapName, 3);
+    area[3] = '\0';
+    a = areaDataPtr(area);
+    tbl = a != NULL ? (const NpcSetupBattleInfo*)a->btlSetupTbl : NULL;
+    while (tbl != NULL && tbl[n].name != NULL && n < 256) {
+        n++;
+    }
+    *count = n;
+    return tbl;
+}
+
+/* an enemy thing's battle: by its entry's name (target), else its number; -1 none in this room's area */
+static int battleOf(const PortMapThing* t) {
+    int n, i;
+    const NpcSetupBattleInfo* tbl = areaBattles(&n);
+    for (i = 0; tbl != NULL && t->target[0] != '\0' && i < n; i++) {
+        if (strcmp(tbl[i].name, t->target) == 0) {
+            return i;
+        }
+    }
+    return tbl != NULL && t->arg >= 0 && t->arg < n ? t->arg : -1;
+}
+
+/* the battle's first group's first enemy */
+static const BattleUnitKind* firstEnemy(const NpcSetupBattleInfo* b) {
+    const BattleGroupSetup* g = b != NULL && b->select != NULL ? b->select[0].groupSetup : NULL;
+    int k;
+    for (k = 0; g != NULL && k < g->numEnemies && g->enemyData != NULL; k++) {
+        if (g->enemyData[k].unitKindParams != NULL && g->enemyData[k].alliance == 1) {
+            return g->enemyData[k].unitKindParams;
+        }
+    }
+    return NULL;
+}
+
+/* A field enemy's look by its battle's first enemy: the game's own field enemies (a tribe, its AI). The names
+ * are keys into the game's npcTribe and npc_ai_type_table (src/data/npc_data.c), never drawn.
+ * font_chars: off */
+static const struct {
+    int unit;
+    const char* tribe; /* npcTribe's name */
+    const char* ai;    /* npc_ai_type_table's */
+    /* (in Shift-JIS, as the game's tables are compiled (CMakeLists.txt, tools/port/sjis_src.py); this file isn't
+       converted, and its UTF-8 names matched none: every level and mod enemy was left out without a word) */
+} kLooks[] = {
+    {UNIT_GOOMBA, "\203\116\203\212\203\173\201\133", "\203\116\203\212\203\173\201\133"},  /* クリボー, クリボー */
+    {UNIT_GOOMBA_GLITZVILLE, "\203\116\203\212\203\173\201\133", "\203\116\203\212\203\173\201\133"},  /* クリボー, クリボー */
+    {UNIT_HYPER_GOOMBA, "\203\156\203\103\203\160\201\133\203\116\203\212\203\173\201\133", "\203\116\203\212\203\173\201\133"},  /* ハイパークリボー, クリボー */
+    {UNIT_PARAGOOMBA, "\203\160\203\136\203\116\203\212", "\203\160\203\136\203\116\203\212"},  /* パタクリ, パタクリ */
+    {UNIT_HYPER_PARAGOOMBA, "\203\156\203\103\203\160\201\133\203\160\203\136\203\116\203\212", "\203\160\203\136\203\116\203\212"},  /* ハイパーパタクリ, パタクリ */
+    {UNIT_SPIKY_GOOMBA, "\203\147\203\121\203\116\203\212", "\203\147\203\121\203\116\203\212"},  /* トゲクリ, トゲクリ */
+    {UNIT_HYPER_SPIKY_GOOMBA, "\203\156\203\103\203\160\201\133\203\147\203\121\203\116\203\212", "\203\147\203\121\203\116\203\212"},  /* ハイパートゲクリ, トゲクリ */
+    {UNIT_KOOPA_TROOPA, "\203\155\203\122\203\155\203\122\223\107", "\203\155\203\122\203\155\203\122"},  /* ノコノコ敵, ノコノコ */
+    {UNIT_KP_KOOPA, "\203\155\203\122\203\164\203\100\203\103\203\136\201\133", "\203\155\203\122\203\155\203\122"},  /* ノコファイター, ノコノコ */
+    {UNIT_SHADY_KOOPA, "\203\204\203\176\203\155\203\122\203\155\203\122", "\203\155\203\122\203\155\203\122"},  /* ヤミノコノコ, ノコノコ */
+    {UNIT_PARATROOPA, "\203\160\203\136\203\160\203\136", "\203\160\203\136\203\160\203\136"},  /* パタパタ, パタパタ */
+    {UNIT_KP_PARATROOPA, "\203\160\203\136\203\164\203\100\203\103\203\136\201\133", "\203\160\203\136\203\160\203\136"},  /* パタファイター, パタパタ */
+    {UNIT_SHADY_PARATROOPA, "\203\204\203\176\203\160\203\136\203\160\203\136", "\203\160\203\136\203\160\203\136"},  /* ヤミパタパタ, パタパタ */
+    {UNIT_FUZZY, "\203\140\203\207\203\215\203\173\203\223", "\203\140\203\207\203\215\203\173\203\223"},  /* チョロボン, チョロボン */
+    {UNIT_GREEN_FUZZY, "\203\117\203\212\201\133\203\223\203\140\203\207\203\215\203\173\203\223", "\203\140\203\207\203\215\203\173\203\223"},  /* グリーンチョロボン, チョロボン */
+    {UNIT_FLOWER_FUZZY, "\203\164\203\211\203\217\201\133\203\140\203\207\203\215\203\173\203\223", "\203\140\203\207\203\215\203\173\203\223"},  /* フラワーチョロボン, チョロボン */
+    {UNIT_BALD_CLEFT, "\203\126\203\223\203\155\203\130\203\120", "\203\126\203\223\203\155\203\130\203\120"},  /* シンノスケ, シンノスケ */
+    {UNIT_HYPER_BALD_CLEFT, "\203\156\203\103\203\160\201\133\203\126\203\223\203\155\203\130\203\120", "\203\126\203\223\203\155\203\130\203\120"},  /* ハイパーシンノスケ, シンノスケ */
+    {UNIT_CLEFT, "\203\126\203\223\203\107\203\202\203\223", "\203\126\203\223\203\107\203\202\203\223"},  /* シンエモン, シンエモン */
+    {UNIT_HYPER_CLEFT, "\203\156\203\103\203\160\201\133\203\126\203\223\203\107\203\202\203\223", "\203\126\203\223\203\107\203\202\203\223"},  /* ハイパーシンエモン, シンエモン */
+    {UNIT_BRISTLE, "\203\147\203\121\203\137\203\213\203\175\201\133", "\203\147\203\121\203\137\203\213\203\175\201\133"},  /* トゲダルマー, トゲダルマー */
+    {UNIT_PIDER, "\203\160\203\103\203\137\201\133\203\130", "\203\160\203\103\203\137\201\133\203\130"},  /* パイダース, パイダース */
+    {UNIT_X_NAUT, "\214\122\222\143\203\125\203\122\223\107", "\214\122\222\143\203\125\203\122"},  /* 軍団ザコ敵, 軍団ザコ */
+    {UNIT_POKEY, "\203\124\203\223\203\173", "\203\124\203\223\203\173"},  /* サンボ, サンボ */
+    {UNIT_BUZZY_BEETLE, "\203\201\203\142\203\147", "\203\201\203\142\203\147"},  /* メット, メット */
+    {UNIT_SPIKE_TOP, "\203\147\203\121\203\201\203\142\203\147", "\203\147\203\121\203\201\203\142\203\147"},  /* トゲメット, トゲメット */
+    {UNIT_PARABUZZY, "\203\160\203\136\203\201\203\142\203\147", "\203\160\203\136\203\201\203\142\203\147"},  /* パタメット, パタメット */
+    {UNIT_SWOOPER, "\203\157\203\124\203\157\203\124", "\203\157\203\124\203\157\203\124\201\151\213\363\222\206\201\152"},  /* バサバサ, バサバサ（空中） */
+    {UNIT_BOO, "\203\145\203\214\203\124", "\203\145\203\214\203\124"},  /* テレサ, テレサ */
+    {UNIT_PALE_PIRANHA, "\203\160\203\142\203\116\203\223\203\164\203\211\203\217\201\133\201\151\212\104\201\152", "\203\160\203\142\203\116\203\223\203\164\203\211\203\217\201\133"},  /* パックンフラワー（灰）, パックンフラワー */
+    {UNIT_PUTRID_PIRANHA, "\203\174\203\103\203\131\203\223\203\160\203\142\203\116\203\223", "\203\160\203\142\203\116\203\223\203\164\203\211\203\217\201\133"},  /* ポイズンパックン, パックンフラワー */
+    {UNIT_HAMMER_BRO, "\203\156\203\223\203\175\201\133\203\165\203\215\203\130", "\203\156\203\223\203\175\201\133\203\165\203\215\203\130"},  /* ハンマーブロス, ハンマーブロス */
+}; /* font_chars: on */
+
+static const NpcTribeInfo* tribeNamed(const char* name) {
+    const NpcTribeInfo* t;
+    for (t = npcTribe; t->nameJp != NULL; t++) {
+        if (strcmp(t->nameJp, name) == 0 && t->modelName != NULL && t->modelName[0] != '\0') {
+            return t;
+        }
+    }
+    return NULL;
+}
+
+static const NpcAiInfo* aiNamed(const char* name) {
+    const NpcAiInfo* a;
+    for (a = npc_ai_type_table; a->description != NULL; a++) {
+        if (strcmp(a->description, name) == 0) {
+            return a;
+        }
+    }
+    return NULL;
+}
+
+/* the look for the battle (a Goomba's when its first enemy has none of its own here) */
+static void lookOf(const NpcSetupBattleInfo* b, const NpcTribeInfo** tribe, const NpcAiInfo** ai) {
+    const BattleUnitKind* k = firstEnemy(b);
+    size_t i;
+    *tribe = NULL;
+    *ai = NULL;
+    for (i = 0; k != NULL && i < sizeof(kLooks) / sizeof(kLooks[0]); i++) {
+        if ((int)k->unitType == kLooks[i].unit) {
+            *tribe = tribeNamed(kLooks[i].tribe);
+            *ai = aiNamed(kLooks[i].ai);
+            break;
+        }
+    }
+    if (*tribe == NULL || *ai == NULL) {
+        *tribe = tribeNamed("\203\116\203\212\203\173\201\133");  /* クリボー */
+        *ai = aiNamed("\203\116\203\212\203\173\201\133");  /* クリボー */
+    }
+}
+
+int portMapEditsFormation(int i, char* out, int size) {
+    int n, k, at = 0;
+    const NpcSetupBattleInfo* tbl = areaBattles(&n);
+    const BattleGroupSetup* g;
+    if (out == NULL || size <= 0 || tbl == NULL || i < 0 || i >= n) {
+        return 0;
+    }
+    out[0] = '\0';
+    g = tbl[i].select != NULL ? tbl[i].select[0].groupSetup : NULL;
+    for (k = 0; g != NULL && g->enemyData != NULL && k < g->numEnemies && k < 8; k++) {
+        const BattleUnitKind* u = g->enemyData[k].unitKindParams;
+        char name[64];
+        if (u == NULL || u->name == NULL || g->enemyData[k].alliance != 1) {
+            continue;
+        }
+#ifdef PORT_MODS
+        portTextFromGame(msgSearch(u->name), name, sizeof(name));
+#else
+        snprintf(name, sizeof(name), "%s", u->name); /* (headless: no text conversion; its tag stands in) */
+#endif
+        if (name[0] == '\0') {
+            continue;
+        }
+        at += snprintf(out + at, (size_t)(size - at), "%s%s", at > 0 ? ", " : "", name);
+        if (at >= size - 1) {
+            break;
+        }
+    }
+    if (out[0] == '\0') {
+        snprintf(out, (size_t)size, "%d", i);
+    }
+    return 1;
+}
+
+/* the battle's entry name, for a thing that keeps it (the entry's name stays when another release numbers the
+   table otherwise) */
+const char* portMapEditsFormationName(int i) {
+    int n;
+    const NpcSetupBattleInfo* tbl = areaBattles(&n);
+    return tbl != NULL && i >= 0 && i < n ? tbl[i].name : NULL;
+}
+
+/* the room's light, now (after the room's own script set its own) */
+static void lightApply(int preset) {
+    switch (preset) {
+        case PORT_MT_LIGHT_MIST:
+            mapSetFog(2, 400.0f, 1000.0f, (GXColor){0, 10, 40, 255});
+            mapFogOn();
+            break;
+        case PORT_MT_LIGHT_HAZE:
+            mapSetFog(2, 900.0f, 1500.0f, (GXColor){255, 255, 255, 255});
+            mapFogOn();
+            break;
+        case PORT_MT_LIGHT_DUSK:
+            mapSetBlend((GXColor){216, 208, 255, 255});
+            mapSetBlend2((GXColor){216, 208, 255, 255});
+            break;
+        case PORT_MT_LIGHT_ALARM:
+            mapSetBlend((GXColor){255, 96, 96, 255});
+            break;
+        case PORT_MT_LIGHT_RED:
+            mapSetBlend((GXColor){255, 32, 32, 255});
+            break;
+        default:
+            break;
+    }
+}
+
+static void lightUndo(int preset) {
+    if (preset == PORT_MT_LIGHT_MIST || preset == PORT_MT_LIGHT_HAZE) {
+        mapFogOff();
+    } else if (preset != PORT_MT_LIGHT_OWN) {
+        mapBlendOff();
+        mapBlendOff2();
+    }
+}
+
+/* (slot): a change that waits for the room's own script (its light, its music, its own thing moved) */
+static USER_FUNC(evt_me_change_late) {
+    const int i = slotOfEvent(event);
+    Slot* s;
+    (void)isFirstCall;
+    if (i < 0) {
+        return EVT_RETURN_DONE;
+    }
+    s = &sSlots[i];
+    if (s->t.type == PORT_MT_LIGHT) {
+        lightApply(s->t.arg);
+    } else if (s->t.type == PORT_MT_MUSIC) {
+        if (portMapEditsMusicFind(s->t.target) >= 0) {
+            psndBGMOn(PSND_FADE_OUT, s->t.target); /* (as the roguelike's floors start theirs) */
+        }
+    } else if (s->t.type == PORT_MT_MOVE) {
+        MapObjectEntry* mobj = mobjNameToPtrNoAssert(s->t.target);
+        NpcEntry* npc = mobj == NULL ? npcNameToPtr_NoAssert(s->t.target) : NULL;
+        if (mobj != NULL) {
+            s->was[0] = mobj->position.x;
+            s->was[1] = mobj->position.y;
+            s->was[2] = mobj->position.z;
+            mobj->position.x = s->t.pos[0];
+            mobj->position.y = s->t.pos[1];
+            mobj->position.z = s->t.pos[2];
+            mobjCalcMtx(mobj);
+            s->moved = 1;
+        } else if (npc != NULL) {
+            s->was[0] = npc->position.x;
+            s->was[1] = npc->position.y;
+            s->was[2] = npc->position.z;
+            npc->position.x = s->t.pos[0];
+            npc->position.y = s->t.pos[1];
+            npc->position.z = s->t.pos[2];
+            s->moved = 1;
+        } else {
+            fail(s->source, "move: no such mobj or NPC in the room");
+        }
+    }
+    return EVT_RETURN_DONE;
+}
+
 /* a tribe whose model is the NPC's (its animations' names), its name as the game's; NULL none */
 static const char* tribeOf(const char* model) {
     const NpcTribeInfo* t;
@@ -771,11 +1258,13 @@ static void place(int slot) {
             tag = wordsTag(s, slot);
             call0(&a, evt_npc_stop_for_event);
             call1(&a, evt_mario_key_onoff, 0);
+            s->keysFrom = a.n;
             call0(&a, evt_mario_normalize);
             if (tag != NULL) {
                 EvtWord m[4] = {0, (EvtWord)tag, 0, 0};
                 call(&a, evt_msg_print, 4, m);
             }
+            s->keysTo = a.n;
             call1(&a, evt_mario_key_onoff, 1);
             call0(&a, evt_npc_start_for_event);
             end(&a);
@@ -784,16 +1273,69 @@ static void place(int slot) {
             call(&c, evt_mobj_signboard, 6, args);
             break;
         case PORT_MT_ITEM:
+        case PORT_MT_COIN:
+            /* its pickup: counted (a level's goal), and kept gone in a level until its restart */
+            call1(&a, evt_me_taken, slot);
+            end(&a);
             args[0] = (EvtWord)s->name;
-            args[1] = t->arg;
+            args[1] = t->type == PORT_MT_COIN ? ITEM_COIN : t->arg;
             args[2] = (EvtWord)(s32)t->pos[0];
             args[3] = (EvtWord)(s32)t->pos[1];
             args[4] = (EvtWord)(s32)t->pos[2];
             args[5] = ITEM_ENTRY_STAY;
-            args[6] = flagWord(t, -1);
-            args[7] = 0;
+            args[6] = t->type == PORT_MT_COIN ? -1 : flagWord(t, -1);
+            args[7] = PTR(s->act);
             call(&c, evt_item_entry, 8, args);
             break;
+        case PORT_MT_ENEMY: {
+            const int battle = battleOf(t);
+            const NpcTribeInfo* tribe;
+            const NpcAiInfo* ai;
+            int n;
+            const NpcSetupBattleInfo* tbl = areaBattles(&n);
+            if (battle < 0 || tbl == NULL) {
+                fail(s->source, "enemy: no such battle in this room's area");
+                s->name[0] = '\0';
+                return;
+            }
+            lookOf(&tbl[battle], &tribe, &ai);
+            if (tribe == NULL || ai == NULL) {
+                fail(s->source, tribe == NULL ? "enemy: no look for its battle's first enemy (its tribe)"
+                                              : "enemy: no way to move for its battle's first enemy (its AI)");
+                s->name[0] = '\0';
+                return;
+            }
+            memset(s->setup, 0, sizeof(s->setup));
+            s->setup[0].name = s->name;
+            s->setup[0].initEvent = ai->initEvent;
+            s->setup[0].regularEvent = ai->moveEvent;
+            s->setup[0].deadEvent = me_enemy_dead;
+            s->setup[0].findEvent = ai->findEvent;
+            s->setup[0].lostEvent = ai->lostEvent;
+            s->setup[0].returnEvent = ai->returnEvent;
+            s->setup[0].blowEvent = ai->blowEvent;
+            s->setup[0].territoryBase.x = t->pos[0];
+            s->setup[0].territoryBase.y = t->pos[1];
+            s->setup[0].territoryBase.z = t->pos[2];
+            s->setup[0].searchRange = 250.0f;
+            s->setup[0].searchAngle = 360.0f;
+            s->setup[0].homingRange = 500.0f;
+            s->setup[0].homingAngle = 360.0f;
+            s->setup[0].battleInfoId = battle;
+            e = evtEntry(me_enemy_spawn, 0, 0);
+            e->lwData[0] = (EvtWord)s->name;
+            e->lwData[1] = (EvtWord)tribe->modelName;
+            e->lwData[2] = (EvtWord)tribe->nameJp;
+            e->lwData[3] = (EvtWord)(s32)t->pos[0];
+            e->lwData[4] = (EvtWord)(s32)t->pos[1];
+            e->lwData[5] = (EvtWord)(s32)t->pos[2];
+            e->lwData[6] = (EvtWord)(s32)t->ry;
+            e->lwData[7] = (EvtWord)s->setup;
+            s->placeId = e->eventId;
+            printf("[map edits] %s: enemy, battle %d (%s)\n", gp->currentMapName, battle, tribe->modelName);
+            fflush(stdout);
+            return;
+        }
         case PORT_MT_NPC: {
             /* its talk: the words, then the shop's window */
             tag = wordsTag(s, slot);
@@ -878,6 +1420,48 @@ static void change(int slot, int undo) {
                 fail(s->source, "hide_model: no such model in the room");
             }
             break;
+        case PORT_MT_SHOW_COLLISION:
+            if (hitNameToPtr(t->target) != NULL) {
+                undo ? hitObjFlagOn(t->target, HIT_FLAG_OFF) : hitObjFlagOff(t->target, HIT_FLAG_OFF);
+            } else if (!undo) {
+                fail(s->source, "show_collision: no such collision object in the room");
+            }
+            break;
+        case PORT_MT_SHOW_MODEL:
+            if (mapGetMapObj(t->target) != NULL) {
+                undo ? mapGrpFlagOn(t->target, MAPOBJ_FLAG_HIDE) : mapGrpFlagOff(t->target, MAPOBJ_FLAG_HIDE);
+            } else if (!undo) {
+                fail(s->source, "show_model: no such model in the room");
+            }
+            break;
+        case PORT_MT_LIGHT:
+        case PORT_MT_MUSIC:
+        case PORT_MT_MOVE:
+            if (!undo) {
+                /* (after the room's own scripts have set theirs and made their mobjs and NPCs) */
+                Code c = {s->code, 0};
+                EvtWord w = 4;
+                op(&c, OPCODE_WAIT_FRAME, 1, &w);
+                call1(&c, evt_me_change_late, slot);
+                end(&c);
+                s->placeId = evtEntry(s->code, 0, 0)->eventId;
+            } else if (t->type == PORT_MT_LIGHT) {
+                lightUndo(t->arg);
+            } else if (t->type == PORT_MT_MOVE && s->moved) {
+                MapObjectEntry* mobj = mobjNameToPtrNoAssert(t->target);
+                NpcEntry* npc = mobj == NULL ? npcNameToPtr_NoAssert(t->target) : NULL;
+                if (mobj != NULL) {
+                    mobj->position.x = s->was[0];
+                    mobj->position.y = s->was[1];
+                    mobj->position.z = s->was[2];
+                    mobjCalcMtx(mobj);
+                } else if (npc != NULL) {
+                    npc->position.x = s->was[0];
+                    npc->position.y = s->was[1];
+                    npc->position.z = s->was[2];
+                }
+            }
+            break;
         case PORT_MT_REMOVE_MOBJ:
         case PORT_MT_REMOVE_NPC:
         case PORT_MT_REMOVE_ITEM:
@@ -896,6 +1480,28 @@ static void change(int slot, int undo) {
     }
 }
 
+static int sHeld; /* (below: Mario held for the editor) */
+
+/* a thing's action (a sign's words, an NPC's talk) ended before its own last lines. A sign's own lines give
+   Mario's keys back (counted: marioKeyOff/On) and let the NPCs go, so ending it between them left him frozen
+   for good: given back here when the event stood there (the NPCs not while the editor holds them). An NPC's talk
+   holds no keys of its own (the game's talk does, and lets go as the event ends); its window is closed. */
+static void actCutShort(const Slot* s, const EventEntry* e) {
+    const EvtWord* at = (const EvtWord*)e->nextCommand;
+    const int keys = s->keysTo > s->keysFrom && at >= s->act + s->keysFrom && at <= s->act + s->keysTo;
+    evtDeleteID(e->eventId);
+    msgWindow_ForceClose("me");
+    if (keys) {
+        marioKeyOn();
+        partyKeyOn();
+        if (!sHeld) {
+            npcStartForEvent();
+        }
+    }
+    printf("[map edits] a thing's action ended mid-way%s\n", keys ? ": Mario's keys given back" : "");
+    fflush(stdout);
+}
+
 /* the slot's placed thing taken away */
 static void unplace(int slot) {
     Slot* s = &sSlots[slot];
@@ -912,12 +1518,12 @@ static void unplace(int slot) {
         if (s->evtId != 0 && evtCheckID(s->evtId)) {
             evtDeleteID(s->evtId);
         }
-        if (s->t.type == PORT_MT_NPC) {
+        if (s->t.type == PORT_MT_NPC || s->t.type == PORT_MT_ENEMY) {
             NpcEntry* npc = npcNameToPtr_NoAssert(s->name);
             if (npc != NULL) {
                 npcDelete(npc);
             }
-        } else if (s->t.type == PORT_MT_ITEM) {
+        } else if (s->t.type == PORT_MT_ITEM || s->t.type == PORT_MT_COIN) {
             ItemWork* wp = portItemGetWork();
             int i;
             for (i = 0; wp != NULL && i < wp->count; i++) {
@@ -930,16 +1536,33 @@ static void unplace(int slot) {
             mobjDelete(s->name);
         }
     } else {
+        if (s->placeId != 0 && evtCheckID(s->placeId)) {
+            evtDeleteID(s->placeId); /* (a late change not made yet: its code goes with the slot) */
+        }
         change(slot, 1);
     }
     if (sShopSlot == slot) {
         sShopSlot = -1;
     }
+    {
+        /* an event still running the slot's action script (a pickup, a talk: started by the game, not kept in
+           placeId) ends with the slot: left alive it ran the cleared slot as commands, off its end. The respawn
+           waits for these instead (framePre); this is for the removals that can't (a setting, Lua's remove) */
+        EventWork* w = evtGetWork();
+        int i;
+        for (i = 0; w != NULL && w->entries != NULL && i < w->count; i++) {
+            EventEntry* e = &w->entries[i];
+            const EvtWord* at = (const EvtWord*)e->nextCommand;
+            if ((e->flags & EVENT_ACTIVE) && at >= s->act && at < s->act + CODE) {
+                actCutShort(s, e);
+            }
+        }
+    }
     memset(s, 0, sizeof(*s));
 }
 
 /* a thing into a slot, placed (or kept for a switch) */
-static int take(const char* source, const PortMapThing* t) {
+static int take(const char* source, const PortMapThing* t, int serial) {
     const int i = slotFree();
     Slot* s;
     if (i < 0) {
@@ -950,6 +1573,7 @@ static int take(const char* source, const PortMapThing* t) {
     memset(s, 0, sizeof(*s));
     s->used = 1;
     s->t = *t;
+    s->serial = serial;
     snprintf(s->source, sizeof(s->source), "%s", source);
     if (portMapThingPlaced(t->type)) {
         if (!t->hidden) {
@@ -1033,8 +1657,14 @@ static void exits(BeroEntry* table) {
 
 static int placeFn(const Entry* en, void* user) {
     (void)user;
-    if (en->t.type != PORT_MT_EXIT && unlocked(&en->t)) {
-        take(en->source, &en->t);
+    if (en->t.type != PORT_MT_EXIT && en->t.setting >= 0) {
+        /* (tests, $TTYD_RULE_TRACE: the remake set's thing asked for its setting, on or off, as the room loads) */
+        const int on = portRemakeMap(en->t.setting);
+        portRuleTrace(portRemakeMapKey(en->t.setting), on, "%s: the remake's %s %s", gp->currentMapName,
+                      portMapThingTypeName(en->t.type), on ? "kept" : "left out");
+    }
+    if (en->t.type != PORT_MT_EXIT && unlocked(&en->t) && !gone(en->serial)) {
+        take(en->source, &en->t, en->serial);
     }
     return 0;
 }
@@ -1053,7 +1683,7 @@ static void takePending(void) {
     int i;
     if (strcmp(sPendingRoom, gp->currentMapName) == 0) {
         for (i = 0; i < sPendingCount; i++) {
-            take("lua", &sPending[i]);
+            take("lua", &sPending[i], 0);
         }
     }
     sPendingCount = 0;
@@ -1095,7 +1725,7 @@ void portMapEditsRoom(struct BeroEntry* table) {
 static int remakeFn(const Entry* en, void* user) {
     const unsigned changed = *(const unsigned*)user;
     if (en->t.type != PORT_MT_EXIT && en->t.setting >= 0 && (changed >> en->t.setting & 1u) && unlocked(&en->t)) {
-        take(en->source, &en->t);
+        take(en->source, &en->t, en->serial);
     }
     return 0;
 }
@@ -1154,7 +1784,7 @@ int portMapEditsPlaceNow(const PortMapThing* thing) {
         sPending[sPendingCount++] = *thing;
         return 1;
     }
-    return take("lua", thing);
+    return take("lua", thing, 0);
 }
 
 int portMapEditsRemoveNow(const char* id) {
@@ -1252,6 +1882,259 @@ const char* portMapEditsModel(int i) {
     return i >= 0 && i < sCount ? sModels[i] : NULL;
 }
 
+/* --- a level's set --- */
+
+void portMapEditsLevelClear(void) {
+    sLevel.n = 0;
+    sLevelOn = 0;
+    /* (the serials name another set's things from now: what was taken is forgotten with them) */
+    if (sLevelGone != NULL) {
+        memset(sLevelGone, 0, (size_t)sLevelGoneCap);
+    }
+}
+
+void portMapEditsLevelAdd(const char* room, const PortMapThing* thing) {
+    storeAdd(&sLevel, "level", room, thing);
+    if (sLevel.n > 0) {
+        sLevel.e[sLevel.n - 1].serial = sLevel.n;
+    }
+    if (sLevel.n > sLevelGoneCap) {
+        const int cap = sLevel.cap > sLevel.n ? sLevel.cap : sLevel.n;
+        unsigned char* grown = (unsigned char*)realloc(sLevelGone, (size_t)cap);
+        if (grown != NULL) {
+            memset(grown + sLevelGoneCap, 0, (size_t)(cap - sLevelGoneCap));
+            sLevelGone = grown;
+            sLevelGoneCap = cap;
+        }
+    }
+}
+
+void portMapEditsLevelOn(int on) {
+    sLevelOn = on != 0;
+    portMapEditsRespawn();
+}
+
+int portMapEditsLevelIsOn(void) {
+    return sLevelOn;
+}
+
+void portMapEditsLevelReset(void) {
+    if (sLevelGone != NULL) {
+        memset(sLevelGone, 0, (size_t)sLevelGoneCap);
+    }
+    sTakenItems = sTakenCoins = sBeaten = 0;
+    portMapEditsRespawn();
+}
+
+void portMapEditsLevelCounts(int* items, int* coins, int* beaten, int* enemies) {
+    int i, n = 0;
+    for (i = 0; i < sLevel.n; i++) {
+        n += sLevel.e[i].t.type == PORT_MT_ENEMY;
+    }
+    *items = sTakenItems;
+    *coins = sTakenCoins;
+    *beaten = sBeaten;
+    *enemies = n;
+}
+
+int portMapEditsLevelFind(int type, char room[16], PortMapThing* out) {
+    int i;
+    for (i = 0; i < sLevel.n; i++) {
+        if (sLevel.e[i].t.type == type) {
+            snprintf(room, 16, "%s", sLevel.e[i].room);
+            *out = sLevel.e[i].t;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* --- the game's lists and the room's own, for the level editor --- */
+
+const char* portMapEditsMusic(int i) {
+    int k, n = 0;
+    for (k = 0; k < portPsndBgmCount(); k++) {
+        const char* name = portPsndBgmName(k);
+        if (name != NULL && strncmp(name, "BGM_", 4) == 0) {
+            if (n++ == i) {
+                return name;
+            }
+        }
+    }
+    return NULL;
+}
+
+int portMapEditsMusicFind(const char* name) {
+    int i;
+    const char* m;
+    for (i = 0; name != NULL && name[0] != '\0' && (m = portMapEditsMusic(i)) != NULL; i++) {
+        if (strcmp(m, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* townsfolk who stand and talk (their tribes' first models: each has its standing and talking animations) */
+static const char* const kSafeModels[][2] = {
+    {"c_kinopio", "A Toad"},           {"c_kinopio_b", "A blue Toad"},    {"c_kinopio_g", "A green Toad"},
+    {"c_kinopiko", "A Toadette"},      {"c_kinopiko_p", "A pink Toadette"}, {"c_kokinopio", "A young Toad"},
+    {"c_kino_ji", "An old Toad"},      {"c_nokonoko", "A Koopa"},         {"c_nokorin", "A Koopa girl"},
+    {"c_kuribo_n", "A Goomba"},        {"c_bom_n", "A Bob-omb"},          {"c_puni", "A Puni"},
+    {"c_flower", "A flower"},          {"c_f_mura", "A villager"},        {"c_bubusan", "A pig"},
+    {"c_botta", "A shopkeeper"},
+};
+#define SAFE_MODELS ((int)(sizeof(kSafeModels) / sizeof(kSafeModels[0])))
+
+const char* portMapEditsSafeModel(int i) {
+    return i >= 0 && i < SAFE_MODELS ? kSafeModels[i][0] : NULL;
+}
+
+const char* portMapEditsSafeModelName(int i) {
+    return i >= 0 && i < SAFE_MODELS ? kSafeModels[i][1] : NULL;
+}
+
+/* the room's map entries (as the developer view walks them: the map's and its second) */
+const char* portMapEditsRoomModel(int i) {
+    MapWork* wp;
+    int e, j, n = 0;
+    if (gp == NULL || gp->inBattle || sPlacedRoom[0] == '\0') {
+        return NULL;
+    }
+    wp = mapGetWork();
+    for (e = 0; wp != NULL && e < wp->entries[0].count && e < 2; e++) {
+        const MapEntry* entry = &wp->entries[e];
+        for (j = 0; entry->objects != NULL && j < entry->numJoints; j++) {
+            const MapObject* o = &entry->objects[j];
+            if (o->joints == NULL || o->joints->name == NULL || o->joints->name[0] == '\0') {
+                continue;
+            }
+            if (n++ == i) {
+                return o->joints->name;
+            }
+        }
+    }
+    return NULL;
+}
+
+const char* portMapEditsRoomCollision(int i) {
+    MapWork* wp;
+    int e, j, n = 0;
+    if (gp == NULL || gp->inBattle || sPlacedRoom[0] == '\0') {
+        return NULL;
+    }
+    wp = mapGetWork();
+    for (e = 0; wp != NULL && e < wp->entries[0].count && e < 2; e++) {
+        const MapEntry* entry = &wp->entries[e];
+        for (j = 0; entry->hitEntries != NULL && j < entry->hitNumJoints; j++) {
+            HitEntry* hit = &entry->hitEntries[j];
+            const char* name = hit->joint != NULL ? hitGetName(hit) : NULL;
+            if (name == NULL || name[0] == '\0' || (hit->flags & HIT_FLAG_DELETED)) {
+                continue;
+            }
+            if (n++ == i) {
+                return name;
+            }
+        }
+    }
+    return NULL;
+}
+
+int portMapEditsCastName(const float origin[3], const float dir[3], float dist, char* name, int size) {
+    f32 hx, hy, hz, d = dist, nx, ny, nz;
+    HitEntry* hit;
+    const char* n;
+    if (gp == NULL || gp->inBattle || name == NULL || size <= 0) {
+        return 0;
+    }
+    hit = hitCheckFilter(NULL, &hx, &hy, &hz, &d, &nx, &ny, &nz, origin[0], origin[1], origin[2], dir[0], dir[1],
+                         dir[2]);
+    n = hit != NULL ? hitGetName(hit) : NULL;
+    if (n == NULL || n[0] == '\0' || strncmp(n, "MOBJ_", 5) == 0) {
+        return 0; /* (a mobj's own collision: not the room's) */
+    }
+    snprintf(name, (size_t)size, "%s", n);
+    return 1;
+}
+
+const char* portMapEditsRoomActor(int i) {
+    MapObjectWork* mw;
+    NpcWork* nw;
+    int k, n = 0;
+    if (gp == NULL || gp->inBattle || sPlacedRoom[0] == '\0') {
+        return NULL;
+    }
+    mw = portMobjGetWork();
+    for (k = 0; mw != NULL && k < mw->count; k++) {
+        const MapObjectEntry* m = &mw->entries[k];
+        /* (the room's own: not a map edit's, named me<gen>_<slot>) */
+        if ((m->flags & MOBJ_FLAG_USED) && m->name[0] != '\0' && !(m->name[0] == 'm' && m->name[1] == 'e') &&
+            n++ == i) {
+            return m->name;
+        }
+    }
+    nw = npcGetWorkPtr();
+    for (k = 0; nw != NULL && k < nw->total; k++) {
+        const NpcEntry* p = &nw->entries[k];
+        if ((p->flags & NPC_FLAG_USED) && p->description[0] != '\0' &&
+            !(p->description[0] == 'm' && p->description[1] == 'e') && n++ == i) {
+            return p->description;
+        }
+    }
+    return NULL;
+}
+
+int portMapEditsActorPos(const char* name, float out[3]) {
+    const MapObjectEntry* m = name != NULL ? mobjNameToPtrNoAssert(name) : NULL;
+    const NpcEntry* p = name != NULL && m == NULL ? npcNameToPtr_NoAssert(name) : NULL;
+    const Vec* v = m != NULL ? &m->position : p != NULL ? &p->position : NULL;
+    if (v == NULL || gp == NULL || gp->inBattle) {
+        return 0;
+    }
+    out[0] = v->x;
+    out[1] = v->y;
+    out[2] = v->z;
+    return 1;
+}
+
+int portMapEditsItemName(int id, char* out, int size) {
+    if (out == NULL || size <= 0 || id <= 0 || id >= ITEM_TYPE_MAX || !knownItem(id)) {
+        return 0;
+    }
+#ifdef PORT_MODS
+    portTextFromGame(msgSearch(itemDataTable[id].name), out, (size_t)size);
+#else
+    snprintf(out, (size_t)size, "%s", itemDataTable[id].name);
+#endif
+    if (out[0] == '\0') {
+        snprintf(out, (size_t)size, "%d", id);
+    }
+    return 1;
+}
+
+int portMapEditsPutMario(const float p[3], float ry) {
+    MarioWork* mp;
+    PartyEntry* party;
+    int i;
+    (void)ry;
+    if (gp == NULL || gp->inBattle || (mp = marioGetPtr()) == NULL || seqGetSeq() != SEQ_GAME) {
+        return 0;
+    }
+    mp->position.x = p[0];
+    mp->position.y = p[1];
+    mp->position.z = p[2];
+    for (i = 0; i < 2; i++) {
+        if ((party = partyGetPtr(i == 0 ? partyCtrlNo : 1)) != NULL) {
+            /* a step to Mario's left, not inside him (the levels' stills had Goombella in Mario after Leave, r62;
+               glitz_career_aurora.c's returnToSpot) */
+            party->position = mp->position;
+            party->position.x -= 30.0f;
+            party->position.z -= 10.0f;
+        }
+    }
+    return 1;
+}
+
 static int sEditorAsked;
 
 void portMapEditorRequest(void) {
@@ -1297,6 +2180,38 @@ void portMapEditsPad(PADStatus* pads) {
     sSwallow = still;
 }
 
+/* events running a slot's action script (Slot.act: the game starts it at a pickup, a talk, a sign), how many;
+   end: each ended. (Slot.code's are the slots' own, ended by unplace.) */
+static int sRespawnWait;
+
+static int actsRunning(int end) {
+    EventWork* w = evtGetWork();
+    int i, k, n = 0;
+    if (w == NULL || w->entries == NULL) {
+        return 0;
+    }
+    for (i = 0; i < w->count; i++) {
+        EventEntry* e = &w->entries[i];
+        if (!(e->flags & EVENT_ACTIVE)) {
+            continue;
+        }
+        for (k = 0; k < SLOTS; k++) {
+            const EvtWord* at = (const EvtWord*)e->nextCommand;
+            if (sSlots[k].used && at >= sSlots[k].act && at < sSlots[k].act + CODE) {
+                n++;
+                if (end) {
+                    printf("[map edits] %s: a thing's action still running after 600 frames: ended\n",
+                           gp->currentMapName);
+                    fflush(stdout);
+                    actCutShort(&sSlots[k], e);
+                }
+                break;
+            }
+        }
+    }
+    return n;
+}
+
 /* each game frame, before the game's: Mario held for the editor, the respawn asked for (its changes) */
 static int framePre(void) {
     int i;
@@ -1313,6 +2228,17 @@ static int framePre(void) {
     if (!sRespawnAsked || gp == NULL || gp->inBattle || strcmp(sPlacedRoom, gp->currentMapName) != 0) {
         return 0;
     }
+    if (actsRunning(0) && ++sRespawnWait < 600) {
+        /* a thing's action (a coin's or item's pickup, a sign's or a talk's words, a shop) is running from its
+           slot's own script: the things are placed again once it is done. Cleared under it, the event ran the
+           emptied slot as commands and off its end (the crash as a level's editor closed with a coin at Mario's
+           feet: picked up that frame, the hold's end asking for the things anew) */
+        return 0;
+    }
+    if (sRespawnWait >= 600) {
+        actsRunning(1); /* (stuck: ended, never left to run a cleared slot) */
+    }
+    sRespawnWait = 0;
     sRespawnAsked = 0;
     for (i = 0; i < SLOTS; i++) {
         unplace(i);

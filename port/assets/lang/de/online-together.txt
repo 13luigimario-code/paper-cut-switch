@@ -29,3 +29,18 @@ Der Gastgeber hat den Duellkerker für alle gestartet.
 
 The host started the Paper Tower for everyone.
 Der Gastgeber hat den Papierturm für alle gestartet.
+
+Each in their own game
+Jeder in seinem eigenen Spiel
+
+Everyone plays their own adventure instead of yours together, the progress shared both ways. Off: your adventure together again.
+Alle spielen ihr eigenes Abenteuer statt gemeinsam deines, der Fortschritt in beide Richtungen geteilt. Aus: wieder gemeinsam dein Abenteuer.
+
+Not while a party game is on: once it's over.
+Nicht während eines Partyspiels: erst, wenn es vorbei ist.
+
+Each in their own game: everyone plays their own adventure now.
+Jeder in seinem eigenen Spiel: Alle spielen jetzt ihr eigenes Abenteuer.
+
+Together again: the room plays your adventure.
+Wieder zusammen: Der Raum spielt dein Abenteuer.

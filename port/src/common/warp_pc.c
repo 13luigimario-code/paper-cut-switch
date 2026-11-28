@@ -209,7 +209,8 @@ static void loadSave(const char* path) {
         failed();
         return;
     }
-    printf("[warp] save %s (file slot %d)\n", name, i + 1);
+    /* (file slot: the image's place inside the GCI; "as file": the card slot it plays and saves as) */
+    printf("[warp] save %s (file slot %d), as file %d\n", name, i + 1, (int)sSlot + 1);
     fflush(stdout);
     /* (Continue of quick resume's own file only: never a replay's start, which must load exactly
        as the recording did) */

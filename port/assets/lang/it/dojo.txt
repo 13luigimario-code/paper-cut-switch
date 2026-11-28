@@ -36,8 +36,8 @@ Con stile
 Every turn
 Ogni turno
 
-When you choose Defend
-Quando scegli Difesa
+On Defend
+In difesa
 
 Never
 Mai
@@ -96,7 +96,7 @@ Tutte le mosse
 (every partner at Ultra Rank, Ultra Boots and Hammer, every Jump and Hammer badge, all Star Powers, lent for the dojo)
 (ogni compagno al grado Ultra, Ultrastivali e Ultramartello, ogni medaglia di salto e di martello, tutti i poteri stella, prestati per il dojo)
 
-The dummy attacks
+Dummy attacks
 Il fantoccio attacca
 
 Enter the dojo

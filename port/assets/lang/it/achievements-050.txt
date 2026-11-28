@@ -499,7 +499,7 @@ Ringside Seat
 In prima fila
 
 Visit every room of Glitzville.
-Visita tutte le stanze di Glitzville.
+Visita tutte le stanze di Oolong.
 
 Steeple Chase
 Corsa al campanile
@@ -576,8 +576,8 @@ Raggiungi il livello 99.
 Big Spender
 Spendaccione
 
-Spend 9,999 coins.
-Spendi 9.999 monete.
+Spend 5,000 coins.
+Spendi 5.000 monete.
 
 Coin Magnet
 Calamita per monete

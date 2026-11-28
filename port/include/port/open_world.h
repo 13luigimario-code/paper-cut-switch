@@ -53,6 +53,7 @@ enum {
     PORT_OPEN_END = PORT_OPEN_GSW + 91,    /* past the open world's bytes (PORT_GSW_OPEN_LAST + 1); the GSWs after
                                               them are other features' (save_words.h) */
     PORT_OPEN_FLAG_GOAL = 1,               /* the goal's notice was shown */
+    PORT_OPEN_FLAG_AP = 2,                 /* an Archipelago file: the server's seed (portOpenApFile) */
     PORT_OPEN_STAGE = 3,                   /* this build's stage (PORT_OPEN_VERSION): chapters 1 to 8 */
     /* this build's logic (PORT_OPEN_LOGIC, ttyd_rando::Options::pcLogic): 0 before the
      * one-way trips (a file from then keeps its placements), 1 with them, 2 with the eaten
@@ -115,6 +116,26 @@ void portOpenNewFile(void);
 const char* portOpenTestSeed(void);
 /* a test or a scripted run: stamp the file in play with this seed */
 void portOpenStamp(const char* seed, unsigned pools, int goal);
+/* Archipelago's open world (docs/ARCHIPELAGO.md, "Chapters in any order"): a file started while the
+ * built-in client plays a server's seed (no TTYD AP mod) is an open-world file whose items and places
+ * are the server's. Each chapter's story runs on its own as in Paper Cut's open world, and each
+ * chapter's way in asks what the TTYD apworld's logic asks (tools/port/ap_open_check.py checks the two):
+ * - none of Paper Cut's placements, partner items, gates or trip checks (the server's seed is the world);
+ * - Rogueport's story stays where the prologue leaves it (its scenes after a chapter never play; the
+ *   places they give are checked by the client when the apworld's rule for them holds);
+ * - the Contact Lens in hand opens the west gate; the Sun and Moon Stones in hand show their sockets;
+ * - chapter 5: Bobbery and the Skull Gem in hand take Keelhaul Key's story to Skull Rock; the pipe from
+ *   the sewers lands Mario on the island as the ship does;
+ * - chapter 6: Zip Toad's catch doesn't wait for a Briefcase Mario doesn't have;
+ * - chapter 7: General White is awake when Mayor Dour sends Mario after him, and the Goldbob Guide in
+ *   hand is Goldbob's go-ahead for the cannon;
+ * - the Thousand-Year Door opens with the slot's palace stars (its goal stars with the palace skip). */
+int portOpenApFile(void);
+/* stamp the file in play as one (seed: the server's seed and slot, as text; doorStars: the Crystal
+ * Stars the Thousand-Year Door asks for) */
+void portOpenApStamp(const char* seed, int doorStars);
+/* a chapter's own story (1..8; 0 when it isn't an open-world file) */
+int portOpenChapterStory(int chapter);
 /* $TTYD_OPEN_SELFTEST: the items and stories checked at once (PASS/FAIL lines) */
 void portOpenSelfTest(void);
 /* Script functions (USER_FUNC): the room reads this chapter's story for the
@@ -184,6 +205,20 @@ const char* portOpenMsg(const char* tag);
 int portOpenTripCanEnd(int trip);
 /* the area's partner scene (all_party_lecture), from portOpenAreaLinked */
 void portOpenSetLecture(void* script);
+
+/* the coins a coin picked up at the place with saved flag gswf (a GSWF index) gives: 10 where this
+ * open-world file's seed put the apworld's "10 Coins" (its words hold the game's coin), 1 otherwise
+ * (port/archipelago/open_world.cpp) */
+int portOpenCoinsAt(int gswf);
+
+/* 1 when word is a script word of the area linked now that this open-world file's seed wrote the apworld's
+ * "10 Coins" into (as the game's coin): the coin a script gives there (evt_item_entry's, evt_pouch_add_item's,
+ * often with no saved flag of its own) is worth ten (port/archipelago/open_world.cpp) */
+int portOpenTenCoinsWord(const void* word);
+
+/* 1, once, when a partner's place or a black chest just gave its scene the apworld's "10 Coins" (as the game's
+ * coin, through the scene's variables, so no word to match): asked by the coin got next (itemdrv.c, evt_pouch.c) */
+int portOpenTenCoinsNext(void);
 
 /* the item ids a partner's item takes in this file (the game's unused key items) */
 int portOpenPartnerToken(int partner);

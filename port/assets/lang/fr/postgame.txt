@@ -24,8 +24,8 @@ Monte sur le socle pour lire les plaques.
 Plaques: %d of %d
 Plaques : %d sur %d
 
-And %d more on the Achievements tab
-Et %d de plus dans l'onglet Succès
+And %d more in Journal > Progress
+Et %d de plus dans Journal > Progression
 
 Visit it from the field, with a file loaded.
 Visite-la depuis le terrain, avec une partie chargée.

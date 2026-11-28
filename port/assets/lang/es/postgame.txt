@@ -24,8 +24,8 @@ Súbete al pedestal para leer las placas.
 Plaques: %d of %d
 Placas: %d de %d
 
-And %d more on the Achievements tab
-Y %d más en la pestaña Logros
+And %d more in Journal > Progress
+Y %d más en Diario > Progreso
 
 Visit it from the field, with a file loaded.
 Visítala desde el escenario, con una partida cargada.

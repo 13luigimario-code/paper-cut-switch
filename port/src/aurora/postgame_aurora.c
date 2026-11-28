@@ -14,6 +14,7 @@ PORT_HOOK_LIST
 
 static void frameHook(void) {
     portTrophyRoomFrame();
+    portTrophyShelfFrame(); /* the trophy shelf in Mario's house (Lab trophy_shelf) */
     portTowerFrame();
     portAchievementsModesFrame(); /* the modes' achievements (achievements_modes_aurora.c) */
 }

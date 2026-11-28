@@ -1,0 +1,56 @@
+# DRAFT, review: pending. Machine-assisted Polish for Paper Cut's own menus: every line below needs a native speaker's review (docs/TRANSLATING.md, pl/GLOSSARY.md).
+# Goombella's Tattles of Paper Cut's own NPCs (port/src/aurora/npc_tattles_aurora.c) (Deutsch)
+
+Hmm... I don't know anything about this one, Mario.<p>Not even my notes from the University of Goom have everybody in them!<k>
+Hmm... Nic nie wiem o tej postaci, Mario.<p>Nawet moje notatki z University of Goom nie obejmują wszystkich!<k>
+
+That's a Toad who folds badges. Each one he sells is two or three badges folded into one.<p>You get all of their effects for one badge's BP. I have no idea how that works, but it's, like, totally genius.<k>
+To Toad, który składa odznaki. Każda, którą sprzedaje, to dwie lub trzy odznaki złożone w jedną.<p>Dostajesz wszystkie ich efekty za BP jednej odznaki. Nie mam pojęcia, jak to działa, ale to, no, totalnie genialne.<k>
+
+That's Rowf. He runs the badge shop in Toad Town, back where your first adventure was.<p>He came all the way here with his badges. Now that's dedication!<k>
+To Rowf. Prowadzi sklep z odznakami w Toad Town, tam gdzie była twoja pierwsza przygoda.<p>Przybył tu aż z odznakami. To się nazywa poświęcenie!<k>
+
+That's a Boo who's been haunting this steeple's library for ages.<p>He says he's read every single book here. I bet his quiz is tough!<k>
+To Boo, który od wieków nawiedza bibliotekę tej wieży.<p>Mówi, że przeczytał tu każdą książkę. Założę się, że jego quiz jest trudny!<k>
+
+That's the editor of Rogueport's newsletter. He knows every bit of gossip in town.<p>And now he's after a new story... I wonder whose?<k>
+To redaktor gazetki Rogueport. Zna każdą plotkę w mieście.<p>A teraz szuka nowej historii... Ciekawe czyjej?<k>
+
+That's a Toad who reads the Rogueport newsletter.<p>Out here, it's the only way to hear what's going on in the big city.<k>
+To Toad, który czyta gazetkę Rogueport.<p>Tutaj to jedyny sposób, by usłyszeć, co dzieje się w wielkim mieście.<k>
+
+That's one of Don Pianta's guys. He sells Pianta tokens for coins.<p>Three coins a token... I wouldn't call that a bargain, Mario.<k>
+To jeden z ludzi Don Pianty. Sprzedaje żetony Pianta za monety.<p>Trzy monety za żeton... Nie nazwałabym tego okazją, Mario.<k>
+
+It's Whacka! He must have dug all the way down here.<p>He looks way tougher than he did on Keelhaul Key. Be careful, Mario!<k>
+To Whacka! Musiał przekopać się aż tutaj.<p>Wygląda na dużo twardszego niż na Keelhaul Key. Uważaj, Mario!<k>
+
+That's Charlieton, the salesman. He sets up shop anywhere he can find customers.<p>His prices are, like, way too high, but he has stuff you won't find anywhere else.<k>
+To Charlieton, sprzedawca. Rozstawia sklep wszędzie, gdzie znajdzie klientów.<p>Ceny ma, no, o wiele za wysokie, ale ma rzeczy, których nie znajdziesz nigdzie indziej.<k>
+
+That's a Toad who sells supplies all the way back here.<p>Smart! Anyone who makes it this far probably needs a Mushroom or two.<k>
+To Toad, który sprzedaje zapasy aż tutaj.<p>Sprytne! Każdy, kto dotarł tak daleko, pewnie potrzebuje Mushrooma czy dwóch.<k>
+
+That's Jr. Troopa, from your first adventure.<p>Beat him to free Goombario.<k>
+To Jr. Troopa z twojej pierwszej przygody.<p>Pokonaj go, by uwolnić Goombario.<k>
+
+Those are the Koopa Bros., from your first adventure.<p>Beat them to free Kooper.<k>
+To Koopa Bros. z twojej pierwszej przygody.<p>Pokonaj ich, by uwolnić Koopera.<k>
+
+That's Tutankoopa, from your first adventure.<p>Beat him to free Parakarry.<k>
+To Tutankoopa z twojej pierwszej przygody.<p>Pokonaj go, by uwolnić Parakarry'ego.<k>
+
+That's Tubba Blubba, from your first adventure.<p>Beat him to free Bow.<k>
+To Tubba Blubba z twojej pierwszej przygody.<p>Pokonaj go, by uwolnić Bow.<k>
+
+That's General Guy, from your first adventure.<p>Beat him to free Watt.<k>
+To General Guy z twojej pierwszej przygody.<p>Pokonaj go, by uwolnić Watt.<k>
+
+That's Lava Piranha, from your first adventure.<p>Beat it to free Sushie.<k>
+To Lava Piranha z twojej pierwszej przygody.<p>Pokonaj ją, by uwolnić Sushie.<k>
+
+That's Huff N. Puff, from your first adventure.<p>Beat him to free Lakilester.<k>
+To Huff N. Puff z twojej pierwszej przygody.<p>Pokonaj go, by uwolnić Lakilestera.<k>
+
+The Koopa Bros. are back for more!<p>Beat them to free Bombette.<k>
+Koopa Bros. wrócili po więcej!<p>Pokonaj ich, by uwolnić Bombette.<k>

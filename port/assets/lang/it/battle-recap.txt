@@ -126,8 +126,8 @@ Tutti i file
 What you've done: on this file, and on every file.
 Quello che hai fatto: in questo file e in tutti.
 
-L, R: turn the page.
-L, R: gira pagina.
+{L}{R}: turn the page.
+{L}{R}: gira pagina.
 
-L, R: turn the page. A: this file or all files.
-L, R: gira pagina. A: questo file o tutti.
+{L}{R}: turn the page. {A}: this file or all files.
+{L}{R}: gira pagina. {A}: questo file o tutti.

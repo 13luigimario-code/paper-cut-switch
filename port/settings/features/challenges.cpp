@@ -170,7 +170,7 @@ void presetsSection(int) {
 struct ChallengeSettings {
   ChallengeSettings() {
     portChallengeDeclare();
-    portSettingsAddSection(kTab, "Presets", nullptr, 0, presetsSection,
+    portSettingsAddSection(kTab, "Rule sets", nullptr, 0, presetsSection,
                            "challenge preset hard expert glass cannon one hit ko superguard difficulty");
     portSettingsAddToggle(kTab, "One-hit KO", "Any damaging enemy hit knocks Mario or the partner out.", kPlay,
                           "challenge_ohko", "challenge ohko one hit death");

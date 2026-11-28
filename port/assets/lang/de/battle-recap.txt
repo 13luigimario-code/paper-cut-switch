@@ -126,8 +126,8 @@ Alle Dateien
 What you've done: on this file, and on every file.
 Was du geschafft hast: in dieser Datei und in allen.
 
-L, R: turn the page.
-L, R: umblättern.
+{L}{R}: turn the page.
+{L}{R}: umblättern.
 
-L, R: turn the page. A: this file or all files.
-L, R: umblättern. A: diese Datei oder alle.
+{L}{R}: turn the page. {A}: this file or all files.
+{L}{R}: umblättern. {A}: diese Datei oder alle.

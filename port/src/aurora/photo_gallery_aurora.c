@@ -3,10 +3,14 @@
  * picture takes a while), the small ones kept while the game runs; the game's thread only draws what is ready.
  * Nothing of this is the game's: not its heap, not its state (the entry isn't there online or in a replay). */
 #include "port/text_fit.h"
+#include "port/text_scale.h"
 #include "port/photo.h"
+#include "port/menu_tap.h"
+#include "port/view.h" /* photo mode asked for from the book's first row (portPhotoRequest) */
 #include "port/pause_settings.h"
 #include "port/replay.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "driver/camdrv.h"
 #include "driver/dispdrv.h"
 #include "icon_ids.h"
@@ -30,19 +34,41 @@
 #include <string.h>
 
 #define MAX_PHOTOS 1024
-#define PER_PAGE 8 /* a spread: two pictures a page, two rows */
+/* The two-page book view (as the Start menu's Modes tab and Settings panels): the left page the pictures small,
+ * three rows of three; the right page the chosen one, as big as the page, following the cursor, the mouse's hover
+ * and a first tap. A, a click or a second tap goes into the right page (left and right there: the one before or
+ * after, A: looked at closer, over the menu); B, or a click or tap on the left page, comes back. */
+#define PER_PAGE 9
+#define PER_ROW 3
 #define THUMB_W 128
 #define THUMB_H 96
 #define FULL_MAX_W 1024
 #define FULL_MAX_H 768
-/* the small pictures in the book: from its left (two a page) and top (two rows) */
-#define CELL_W 88.0f
-#define CELL_H 66.0f
-static const float kCellX[4] = {18.0f, 120.0f, 248.0f, 350.0f};
-static const float kCellY[2] = {-28.0f, -122.0f};
+/* the large view's window: its narrowest, and the room for its line under the print */
+#define LARGE_MIN_W 420.0f
+/* (Large text and a phone's floor, port/include/port/text_scale.h: every line here grows; its box with it) */
+#define GROW portUiPageGrow()
+#define LARGE_LINE_H (26.0f * GROW)
+/* the small pictures on the left page: from the book's left (three across) and top (three rows) */
+#define CELL_W 52.0f
+#define CELL_H 39.0f
+static const float kCellX[PER_ROW] = {22.0f, 86.0f, 150.0f};
+static const float kCellY[3] = {-34.0f, -104.0f, -174.0f};
+/* the right page: the chosen picture fitted in this box (from the book's left and top), its line under it */
+#define VIEW_X 250.0f
+#define VIEW_Y (-30.0f)
+#define VIEW_W 186.0f
+#define VIEW_H 140.0f
 /* the book's top left, from the Journal's (x, y): where the Tattle log's is */
 #define BOOK_DX (-170.0f)
 #define BOOK_DY 130.0f
+/* its pages for the pointer */
+#define PAGES_TOP (BOOK_DY + 8.0f)
+#define PAGES_BOTTOM (BOOK_DY - 248.0f)
+#define LEFT_X0 (BOOK_DX)
+#define LEFT_X1 (BOOK_DX + 216.0f)
+#define RIGHT_X0 (BOOK_DX + VIEW_X - 10.0f)
+#define RIGHT_X1 (BOOK_DX + VIEW_X + VIEW_W + 10.0f)
 
 /* each picture: its file, when it was taken, its small picture once read */
 typedef struct Photo {
@@ -61,6 +87,17 @@ static int sScanned, sChanged;
 
 /* the open book: the cursor (an index), the picture shown large or -1 */
 static int sCursor, sLarge = -1, sOpen;
+/* the book's first row, the Photo mode key (beside the book, over its label, where the Progress book's first tab
+ * is): the cursor is on it (up from the pictures' top row, or with no pictures yet). A there starts photo mode as
+ * its hotkey does: the menu closes and the game is held once Mario has the controls */
+static int sOnKey;
+/* the two-page view: the hand in the right page (1) or on the left page's pictures (0); the picture the right
+ * page was last logged for (-1: log it again); the large picture last asked of the loader */
+static int sSide, sLoggedAt = -1, sWantFor = -1;
+#define KEY_X (-112.0f) /* from the book's left */
+#define KEY_TOP (-2.0f) /* from its top */
+#define KEY_W 106.0f
+#define KEY_H 34.0f
 
 /* the large picture: asked for (sWant, by the game's thread), read (by the loader) */
 static SDL_Mutex* sLock;
@@ -336,8 +373,10 @@ static SDL_EnumerationResult SDLCALL listed(void* data, const char* dirname, con
         snprintf(p->path, sizeof(p->path), "%s", path);
         p->time = info.modify_time;
         if (SDL_TimeToDateTime(info.modify_time, &dt, true)) {
-            snprintf(p->when, sizeof(p->when), "%04d-%02d-%02d  %02d:%02d", dt.year, dt.month, dt.day, dt.hour,
-                     dt.minute);
+            size_t at;
+            portDateShownYmd(dt.year, dt.month, dt.day, p->when, sizeof(p->when)); /* (the language's order) */
+            at = strlen(p->when);
+            snprintf(p->when + at, sizeof(p->when) - at, "  %02d:%02d", dt.hour, dt.minute);
         }
     }
     if (slot < scan->count) {
@@ -416,8 +455,12 @@ void portPhotoJournalOpen(WindowWork* wp) {
         sCursor = sCount > 0 ? sCount - 1 : 0;
     }
     sLarge = -1;
+    sOnKey = sCount == 0; /* (no pictures yet: the key is all there is to choose) */
+    sSide = 0;
+    sLoggedAt = -1;
     SDL_LockMutex(sLock);
     sWant = -1;
+    sWantFor = -1;
     SDL_UnlockMutex(sLock);
     SDL_SetAtomicInt(&sPage, sCursor / PER_PAGE);
     SDL_SetAtomicInt(&sStop, 0);
@@ -428,16 +471,31 @@ void portPhotoJournalOpen(WindowWork* wp) {
 void portPhotoJournalClose(void) {
     stopLoader();
     sLarge = -1;
+    sSide = 0;
     sOpen = 0;
 }
 
 static void largeEntry(CameraId camera, void* param);
+static PortUiOpen sLargeUi; /* the large one's window opening and closing as the game's, the print with it (port/ui_kit.h) */
+static int sLargeAt = -1;   /* the large one last shown (closing: the print fades out with its window) */
 
 /* the help box: "pc_menu_photo_page" with what it says in its tag, so a change is seen (winMsgEntry) */
 static void help(WindowWork* wp) {
     static char sTag[64];
-    snprintf(sTag, sizeof(sTag), "pc_menu_photo_page_%d_%d_%d", sCount, sCursor, sLarge >= 0);
+    snprintf(sTag, sizeof(sTag), "pc_menu_photo_page_%d_%d_%d_%d_%d", sCount, sCursor, sLarge >= 0,
+             sOnKey ? 1 + portPhotoAvailable() : 0, sSide);
     winMsgEntry(wp, 0, sTag, NULL);
+}
+
+/* the picture read large for the right page (and the large view): asked of the loader once */
+static void wantFull(int index) {
+    if (index == sWantFor) {
+        return;
+    }
+    sWantFor = index;
+    SDL_LockMutex(sLock);
+    sWant = index;
+    SDL_UnlockMutex(sLock);
 }
 
 static void moveTo(int to) {
@@ -451,14 +509,44 @@ static void moveTo(int to) {
 
 static void showLarge(int index) {
     sLarge = index;
-    SDL_LockMutex(sLock);
-    sWant = index;
-    SDL_UnlockMutex(sLock);
+    wantFull(index);
+}
+
+/* the left page's picture under the pointer (this spread's), or -1 */
+static int cellAt(f32 gx, f32 gy) {
+    const int page = sCursor / PER_PAGE;
+    int i;
+    for (i = 0; i < PER_PAGE && page * PER_PAGE + i < sCount; i++) {
+        const f32 px = BOOK_DX + kCellX[i % PER_ROW], py = BOOK_DY + kCellY[i / PER_ROW];
+        if (gx >= px - 6.0f && gx <= px + CELL_W + 6.0f && gy <= py + 8.0f && gy > py - CELL_H - 8.0f) {
+            return page * PER_PAGE + i;
+        }
+    }
+    return -1;
+}
+
+static int onLeft(f32 gx, f32 gy) {
+    return gx > LEFT_X0 && gx < LEFT_X1 && gy <= PAGES_TOP && gy > PAGES_BOTTOM;
+}
+
+static int onRight(f32 gx, f32 gy) {
+    return gx >= RIGHT_X0 && gx < RIGHT_X1 && gy <= PAGES_TOP && gy > PAGES_BOTTOM;
+}
+
+/* back to the left page's pictures: how 0 the pad's B, 1 the pointer on the left page */
+static void backToList(int how) {
+    sSide = 0;
+    psndSFXOn(SFX_NAME_WORD(0x20013));
+    printf("[book] back to the list by %s\n",
+           how == 0 ? "pad" : portMenuPointMouse() ? "a click on the left page" : "a tap on the left page");
+    fflush(stdout);
 }
 
 int portPhotoJournalMain(WindowWork* wp) {
     const int pages = (sCount + PER_PAGE - 1) / PER_PAGE;
     const int page = sCursor / PER_PAGE, at = sCursor % PER_PAGE;
+    int press = 0, pt;
+    f32 gx = 0.0f, gy = 0.0f;
     if (!sOpen) {
         portPhotoJournalOpen(wp); /* (a save state loaded in here) */
     }
@@ -472,16 +560,20 @@ int portPhotoJournalMain(WindowWork* wp) {
     if (sLarge >= 0) {
         if (wp->buttonTrg & (PAD_BUTTON_B | PAD_BUTTON_A)) {
             psndSFXOn(SFX_NAME_WORD(0x20013));
-            sLarge = -1;
+            sLarge = -1; /* (back to the right page) */
         } else if ((wp->dirRep & DEMO_STICK_LEFT) || (wp->buttonRep & PAD_TRIGGER_L)) {
             if (sLarge > 0) {
                 moveTo(sLarge - 1);
                 showLarge(sCursor);
+            } else {
+                portUiSfx(PORT_UI_SFX_CANT); /* (the first one) */
             }
         } else if ((wp->dirRep & DEMO_STICK_RIGHT) || (wp->buttonRep & PAD_TRIGGER_R)) {
             if (sLarge + 1 < sCount) {
                 moveTo(sLarge + 1);
                 showLarge(sCursor);
+            } else {
+                portUiSfx(PORT_UI_SFX_CANT); /* (the last one) */
             }
         }
         wp->helpTgtX = -50.0f;
@@ -490,15 +582,121 @@ int portPhotoJournalMain(WindowWork* wp) {
         dispEntry(CAMERA_2D, 0.0f, 0, largeEntry, NULL); /* over the menu and its help box */
         return 0;
     }
+    if (sLargeUi.live || sLargeUi.closing) {
+        dispEntry(CAMERA_2D, 0.0f, 0, largeEntry, NULL); /* (closing: the print fades out with its window) */
+    }
+    pt = portMenuPoint(&gx, &gy);
+    if (pt == 1 && gx > portUiBookArrowsX(BOOK_DX, BOOK_DY) - 15.0f && gy <= PAGES_TOP && gy > PAGES_BOTTOM) {
+        wp->buttonRep |= gy > BOOK_DY - 120.0f ? PAD_TRIGGER_L : PAD_TRIGGER_R; /* (the page arrows: L and R) */
+        pt = 0;
+    }
+    {
+        /* the Photo mode key: a click or tap on it chooses it at once */
+        if (pt == 1 && gx >= BOOK_DX + KEY_X - 16.0f && gx <= BOOK_DX + KEY_X + KEY_W + 6.0f &&
+            gy <= BOOK_DY + KEY_TOP + 12.0f && gy > BOOK_DY + KEY_TOP - KEY_H - 4.0f) {
+            portMenuTapTake();
+            sOnKey = 1;
+            sSide = 0;
+            press = 1;
+            pt = 0;
+        }
+    }
     if (wp->buttonTrg & PAD_BUTTON_B) {
+        if (sSide) {
+            backToList(0);
+            help(wp);
+            return 0;
+        }
         psndSFXOn(SFX_NAME_WORD(0x20013));
         portPhotoJournalClose();
         return -1;
     }
-    if (sCount > 0) {
-        if (wp->buttonTrg & PAD_BUTTON_A) {
+    if (sSide) {
+        /* the hand in the right page: the one before or after, a closer look; the left page comes back */
+        if (sCount == 0) {
+            sSide = 0;
+        } else if (pt == 1 && onLeft(gx, gy)) {
+            const int c = cellAt(gx, gy);
+            backToList(1);
+            if (c >= 0) {
+                moveTo(c); /* (onto the picture it touched) */
+            }
+        } else if ((pt == 1 && onRight(gx, gy)) || (wp->buttonTrg & PAD_BUTTON_A)) {
             psndSFXOn(SFX_NAME_WORD(0x20012));
             showLarge(sCursor);
+            printf("[s3] journal: photos: looked at closer\n");
+            fflush(stdout);
+        } else if ((wp->dirRep & (DEMO_STICK_LEFT | DEMO_STICK_UP)) || (wp->buttonRep & PAD_TRIGGER_L)) {
+            if (sCursor > 0) {
+                moveTo(sCursor - 1);
+            } else {
+                portUiSfx(PORT_UI_SFX_CANT);
+            }
+        } else if ((wp->dirRep & (DEMO_STICK_RIGHT | DEMO_STICK_DOWN)) || (wp->buttonRep & PAD_TRIGGER_R)) {
+            if (sCursor + 1 < sCount) {
+                moveTo(sCursor + 1);
+            } else {
+                portUiSfx(PORT_UI_SFX_CANT);
+            }
+        }
+        if (sCount > 0) {
+            wantFull(sCursor);
+        }
+        if (sSide) {
+            wp->helpTgtX = BOOK_DX + VIEW_X - 14.0f;
+            wp->helpTgtY = BOOK_DY + VIEW_Y - VIEW_H / 2.0f + 8.0f;
+            help(wp);
+            return 0;
+        }
+    }
+    /* the pointer on the left page's pictures: a hover or a first tap shows one on the right page, a click or a
+       second tap on the shown one goes in; a click or tap on the right page goes in */
+    if (sCount > 0 && (pt == 1 || pt == 2) && onLeft(gx, gy)) {
+        const int c = cellAt(gx, gy);
+        if (c >= 0) {
+            if (pt == 1 && c == sCursor && !sOnKey) {
+                press = 1;
+            }
+            if (sOnKey) {
+                sOnKey = 0;
+                psndSFXOn(SFX_NAME_WORD(0x20005));
+            }
+            moveTo(c);
+        }
+    } else if (sCount > 0 && pt == 1 && onRight(gx, gy)) {
+        sOnKey = 0;
+        press = 1;
+    }
+    if (sOnKey) {
+        if (press || (wp->buttonTrg & PAD_BUTTON_A)) {
+            if (portPhotoAvailable()) {
+                psndSFXOn(SFX_NAME_WORD(0x20012));
+                portPhotoRequest();
+                printf("[s3] journal: photos: Photo mode asked\n");
+                fflush(stdout);
+                portPhotoJournalClose();
+                return -2; /* (the menu closes; photo mode once the field has the controls) */
+            }
+            portUiSfx(PORT_UI_SFX_CANT);
+            printf("[s3] journal: photos: Photo mode not available\n");
+            fflush(stdout);
+        } else if (sCount > 0 && (wp->dirRep & (DEMO_STICK_DOWN | DEMO_STICK_RIGHT))) {
+            sOnKey = 0; /* (back to the pictures) */
+            psndSFXOn(SFX_NAME_WORD(0x20005));
+        }
+        wp->helpTgtX = BOOK_DX + KEY_X - 14.0f;
+        wp->helpTgtY = BOOK_DY + KEY_TOP - KEY_H / 2.0f + 8.0f;
+        help(wp);
+        return 0;
+    }
+    if (sCount > 0 && !press) {
+        if ((wp->dirRep & DEMO_STICK_UP) && at < PER_ROW) {
+            sOnKey = 1; /* (up from the top row: the Photo mode key) */
+            psndSFXOn(SFX_NAME_WORD(0x20005));
+            printf("[s3] journal: photos: the Photo mode row chosen\n");
+            fflush(stdout);
+        } else if (wp->buttonTrg & PAD_BUTTON_A) {
+            press = 1;
         } else if (wp->buttonRep & PAD_TRIGGER_L) {
             if (page > 0) {
                 moveTo((page - 1) * PER_PAGE);
@@ -508,33 +706,51 @@ int portPhotoJournalMain(WindowWork* wp) {
                 moveTo((page + 1) * PER_PAGE);
             }
         } else if (wp->dirRep & DEMO_STICK_RIGHT) {
-            if (at % 4 < 3) {
+            if (at % PER_ROW < PER_ROW - 1 && sCursor + 1 < sCount) {
                 moveTo(sCursor + 1);
             } else if (page + 1 < pages) {
-                moveTo((page + 1) * PER_PAGE + at - 3); /* past the right page: the next spread */
+                /* past the page's right edge: the next page, the same row (or the last picture) */
+                const int to = (page + 1) * PER_PAGE + (at / PER_ROW) * PER_ROW;
+                moveTo(to < sCount ? to : sCount - 1);
             }
         } else if (wp->dirRep & DEMO_STICK_LEFT) {
-            if (at % 4 > 0) {
+            if (at % PER_ROW > 0) {
                 moveTo(sCursor - 1);
             } else if (page > 0) {
-                moveTo((page - 1) * PER_PAGE + at + 3);
+                moveTo((page - 1) * PER_PAGE + (at / PER_ROW) * PER_ROW + PER_ROW - 1);
             }
         } else if (wp->dirRep & DEMO_STICK_DOWN) {
-            if (at < 4 && sCursor + 4 < sCount) {
-                moveTo(sCursor + 4);
-            } else if (at < 4 && sCount - 1 >= page * PER_PAGE + 4) {
+            if (sCursor + PER_ROW < sCount && at + PER_ROW < PER_PAGE) {
+                moveTo(sCursor + PER_ROW);
+            } else if (at + PER_ROW < PER_PAGE && page * PER_PAGE + (at / PER_ROW + 1) * PER_ROW < sCount) {
                 moveTo(sCount - 1); /* the lower row shorter */
             }
         } else if (wp->dirRep & DEMO_STICK_UP) {
-            if (at >= 4) {
-                moveTo(sCursor - 4);
-            }
+            moveTo(sCursor - PER_ROW);
+        }
+    }
+    if (sCount > 0) {
+        wantFull(sCursor); /* (the right page shows it as big as the page) */
+        if (sCursor != sLoggedAt) {
+            sLoggedAt = sCursor;
+            printf("[book] right page: Photos/%d (0 rows)\n", sCursor + 1);
+            fflush(stdout);
+        }
+        if (press) {
+            sSide = 1;
+            psndSFXOn(SFX_NAME_WORD(0x20012));
+            printf("[book] entered Photos/%d\n", sCursor + 1);
+            fflush(stdout);
+            wp->helpTgtX = BOOK_DX + VIEW_X - 14.0f;
+            wp->helpTgtY = BOOK_DY + VIEW_Y - VIEW_H / 2.0f + 8.0f;
+            help(wp);
+            return 0;
         }
     }
     {
         const int a = sCursor % PER_PAGE;
-        wp->helpTgtX = BOOK_DX + kCellX[a % 4] - 12.0f;
-        wp->helpTgtY = BOOK_DY + kCellY[a / 4] - CELL_H / 2.0f + 8.0f;
+        wp->helpTgtX = BOOK_DX + kCellX[a % PER_ROW] - 12.0f;
+        wp->helpTgtY = BOOK_DY + kCellY[a / PER_ROW] - CELL_H / 2.0f + 8.0f;
     }
     help(wp);
     return 0;
@@ -611,6 +827,7 @@ static void textAt(f32 x, f32 y, f32 scale, f32 room, GXColor c, const char* tex
 }
 
 static void centredText(f32 cx, f32 y, f32 scale, f32 room, GXColor c, const char* text) {
+    scale *= GROW;
     const f32 full = (f32)FontGetMessageWidth(text);
     const f32 sx = full * scale > room ? room / full : scale;
     textAt(cx - full * sx / 2.0f, y, scale, room, c, text);
@@ -660,12 +877,8 @@ static void retireTick(void) {
     }
 }
 
-static void largeDisp(f32 cx, f32 cy) {
-    const GXColor white = {0xFF, 0xFF, 0xFF, 0xFF};
-    const f32 maxW = 560.0f, maxH = 350.0f;
-    Photo* p = sPhotos[sLarge];
-    f32 w, h, x, y;
-    /* the read one, once it is here */
+/* the read one, once it is here: shown from now on (the right page's and the large view's) */
+static void takeFull(void) {
     SDL_LockMutex(sLock);
     if (sFull.index >= 0 && sFull.pixels != NULL && (sShown.pixels == NULL || retireRoom())) {
         if (sShown.pixels != NULL) {
@@ -684,8 +897,16 @@ static void largeDisp(f32 cx, f32 cy) {
         GXInitTexObjLOD(&sShownObj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
     }
     SDL_UnlockMutex(sLock);
-    rect(-400.0f, 260.0f, 800.0f, 520.0f, (GXColor){0x10, 0x0C, 0x18, 0xD0}); /* the menu dimmed behind it */
-    if (sShown.index == sLarge && sShown.pixels != NULL) {
+}
+
+static void largeDisp(f32 cx, f32 cy, int shown) {
+    GXColor white, ink;
+    const f32 maxW = 560.0f, maxH = 330.0f;
+    Photo* p = sPhotos[sLargeAt];
+    f32 w, h, x, y, winW;
+    u8 a;
+    takeFull();
+    if (sShown.index == sLargeAt && sShown.pixels != NULL) {
         const f32 aspect = (f32)sShown.pw / (f32)sShown.ph;
         w = maxW;
         h = w / aspect;
@@ -693,36 +914,84 @@ static void largeDisp(f32 cx, f32 cy) {
             h = maxH;
             w = h * aspect;
         }
-        x = cx - w / 2.0f;
-        y = cy + h / 2.0f;
-        rect(x - 6.0f, y + 2.0f, w + 16.0f, h + 16.0f, (GXColor){0x00, 0x00, 0x00, 0x60}); /* its shadow */
-        rect(x - 10.0f, y + 10.0f, w + 20.0f, h + 20.0f, (GXColor){0xF6, 0xF2, 0xE8, 0xFF}); /* a print's border */
+    } else {
+        w = maxH * 4.0f / 3.0f; /* the small one meanwhile (or room for it) */
+        h = maxH;
+    }
+    /* the window: the print and, under it, its line in the game's ink, never narrower than that line wants
+     * (a tall phone shot or a strip stands in the middle of a card, not in a sliver of a window) */
+    winW = w + 28.0f < LARGE_MIN_W ? LARGE_MIN_W : w + 28.0f;
+    cy += LARGE_LINE_H / 2.0f;
+    x = cx - w / 2.0f;
+    y = cy + h / 2.0f;
+    /* the print in the game's white window, opening as its windows do, the menu dimmed behind it */
+    sLargeUi.sound = 1;
+    a = (u8)(255.0f * portUiDialogFade(&sLargeUi, shown, cx - winW / 2.0f, y + 14.0f, winW, h + 28.0f + LARGE_LINE_H,
+                                       0xD0));
+    if (a == 0) {
+        return;
+    }
+    white = (GXColor){0xFF, 0xFF, 0xFF, a}; /* (the print and its line fade in and out with the window) */
+    ink = (GXColor){0x00, 0x00, 0x00, a};
+    if (sShown.index == sLargeAt && sShown.pixels != NULL) {
         picture(&sShownObj, x, y, w, h, (f32)sShown.pw / sShown.w, (f32)sShown.ph / sShown.h, white);
     } else if (SDL_GetAtomicInt(&p->state) == 2 && p->objMade) {
-        w = maxH * 4.0f / 3.0f; /* the small one meanwhile */
-        h = maxH;
-        x = cx - w / 2.0f;
-        y = cy + h / 2.0f;
-        rect(x - 10.0f, y + 10.0f, w + 20.0f, h + 20.0f, (GXColor){0xF6, 0xF2, 0xE8, 0xFF});
         picture(&p->obj, x, y, w, h, 1.0f, 1.0f, white);
-    } else {
-        h = maxH;
     }
     /* when, and how to go on, under it */
     {
         char line[200];
-        snprintf(line, sizeof(line), "%s   %d/%d   %s", p->when, sLarge + 1, sCount,
+        snprintf(line, sizeof(line), "%s   %d/%d   %s", p->when, sLargeAt + 1, sCount,
                  portTrGame("Left, right: the one before or after"));
-        centredText(cx, cy - h / 2.0f - 18.0f, 0.7f, 560.0f, white, line);
+        centredText(cx, cy - h / 2.0f - 8.0f, 0.7f, winW - 32.0f, ink, line);
     }
 }
 
 static void largeEntry(CameraId camera, void* param) {
+    const int shown = sOpen && sLarge >= 0 && sLarge < sCount;
     (void)camera;
     (void)param;
-    if (sOpen && sLarge >= 0 && sLarge < sCount) {
-        largeDisp(0.0f, 14.0f);
+    if (shown) {
+        sLargeAt = sLarge;
     }
+    if (sOpen && sLargeAt >= 0 && sLargeAt < sCount) {
+        largeDisp(0.0f, 14.0f, shown); /* (shown or closing) */
+    }
+}
+
+/* the right page: the chosen picture as big as the page (the large read once it is here, the small one meanwhile),
+ * its frame red with the hand in there; when it was taken and which it is, under it */
+static void viewDisp(f32 bx, f32 by) {
+    const GXColor white = {0xFF, 0xFF, 0xFF, 0xFF};
+    const GXColor black = {0x00, 0x00, 0x00, 0xFF};
+    Photo* p = sPhotos[sCursor];
+    const int full = sShown.index == sCursor && sShown.pixels != NULL;
+    const f32 vx = bx + VIEW_X, vy = by + VIEW_Y;
+    f32 w = VIEW_W, h = VIEW_H, x, y;
+    char line[96];
+    if (full) {
+        const f32 aspect = (f32)sShown.pw / (f32)sShown.ph;
+        h = w / aspect;
+        if (h > VIEW_H) {
+            h = VIEW_H;
+            w = h * aspect;
+        }
+    }
+    x = vx + (VIEW_W - w) / 2.0f;
+    y = vy - (VIEW_H - h) / 2.0f;
+    if (sSide) {
+        rect(x - 7.0f, y + 7.0f, w + 14.0f, h + 14.0f, (GXColor){0xE8, 0x50, 0x40, 0xFF});
+    }
+    rect(x - 3.0f, y + 3.0f, w + 6.0f, h + 6.0f, (GXColor){0xFF, 0xFE, 0xF8, 0xFF});
+    if (full) {
+        picture(&sShownObj, x, y, w, h, (f32)sShown.pw / sShown.w, (f32)sShown.ph / sShown.h, white);
+    } else if (SDL_GetAtomicInt(&p->state) == 2 && p->objMade) {
+        picture(&p->obj, x, y, w, h, 1.0f, 1.0f, white);
+    } else {
+        rect(x, y, w, h, (GXColor){0xD8, 0xD0, 0xC0, 0xFF});
+    }
+    snprintf(line, sizeof(line), "%s   %d/%d", p->when, sCursor + 1, sCount);
+    centredText(vx + VIEW_W / 2.0f, vy - VIEW_H - 14.0f, 0.6f, VIEW_W, black, line);
 }
 
 void portPhotoJournalDisp(WindowWork* wp, float x, float y) {
@@ -734,12 +1003,23 @@ void portPhotoJournalDisp(WindowWork* wp, float x, float y) {
     char buf[64];
     int i;
     retireTick();
+    takeFull();
     winBookGX(wp, 1, bx, by);
     /* the count, in the box beside the book as the Tattle log's */
-    winKirinukiGX(wp, 0, bx - 110.0f, by - 160.0f, 100.0f, 50.0f);
+    winKirinukiGX(wp, 0, bx - 110.0f, by - 160.0f, 100.0f, 50.0f * GROW);
     centredText(bx - 60.0f, by - 166.0f, 0.75f, 84.0f, black, portTrGame("Photos"));
     snprintf(buf, sizeof(buf), "%d/%d", sCount > 0 ? sCursor + 1 : 0, sCount);
-    centredText(bx - 60.0f, by - 184.0f, 0.75f, 84.0f, black, buf);
+    centredText(bx - 60.0f, by - 166.0f - 18.0f * GROW, 0.75f, 84.0f, black, buf);
+    {
+        /* the first row: the Photo mode key, grey where photo mode can't start (online, a replay) */
+        const int can = portPhotoAvailable();
+        const f32 kx = bx + KEY_X - (sOnKey ? 6.0f : 0.0f), top = by + KEY_TOP;
+        portUiKey(kx, top, KEY_W, KEY_H, sOnKey, 0xFF);
+        /* (chosen: its name clear of the hand, which stands over the key's left end at the picture's edge) */
+        portUiText(kx + KEY_W / 2.0f + (sOnKey ? 7.0f : 0.0f), top - 9.0f, 0.55f,
+                   !can ? PORT_UI_GREY : sOnKey ? 0x201810FFu : PORT_UI_HEAD, PORT_UI_CENTRE | PORT_UI_SQUEEZE,
+                   sOnKey ? KEY_W - 26.0f : KEY_W - 12.0f, portTrGame("Photo mode"));
+    }
     if (sCount == 0) {
         centredText(bx + 116.0f, by - 80.0f, 0.75f, 190.0f, black, portTrGame("No pictures yet."));
         centredText(bx + 332.0f, by - 80.0f, 0.75f, 190.0f, black, portTrGame("Photo mode takes them."));
@@ -754,15 +1034,24 @@ void portPhotoJournalDisp(WindowWork* wp, float x, float y) {
             break;
         }
         p = sPhotos[at];
-        px = bx + kCellX[i % 4];
-        py = by + kCellY[i / 4];
+        px = bx + kCellX[i % PER_ROW];
+        py = by + kCellY[i / PER_ROW];
         if (SDL_GetAtomicInt(&p->state) == 2 && !p->objMade) {
             GXInitTexObj(&p->obj, p->thumb, THUMB_W, THUMB_H, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
             GXInitTexObjLOD(&p->obj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
             p->objMade = 1;
         }
-        if (at == sCursor) {
-            rect(px - 7.0f, py + 7.0f, tw + 14.0f, th + 14.0f, (GXColor){0xE8, 0x50, 0x40, 0xFF});
+        if (at == sCursor && !sOnKey) {
+            /* the chosen picture joined to the right page that shows it, as every book's list is (the two-page
+               view's "folder tab": pause_settings_aurora.c pageDisp, the same paint): its frame in the amber, a
+               strip from it over the spine into a soft tint behind the right page; the frame dimmer and the tint
+               a little stronger while the hand is in the right page */
+            const unsigned paint = 0xF0B84C00u;
+            portUiFlat(bx + VIEW_X - 8.0f, by + 4.0f, VIEW_W + 16.0f, 236.0f, paint | (sSide ? 0x58u : 0x34u), 10.0f);
+            portUiFlat(px + tw, py - th / 2.0f + 8.0f, bx + VIEW_X - 4.0f - (px + tw), 16.0f,
+                       paint | (sSide ? 0x80u : 0xE6u), 6.0f);
+            rect(px - 7.0f, py + 7.0f, tw + 14.0f, th + 14.0f,
+                 sSide ? (GXColor){0xE6, 0xCC, 0x96, 0xFF} : (GXColor){0xF0, 0xB8, 0x4C, 0xFF});
         }
         rect(px - 3.0f, py + 3.0f, tw + 6.0f, th + 6.0f, (GXColor){0xFF, 0xFE, 0xF8, 0xFF});
         if (p->objMade) {
@@ -772,18 +1061,19 @@ void portPhotoJournalDisp(WindowWork* wp, float x, float y) {
                                                                    : (GXColor){0xD8, 0xD0, 0xC0, 0xFF});
         }
     }
+    viewDisp(bx, by);
     /* the page arrows and L and R, as the Tattle log's */
     if (page > 0) {
         winTexInit(*wp->res->data);
-        winTexSet(0x17, (Vec){440.0f + bx, 18.0f + by, 0.0f}, (Vec){-1.0f, -1.0f, -1.0f}, white);
+        winTexSet(0x17, (Vec){portUiBookArrowsX(bx, by), 18.0f + by, 0.0f}, (Vec){-1.0f, -1.0f, -1.0f}, white);
         winIconInit();
-        winIconSet(ICON_07E, (Vec){440.0f + bx, by, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
+        winIconSet(ICON_07E, (Vec){portUiBookArrowsX(bx, by), by, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
     }
     if (page < pages - 1) {
         winTexInit(*wp->res->data);
-        winTexSet(0x17, (Vec){440.0f + bx, (by - 15.0f) - 240.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white);
+        winTexSet(0x17, (Vec){portUiBookArrowsX(bx, by), (by - 15.0f) - 240.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white);
         winIconInit();
-        winIconSet(ICON_080, (Vec){440.0f + bx, by - 240.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
+        winIconSet(ICON_080, (Vec){portUiBookArrowsX(bx, by), by - 240.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
     }
 }
 
@@ -800,11 +1090,22 @@ const char* portPhotoJournalMsg(const char* tag) {
         portPauseWrap(portTrGame("The pictures taken in photo mode, and screenshots."), sEntry, sizeof(sEntry));
         return sEntry;
     }
-    /* "pc_menu_photo_page": the picture under the cursor, or how to take one */
-    if (sCount == 0) {
+    /* "pc_menu_photo_page": the Photo mode key, the picture under the cursor, or how to take one */
+    if (sOnKey && sLarge < 0) {
+        snprintf(text, sizeof(text), "%s",
+                 portTrGame(portPhotoAvailable() ? "Closes the menu and holds the game: the sticks move the camera, "
+                                                   "{OK:Return} takes a picture, {NORTH:H} hides the HUD, "
+                                                   "{BACK:Escape} goes back."
+                                                 : "Photo mode: only in the field or a battle."));
+    } else if (sCount == 0) {
         snprintf(text, sizeof(text), "%s", portTrGame("Photo mode: {PHOTO}."));
     } else if (sLarge >= 0) {
         return ""; /* (the large one says it under itself, over the help box) */
+    } else if (sSide) {
+        char look[96];
+        snprintf(look, sizeof(look), "%s", portTrGame("{A}: look closer."));
+        snprintf(text, sizeof(text), "%s %s %s", sPhotos[sCursor]->when, look,
+                 portTrGame("Left, right: the one before or after"));
     } else {
         snprintf(text, sizeof(text), "%s %s", sPhotos[sCursor]->when, portTrGame("{A}: look closer."));
     }

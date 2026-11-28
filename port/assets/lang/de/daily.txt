@@ -12,7 +12,7 @@ Der Randomizer läuft nur mit der US-Version, also auch der Tages-Seed.
 Today (%s, UTC): seed %s
 Heute (%s, UTC): Seed %s
 
-Remix: each field enemy's fight drawn from its area's
+Remix: each field enemy's fight drawn from its area's fights
 Remix: Der Kampf jedes Gegners kommt aus den Kämpfen seines Gebiets
 
 A badge draft at each chapter's title card
@@ -74,3 +74,6 @@ Die Antwort der Tafel wurde nicht verstanden.
 
 Today's seed, rules and board: on the full page's Modes tab.
 Heutiger Seed, Regeln, Tafel: im Tab Modi der vollen Seite.
+
+(you)
+(du)

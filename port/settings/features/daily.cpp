@@ -24,6 +24,7 @@
 #include "port/versions.h"
 #include "../../archipelago/ttyd_rando.h"
 #include "../settings_ui.h"
+#include "daily_board.h"
 #include "../relay_util.h"
 
 #include <imgui.h>
@@ -53,7 +54,7 @@ struct Rule {
 
 // the rules a day may draw (two of them)
 const Rule kDrawn[] = {
-    {"remix_enemies", 1, "Remix: each field enemy's fight drawn from its area's"},
+    {"remix_enemies", 1, "Remix: each field enemy's fight drawn from its area's fights"},
     {"remix_badge_draft", 1, "A badge draft at each chapter's title card"},
     {"challenge_no_battle_items", 1, "No items in battle"},
     {"challenge_guard", 1, "Superguards only (no plain Guard)"},
@@ -258,7 +259,7 @@ unsigned long long msOf(unsigned frames) { return static_cast<unsigned long long
 
 std::string dateText(int date) {
   char text[16];
-  std::snprintf(text, sizeof(text), "%04d-%02d-%02d", date / 10000, date / 100 % 100, date % 100);
+  portDateShownYmd(date / 10000, date / 100 % 100, date % 100, text, sizeof(text)); // (the language's order)
   return text;
 }
 
@@ -313,13 +314,15 @@ void fetchBoard(std::string url, int date) {
   const bool ok = port_http::fetch(url, body, 64 * 1024, error);
   std::lock_guard<std::mutex> lock(sLock);
   if (!ok) {
+    std::printf("[daily] board %08d: not fetched (%s)\n", date, error.c_str());
+    std::fflush(stdout);
     sBoardError = error;
     sBusy = false;
     return;
   }
   const std::string text(body.begin(), body.end());
   std::vector<Entry> got;
-  int count = 0, rank = 0, gotDate = 0;
+  int count = 0, rank = 0, gotDate = 0, mine = 0;
   bool header = false;
   size_t at = 0;
   while (at < text.size()) {
@@ -336,10 +339,21 @@ void fetchBoard(std::string url, int date) {
       header = true;
     } else if (std::sscanf(line.c_str(), "%d %llu %95s %15s", &r, &ms, name, game) >= 3) {
       got.push_back({ms, unpercent(name), game});
+      if (mine == 0 && sName[0] != '\0' && got.back().name == sName) {
+        mine = r; // (a look without a time sent names no rank: the line with this name does)
+      }
     }
     (void)word;
     (void)n;
   }
+  if (header && rank == 0) {
+    // a look (the Board button's): your rank from your line on it, else the one your time got that day, so a
+    // refresh never loses it
+    rank = mine > 0 ? mine : (sBoardDate == (gotDate != 0 ? gotDate : date) ? sYourRank : 0);
+  }
+  std::printf("[daily] board %08d: %s, %d finished, %d shown, your rank %d\n", date,
+              header ? "fetched" : "not understood", count, int(got.size()), rank);
+  std::fflush(stdout);
   if (!header) {
     sBoardError = "The board's answer wasn't understood.";
   } else {
@@ -351,6 +365,9 @@ void fetchBoard(std::string url, int date) {
   }
   sBusy = false;
 }
+
+static int sBoardFrames; // the page's frames drawn (section)
+bool sAsked = false;     // a board asked for this run (portDailyBoardView)
 
 void askBoard(int date, unsigned long long sendMs) {
   if (sBusy) {
@@ -371,6 +388,7 @@ void askBoard(int date, unsigned long long sendMs) {
     url += "?name=" + percent(sName) + "&ms=" + std::to_string(sendMs) + "&game=" + game + "&v=" + PORT_VERSION;
   }
   sBusy = true;
+  sAsked = true;
   portDetach(fetchBoard, url, date);
 }
 
@@ -378,6 +396,7 @@ void askBoard(int date, unsigned long long sendMs) {
 
 void section(int inGame) {
   readName();
+  sBoardFrames++;
   const Day today = dayOf(portDailyToday());
   ImGui::TextWrapped(portTr("The same seed and challenge rules for everyone each day: Paper Cut's open world "
                             "from the day's seed, with two rules drawn from the date. The goal is any %d Crystal "
@@ -437,13 +456,46 @@ void section(int inGame) {
     }
   }
 
-  ImGui::SeparatorText(portTr("Results board"));
+  portui::heading(portTr("Results board"));
   const int boardDate = fileDate != 0 ? fileDate : today.date;
+  {
+    // tests: $TTYD_DAILY_SEND_TEST=<ms>, today's time sent once as Send my time sends a finished file's (its name
+    // "Test Runner" when none is kept): the request and the board's answer, without playing a daily to its end.
+    // Half a second after the page is up, as a player's press would be: a capture sees the board come
+    static bool sSent;
+    const char* ms = std::getenv("TTYD_DAILY_SEND_TEST");
+    if (!sSent && ms != nullptr && std::atoll(ms) > 0 && !sBusy && sBoardFrames >= 30) {
+      sSent = true;
+      if (sName[0] == '\0') {
+        std::snprintf(sName, sizeof(sName), "%s", "Test Runner");
+      }
+      std::printf("[daily] test: today's time sent, %lld ms\n", std::atoll(ms));
+      std::fflush(stdout);
+      askBoard(today.date, static_cast<unsigned long long>(std::atoll(ms)));
+    }
+  }
+  // (a test's press counted on every draw and made once the board is free: gated on a free board, its count
+  // stalled while This week's own ask of the same board was out, and r60's unreachable row never pressed it)
+  static bool sTestPressDue;
+  sTestPressDue = portui::testPress("daily_board") || sTestPressDue;
   ImGui::BeginDisabled(sBusy);
-  if (ImGui::Button(portTrLabel("Show the board##daily"))) {
+  if (ImGui::Button(portTrLabel("Show the board##daily")) || (sTestPressDue && !sBusy)) {
+    sTestPressDue = false;
     askBoard(boardDate, 0);
   }
   ImGui::EndDisabled();
+  {
+    // the ask under way, beside the button: at least a third of a second, so a quick answer still shows it was
+    // asked (the board changing in place read as nothing happening)
+    static int sFetchShownTill;
+    if (sBusy) {
+      sFetchShownTill = sBoardFrames + 20;
+    }
+    if (sBusy || sBoardFrames < sFetchShownTill) {
+      ImGui::SameLine();
+      ImGui::TextDisabled("%s", portTr("Fetching the board..."));
+    }
+  }
   std::lock_guard<std::mutex> lock(sLock);
   if (!sBoardError.empty()) {
     ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s", portTr(sBoardError.c_str()));
@@ -455,7 +507,20 @@ void section(int inGame) {
       ImGui::Text(portTr("(you: #%d)"), sYourRank);
     }
     for (size_t i = 0; i < sBoard.size(); i++) {
-      ImGui::Text("%2d. %s  %s", static_cast<int>(i + 1), clock(sBoard[i].ms).c_str(), sBoard[i].name.c_str());
+      // your own line stands out: a band behind it and "(you)" after the name
+      const bool mine = sYourRank > 0 && static_cast<int>(i + 1) == sYourRank;
+      if (mine) {
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float pad = ImGui::GetStyle().FramePadding.y * 0.5f;
+        const float w = ImGui::GetContentRegionAvail().x;
+        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(at.x - pad * 2.f, at.y - pad),
+                                                  ImVec2(at.x + w, at.y + ImGui::GetTextLineHeight() + pad),
+                                                  IM_COL32(240, 200, 90, 110), ImGui::GetFontSize() * 0.25f);
+        ImGui::Text("%2d. %s  %s  %s", static_cast<int>(i + 1), clock(sBoard[i].ms).c_str(), sBoard[i].name.c_str(),
+                    portTr("(you)"));
+      } else {
+        ImGui::Text("%2d. %s  %s", static_cast<int>(i + 1), clock(sBoard[i].ms).c_str(), sBoard[i].name.c_str());
+      }
     }
   }
   if (!sMessage.empty()) {
@@ -518,8 +583,10 @@ int boardLines(char (*out)[PORT_PAUSE_LINE], int max) {
     std::snprintf(line, sizeof(line), portTrGame("%s: %d finished"), dateText(sBoardDate).c_str(), sBoardCount);
     std::snprintf(out[n++], PORT_PAUSE_LINE, "%s", line);
     for (size_t i = 0; i < sBoard.size() && n < max; i++) {
-      std::snprintf(out[n++], PORT_PAUSE_LINE, "%2d. %s  %s", static_cast<int>(i + 1), clock(sBoard[i].ms).c_str(),
-                    gameText(sBoard[i].name).c_str());
+      // (your own line says so, as the page's does)
+      const bool mine = sYourRank > 0 && static_cast<int>(i + 1) == sYourRank;
+      std::snprintf(out[n++], PORT_PAUSE_LINE, "%2d. %s  %s%s%s", static_cast<int>(i + 1), clock(sBoard[i].ms).c_str(),
+                    gameText(sBoard[i].name).c_str(), mine ? "  " : "", mine ? portTrGame("(you)") : "");
     }
   }
   return n;
@@ -659,3 +726,51 @@ struct Register {
 } sRegister;
 
 } // namespace
+
+// --- the board, shared (daily_board.h): This week's Daily seed block shows this same answer ---
+
+void portDailyBoardView(PortDailyBoardView* out) {
+  std::lock_guard<std::mutex> lock(sLock);
+  out->asked = sAsked;
+  out->busy = sBusy;
+  out->failed = !sBoardError.empty();
+  out->date = sBoardDate;
+  out->count = sBoardCount;
+  out->rank = sYourRank;
+  out->top.clear();
+  for (const Entry& e : sBoard) {
+    PortDailyBoardLine l;
+    l.ms = e.ms;
+    l.name = e.name;
+    out->top.push_back(l);
+  }
+}
+
+void portDailyBoardAsk(int date) { askBoard(date, 0); }
+
+// --- for the "This week" page (port/settings/features/this_week.cpp): today's seed, its rules, its Play ---
+
+extern "C" int portDailyTodayInfo(char* seed, int size, const char** ruleA, const char** ruleB, int* shines) {
+  const Day today = dayOf(portDailyToday());
+  std::snprintf(seed, size_t(size), "%s", today.seed.c_str());
+  *ruleA = kDrawn[today.rule[0]].label;
+  *ruleB = kDrawn[today.rule[1]].label;
+  *shines = today.shines ? 1 : 0;
+  return portRandoSupported() ? 1 : 0;
+}
+
+extern "C" int portDailyRulesInPlace(void) { return portSettingsUserPath() != nullptr && haveBefore() ? 1 : 0; }
+
+extern "C" int portDailyTodaySet(void) { return dayInPlace(dayOf(portDailyToday())) ? 1 : 0; }
+
+extern "C" const char* portDailyPlayToday(void) {
+  const Day today = dayOf(portDailyToday());
+  if (!portRandoSupported()) {
+    return "The randomizer works on the US version only, so the daily seed does too.";
+  }
+  if (dayInPlace(today)) {
+    return "Today's seed is set: begin a new file from the title screen.";
+  }
+  playDay(today);
+  return "Set. Begin a new file from the title screen (Restart now first, if a file is in play).";
+}

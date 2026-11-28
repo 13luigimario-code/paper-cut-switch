@@ -15,9 +15,12 @@
 #include "port/file_pc.h"
 #include "port/file_write.h"
 #include "port/playmodes.h"
+#include "port/playbill.h"
 #include "port/moderun.h"
 #include "port/modes.h"
 #include "port/replay.h"
+#include "port/results.h"
+#include "port/tr.h"
 #include "port/settings.h"
 #include "driver/seqdrv.h"
 #include "driver/swdrv.h"
@@ -169,6 +172,34 @@ int portPitCoopAutosave(void) {
     return 1;
 }
 
+/* the results card's New run (not online: there the host starts the next run for everyone) */
+static int resultsAct(unsigned action) {
+    const char* why = NULL;
+    if (action == PORT_RESULTS_RETRY) {
+        if (!portPitCoopStart(&why)) {
+            printf("[pit] co-op new run refused: %s\n", why != NULL ? why : "?");
+            fflush(stdout);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+/* the run's card (port/results.h; the Playbill's pays in its Rewards rows): the floor reached, the time (a record
+   only to the bottom), the deepest floor, the battles */
+static void results(int bottom, int lost, int online) {
+    portResultsBegin("pit_coop", "Pit of 100 Trials in co-op",
+                     bottom ? PORT_RESULTS_WON : lost ? PORT_RESULTS_LOST : PORT_RESULTS_LEFT,
+                     portReplayActive() ? PORT_RESULTS_NO_RECORDS : 0);
+    portResultsSubtitleInts("Floor %d", sResultFloor, 0);
+    portResultsTime(sResultMs, bottom ? PORT_RESULTS_AUTO : 0);
+    portResultsStatInt("Deepest floor", sResultFloor, PORT_RESULTS_HIGHER);
+    portResultsBattleStats(NULL);
+    portResultsActions((online ? 0u : PORT_RESULTS_RETRY) | PORT_RESULTS_MODES | PORT_RESULTS_LEAVE, resultsAct);
+    portResultsRetryLabel("New run");
+    portResultsShow(PORT_RESULTS_IN_FIELD);
+}
+
 static void endRun(int goHome) {
     const int floor = gp != NULL ? swByteGet(GSW_JON_FLOOR) + 1 : 0;
     const int bottom = gp != NULL && swByteGet(GSW_JON_FLOOR) >= 99;
@@ -185,12 +216,32 @@ static void endRun(int goHome) {
     writeBest();
     printf("[pit] co-op run over at floor %d, %llu ms\n", sResultFloor, sResultMs);
     fflush(stdout);
+    if (sEntered) {
+        /* the Playbill (port/playbill.h; per device, so each player's game online): a run down together is the
+           Pit's run; ten floors together its co-op goal; the floors the Pit's ranks (25 a rank, as alone), and the
+           bottom reached together its Superstar */
+        portModePlayed(PB_PIT);
+        if (sResultFloor >= 10) {
+            portModeGoal(PB_PIT, "coop");
+        }
+        if (sResultFloor >= 50) {
+            portModeGoal(PB_PIT, "floor50");
+        }
+        if (bottom) {
+            portModeGoal(PB_PIT, "floor100");
+            portModeRank(PB_PIT, 5);
+        } else if (sResultFloor >= 25) {
+            portModeRank(PB_PIT, sResultFloor / 25);
+        }
+        results(bottom, !goHome, sOnline);
+    }
     sActive = 0;
     sEntered = 0;
     sOnline = 0;
     secondPlayerBack();
     if (goHome && gp != NULL && strncmp(gp->currentMapName, "tik", 3) != 0 &&
         strncmp(gp->currentMapName, "gor", 3) != 0) {
+        marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
         seqSetSeq(SEQ_MAP_CHANGE, sReturnMap[0] != '\0' ? sReturnMap : "tik_06", NULL);
     }
 }
@@ -233,8 +284,10 @@ void portPitCoopFrame(void) {
         sActive = 1;
         sEntered = 0;
         sStartedAt = SDL_GetTicks();
+        portRunStatsBegin(); /* (the run's battle numbers, for its results card) */
         printf("[pit] co-op run from %s\n", sReturnMap);
         fflush(stdout);
+        marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
         seqSetSeq(SEQ_MAP_CHANGE, "jon_00", "dokan_2");
     }
 }

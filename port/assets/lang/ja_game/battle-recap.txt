@@ -117,8 +117,8 @@ All files
 What you've done: on this file, and on every file.
 これまでに　したこと（この　ファイルと　すべての　ファイル）
 
-L, R: turn the page.
-L　R：ページを　めくる
+{L}{R}: turn the page.
+{L}{R}：ページを　めくる
 
-L, R: turn the page. A: this file or all files.
-L　R：ページを　めくる　A：この　ファイルか　すべての　ファイル
+{L}{R}: turn the page. {A}: this file or all files.
+{L}{R}：ページを　めくる　{A}：この　ファイルか　すべての　ファイル

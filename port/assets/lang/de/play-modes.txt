@@ -81,8 +81,8 @@ Neu starten und einen Hardcore-Lauf aufnehmen
 Recording isn't possible here.
 Aufnehmen ist hier nicht möglich.
 
-The game starts again at the title, recording (Practice > Replays): start a new file. The Game Over saves the run, a ghost to race in Ghost races.
-Das Spiel startet am Titel neu und nimmt auf (Training > Replays): Beginne eine neue Datei. Das Game Over speichert den Lauf als Geist für Geisterrennen.
+The game starts again at the title, recording (Tools > Replays): start a new file. The Game Over saves the run, a ghost to race in Ghost races.
+Das Spiel startet am Titel neu und nimmt auf (Werkzeuge > Replays): Beginne eine neue Datei. Das Game Over speichert den Lauf als Geist für Geisterrennen.
 
 Badge draft: choose one for this chapter
 Orden-Auswahl: Wähle einen für dieses Kapitel
@@ -180,8 +180,8 @@ Zu deinen Herausforderungen hinzugefügt.
 That isn't a challenge code.
 Das ist kein Herausforderungscode.
 
-The chapter's story again with this file's Mario: it begins once the menu is closed.
-Die Geschichte des Kapitels noch einmal mit dem Mario dieser Datei: Sie beginnt, sobald das Menü geschlossen ist.
+The chapter's story again with this file's Mario. It begins once the menu is closed.
+Die Geschichte des Kapitels noch einmal mit dem Mario dieser Datei. Sie beginnt, sobald das Menü geschlossen ist.
 
 The chapter begins once the menu is closed.
 Das Kapitel beginnt, sobald das Menü geschlossen ist.

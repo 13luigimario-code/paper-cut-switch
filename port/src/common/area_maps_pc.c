@@ -1,8 +1,10 @@
 /* Area maps (port/include/port/area_maps.h): the rooms a save file has been
  * in and the exits it has taken, kept beside the memory cards as the
  * achievements are, and an area's map built from the generated tables. */
+#include "port/place_names.h"
 #include "port/file_pc.h"
 #include "port/statesync.h"
+#include "port/special_places.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +21,8 @@
 #include "port/gameplus.h"
 #include "port/practice.h"
 #include "port/tr.h"
+#include "data/mapdata.h"
+#include "event.h"
 
 #define ROOMS_MAX 256
 #define EXITS_MAX 1024
@@ -232,6 +236,13 @@ static void readAreaNames(void) {
 
 const char* portAreaName(const char* area) {
     int i;
+    {
+        /* the remake's name ("remake_place_names", port/include/port/place_names.h), translated (UTF-8) */
+        const char* remake = portPlaceNameRemakeArea(area);
+        if (remake != NULL) {
+            return portTr(remake);
+        }
+    }
     for (i = 0; area != NULL && i < AREAS_MAX && i < portAreaCount(); i++) {
         if (strncmp(portAreaAt(i), area, 3) == 0) {
             return sAreaNames[i][0] != '\0' ? sAreaNames[i] : NULL;
@@ -261,6 +272,96 @@ int portAreaRoomFind(const char* map) {
     return roomIndex(map);
 }
 
+/* The part letter the game would load now for a room whose maps have one (the Excess Express's cars: rsh_00_a,
+ * _b and _c are its morning, afternoon and night). On the train, the part Mario is in: its car doors keep it.
+ * In chapter 6, the story's own: the event table's (src/event.c) latest row in the area at or before the story
+ * value (rsh_04_b for Sylvia, rsh_02_c for the End of Day 2). After it (rels/rsh/src/rsh.c's _prolog: the
+ * second-visit scripts), the part the last ride left in GSWF_RSH_REVISIT_VARIANT_A/B/C, which every car's init
+ * script sets. 'a' otherwise. */
+static char roomPart(const char* room) {
+    const int s = swStoryPeek();
+    int stage, i, best = -1;
+    char part = 'a';
+    if (gp != NULL && strncmp(gp->currentMapName, room, 4) == 0 && strlen(gp->currentMapName) == 8 &&
+        gp->currentMapName[6] == '_') {
+        return gp->currentMapName[7];
+    }
+    if (strncmp(room, "rsh_", 4) == 0 && s >= STORY_STG6_54_WELCOME_BACK) {
+        return swGet(GSWF_RSH_REVISIT_VARIANT_C) ? 'c' : swGet(GSWF_RSH_REVISIT_VARIANT_B) ? 'b' : 'a';
+    }
+    for (stage = 0; stage < eventStgNum(); stage++) {
+        const EventStage* st = eventStgDtPtr(stage);
+        for (i = 0; st != NULL && i < st->count; i++) {
+            const EventData* e = &st->data[i];
+            if (e->mapName != NULL && (int)e->id <= s && (int)e->id > best && strncmp(e->mapName, room, 4) == 0 &&
+                strlen(e->mapName) == 8 && e->mapName[6] == '_') {
+                best = e->id;
+                part = e->mapName[7];
+            }
+        }
+    }
+    return part;
+}
+
+const char* portAreaRoomMapName(const char* room, char* out, int size) {
+    static const char kParts[] = "abc";
+    int i;
+    if (out == NULL || size <= 0) {
+        return "";
+    }
+    out[0] = '\0';
+    if (room == NULL || room[0] == '\0') {
+        return out;
+    }
+    if (mapDataPtr(room) != NULL) {
+        snprintf(out, size, "%s", room);
+        return out;
+    }
+    if (strlen(room) != 6) {
+        return out;
+    }
+    /* the part the game would load, then any part this build has (rsh_05, rsh_06 and rsh_08 have only _a) */
+    snprintf(out, size, "%s_%c", room, roomPart(room));
+    for (i = -1; i < (int)sizeof(kParts) - 1; i++) {
+        if (i >= 0) {
+            snprintf(out, size, "%s_%c", room, kParts[i]);
+        }
+        if (mapDataPtr(out) != NULL) {
+            return out;
+        }
+    }
+    out[0] = '\0';
+    return out;
+}
+
+/* Rooms only the Aurora build has (Director's Cut's sewer pipe rooms: directors_cut_aurora.c gives their
+ * MapData through mapDataPtr's hook): not in a headless build, and not a fault there. */
+static int hostRoom(const char* room) {
+    return strcmp(room, "tik_09") == 0 || strcmp(room, "tik_10") == 0 || strcmp(room, "tik_14") == 0;
+}
+
+int portAreaRoomsCheck(void) {
+    char name[16];
+    int i, n = 0;
+    for (i = 0; i < portAreaRoomCount; i++) {
+        const char* room = portAreaRooms[i].map;
+        if (portAreaRoomMapName(room, name, sizeof(name))[0] == '\0') {
+            if (hostRoom(room)) {
+                printf("[area] check %s: not in this build (Director's Cut's: the Aurora build's)\n", room);
+            } else {
+                printf("[area] check %s: UNRESOLVED (no map %s or %s_a, _b, _c in this build)\n", room, room, room);
+                n++;
+            }
+        } else if (strcmp(name, room) != 0) {
+            printf("[area] check %s -> %s\n", room, name);
+        }
+    }
+    printf("[area] check: %d rooms, %s\n", portAreaRoomCount,
+           n == 0 ? "every one resolves" : "UNRESOLVED rooms: the area tables name maps this build hasn't");
+    fflush(stdout);
+    return n;
+}
+
 int portAreaMineVisited(int room) {
     return room >= 0 && room < portAreaRoomCount && room < ROOMS_MAX && sMine[room];
 }
@@ -288,6 +389,10 @@ void portAreaMapsFrame(void) {
     if (portStateSyncCopyHeld()) {
         return; /* (a co-op guest in the host's world: its rooms are the host's adventure, not this file's) */
     }
+    if (portSpecialLending() != 0) {
+        sLast = -1; /* (a special place's visit: its rooms aren't Mario's to travel to; port/special_places.h) */
+        return;
+    }
     if (!sTestRecord && sPath[0] == '\0' && getenv("TTYD_AREA_RECORD") != NULL) {
         /* tests: a record (as the user folder keeps one) for a game begun without a save file */
         FILE* f = portFopen(getenv("TTYD_AREA_RECORD"), "r");
@@ -309,6 +414,22 @@ void portAreaMapsFrame(void) {
         }
         if (sLast >= 0) {
             walked(sLast, r, mine);
+        }
+        {
+            /* the way in Mario came by (the map change's entrance), whatever room he came from: a scene's
+               map change from a room that isn't next door (the Glitz Pit's office, locker rooms and storage
+               room, GitHub #79), a warp. Without it a room could be his with no way in known, and fast
+               travel shut it ("No way in known yet") though he had walked it */
+            int i;
+            for (i = 0; gp->beroEnterName[0] != '\0' && i < portAreaExitCount && i < EXITS_MAX; i++) {
+                if (portAreaExits[i].room == r && portAreaExits[i].hit != NULL &&
+                    strncmp(portAreaExits[i].hit, gp->beroEnterName, sizeof(gp->beroEnterName)) == 0 &&
+                    (!sTaken[i] || (mine && !sMineWay[i]))) {
+                    sTaken[i] = 1;
+                    sMineWay[i] |= (unsigned char)mine;
+                    sDirty = 1;
+                }
+            }
         }
         sLast = r;
         readAreaNames();

@@ -18,6 +18,58 @@
 BOOL dbg_lotteryinfo;
 static s32 lotteryUnused;
 
+#ifdef TARGET_PC
+#include <stdio.h>
+#include "port/platform.h"
+#include "port/lottery_practice.h" /* (portLotteryNow) */
+/* PC port: the lottery keeps its days by the real clock (portLockstepClock: the real time; the shared virtual
+ * clock online, in a replay and with $TTYD_FAST), as the GameCube's OSGetTime is its real-time clock. The port's
+ * game clock (OSGetTime here, os_time_aurora.c) runs ahead with fast-forward and behind with slow speed, and the
+ * lottery saves its times (lastTime, buyTime, times[]): after a fast-forwarded session the next start's clock read
+ * behind them, as a clock set back, and an honest player's lottery was marked and void. At normal speed the two
+ * clocks agree, so nothing else changes.
+ * Saves from before this kept game-clock times, some ahead of the real time: on the first read here, times past
+ * now are brought back to now and a clock-change mark is lifted (today's number then drawn again at the next
+ * visit), once per save (LOTTERY_PC_REAL_CLOCK in pad_0x2[0], a byte the GameCube never writes). */
+#define LOTTERY_PC_REAL_CLOCK 0x01
+
+long long portLotteryNow(void) {
+    const OSTime now = (OSTime)portLockstepClock();
+    lottery_info* lot = &gp->lotteryInfo;
+    int k, moved = 0;
+    if (!(lot->pad_0x2[0] & LOTTERY_PC_REAL_CLOCK)) {
+        lot->pad_0x2[0] |= LOTTERY_PC_REAL_CLOCK;
+        if (lot->lastTime > now) {
+            lot->lastTime = now;
+            moved++;
+        }
+        if (lot->buyTime > now) {
+            lot->buyTime = now;
+            moved++;
+        }
+        for (k = 0; k < 2; k++) {
+            if (lot->times[k] > now) {
+                lot->times[k] = now;
+                moved++;
+            }
+        }
+        if (lot->flags & LOTTERY_FLAG_CLOCK_ERROR) {
+            lot->flags &= ~(LOTTERY_FLAG_CLOCK_ERROR | LOTTERY_FLAG_BOUGHT_IN_ERROR);
+            lot->lastTime = now - (OSTime)OS_TIMER_CLOCK * 86400; /* (a new number at this visit) */
+            moved++;
+        }
+        if (moved) {
+            printf("[lottery] times moved to the real clock (%d)\n", moved);
+            fflush(stdout);
+        }
+    }
+    return now;
+}
+#define LOTTERY_NOW() ((OSTime)portLotteryNow())
+#else
+#define LOTTERY_NOW() OSGetTime()
+#endif
+
 /** Returns the lottery state kept in the save data (gp->lotteryInfo); the shop menus read the ticket number from it. */
 lottery_info* PORT_HOOKABLE(lotteryGetPtr)(void) {
     return &gp->lotteryInfo;
@@ -39,7 +91,7 @@ USER_FUNC(evt_lottery) {
     EvtWord* args = event->args;
     s32 idx = evtGetValue(event, args[0]);
 
-    OSTime now = OSGetTime();
+    OSTime now = LOTTERY_NOW();
 
     dbg_lotteryinfo = TRUE;
     lot = &gp->lotteryInfo;
@@ -189,7 +241,7 @@ USER_FUNC(evt_lottery) {
     EvtWord* args = event->args;
     s32 idx = evtGetValue(event, args[0]);
 
-    OSTime now = OSGetTime();
+    OSTime now = LOTTERY_NOW();
 
     dbg_lotteryinfo = TRUE;
     lot = &gp->lotteryInfo;
@@ -346,7 +398,7 @@ USER_FUNC(evt_lottery) {
 /** the demo only marks a purchase made with a broken clock */
 USER_FUNC(evt_lottery_buy) {
     EvtWord* args = event->args;
-    OSTime now = OSGetTime();
+    OSTime now = LOTTERY_NOW();
     lottery_info* lot = &gp->lotteryInfo;
 
     do {
@@ -368,7 +420,7 @@ USER_FUNC(evt_lottery_buy) {
 /** Retail evt_lottery_buy: also resets the stored visit times when buying after a clock error or over an old ticket. */
 USER_FUNC(evt_lottery_buy) {
     EvtWord* args = event->args;
-    OSTime now = OSGetTime();
+    OSTime now = LOTTERY_NOW();
     lottery_info* lot = &gp->lotteryInfo;
 
     do {
@@ -418,7 +470,7 @@ USER_FUNC(evt_lottery_error_check) {
     OSCalendarTime a, b;
     GlobalWork* g = gp;
     EvtWord* args = event->args;
-    OSTime now = OSGetTime();
+    OSTime now = LOTTERY_NOW();
     lottery_info* lot = &g->lotteryInfo;
     u16 flags = lot->flags;
     BOOL err = FALSE;

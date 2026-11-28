@@ -14,13 +14,18 @@
 #include "port/menu_buttons.h"
 #include "port/battlex.h"
 #include "port/text_fit.h"
+#include "port/text_scale.h"
 #include "port/hook_list.h"
 #include "port/mod_host.h"
+#include "port/modes.h"
 #include "port/platform.h"
+#include "port/pou.h"
+#include "port/rules.h"
 #include "port/settings.h"
 #include "port/stats.h"
 #include "port/title_menu.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "data/item_data.h"
 #include "driver/camdrv.h"
 #include "driver/dispdrv.h"
@@ -38,7 +43,9 @@
 
 #define ENTER 14  /* frames it takes to come down */
 #define LEAVE 12  /* and to go */
-#define SETTLE 20 /* frames before a press can put it away (not the press that won the battle) */
+/* frames before a press can put it away: long enough to read the line (the battle's own A presses, its last
+   attack and the Star Points, never count: a press puts it away only on the field) */
+#define SETTLE 90
 
 static int* sMode;   /* "battle_recap": 0 off, 1 short, 2 full */
 static unsigned sSeen;
@@ -47,11 +54,13 @@ static int sStyle;      /* the card shown: 0 the grade alone, 1 short, 2 full */
 static int sAge = -1;   /* frames shown, -1 none */
 static int sLife;       /* frames it stays */
 static int sLeave = -1; /* frames into going, -1 not yet */
+static float sRect[4];  /* the card's window at rest, as last drawn (x, top, w, h); w 0: not yet drawn */
+static int sOptions;    /* its Options button counts now (port/include/port/pou.h): the prompt is drawn */
 
 /* --- drawing --- */
 
 static const GXColor kInk = {0x20, 0x20, 0x20, 0xFF};
-static const GXColor kSoft = {0x60, 0x58, 0x50, 0xFF};
+static const GXColor kSoft = {0x50, 0x50, 0x50, 0xFF}; /* (labels: the kit's heading tone, PORT_UI_HEAD; read on white) */
 
 static GXColor gradeColor(int grade) {
     static const GXColor k[PORT_GRADE_COUNT] = {
@@ -64,10 +73,17 @@ static GXColor gradeColor(int grade) {
     return grade >= 0 && grade < PORT_GRADE_COUNT ? k[grade] : kInk;
 }
 
+/* the colour as the card fades: the font's own alpha (FontDrawStart_alpha) already scales every colour it is
+ * given (fontmgr.c FontDrawColor), so the colour keeps its own. (Scaled here too, the text faded by the square
+ * of the window's alpha: nearly gone on the window's first and last frames, a frame behind it to the eye.) */
 static GXColor faded(GXColor c, u8 a) {
-    c.a = (u8)(c.a * a / 0xFF);
+    (void)a;
     return c;
 }
+
+/* (Large text and a phone's floor, port/include/port/text_scale.h: the card's letters, measured and drawn alike,
+   and its rows and height grow by sK, to a third; its width stays, long labels narrowed into it) */
+static f32 sK = 1.0f;
 
 static void text(f32 x, f32 y, f32 scale, GXColor c, u8 a, const char* s) {
     FontDrawStart_alpha(a);
@@ -77,7 +93,7 @@ static void text(f32 x, f32 y, f32 scale, GXColor c, u8 a, const char* s) {
 }
 
 static f32 width(const char* s, f32 scale) {
-    return (f32)FontGetMessageWidth(s) * scale;
+    return (f32)FontGetMessageWidth(s) * scale * sK;
 }
 
 /* the grade's letter, stamped down onto the card as it arrives (big, then its size) */
@@ -108,7 +124,7 @@ static void coins(f32 x, f32 y, int n, u8 a) {
     if (n <= 0) {
         return;
     }
-    iconDispGx(&at, ICON_DISP_2D, itemDataTable[ITEM_COIN].icon_id, 0.55f);
+    iconDispGxAlpha(&at, ICON_DISP_2D, itemDataTable[ITEM_COIN].icon_id, a, 0.55f); /* (fading with the card) */
     snprintf(buf, sizeof(buf), "+%d", n);
     text(x + 20.0f, y, 0.6f, kInk, a, buf);
 }
@@ -122,7 +138,7 @@ static void cell(f32 x, f32 y, f32 w, const char* label, int value, u8 a) {
     portTextFit("recap-label", label, lw, w - 40.0f, 1);
     if (lw > w - 40.0f) {
         FontDrawStart_alpha(a);
-        FontDrawScaleVec((Vec){s * (w - 40.0f) / lw, s, s});
+        FontDrawScaleVec((Vec){s * sK * (w - 40.0f) / lw, s * sK, s * sK});
         FontDrawColor(faded(kSoft, a));
         FontDrawString(x, y, label);
     } else {
@@ -134,6 +150,7 @@ static void cell(f32 x, f32 y, f32 w, const char* label, int value, u8 a) {
 static void cardDraw(void) {
     const int hasGrade = sCard.grade >= 0;
     f32 w, h, x0, y0, slide;
+    sK = portUiGameScaleK(0.6f, 0.78f);
     u8 a;
     /* coming down, going up */
     if (sAge < ENTER) {
@@ -151,7 +168,7 @@ static void cardDraw(void) {
     if (sStyle == 2) {
         const char* title = portTrGame("Battle recap");
         char turns[48];
-        const f32 left = hasGrade ? 96.0f : 22.0f, colW = 168.0f, gap = 22.0f, row = 19.0f;
+        const f32 left = hasGrade ? 96.0f : 22.0f, colW = 168.0f, gap = 22.0f, row = 19.0f * sK;
         const char* labels[10] = {
             portTrGame("Damage dealt"), portTrGame("Damage taken"), portTrGame("Best hit"),
             portTrGame("Enemies defeated"), portTrGame("Superguards"), portTrGame("Guards"),
@@ -163,21 +180,24 @@ static void cardDraw(void) {
         };
         int i;
         w = left + colW * 2.0f + gap + 22.0f;
-        h = 40.0f + row * 5.0f + 6.0f;
+        h = 40.0f * sK + row * 5.0f + 6.0f;
         x0 = -w / 2.0f;
         y0 = -94.0f - slide; /* (low on the picture, under the HUD and the Star Points: over the audience) */
-        windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, a}, x0, y0, w, h, 10.0f);
-        text(x0 + left, y0 - 10.0f, 0.75f, kInk, a, title);
+        sRect[0] = x0, sRect[1] = y0 + slide, sRect[2] = w, sRect[3] = h;
+        /* the game's list window (winmgr.c: solid white, corner 20) with its name on the blue title tab, as the
+           kit's other dialogs (port/ui_kit.h); the Star Points where the name stood */
+        portUiWindowKind(PORT_UI_WIN_MENU, x0, y0, w, h, PORT_UI_WHITE, (float)a / 255.0f);
+        portUiTitleTab(x0 + w / 2.0f, y0 + 14.0f, width(title, 0.75f) + 48.0f, title, a);
         snprintf(turns, sizeof(turns), portTrGame("%d Star Points"), sCard.starPoints);
-        text(x0 + w - 22.0f - width(turns, 0.6f), y0 - 14.0f, 0.6f, kSoft, a, turns);
+        text(x0 + left, y0 - 14.0f, 0.6f, kSoft, a, turns);
         for (i = 0; i < 10; i++) {
-            cell(x0 + left + (i % 2) * (colW + gap), y0 - 40.0f - (i / 2) * row, colW, labels[i], values[i], a);
+            cell(x0 + left + (i % 2) * (colW + gap), y0 - 40.0f * sK - (i / 2) * row, colW, labels[i], values[i], a);
         }
         if (hasGrade) {
             const char* word = portTrGame("Grade");
             gradeLetter(x0 + 50.0f, y0 - 56.0f, 2.2f, a);
-            text(x0 + 50.0f - width(word, 0.55f) / 2.0f, y0 - 98.0f, 0.55f, kSoft, a, word);
-            coins(x0 + 28.0f, y0 - 114.0f, sCard.bonusCoins, a);
+            text(x0 + 50.0f - width(word, 0.55f) / 2.0f, y0 - 98.0f * sK, 0.55f, kSoft, a, word);
+            coins(x0 + 28.0f, y0 - 114.0f * sK, sCard.bonusCoins, a);
         }
     } else {
         /* one line: the grade and, short, the main numbers; the grade alone, what it was made of */
@@ -202,17 +222,37 @@ static void cardDraw(void) {
             lw = 470.0f;
         }
         w = left + lw + (hasGrade && sCard.bonusCoins > 0 ? 58.0f : 0.0f) + 22.0f;
-        h = 44.0f;
-        x0 = -w / 2.0f;
+        if (w > 468.0f) { /* (from x -172 to the 4:3 picture's right, 296: its letters narrower) */
+            lw -= w - 468.0f;
+            w = 468.0f;
+        }
+        h = 44.0f * sK;
+        /* (clear of the audience's count, the game's plate at the lower left, x -266 to -180 at this height: a
+           long line's card lay over its number) */
+        x0 = -w / 2.0f > -172.0f ? -w / 2.0f : -172.0f;
         y0 = -172.0f - slide;
-        windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, a}, x0, y0, w, h, 10.0f);
+        sRect[0] = x0, sRect[1] = y0 + slide, sRect[2] = w, sRect[3] = h;
+        portUiWindowKind(PORT_UI_WIN_MENU, x0, y0, w, h, PORT_UI_WHITE, (float)a / 255.0f); /* (the game's window) */
         FontDrawStart_alpha(a);
-        FontDrawScaleVec((Vec){0.65f * lw / width(line, 0.65f), 0.65f, 0.65f}); /* (narrower letters when long) */
+        FontDrawScaleVec((Vec){0.65f * sK * lw / width(line, 0.65f), 0.65f * sK, 0.65f * sK}); /* (narrower letters when long) */
         FontDrawColor(faded(kInk, a));
-        FontDrawString(x0 + left, y0 - 13.0f, line);
+        FontDrawString(x0 + left, y0 - 13.0f * sK, line);
         if (hasGrade) {
             gradeLetter(x0 + 34.0f, y0 - 22.0f, 1.3f, a);
-            coins(x0 + left + lw + 12.0f, y0 - 13.0f, sCard.bonusCoins, a);
+            coins(x0 + left + lw + 12.0f, y0 - 13.0f * sK, sCard.bonusCoins, a);
+        }
+    }
+    /* Options are here (port/include/port/pou.h: Battle recap, Battle grades, Battle pop-ups): the prompt in the
+       full card's free top right corner; the one-line card has no room in its line, so the prompt stands just over
+       its right end, outlined as the HUD's numbers. A click or a tap on the card opens them too (frameHook). */
+    if (sOptions && sLeave < 0) {
+        const char* prompt = portPouPrompt();
+        if (sStyle == 2) {
+            portUiText(x0 + w - 20.0f, y0 - 14.0f, 0.6f, (PORT_UI_HEAD & 0xFFFFFF00u) | a,
+                       PORT_UI_RIGHT | PORT_UI_SQUEEZE, 150.0f, prompt);
+        } else {
+            portUiText(x0 + w - 8.0f, y0 + 24.0f * 0.6f + 2.0f, 0.6f, 0xFFFFFF00u | a,
+                       PORT_UI_RIGHT | PORT_UI_EDGE | PORT_UI_SQUEEZE, 200.0f, prompt);
         }
     }
 }
@@ -246,15 +286,30 @@ static void frameHook(void) {
     if (serial != sSeen) {
         sSeen = serial;
         sStyle = *sMode < 0 ? 0 : *sMode > 2 ? 2 : *sMode;
+        if (serial != 0) {
+            portRuleTrace("battle_recap", sStyle != 0, "a battle's recap: %s",
+                          sStyle == 2 ? "full" : sStyle == 1 ? "short" : "none");
+        }
         if (serial != 0 && (sStyle > 0 || r.grade >= 0)) {
             sCard = r;
             sAge = 0;
             sLeave = -1;
+            sRect[2] = 0.0f;
             sLife = sStyle == 2 ? 480 : sStyle == 1 ? 270 : 300;
         }
     }
     if (sAge < 0) {
         return;
+    }
+    if (portModeHoldingBlack()) {
+        /* a run's black between fights (boss rush, endless Pit): the card was up through the Star Points; not
+           carried over the next fight's curtain */
+        sAge = -1;
+        sLeave = -1;
+        return;
+    }
+    if (gp == NULL || (seq != SEQ_GAME && seq != SEQ_BATTLE) || seqCheckSeq() || winCheck()) {
+        return; /* (not drawn: a load, the battle's fade out, the Start menu: its time runs only while it shows) */
     }
     sAge++;
     if (sLeave >= 0) {
@@ -263,14 +318,34 @@ static void frameHook(void) {
             sLeave = -1;
             return;
         }
-    } else if (sAge >= sLife ||
-               (sAge > SETTLE && ((portMenuButtons(0, keyGetButtonTrg(0)) | portMenuButtons(1, keyGetButtonTrg(1))) &
-                           (PAD_BUTTON_A | PAD_BUTTON_B)))) { /* (the controllers' own confirm and back) */
+    } else if (sAge >= sLife) {
+        sLeave = 0;
+    } else if (sAge > SETTLE && seq != SEQ_BATTLE && ((portMenuButtons(0, keyGetButtonTrg(0)) | portMenuButtons(1, keyGetButtonTrg(1))) &
+                                 (PAD_BUTTON_A | PAD_BUTTON_B))) { /* (the controllers' own confirm and back) */
+        portUiSfx(PORT_UI_SFX_CLOSE); /* (put away by the player: the game's window closing) */
         sLeave = 0;
     }
-    if (gp != NULL && (seq == SEQ_GAME || seq == SEQ_BATTLE) && !winCheck()) { /* (not over the Start menu) */
+    /* its Options (port/include/port/pou.h): a click or a tap on the card whenever it shows; the button once it
+       has settled on the field (never a battle's button) */
+    sOptions = 0;
+    if (sRect[2] > 0.0f && sLeave < 0) {
+        sOptions = portPouOffer("battle_popups", sRect[0], sRect[1], sRect[2], sRect[3],
+                                seq != SEQ_BATTLE && sAge > SETTLE ? PORT_POU_IN_FIELD : PORT_POU_NO_BUTTON);
+    }
+    {
         dispEntry(CAMERA_2D, 0.0f, 2, cardDisp, NULL); /* (blended, after the 2D picture: over the HUD and its icons) */
     }
+}
+
+int portRecapRect(float* x, float* top, float* w, float* h) {
+    if (sAge < 0 || sRect[2] <= 0.0f) {
+        return 0;
+    }
+    *x = sRect[0];
+    *top = sRect[1];
+    *w = sRect[2];
+    *h = sRect[3];
+    return 1;
 }
 
 #define PORT_HOOK(index, name) static const int kSlot_##name = index;

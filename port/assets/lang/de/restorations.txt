@@ -6,9 +6,6 @@ Restaurierungen
 The Japanese release is already this way: these are for the US and European ones.
 Die japanische Version ist schon so: Diese sind für die US- und die europäische Version.
 
-What the Japanese release had and the US and European releases changed, put back from your own discs. Text (Vivian's lines and the like) comes from fan text packs: see docs/DELOCALIZATION.md.
-Was die japanische Version hatte und die US- und die europäische Version änderten, zurückgeholt von deinen eigenen Discs. Texte (Vivians Zeilen und Ähnliches) kommen aus Fan-Textpaketen: siehe docs/DELOCALIZATION.md.
-
 Chalk outline: in use, from your Japanese disc.
 Kreideumriss: aktiv, von deiner japanischen Disc.
 
@@ -25,10 +22,10 @@ Chalk outline: from the next start.
 Kreideumriss: ab dem nächsten Start.
 
 Rogueport's chalk outline
-Kreideumriss in Rogueport
+Kreideumriss in Rohlingen
 
 The chalk outline and the marks on a Rogueport house's floor, under the flies, as in the Japanese release. With your own Japanese disc in the launcher's library, the Japanese release's own, read from it once; without it, redrawn from this disc: Mario's outline, traced from his own picture.
-Der Kreideumriss und die Flecken auf dem Boden eines Hauses in Rogueport, unter den Fliegen, wie in der japanischen Version. Mit deiner eigenen japanischen Disc in der Bibliothek des Launchers der Umriss der japanischen Version, einmal von ihr gelesen; ohne sie von dieser Disc neu gezeichnet: Marios Umriss, nachgezogen aus seinem eigenen Bild.
+Der Kreideumriss und die Flecken auf dem Boden eines Hauses in Rohlingen, unter den Fliegen, wie in der japanischen Version. Mit deiner eigenen japanischen Disc in der Bibliothek des Launchers der Umriss der japanischen Version, einmal von ihr gelesen; ohne sie von dieser Disc neu gezeichnet: Marios Umriss, nachgezogen aus seinem eigenen Bild.
 
 The Parlor Boo's bunny ears
 Hasenohren für die Buu-Hostess

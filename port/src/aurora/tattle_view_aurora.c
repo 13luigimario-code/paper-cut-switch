@@ -1,6 +1,7 @@
 /* The Tattle log's model viewer (port/include/port/tattle_view.h): the turn and zoom of the Journal's Tattle
  * card's enemy, from the controller, eased so it moves smoothly. */
 #include "port/tattle_view.h"
+#include "port/tattles_plus.h"
 #include "port/replay.h"
 #include "port/tr.h"
 #include "battle/battle_unit.h"
@@ -107,6 +108,7 @@ const char* portTattleViewHint(void) {
 
 /* tests ($TTYD_TATTLE_SHOT=1): each card captured once it rests, fully shown (port/include/port/tattle_view.h) */
 void portShotRequestIn(const char* name, int frames); /* shot_aurora.c */
+int portMsgWaiting(int* sel, int* numSel, const char** tag); /* msgdrv.c */
 
 void portTattleCardShown(const void* card, int id, float x, float y, float curX, float curY, int alpha) {
     static int sOn = -1, sCount, sFull;
@@ -128,8 +130,21 @@ void portTattleCardShown(const void* card, int id, float x, float y, float curX,
     }
     /* at rest: within a unit of where it's going (or 30 frames after it was fully shown: a short Tattle's card
        closes before it has quite come to rest) */
-    if (card == sLast || (++sFull < 30 && (fabsf(x - curX) > 1.0f || fabsf(y - curY) > 1.0f))) {
+    if (card == sLast) {
+        portTattlesPlusCardFrame(); /* (the Lab tattles_plus: its text box's later pages) */
         return;
+    }
+    if (++sFull < 30 && (fabsf(x - curX) > 1.0f || fabsf(y - curY) > 1.0f)) {
+        return;
+    }
+    {
+        /* and Goombella's words beside it printed out (its page waiting for A, or no text): a shot mid-line read
+           as a half-written card; at most 240 frames of it */
+        int sel = 0, num = 0;
+        const char* tag = NULL;
+        if (sFull < 240 && portMsgWaiting(&sel, &num, &tag) == 3) {
+            return;
+        }
     }
     sLast = card;
     x = curX;
@@ -140,4 +155,5 @@ void portTattleCardShown(const void* card, int id, float x, float y, float curX,
     printf("[tattle] card: kind %d shot %s picture %.0f %.0f %.0f %.0f\n", id, name, 304.0f + 32.0f + x,
            240.0f - (y - 8.0f), 304.0f + 32.0f + x + 216.0f, 240.0f - (y - 8.0f) + 160.0f);
     fflush(stdout);
+    portTattlesPlusCardShown(id); /* (the Lab tattles_plus: its text box too) */
 }

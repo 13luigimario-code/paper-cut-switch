@@ -24,6 +24,8 @@ int portDirectorsCutDazzle(void);
 /* how many those are (0 off), without touching his stock: for his menu's size (a count read from
  * winmgr, maybe more than once a frame or not at all, so never a change to the game there) */
 int portDirectorsCutDazzleCount(void);
+/* the badge merchant's (battlex_pc.c): the cut badges not owned yet, sold for coins; their count */
+int portDirectorsCutCoinStock(int* out, int max);
 /* one of the restored badges (the item table then named as the setting says):
  * Remix's badge draft offers them only while Director's Cut is on */
 int portDirectorsCutBadge(int item);
@@ -71,6 +73,11 @@ void portDirectorsCutSetupDone(const char* map);
 
 /* The level-up's confirmation box (battle_seq_end.c): on */
 int portDirectorsCutLevelUpConfirm(void);
+
+/* A map script's question: CALL(portEvtDirectorsCutOn, LW(n)) sets LW(n) to the
+ * setting (muj_02: the Fuzzy whose battles it restores stays after chapter 5) */
+struct EventEntry;
+int portEvtDirectorsCutOn(struct EventEntry* event, int isFirstCall);
 
 /* The sewers' three cut pipe rooms (tik_09, tik_10, tik_14): tik_06's init
  * script, after SET_VALUE(LW(0), PTR(bero_entry_data)): its exit-only pipe

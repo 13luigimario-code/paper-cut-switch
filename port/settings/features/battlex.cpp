@@ -10,16 +10,18 @@
 // The badge maker's effects are settings (the online host sends them); the
 // names are kept in <user>/badges.txt, the Enemy maker's list in
 // <user>/enemies.txt (a code a line).
-#include "port/overlay_place.h"
 #include "port/battlex.h"
 #include "port/companion_menu.h"
 #include "port/enemy_variant.h"
 #include "port/pause_forms.h"
 #include "port/pm64.h"
 #include "port/pm64_enemy.h"
+#include "port/port_text.h"
+#include "port/overlay_place.h"
 #include "port/practice_tools.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "../settings_ui.h" // (portui::sameLineOr...)
 
 #include <SDL3/SDL.h>
@@ -228,7 +230,7 @@ MadeBadge slotBadge(int slot) {
 }
 
 void writeNames() {
-  std::string text = "# Paper Cut badge maker: Enhancements > Badge maker (a slot and its code a line)\n";
+  std::string text = "# Paper Cut badge maker: Extras > Badge maker (a slot and its code a line)\n";
   for (int i = 0; i < PORT_BADGE_CUSTOM_COUNT; i++) {
     const MadeBadge b = slotBadge(i);
     if (b.grants[0] != 0) {
@@ -397,11 +399,51 @@ void badgeMakerSection(int) {
   }
 }
 
-// --- the Paper Cut badge set and dishes, listed ---
+// --- where new badges come from: each source, who sells or makes its badges,
+// on or off now; the badge folder's set listed in full ---
+
+bool settingOnKey(const char* key) {
+  const int* v = portSettingsFind(key);
+  return v != nullptr && *v != 0;
+}
+
+void sourceHeading(const char* title, const char* where, bool on) {
+  ImGui::TextUnformatted(portTr(title));
+  ImGui::SameLine();
+  ImGui::TextDisabled("(%s)", portTr(on ? "On" : "Off"));
+  ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+  ImGui::TextWrapped("%s", portTr(where));
+  ImGui::PopStyleColor();
+}
 
 void badgeSetSection(int) {
   portItemsInit();
-  if (ImGui::TreeNode(portTrLabel("The badges##pcset"))) {
+  readNames();
+  portBattlexRefresh();
+  int designed = 0;
+  for (int i = 0; i < PORT_BADGE_CUSTOM_COUNT; i++) {
+    designed += slotBadge(i).grants[0] != 0;
+  }
+  sourceHeading("The badge folder's own badges",
+                "Twelve badges, each two or three of the game's in one, sold by the badge folder, a Toad by the "
+                "fountain in Rogueport's plaza, after the prologue (Paper Cut badge set).",
+                settingOnKey("pc_badges"));
+  ImGui::Spacing();
+  sourceHeading("Your designs", "Badges you design with the badge maker below; the badge folder sells them too.",
+                designed > 0);
+  ImGui::TextDisabled(portTr("%d of %d designed"), designed, PORT_BADGE_CUSTOM_COUNT);
+  ImGui::Spacing();
+  sourceHeading("Combined badges",
+                "Two of your own badges folded into one that does both, for coins or Star Pieces, and split back "
+                "any time from the Badges page (Fuse badges).",
+                settingOnKey("badge_builder"));
+  ImGui::Spacing();
+  sourceHeading("Paper Mario 64's badges",
+                "With your Paper Mario ROM linked: Rowf sells them in the Star Haven corner of Rogueport's plaza "
+                "(Games and mods > Paper Mario 64 badges).",
+                settingOnKey("pm64_badges") && portPm64Linked() != PM64_NONE);
+  ImGui::Spacing();
+  if (ImGui::TreeNode(portTrLabel("The badge folder's badges##pcset"))) {
     for (int i = 0; i < PORT_BADGE_SET_COUNT; i++) {
       const int id = PORT_BADGE_SET_MIN + i;
       const short* g;
@@ -420,145 +462,74 @@ void badgeSetSection(int) {
 }
 
 // --- battle puzzles ---
+// Picked and read in the Start menu's form (the game's windows: Settings > Modes > Battle puzzles); this page only
+// says where, and holds the Give up for a puzzle under way.
 
-std::string goalText(const PortPuzzleInfo* p) {
-  char buf[160];
-  std::snprintf(buf, sizeof(buf), p->maxTurns == 1 ? portTr("Win in 1 turn") : portTr("Win in %d turns"),
-                p->maxTurns);
-  std::string out = buf;
-  if (p->flags & PORT_PUZZLE_NO_ITEMS) {
-    out += portTr(", without items");
-  }
-  if (p->flags & PORT_PUZZLE_NO_DAMAGE) {
-    out += portTr(", without being hurt");
-  }
-  if (p->flags & PORT_PUZZLE_NO_JUMP) {
-    out += portTr(", without jumping");
-  }
-  if (p->flags & PORT_PUZZLE_NO_HAMMER) {
-    out += portTr(", without the hammer");
-  }
-  return out + ".";
-}
-
-std::string sPuzzleMessage;
-unsigned sPuzzleSeen;
-bool sShowHints;
-
-void startPuzzle(int i, int daily) {
-  const char* why = nullptr;
-  if (!portPuzzleStart(i, daily, &why)) {
-    sPuzzleMessage = portTr(why);
-  } else {
-    sPuzzleMessage.clear();
-  }
+// the goal in the game's encoding (for the game's font)
+std::string goalGame(const PortPuzzleInfo* p) {
+  char buf[256];
+  portPuzzleGoalText(p, portTrGame, buf, sizeof(buf));
+  return buf;
 }
 
 void puzzlesSection(int inGame) {
-  int puzzle, solved, turns;
-  const unsigned seen = portPuzzleLastResult(&puzzle, &solved, &turns);
-  if (seen != sPuzzleSeen) {
-    sPuzzleSeen = seen;
-    char buf[160];
-    const PortPuzzleInfo* p = portPuzzleInfo(puzzle);
-    std::snprintf(buf, sizeof(buf), solved ? portTr("Solved \"%s\" in %d turns!") : portTr("\"%s\" not solved: try again."),
-                  p != nullptr ? portTr(p->name) : "", turns);
-    sPuzzleMessage = buf;
-  }
-  ImGui::TextWrapped("%s", portTr("Fixed battles to win under a condition, like chess puzzles: Mario's level, partner, "
-                                  "badges and items are set for each. Mario comes back as he was, where he was, "
-                                  "won or lost."));
-  ImGui::BeginDisabled(!inGame);
-  const int daily = portPuzzleDaily();
-  const PortPuzzleInfo* d = portPuzzleInfo(daily);
-  if (ImGui::Button(portTrLabel("Today's puzzle##puzzles"))) {
-    startPuzzle(daily, 1);
-  }
-  ImGui::SameLine();
-  ImGui::TextDisabled("%d. %s: %s", daily + 1, portTr(d->name), goalText(d).c_str());
-  ImGui::EndDisabled();
-  if (!inGame) {
-    ImGui::TextDisabled("%s", portTr("Load a file to play them."));
-  }
-  ImGui::Checkbox(portTrLabel("Show the hints##puzzles"), &sShowHints);
-  int solvedCount = 0;
+  (void)inGame;
+  int solved = 0, stars = 0;
   for (int i = 0; i < portPuzzleCount(); i++) {
-    solvedCount += portPuzzleSolved(i, nullptr);
+    solved += portPuzzleSolved(i, nullptr);
+    stars += portPuzzleStars(i);
   }
-  ImGui::Text(portTr("%d of %d solved"), solvedCount, portPuzzleCount());
-  if (ImGui::BeginChild("##puzzlelist", ImVec2(0, ImGui::GetFontSize() * 18.f), ImGuiChildFlags_Borders)) {
-    for (int i = 0; i < portPuzzleCount(); i++) {
-      const PortPuzzleInfo* p = portPuzzleInfo(i);
-      int best = 0;
-      const bool done = portPuzzleSolved(i, &best);
-      ImGui::PushID(i);
-      ImGui::BeginDisabled(!inGame);
-      if (ImGui::SmallButton(portTrLabel("Play##puzzle"))) {
-        startPuzzle(i, 0);
-      }
-      ImGui::EndDisabled();
-      ImGui::SameLine();
-      ImGui::Text("%d. %s %s%s", i + 1, portTr(p->name), std::string(size_t(p->difficulty), '*').c_str(),
-                  done ? portTr(" (solved)") : "");
-      ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-      ImGui::TextWrapped("%s: %s", portTr(p->foes), goalText(p).c_str());
-      if (sShowHints) {
-        ImGui::TextWrapped("%s", portTr(p->hint));
-      }
-      ImGui::PopStyleColor();
-      ImGui::PopID();
-    }
-  }
-  ImGui::EndChild();
+  ImGui::TextWrapped("%s", portTr("Fixed battles to win under a condition, like chess puzzles, in tracks from a "
+                                  "tutorial up to Master variants. They are picked and played from the Start menu: "
+                                  "Settings, Modes, Battle puzzles."));
+  ImGui::Text(portTr("%d of %d solved, %d stars"), solved, portPuzzleCount(), stars);
   if (portPuzzleActive(nullptr, nullptr, nullptr) >= 0 && ImGui::Button(portTrLabel("Give up##puzzles"))) {
     portPuzzleGiveUp(); // (on the game's frame: Mario back where he was, after the battle if one is on)
   }
-  if (!sPuzzleMessage.empty()) {
-    ImGui::TextWrapped("%s", sPuzzleMessage.c_str());
-  }
 }
 
-// the Start menu's form: a row to pick one (left and right) and play it, and today's.
-int sPuzzlePick; // (stepped in the Start menu only)
-enum { kRowDaily = 1, kRowPick = 2, kRowGiveUp = 3, kRowAbout = 4 };
+// the Start menu's form: today's, a track and a puzzle of it (left and right), its Master variant, its page
+int sPuzzleTrack = 1; // (stepped in the Start menu only; the first real track, not the tutorial)
+int sPuzzleAt;        // the puzzle's place in its track
+enum { kRowDaily = 1, kRowPick = 2, kRowGiveUp = 3, kRowAbout = 4, kRowTrack = 5, kRowMaster = 6 };
+
+// the chosen puzzle (its index), the track's place kept in range
+int pickedPuzzle() {
+  int list[128];
+  const int n = portPuzzleTrackList(sPuzzleTrack, list, 128);
+  if (n <= 0) {
+    return 0;
+  }
+  sPuzzleAt = (sPuzzleAt % n + n) % n;
+  return list[sPuzzleAt];
+}
+
+std::string starsText(int stars) { // (the game's font: asterisks for the stars, dots for the rest)
+  std::string s;
+  for (int k = 0; k < 3; k++) {
+    s += k < stars ? '*' : '.';
+  }
+  return s;
+}
 
 std::string puzzleTitle(int i) {
   const PortPuzzleInfo* p = portPuzzleInfo(i);
-  char buf[64];
+  char buf[96];
   std::snprintf(buf, sizeof(buf), "%d. %s %s", i + 1, p != nullptr ? portTrGame(p->name) : "",
                 p != nullptr ? std::string(size_t(p->difficulty), '*').c_str() : "");
   return buf;
 }
 
-// the goal in the game's encoding (goalText's, for the game's font)
-std::string goalGame(const PortPuzzleInfo* p) {
-  char buf[160];
-  std::snprintf(buf, sizeof(buf), p->maxTurns == 1 ? portTrGame("Win in 1 turn") : portTrGame("Win in %d turns"),
-                p->maxTurns);
-  std::string out = buf;
-  if (p->flags & PORT_PUZZLE_NO_ITEMS) {
-    out += portTrGame(", without items");
-  }
-  if (p->flags & PORT_PUZZLE_NO_DAMAGE) {
-    out += portTrGame(", without being hurt");
-  }
-  if (p->flags & PORT_PUZZLE_NO_JUMP) {
-    out += portTrGame(", without jumping");
-  }
-  if (p->flags & PORT_PUZZLE_NO_HAMMER) {
-    out += portTrGame(", without the hammer");
-  }
-  return out + ".";
-}
-
-// the chosen puzzle's page (a page of lines: the same for every game, only what's drawn): its name,
-// foes, goal, whether this computer solved it, and its hint once A is pressed
-bool sHintShown;
+// the chosen puzzle's page (a page of lines: the same for every game, only what's drawn): its name and track, foes
+// and goal, set-up, par, this computer's best and stars, the Master's goal, and its hints, one more each A
+int sHintsShown;
+int sAboutPuzzle;
 
 int puzzleLines(char (*out)[PORT_PAUSE_LINE], int max) {
   int n = 0, best = 0;
-  const PortPuzzleInfo* p = portPuzzleInfo(sPuzzlePick);
-  char text[512], wrapped[640];
+  const int i = sAboutPuzzle;
+  const PortPuzzleInfo* p = portPuzzleInfo(i);
+  char text[512], wrapped[700];
   const auto add = [&](const char* game) {
     portPauseWrapCols(game, wrapped, sizeof(wrapped), 42);
     for (const char* line = wrapped; *line != 0 && n < max;) {
@@ -571,71 +542,127 @@ int puzzleLines(char (*out)[PORT_PAUSE_LINE], int max) {
   if (p == nullptr) {
     return 0;
   }
-  add(puzzleTitle(sPuzzlePick).c_str());
+  add(puzzleTitle(i).c_str());
+  std::snprintf(text, sizeof(text), portTrGame("%s, difficulty %d of 5"), portTrGame(portPuzzleTrackName(p->track)),
+                p->difficulty);
+  add(text);
   std::snprintf(text, sizeof(text), "%s: %s", portTrGame(p->foes), goalGame(p).c_str());
   add(text);
-  if (portPuzzleSolved(sPuzzlePick, &best)) {
-    std::snprintf(text, sizeof(text), portTrGame("Solved \"%s\" in %d turns!"), portTrGame(p->name), best);
+  char setup[128];
+  portPuzzleSetup(i, 0, setup, sizeof(setup));
+  add(setup);
+  if (portPuzzleSolved(i, &best)) {
+    std::snprintf(text, sizeof(text), portTrGame("Par %d. Your best: %d turns, %s"), p->par, best,
+                  starsText(portPuzzleStars(i)).c_str());
+  } else {
+    std::snprintf(text, sizeof(text), portTrGame("Par %d. Not solved yet."), p->par);
+  }
+  add(text);
+  if (const PortPuzzleInfo* m = portPuzzleMasterInfo(i)) {
+    portPuzzleSetup(i, 1, setup, sizeof(setup));
+    std::snprintf(text, sizeof(text), portTrGame("Master: %s %s"), goalGame(m).c_str(), setup);
     add(text);
   }
-  if (sHintShown) {
+  if (sHintsShown >= 1) {
     add(portTrGame(p->hint));
+  }
+  if (sHintsShown >= 2 && p->hint2 != nullptr) {
+    add(portTrGame(p->hint2));
   }
   return n;
 }
 
 int puzzleButton(int button) {
-  if (button == 'A') {
-    sHintShown = true;
+  const PortPuzzleInfo* p = portPuzzleInfo(sAboutPuzzle);
+  if (button == 'A' && p != nullptr && sHintsShown < (p->hint2 != nullptr ? 2 : 1)) {
+    sHintsShown++;
   }
   return 0;
 }
 
-const char* puzzleHelp() { return sHintShown ? nullptr : "{A} shows the puzzle's hint."; }
+const char* puzzleHelp() {
+  const PortPuzzleInfo* p = portPuzzleInfo(sAboutPuzzle);
+  if (sHintsShown == 0) {
+    return "{A} shows the puzzle's hint.";
+  }
+  return p != nullptr && p->hint2 != nullptr && sHintsShown == 1 ? "{A} shows a second hint." : nullptr;
+}
 
 const PortPauseInfo kPuzzleInfo = {"Battle puzzles", puzzleLines, puzzleButton, puzzleHelp, nullptr, nullptr, 0};
 
 int puzzleRows(PortPauseRow* out, int max) {
   int n = 0;
-  if (max < 4) {
+  if (max < 7) {
     return 0;
   }
   int daily = 0, turn = 0, maxTurns = 0;
   const int active = portPuzzleActive(&daily, &turn, &maxTurns);
   if (active >= 0) {
     PortPauseRow h = portPauseRow(nullptr, nullptr, nullptr, -1, PORT_PAUSE_ROW_HEADING);
-    std::snprintf(h.text, sizeof(h.text), "%s", puzzleTitle(active).c_str());
+    std::snprintf(h.text, sizeof(h.text), "%s%s", puzzleTitle(active).c_str(),
+                  portPuzzleActiveMaster() ? portTrGame(" (Master)") : "");
     out[n++] = h;
     out[n++] = portPauseRow("Give up", "Mario comes back as he was, where he was.", nullptr, kRowGiveUp,
                             PORT_PAUSE_ROW_CONFIRM);
     return n;
   }
-  PortPauseRow d = portPauseRow("Today's puzzle", "The same puzzle for everyone today: it begins once the menu is "
-                                "closed.", nullptr, kRowDaily, PORT_PAUSE_ROW_CONFIRM);
-  std::snprintf(d.value, sizeof(d.value), "%d", portPuzzleDaily() + 1);
+  const int today = portPuzzleDaily();
+  PortPauseRow d = portPauseRow("Today's puzzle", "The same puzzle for everyone today, gentler early in the week and "
+                                "hardest at the weekend: it begins once the menu is closed.",
+                                nullptr, kRowDaily, PORT_PAUSE_ROW_CONFIRM);
+  std::snprintf(d.value, sizeof(d.value), "%d %s", today + 1, starsText(portPuzzleStars(today)).c_str());
   out[n++] = d;
-  sPuzzlePick = (sPuzzlePick % portPuzzleCount() + portPuzzleCount()) % portPuzzleCount();
-  PortPauseRow p = portPauseRow(nullptr, "Left and right: another puzzle. {A}: play it, once the menu is closed.", nullptr,
-                                kRowPick, PORT_PAUSE_ROW_CONFIRM);
-  std::snprintf(p.text, sizeof(p.text), "%s", puzzleTitle(sPuzzlePick).c_str());
-  if (portPuzzleSolved(sPuzzlePick, nullptr)) {
-    p.valueTr = "Solved";
+  sPuzzleTrack = (sPuzzleTrack % PORT_PUZZLE_TRACK_COUNT + PORT_PUZZLE_TRACK_COUNT) % PORT_PUZZLE_TRACK_COUNT;
+  PortPauseRow t = portPauseRow("Puzzle track", "Left and right: another track. Each is built around one kind of goal; the "
+                                "Tutorial holds the first lessons.", nullptr, kRowTrack);
+  {
+    int list[128], stars = 0;
+    const int count = portPuzzleTrackList(sPuzzleTrack, list, 128);
+    for (int k = 0; k < count; k++) {
+      stars += portPuzzleStars(list[k]);
+    }
+    std::snprintf(t.value, sizeof(t.value), "%s %d/%d", portTrGame(portPuzzleTrackName(sPuzzleTrack)), stars,
+                  count * (sPuzzleTrack == PORT_PUZZLE_TRACK_TUTORIAL ? 2 : 3));
   }
+  out[n++] = t;
+  const int pick = pickedPuzzle();
+  PortPauseRow p = portPauseRow(nullptr, "Left and right: another puzzle of the track. {A}: play it, once the menu "
+                                "is closed.", nullptr, kRowPick, PORT_PAUSE_ROW_CONFIRM);
+  std::snprintf(p.text, sizeof(p.text), "%s", puzzleTitle(pick).c_str());
+  std::snprintf(p.value, sizeof(p.value), "%s", starsText(portPuzzleStars(pick)).c_str());
   out[n++] = p;
-  out[n++] = portPauseRow("About this puzzle", "Who's fought, the goal, and a hint.", nullptr, kRowAbout);
+  if (portPuzzleMasterInfo(pick) != nullptr) {
+    const bool open = portPuzzleStars(pick) >= 2;
+    PortPauseRow m = portPauseRow("Play the Master variant",
+                                  open ? "The same puzzle made tighter: less to work with, or a turn fewer."
+                                       : "Solve this puzzle at par first.",
+                                  nullptr, kRowMaster, open ? PORT_PAUSE_ROW_CONFIRM : PORT_PAUSE_ROW_DIM);
+    if (portPuzzleMasterSolved(pick, nullptr)) {
+      m.valueTr = "Solved";
+    }
+    out[n++] = m;
+  }
+  out[n++] = portPauseRow("About this puzzle", "Who's fought, the goal, the set-up, par, and hints.", nullptr,
+                          kRowAbout);
   return n;
 }
 
 const char* puzzleAct(int id, int dir) {
   if (id == kRowAbout) { // (a page to read, on the second screen too)
     if (dir == 0) {
-      sHintShown = false;
+      sHintsShown = 0;
+      sAboutPuzzle = pickedPuzzle();
       portPauseInfoOpen(&kPuzzleInfo);
     }
     return nullptr;
   }
+  if (id == kRowTrack) {
+    sPuzzleTrack += dir; // (A on it: nothing)
+    sPuzzleAt = 0;
+    return nullptr;
+  }
   if (id == kRowPick && dir != 0) {
-    sPuzzlePick += dir; // (the pick itself: the second screen's too, the start goes with it)
+    sPuzzleAt += dir; // (the pick itself: the second screen's too, the start goes with it)
     return nullptr;
   }
   if (dir != 0) {
@@ -649,7 +676,10 @@ const char* puzzleAct(int id, int dir) {
     return "Mario comes back as he was, where he was.";
   }
   const char* why = nullptr;
-  const int i = id == kRowDaily ? portPuzzleDaily() : sPuzzlePick;
+  if (id == kRowMaster) {
+    return portPuzzleStartMaster(pickedPuzzle(), &why) ? "The puzzle begins once the menu is closed." : why;
+  }
+  const int i = id == kRowDaily ? portPuzzleDaily() : pickedPuzzle();
   return portPuzzleStart(i, id == kRowDaily, &why) ? "The puzzle begins once the menu is closed." : why;
 }
 
@@ -688,7 +718,7 @@ std::string foeCode(const PortEnemyVariant& v) {
 }
 
 void writeFoes() {
-  std::string text = "# Paper Cut enemy variants: Challenges > Enemy maker (a code a line)\n";
+  std::string text = "# Paper Cut enemy variants: Tools > Enemy maker (a code a line)\n";
   for (const PortEnemyVariant& v : sFoes) {
     text += foeCode(v) + "\n";
   }
@@ -878,38 +908,33 @@ void enemyMakerSection(int) {
 
 int* sGrades;
 
-void box(ImDrawList* dl, ImVec2 at, const std::string& a, const std::string& b) {
-  ImFont* f = ImGui::GetFont();
-  const float size = ImGui::GetFontSize() * 1.1f;
-  const ImVec2 ta = f->CalcTextSizeA(size, FLT_MAX, 0.f, a.c_str());
-  const ImVec2 tb = f->CalcTextSizeA(size * 0.85f, FLT_MAX, 0.f, b.c_str());
-  const float w = (ta.x > tb.x ? ta.x : tb.x) + size * 1.2f;
-  const float h = ta.y + tb.y + size * 0.9f;
-  const ImVec2 lo(at.x - w * 0.5f, at.y), hi(at.x + w * 0.5f, at.y + h);
-  dl->AddRectFilled(lo, hi, IM_COL32(20, 16, 10, 200), size * 0.4f);
-  dl->AddRect(lo, hi, IM_COL32(230, 190, 90, 220), size * 0.4f, 0, 2.f);
-  dl->AddText(f, size, ImVec2(at.x - ta.x * 0.5f, lo.y + size * 0.35f), IM_COL32(255, 230, 150, 255), a.c_str());
-  dl->AddText(f, size * 0.85f, ImVec2(at.x - tb.x * 0.5f, lo.y + size * 0.45f + ta.y), IM_COL32(240, 240, 240, 255),
-              b.c_str());
+void overlay(int pageOpen) {
+  (void)pageOpen;
+  readFoes(); // (once: "Use my enemies" armed from the first frame, not only once the Enemy maker was shown)
 }
 
-void overlay(int pageOpen) {
-  readFoes(); // (once: "Use my enemies" armed from the first frame, not only once the Enemy maker was shown)
-  if (pageOpen) {
-    return;
-  }
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
-  const ImVec2 view = ImGui::GetMainViewport()->Size;
+// the puzzle's goal: a notice at the top, its name over the goal, the turn and the goal's progress (the game's
+// window, port/ui_kit.h; posted in the game's frame)
+// (the result itself is the shared results screen's: puzzles_aurora.c)
+
+void goalNotice() {
   int daily = 0, turn = 0, maxTurns = 0;
   const int puzzle = portPuzzleActive(&daily, &turn, &maxTurns);
-  float y = portOverlayTopClear(view.y * 0.06f, view.x, view.y, ImGui::GetFontSize() * 0.6f); // (under the HUD's rows)
-  if (puzzle >= 0) {
-    const PortPuzzleInfo* p = portPuzzleInfo(puzzle);
-    char a[160], b[200];
-    std::snprintf(a, sizeof(a), "%s%d. %s", daily ? portTr("Today's puzzle: ") : "", puzzle + 1, portTr(p->name));
-    std::snprintf(b, sizeof(b), portTr("%s  Turn %d of %d"), goalText(p).c_str(), turn < 1 ? 1 : turn, maxTurns);
-    box(dl, ImVec2(view.x * 0.5f, y), a, b);
-    y += ImGui::GetFontSize() * 3.2f;
+  if (puzzle >= 0 && !portOverlayStepAside()) { // (not over a speech bubble's words)
+    const PortPuzzleInfo* p = portPuzzleActiveMaster() ? portPuzzleMasterInfo(puzzle) : portPuzzleInfo(puzzle);
+    char a[160], b[300], c[120];
+    // (each part in the game's encoding, portTrGame: from UTF-8 the JP release's notice was all "???", J1
+    // lab_this_week_look_ja 02_puzzle)
+    std::snprintf(a, sizeof(a), "%s%d. %s%s", daily ? portTrGame("Today's puzzle: ") : "", puzzle + 1,
+                  portTrGame(p->name), portPuzzleActiveMaster() ? portTrGame(" (Master)") : "");
+    std::snprintf(b, sizeof(b), portTrGame("%s  Turn %d of %d"), goalGame(p).c_str(), turn < 1 ? 1 : turn, maxTurns);
+    std::string text = std::string(a) + "\n" + b;
+    if (portPuzzleProgress(portTrGame, c, sizeof(c)) > 0) {
+      text += std::string("\n") + c;
+    }
+    static char shown[600];
+    std::snprintf(shown, sizeof(shown), "%s", text.c_str());
+    portUiPostNotice("puzzlegoal", PORT_UI_AT_TOP, 0, portTextOwn(shown)); // (made of translations, the font's)
   }
   // (the last grade is on the battle recap's card, in the game's own look: port/src/aurora/recap_aurora.c)
 }
@@ -940,15 +965,16 @@ struct Register {
                           "plaza after the prologue. A save holding them no longer works on a GameCube.",
                           PORT_SETTING_CHANGES_PLAY | PORT_SETTING_CHANGES_SAVES, "pc_badges",
                           "badge set new badges merchant shop paper cut");
-    portSettingsAddSection("Enhancements", "Paper Cut badges", nullptr, PORT_SETTING_CHANGES_PLAY, badgeSetSection,
-                           "badge set list new badges");
+    portSettingsAddSection("Enhancements", "Where new badges come from", nullptr, PORT_SETTING_CHANGES_PLAY,
+                           badgeSetSection,
+                           "badge set list new badges paper cut badges where source folder rowf combined designs");
     portSettingsAddToggle("Enhancements", "Zess T.'s new dishes",
                           "Sixteen new dishes from pairs of ingredients with no recipe of their own (they made a "
                           "Mistake before), to be found by trying: attack, defence, regeneration, dodging, "
                           "moving twice. They aren't in the Recipe Log.",
                           PORT_SETTING_CHANGES_PLAY | PORT_SETTING_CHANGES_SAVES, "pc_recipes",
                           "recipes cooking zess dishes food new");
-    portSettingsAddSection("Enhancements", "Badge maker", nullptr,
+    portSettingsAddSection("Enhancements", "Badge maker", "Design a badge of your own and share it as a code.",
                            PORT_SETTING_CHANGES_PLAY | PORT_SETTING_CHANGES_SAVES, badgeMakerSection,
                            "badge maker custom badge make design code share bp");
     portSettingsAddSection("Modes", "Battle puzzles", nullptr, PORT_SETTING_CHANGES_PLAY, puzzlesSection,
@@ -961,6 +987,7 @@ struct Register {
     portSettingsAddSection("Challenges", "Enemy maker", nullptr, PORT_SETTING_CHANGES_PLAY, enemyMakerSection,
                            "enemy maker variant custom enemy code share tattle");
     portSettingsAddOverlay(overlay, nullptr);
+    portUiAddPoster(goalNotice);
   }
 } sRegister;
 

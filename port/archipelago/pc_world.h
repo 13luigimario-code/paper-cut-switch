@@ -142,7 +142,8 @@ inline const PcWorld& pcWorld() {
   // gate shut until she has it) is ordered at the shop and only comes once
   // the story is past Hooktail (GSWF_GOR01_LENS_ARRIVED at 56 or later):
   // in Rogueport that is once one chapter is done. It has no place of its
-  // own in the apworld, so it never moves.
+  // own in the apworld, so it never moves; its shelf is the Mushroom's slot
+  // in goods_list2, which the shop stock leaves alone (storyShelf, #111).
   static const PcRule kLens = pcHas("stars", 1);
   static const PcRule kTube = pcAll({pcHas("Paper Mode"), pcHas("Tube Mode")});
   // Zip Toad's catch (rsh_02, story 309): the night's scenes done, the Vital
@@ -161,8 +162,13 @@ inline const PcWorld& pcWorld() {
       {
           // gor_03's maffiaboss_ticket_put: Don Pianta's ticket, in the
           // stretch after the second chapter (story 122 to 125). Its way
-          // there passes tik_04's Puni scene, past the paper gap.
-          {"Rogueport Westside: Blimp Ticket", pcAll({pcHas("stars", 2), pcHas("Paper Mode")})},
+          // there passes tik_04's Puni scene, past the paper gap. The way in
+          // is the parlor's back door: the password is a Dried Shroom then a
+          // Dizzy Dial bought at the Westside shop (gor_03's uraguchi_check),
+          // whose shelves keep them (storyShelf, #111).
+          {"Rogueport Westside: Blimp Ticket",
+           pcAll({pcHas("stars", 2), pcHas("Paper Mode"), pcReach("Rogueport Westside Shop: Dried Shroom"),
+                  pcReach("Rogueport Westside Shop: Dizzy Dial")})},
           // gor_01's Ultra Hammer chest sits on a roof from the start and
           // falls for a spin jump (the apworld's rule); in an open-world file
           // it stays whatever hammer Mario has (gor_01.c), so it is the

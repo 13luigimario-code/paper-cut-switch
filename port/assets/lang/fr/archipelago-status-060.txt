@@ -1,0 +1,28 @@
+# Archipelago's status line (port/archipelago/ttyd_ap.cpp portApStatus: the client's words, the seed's)
+
+connected as %s
+connecté en tant que %s
+
+the server refused: %s
+le serveur refuse : %s
+
+connecting to %s
+connexion à %s
+
+can't connect to %s: %s
+impossible de se connecter à %s : %s
+
+connecting to a server isn't in the browser yet
+la connexion à un serveur n'existe pas encore dans le navigateur
+
+the built-in randomizer's %s (no server)
+le randomizer intégré : %s (sans serveur)
+
+no seed
+aucune graine
+
+seed %s (%s), not connected
+graine %s (%s), non connecté
+
+no enabled code mod looks like the TTYD AP mod (Mods tab): it gives the items and runs the checks, so nothing is sent or received without it
+aucun mod de code actif ne ressemble au mod TTYD AP (onglet Mods) : il donne les objets et fait les vérifications, sans lui rien n'est envoyé ni reçu

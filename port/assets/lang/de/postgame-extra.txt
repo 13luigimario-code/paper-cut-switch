@@ -168,8 +168,8 @@ Sprechlaute
 A blip every few letters while someone speaks, in a voice for each kind of speaker, made from the game's own message sounds.
 Alle paar Buchstaben ein Laut, während jemand spricht, mit einer Stimme für jede Art von Sprecher, gemacht aus den Nachrichtentönen des Spiels selbst.
 
-The music of the usual battles here, from the disc's own battle tracks.
-Die Musik der normalen Kämpfe hier, aus den Kampfstücken der Disc selbst.
+The music of the usual battles here, from the disc's own battle tracks. A pick here stays when the music is shuffled.
+Die Musik der normalen Kämpfe hier, aus den Kampfstücken der Disc selbst. Eine Wahl hier bleibt auch, wenn die Musik gemischt wird.
 
 Whacka
 Whacka

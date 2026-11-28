@@ -576,8 +576,8 @@ Reach level 99.
 Big Spender
 大盤振る舞い
 
-Spend 9,999 coins.
-コインを9999枚使う。
+Spend 5,000 coins.
+コインを5000枚使う。
 
 Coin Magnet
 コイン磁石

@@ -45,8 +45,8 @@ Der Modus des Gastgebers: Nur er kann ihn verlassen.
 No mode is running.
 Kein Modus läuft.
 
-Press Start again to leave, or wait to play on.
-Noch einmal Start zum Verlassen, oder warten und weiterspielen.
+Press {START} again to leave, or wait to play on.
+Noch einmal {START} zum Verlassen, oder warten und weiterspielen.
 
 It begins once this page is closed.
 Es beginnt, sobald diese Seite geschlossen ist.
@@ -56,3 +56,13 @@ Leave %s and start %s
 
 It is left, and this one begins, once this page is closed.
 Sobald diese Seite geschlossen ist, wird er verlassen und dieser beginnt.
+
+Click again to confirm.
+Zum Bestätigen noch einmal klicken.
+
+Click again to leave it.
+Zum Verlassen noch einmal klicken.
+
+Click here to leave, or wait to play on.
+Zum Verlassen hier klicken, oder warten und weiterspielen.
+

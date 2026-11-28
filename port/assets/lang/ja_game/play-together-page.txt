@@ -27,6 +27,9 @@ Open seats: %s. A controller joins with {PADSTART}.
 {B} Close
 {B} とじる
 
+Close
+とじる
+
 {B} Back
 {B} もどる
 

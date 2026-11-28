@@ -16,10 +16,11 @@
  *   in a replay or out of the field; the run counts as practice).
  * The stick or the D-pad move the cursor to the nearest dot or room that way,
  * the mouse and touch pick (a click on the picked one is A), B goes back a
- * level, X opens the room list (the full settings page).
+ * level, X opens the room list (the full settings page, on Practice).
  *
- * Reached from the Start menu's Settings tab, Enhancements, Field, "Warp map", and
- * from the full settings page's warp (its List / Map choice).
+ * Reached from the Practice tab's Warp to a room (its List / Map choice) on the
+ * full settings page: the page closes and the Start menu opens on the map.
+ * (Tests: the scenario step "practice warpmap" asks for it as the Map button does.)
  *
  * Tests: $TTYD_WARPMAP_AREA=<area> opens on that area's dot; $TTYD_WARPMAP_TOUR=1
  * shows every area in turn once the page opens, a picture of each
@@ -49,20 +50,25 @@ int portWarpMapPoll(void);
 /* the Settings tab was entered straight (win_root.c) or is shown (pause_settings_aurora.c): 1 when it
  * opened the map */
 int portWarpMapOpenIfRequested(void);
-/* The second screen's map: its A on a way in goes to the game as a tap (port/companion.h), and the game
- * warps (portRoomWarpRequest, the same rules) from here: room (portAreaRooms), exit (portAreaExits, -1 the
- * safe spawn). NULL, or why not (English). */
-const char* portWarpMapTapped(int room, int exit);
 
 /* Fast travel's pages (port/include/port/fast_travel.h), the same map in its travel mode: in the
  * Journal's map (src/window/win_log.c), {A} on a place opens its area with only the rooms Mario
  * has been in (one he can't go to now shaded), then a room's ways in he knows; {A} travels (the
  * menu closes, the trip once Mario has the controls), {B} back to the Journal's map.
- * $TTYD_TRAVEL_AREA=<area> opens that area instead of the cursor's (tests). */
+ * $TTYD_TRAVEL_AREA=<area> opens that area instead of the cursor's (tests; "gor,nok": each open the next). */
 struct WindowWork;
 /* 1 when it opened (the place has a room Mario has been in; else the buzzer) */
 int portTravelJournalOpen(struct WindowWork* wp, const char* area);
+/* why {A} on the place was refused (English; its help box's "pc_menu_travel_why"), until the glove leaves it; or NULL */
+const char* portTravelJournalWhy(const char* area);
 int portTravelJournalMain(struct WindowWork* wp); /* 0 stay, -1 back to the map, -2 the menu closed */
+/* Beside the area's rooms, a column: the Journal's map small (its chapter's, as the Journal shows it) with a
+ * paper flag bobbing on the picked place, Mario's place in the Journal's red and the Journal's small dots
+ * walking from his place to it; under it the picked room's picture (port/include/port/room_thumbs.h), or its
+ * name card with "No picture yet" / "Not visited yet". A room that can't be gone to now says why in the help
+ * box as it is picked. Logs "[travel] preview <room>: picture|no picture yet|not visited yet" as it changes. */
+/* a room's tile on the open area's page, in the page's units (the flows' "troom:<map>"); 0 when not shown */
+int portTravelRoomAt(const char* map, float* gx, float* gy);
 void portTravelJournalDisp(struct WindowWork* wp, float x, float y);
 const char* portTravelJournalMsg(const char* tag); /* the help box's ("pc_menu_travel...") */
 /* The special places (port/include/port/special_places.h) from the Journal's map: {X}, or a click or tap on

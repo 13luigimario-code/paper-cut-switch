@@ -28,6 +28,9 @@ Posti liberi: %s. Un controller si unisce con {PADSTART}.
 {B} Close
 {B} Chiudi
 
+Close
+Chiudi
+
 {B} Back
 {B} Indietro
 

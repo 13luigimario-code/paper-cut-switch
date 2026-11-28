@@ -24,9 +24,58 @@
 extern "C" {
 #endif
 
-enum { PORT_BOARD_RUSH_MID, PORT_BOARD_RUSH_LATE, PORT_BOARD_PIT, PORT_BOARD_COUNT };
+/* PORT_BOARD_ROGUE: the roguelike's daily run (docs/ROGUELIKE.md), a board a day ("rogue-<the day's code>"). Its
+   "frames" are a score that ranks the deepest floor first, then the fastest: (31 - floor) << 26 | frames (a run
+   that ends, won or lost, is done; one left isn't), so the board's ordering and its checks (the same frames)
+   are the other boards' own. portBoardScore splits it. */
+/* PORT_BOARD_PIT1000: the Pit of 1000's deepest floor (docs/PIT_OF_1000.md), one board ("pit1000"), every run on
+   the same floors (PIT1000_BOARD_SEED) from floor 1. Its score ranks the deepest floor first, then the fastest:
+   (1001 - floor) << 21 | frames (frames past 2^21, about 9.7 hours, count as that), done however the run ends. */
+/* PORT_BOARD_RUSH2_*: Boss Rush 2.0 (port/include/port/boss_rush2.h) at each tier, from the start: Normal with the
+   mid-game loadout, Hard and Expert with the late game's */
+enum {
+    PORT_BOARD_RUSH_MID,
+    PORT_BOARD_RUSH_LATE,
+    PORT_BOARD_PIT,
+    PORT_BOARD_ROGUE,
+    PORT_BOARD_PIT1000,
+    PORT_BOARD_RUSH2_NORMAL,
+    PORT_BOARD_RUSH2_HARD,
+    PORT_BOARD_RUSH2_EXPERT,
+    PORT_BOARD_COUNT
+};
+#define PORT_BOARD_SCORE_SHIFT 26
+#define PORT_BOARD_PIT1000_SHIFT 21
+/* a rogue board's score: 1 and its floor and frames; 0 for a time (the other boards') */
+static inline int portBoardScore(unsigned score, int* floor, unsigned* frames) {
+    if (score < (1u << PORT_BOARD_SCORE_SHIFT)) {
+        return 0;
+    }
+    *floor = 31 - (int)(score >> PORT_BOARD_SCORE_SHIFT);
+    *frames = score & ((1u << PORT_BOARD_SCORE_SHIFT) - 1u);
+    return 1;
+}
+/* board's score: 1 and its floor and frames (the rogue and Pit of 1000 boards'); 0 for a time */
+static inline int portBoardScoreOf(int board, unsigned score, int* floor, unsigned* frames) {
+    if (board == PORT_BOARD_PIT1000) {
+        if (score < (1u << PORT_BOARD_PIT1000_SHIFT)) {
+            return 0;
+        }
+        *floor = 1001 - (int)(score >> PORT_BOARD_PIT1000_SHIFT);
+        *frames = score & ((1u << PORT_BOARD_PIT1000_SHIFT) - 1u);
+        return 1;
+    }
+    return portBoardScore(score, floor, frames);
+}
+/* the Pit of 1000 board's score for a run that reached floor (1..1000) in frames */
+static inline unsigned portBoardPit1000Score(int floor, unsigned frames) {
+    const unsigned most = (1u << PORT_BOARD_PIT1000_SHIFT) - 1u;
+    floor = floor < 1 ? 1 : floor > 1000 ? 1000 : floor;
+    return ((unsigned)(1001 - floor) << PORT_BOARD_PIT1000_SHIFT) | (frames < most ? frames : most);
+}
 
-/* the board's relay name ("bossrush-mid", ...) and its English title */
+/* the board's relay name ("bossrush-mid", ...; the rogue board's: the day's, by the lockstep day, so a replay
+   played back names its recording's day) and its English title */
 const char* portBoardKey(int board);
 const char* portBoardTitle(int board);
 

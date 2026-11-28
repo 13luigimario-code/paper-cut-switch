@@ -168,8 +168,8 @@ Bruits de parole
 A blip every few letters while someone speaks, in a voice for each kind of speaker, made from the game's own message sounds.
 Un petit son toutes les quelques lettres pendant que quelqu'un parle, avec une voix pour chaque type de personnage, tiré des sons de messages du jeu lui-même.
 
-The music of the usual battles here, from the disc's own battle tracks.
-La musique des combats ordinaires ici, tirée des morceaux de combat du disque lui-même.
+The music of the usual battles here, from the disc's own battle tracks. A pick here stays when the music is shuffled.
+La musique des combats ordinaires ici, tirée des morceaux de combat du disque lui-même. Un choix ici reste, même quand la musique est mélangée.
 
 Whacka
 Whacka

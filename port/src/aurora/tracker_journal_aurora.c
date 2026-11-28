@@ -7,7 +7,9 @@
  *
  * Draw-only: it reads the game's flags and pouch through the tracker, never changes them, and keeps the game's
  * random numbers as they were (the font takes two a letter). Only there while a seed is tracked. */
+#include "port/ui_kit.h"
 #include "port/text_fit.h"
+#include "port/text_scale.h"
 #include "port/pause_settings.h"
 #include "port/platform.h"
 #include "port/rando_tracker.h"
@@ -30,8 +32,12 @@
 static const float kPageX[2] = {20.0f, 250.0f};
 #define PAGE_W 186.0f
 #define ROW_TOP 22.0f
-#define ROW_H 19.0f
-#define ROWS 11 /* a page's rows, its heading's among them */
+/* (Large text and a phone's floor, port/include/port/text_scale.h: bigger letters, taller rows, fewer a page;
+   taken when the book is built) */
+static float sGrow = 1.0f;
+#define ROW_H (19.0f * sGrow)
+#define ROWS 11 /* a page's most rows, its heading's among them */
+#define PAGE_ROWS ((int)(11.0f / sGrow + 0.001f))
 
 enum { SHOW_ALL, SHOW_REACHABLE, SHOW_MISSING, SHOW_COUNT };
 static int sShow;   /* what is listed */
@@ -50,7 +56,7 @@ typedef struct Page {
     int count;
 } Page;
 
-#define MAX_PAGES 96
+#define MAX_PAGES 150 /* (Large text: fewer rows a page, more pages) */
 static Page sPages[MAX_PAGES];
 static int sPageCount;
 
@@ -79,7 +85,7 @@ static void blankPage(void) {
 /* a row; a full page goes on to a new one with the same heading */
 static Page* row(Page* p, const char* heading, const char* label, const char* value, int state) {
     Row* r;
-    if (p != NULL && p->count >= ROWS) {
+    if (p != NULL && p->count >= PAGE_ROWS) {
         p = newPage(heading);
     }
     if (p == NULL) {
@@ -100,12 +106,30 @@ static int listed(int state) {
     }
 }
 
+/* the places' names as the page shows them: the logic's two longest made short (at the spread's one size they
+   were still narrowed alone, "Rogueport Sewers Westside Ground" and "Palace of Shadow (Post-Riddle Tower)") */
+static const char* shownName(const char* name) {
+    static const char* const kShort[][2] = {
+        {"Rogueport Sewers Westside Ground", "Sewers: West Ground"},
+        {"Rogueport Sewers Westside", "Sewers: Westside"},
+        {"Palace of Shadow (Post-Riddle Tower)", "Palace, part 2"},
+    };
+    size_t i;
+    for (i = 0; name != NULL && i < sizeof(kShort) / sizeof(kShort[0]); i++) {
+        if (strcmp(name, kShort[i][0]) == 0) {
+            return kShort[i][1];
+        }
+    }
+    return name;
+}
+
 static void build(void) {
     char buf[96];
     Page* p;
     int a, i, found = 0, reachable = 0, total;
     const char* head = portTrGame("Tracker");
     sPageCount = 0;
+    sGrow = portUiPageGrow();
     if (!portTrackerRefresh()) {
         p = newPage(head);
         row(p, head, portTrGame("No seed is being played."), "", -1);
@@ -127,7 +151,7 @@ static void build(void) {
         } else {
             snprintf(buf, sizeof(buf), "%d/%d", ar->found, ar->total);
         }
-        p = row(p, head, ar->name, buf,
+        p = row(p, head, shownName(ar->name), buf,
                 ar->found == ar->total ? PORT_TRACKER_FOUND : ar->reachable > 0 ? PORT_TRACKER_REACHABLE : -1);
     }
     if (sPageCount % 2 != 0) {
@@ -146,10 +170,10 @@ static void build(void) {
                 continue;
             }
             if (!any) {
-                p = newPage(ar->name);
+                p = newPage(shownName(ar->name));
                 any = 1;
             }
-            p = row(p, ar->name, portTrackerPlaceName(a, i), value, state);
+            p = row(p, shownName(ar->name), portTrackerPlaceName(a, i), value, state);
         }
     }
     if (sPageCount % 2 != 0) {
@@ -214,8 +238,8 @@ int portTrackerJournalMain(struct WindowWork* wp) {
             psndSFXOn(SFX_NAME_WORD(0x20035));
         }
     }
-    wp->helpTgtX = BOOK_DX - 128.0f;
-    wp->helpTgtY = BOOK_DY - 172.0f;
+    wp->helpTgtX = BOOK_DX - 112.0f; /* (whole in a 4:3 picture: at - 128 it hung off the left edge) */
+    wp->helpTgtY = BOOK_DY - 208.0f; /* (at the box's short count row: at the name its finger hid the first letter, u13_d) */
     help(wp);
     return 0;
 }
@@ -244,7 +268,23 @@ static GXColor inkOf(int state) {
     }
 }
 
-static void pageDisp(const Page* p, f32 x, f32 y) {
+/* the names' one size for a spread: 0.58, or smaller as its longest name needs beside its count, down to 0.48;
+   a name longer still is narrowed alone (one by one they came out in many sizes, "Rogueport Sewers Westside
+   Ground" tiny beside "Jumps", u14) */
+static f32 labelScale(const Page* p, f32 s) {
+    int i;
+    for (i = 0; i < p->count; i++) {
+        const Row* r = &p->rows[i];
+        const f32 vw = r->value[0] != '\0' ? (f32)FontGetMessageWidth(r->value) * 0.62f * sGrow : 0.0f;
+        const f32 full = (f32)FontGetMessageWidth(r->label);
+        if (!r->heading && full > 0.0f && full * s > PAGE_W - vw - 8.0f) {
+            s = (PAGE_W - vw - 8.0f) / full;
+        }
+    }
+    return s < 0.48f ? 0.48f : s;
+}
+
+static void pageDisp(const Page* p, f32 x, f32 y, f32 ls) {
     const GXColor head = {0x90, 0x28, 0x20, 0xFF};
     int i;
     for (i = 0; i < p->count; i++) {
@@ -252,13 +292,13 @@ static void pageDisp(const Page* p, f32 x, f32 y) {
         const f32 ry = y - ROW_TOP - ROW_H * (f32)i;
         const GXColor ink = inkOf(r->state);
         if (r->heading) {
-            centredText(x + PAGE_W / 2.0f, ry + 6.0f, 0.8f, PAGE_W, head, r->label);
+            centredText(x + PAGE_W / 2.0f, ry + 6.0f, 0.8f * sGrow, PAGE_W, head, r->label);
             continue;
         }
         {
-            const f32 vs = 0.62f;
+            const f32 vs = 0.62f * sGrow;
             const f32 vw = r->value[0] != '\0' ? (f32)FontGetMessageWidth(r->value) * vs : 0.0f;
-            textAt(x, ry, 0.58f, PAGE_W - vw - 8.0f, ink, r->label);
+            textAt(x, ry, ls, PAGE_W - vw - 8.0f, ink, r->label);
             if (r->value[0] != '\0') {
                 textAt(x + PAGE_W - vw, ry, vs, PAGE_W, ink, r->value);
             }
@@ -281,23 +321,31 @@ void portTrackerJournalDisp(struct WindowWork* wp, float x, float y) {
     centredText(bx - 60.0f, by - 184.0f, 0.6f, 88.0f, black, portTrGame(kShow[sShow]));
     snprintf(buf, sizeof(buf), "%d/%d", sSpread + 1, n);
     centredText(bx - 60.0f, by - 202.0f, 0.65f, 88.0f, black, buf);
-    for (side = 0; side < 2; side++) {
-        const int at = sSpread * 2 + side;
-        if (at < sPageCount) {
-            pageDisp(&sPages[at], bx + kPageX[side], by);
+    {
+        f32 ls = 0.58f * sGrow;
+        for (side = 0; side < 2; side++) {
+            if (sSpread * 2 + side < sPageCount) {
+                ls = labelScale(&sPages[sSpread * 2 + side], ls);
+            }
+        }
+        for (side = 0; side < 2; side++) {
+            const int at = sSpread * 2 + side;
+            if (at < sPageCount) {
+                pageDisp(&sPages[at], bx + kPageX[side], by, ls);
+            }
         }
     }
     if (sSpread > 0) {
         winTexInit(*wp->res->data);
-        winTexSet(0x17, (Vec){440.0f + bx, 18.0f + by, 0.0f}, (Vec){-1.0f, -1.0f, -1.0f}, white);
+        winTexSet(0x17, (Vec){portUiBookArrowsX(bx, by), 18.0f + by, 0.0f}, (Vec){-1.0f, -1.0f, -1.0f}, white);
         winIconInit();
-        winIconSet(ICON_07E, (Vec){440.0f + bx, by, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
+        winIconSet(ICON_07E, (Vec){portUiBookArrowsX(bx, by), by, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
     }
     if (sSpread < n - 1) {
         winTexInit(*wp->res->data);
-        winTexSet(0x17, (Vec){440.0f + bx, (by - 15.0f) - 240.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white);
+        winTexSet(0x17, (Vec){portUiBookArrowsX(bx, by), (by - 15.0f) - 240.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white);
         winIconInit();
-        winIconSet(ICON_080, (Vec){440.0f + bx, by - 240.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
+        winIconSet(ICON_080, (Vec){portUiBookArrowsX(bx, by), by - 240.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
     }
     portRandSetState(seed);
 }
@@ -314,7 +362,7 @@ const char* portTrackerJournalMsg(const char* tag) {
                       sizeof(sHelp));
         return sHelp;
     }
-    portPauseWrap(portTrGame("L, R: turn the page. A: every place, the ones reachable now, the ones not found yet."),
+    portPauseWrap(portTrGame("{L}{R}: turn the page. {A}: every place, the ones reachable now, the ones not found yet."),
                   sHelp, sizeof(sHelp));
     return sHelp;
 }

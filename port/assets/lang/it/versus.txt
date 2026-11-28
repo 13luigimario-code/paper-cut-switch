@@ -3,8 +3,8 @@
 Versus battle
 Sfida versus
 
-Mario and his partners against Luigi and his, two players on one screen: set up both sides, then fight in the Glitz Pit.
-Mario e i suoi compagni contro Luigi e i suoi, due giocatori su uno schermo: prepara le due squadre, poi combattete allo Stadio.
+Mario's team against Luigi's. Two players, one screen. Set up both sides, then fight in the Glitz Pit.
+La squadra di Mario contro quella di Luigi. Due giocatori, uno schermo. Prepara le due squadre, poi combattete allo Stadio.
 
 Mario and his partners against Luigi and his, two players on one screen, in the Glitz Pit's ring. Each side has a level to share between HP, FP and BP, up to three partners to swap between, badges up to its BP and a few items.
 Mario e i suoi compagni contro Luigi e i suoi, due giocatori su uno schermo, sul ring dello Stadio. Ogni squadra ha un livello da dividere tra PV, PF e PT, fino a tre compagni da scambiare, tessere fino ai suoi PT e qualche oggetto.
@@ -114,6 +114,9 @@ Le tessere fortuna lasciano i colpi al caso: disattivate di base.
 Starts the fight: Mario on controller 1, Luigi on 2.
 Inizia la sfida: Mario al controller 1, Luigi al 2.
 
+Starts the fight: Mario on controller 1, the computer plays Luigi.
+Inizia la sfida: Mario al controller 1, il computer gioca con Luigi.
+
 {A} puts the badge on or takes it off. {B} goes back.
 {A} mette o toglie la tessera. {B} torna indietro.
 
@@ -201,3 +204,20 @@ Mattatore mette KO
 
 Off: Showstopper takes up to a third of each foe's HP instead of knocking them out. On: as in the story.
 No: Mattatore toglie fino a un terzo dei PV di ogni avversario invece di metterlo KO. Sì: come nella storia.
+
+# the set-up page's rules, short so a row's name and value fit their half at full size (u13_d)
+
+Showstopper KO
+KO del Mattatore
+
+CPU: easy
+CPU: facile
+
+CPU: normal
+CPU: normale
+
+CPU: hard
+CPU: difficile
+
+%d/%d BP
+%d/%d PT

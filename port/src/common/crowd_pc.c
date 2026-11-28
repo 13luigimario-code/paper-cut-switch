@@ -12,12 +12,18 @@
 
 static int sWaiting = -1; /* the command waiting, -1 none (__atomic: the chat thread sets it) */
 static unsigned sBattleFrames;
+static unsigned sChatTaken; /* the chat's commands taken so far (__atomic: the chat thread counts) */
 
 void portCrowdPush(int command) {
     int none = -1;
     if (command >= 0 && command < PORT_CROWD_COUNT && !portReplayActive()) {
         __atomic_compare_exchange_n(&sWaiting, &none, command, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+        __atomic_add_fetch(&sChatTaken, 1u, __ATOMIC_SEQ_CST);
     }
+}
+
+unsigned portCrowdChatTaken(void) {
+    return __atomic_load_n(&sChatTaken, __ATOMIC_SEQ_CST);
 }
 
 void portCrowdPushGame(int command) {

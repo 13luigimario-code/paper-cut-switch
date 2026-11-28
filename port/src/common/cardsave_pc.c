@@ -222,7 +222,9 @@ static char sExtra[4][PORT_CARD_EXTRA_SIZE];
 static int sExtraKeep[4];
 void (*gPortCardExtraForSave)(int slot, const char* old, int copy, char* out, int cap);
 void (*gPortCardExtraApply)(int slot, const char* text);
+void (*gPortCardExtraPlaying)(int slot, const char* text);
 void (*gPortCardSlotWritten)(int slot, const uint8_t* image);
+void (*gPortCardSlotSaved)(int slot, const uint8_t* image);
 
 static int slotIndex(int32_t offset) {
     return (int)(((offset - (int32_t)PORT_CARD_META_SIZE) / (int32_t)PORT_CARD_SLOT_SIZE) & 7);
@@ -230,6 +232,21 @@ static int slotIndex(int32_t offset) {
 
 const char* portCardSlotExtra(int slot) {
     return slot >= 0 && slot < 4 ? sExtra[slot] : "";
+}
+
+int portCardSlotId(int slot, char* out, int size) {
+    const char* at = strstr(portCardSlotExtra(slot), "\nid=");
+    int n = 0;
+    if (size <= 0) {
+        return 0;
+    }
+    if (at != NULL) {
+        for (at += 4; at[n] != '\0' && at[n] != '\n' && at[n] != '\r' && n < size - 1; n++) {
+            out[n] = at[n];
+        }
+    }
+    out[n] = '\0';
+    return n;
 }
 
 void portCardSlotExtraSet(int slot, const char* text) {
@@ -294,6 +311,9 @@ void portCardExtraLoaded(int slot) {
     }
     if (sExtraKeep[slot]) {
         sExtraKeep[slot] = 0;
+        if (gPortCardExtraPlaying != NULL) {
+            gPortCardExtraPlaying(slot, sExtra[slot]); /* (the settings as they are, the file known) */
+        }
         return;
     }
     if (gPortCardExtraApply != NULL) {
@@ -348,6 +368,9 @@ void* portCardWriteImage(const void* native, int32_t length, int32_t offset) {
         putExtra(index, sWriteImage);
         if (index < 4 && gPortCardSlotWritten != NULL) {
             gPortCardSlotWritten(index, sWriteImage);
+        }
+        if (index < 4 && gPortCardSlotSaved != NULL) {
+            gPortCardSlotSaved(index, sWriteImage);
         }
     } else if (isMeta(length, offset)) {
         portCardMetaToImage(native, sWriteImage);

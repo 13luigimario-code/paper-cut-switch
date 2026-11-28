@@ -35,9 +35,16 @@ struct Settings {
   std::string game;     // the game's name as its apworld has it
   int itemsHandling = 0b111;
   std::vector<std::string> tags;
+  std::string uuid; // this player's, the same every time ("" a new one per connection)
 };
 
 enum class Status { Off, Connecting, Connected, Failed };
+
+// The addresses to try for what the player typed, in order: as typed when it has ws:// or wss://;
+// otherwise wss:// then ws:// (a room on the internet), or ws:// first for this computer or the home
+// network (a local server is plain unless given certificates). Spaces around it and a text client's
+// "/connect " before it are dropped; nothing for an empty address. secure: whether wss:// works here.
+std::vector<std::string> connectUrls(const std::string& typed, bool secure);
 
 class Client {
 public:
@@ -50,10 +57,21 @@ public:
     std::function<void(const std::string& text)> print;
     // a DeathLink from another player
     std::function<void(const std::string& source, const std::string& cause)> deathLink;
+    // what a LocationScouts found: each location's item and whose it is (NetworkItem.player: the receiver)
+    std::function<void(const std::vector<NetworkItem>& items)> locationInfo;
+    // a hint (PrintJSON "Hint"): the item (its location, and player: who finds it there), who receives
+    // it, whether it's found already, and the server's line for it
+    std::function<void(const NetworkItem& item, int receiving, bool found, const std::string& text)> hint;
+    // every packet the client sends, as sent (tests: tests/port/ap_client_test.cpp)
+    std::function<void(const std::string& text)> sent;
   };
 
   explicit Client(Callbacks callbacks);
   ~Client();
+
+  // a packet (a JSON array of commands) handled as if the server had sent it, on the caller's thread
+  // (tests); false when it isn't one
+  bool inject(const std::string& text);
 
   void start(const Settings& settings);
   void stop();
@@ -68,11 +86,29 @@ public:
   void sendDeathLink(const std::string& cause);
   void setValue(const std::string& key, port_json::Json value); // the server's data storage
   void say(const std::string& text);
+  // the items at these locations (LocationInfo, to callbacks.locationInfo); no hints made
+  void scout(const std::vector<int64_t>& locations);
+  // the connection's tags now (ConnectUpdate): "DeathLink" on or off
+  void setTags(const std::vector<std::string>& tags);
+  // Connected's: the slot's locations not checked yet, and checked
+  const std::set<int64_t>& missingLocations() const { return mMissing; }
+  const std::set<int64_t>& checkedLocations() const { return mChecked; }
+  // the server said no (a wrong password or slot): trying again won't help
+  bool refused() const { return mRefused; }
+  const std::string& seedName() const { return mSeedName; }
 
   std::string playerName(int slot) const;
   std::string itemName(int64_t id, int slot) const;
   std::string locationName(int64_t id, int slot) const;
+  std::string slotGame(int slot) const; // the game a slot plays ("" unknown)
   int slot() const { return mSlot; }
+  int team() const { return mTeam; }
+  // hints: this slot's points (Connected, RoomUpdate) and a hint's cost in percent of its locations (RoomInfo)
+  int hintPoints() const { return mHintPoints; }
+  int hintCostPercent() const { return mHintCost; }
+  // the room's permissions (RoomInfo): "release", "collect", "remaining": 0 disabled, 1 enabled,
+  // 2 goal, 6 auto, 7 auto-enabled (Archipelago's Permission); -1 not told
+  int permission(const std::string& name) const;
 
 private:
   bool send(const port_json::Json& packet);
@@ -98,6 +134,12 @@ private:
   std::shared_ptr<Link> mLink = std::make_shared<Link>();
   Settings mSettings;
   int mSlot = 0, mTeam = 0;
+  int mItemsHeld = 0; // the slot's items had so far (ReceivedItems: the next batch's index)
+  bool mRefused = false;
+  std::string mSeedName;
+  std::set<int64_t> mMissing, mChecked;
+  int mHintPoints = 0, mHintCost = 0;
+  std::map<std::string, int> mPermissions;
   std::map<int, std::string> mPlayers;       // slot -> alias
   std::map<int, std::string> mSlotGames;     // slot -> game
   std::map<std::string, std::map<int64_t, std::string>> mItemNames, mLocationNames; // by game

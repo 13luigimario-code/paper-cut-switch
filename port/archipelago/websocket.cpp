@@ -18,6 +18,7 @@
 #else
 #include <netdb.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 #endif
 
@@ -72,9 +73,26 @@ std::wstring wide(const std::string& s) {
   return w;
 }
 
+// a failed call's reason, in words for the common ones (the status line shows it)
 std::string lastError(const std::string& what) {
-  return what + " failed (WinHTTP error " + std::to_string(GetLastError()) + ")";
+  const DWORD e = GetLastError();
+  const char* why = e == ERROR_WINHTTP_TIMEOUT                   ? "no answer in 10 s"
+                    : e == ERROR_WINHTTP_CANNOT_CONNECT          ? "nothing answers at that address and port"
+                    : e == ERROR_WINHTTP_NAME_NOT_RESOLVED       ? "the address's name isn't known"
+                    : e == ERROR_WINHTTP_CONNECTION_ERROR        ? "the server closed the connection"
+                    : e == ERROR_WINHTTP_SECURE_FAILURE          ? "the secure (wss://) handshake failed"
+                    : e == ERROR_WINHTTP_INVALID_SERVER_RESPONSE ? "the server's answer isn't HTTP"
+                                                                 : nullptr;
+  return what + " failed (" + (why != nullptr ? std::string(why) + ", " : std::string()) + "WinHTTP error " +
+         std::to_string(e) + ")";
 }
+
+// The connection's own handshake gets an answer in 10 s or fails: with no receive timeout (0, WinHTTP's
+// "forever") a wss:// try against a plain ws:// server that waits for an HTTP request that never comes
+// (the TLS hello isn't one) hung there, so an address typed without ws:// never reached its ws:// try and
+// the status line said "connecting" for good. Once it's a WebSocket, a receive waits as long as the room is
+// quiet (an Archipelago server sends nothing between events, and no pings).
+constexpr DWORD kHandshakeMs = 10000;
 
 class WinHttpSocket final : public WebSocket {
 public:
@@ -91,7 +109,7 @@ public:
       error = lastError("WinHttpOpen");
       return false;
     }
-    WinHttpSetTimeouts(mSession, 10000, 10000, 10000, 0);
+    WinHttpSetTimeouts(mSession, kHandshakeMs, kHandshakeMs, kHandshakeMs, kHandshakeMs);
     mConnection = WinHttpConnect(mSession, wide(u.host).c_str(), INTERNET_PORT(u.port), 0);
     if (!mConnection) {
       error = lastError("connecting to " + u.host);
@@ -118,6 +136,8 @@ public:
       WinHttpCloseHandle(request);
       return false;
     }
+    DWORD forever = 0; // (a quiet room isn't a dead one: kHandshakeMs is the handshake's alone)
+    WinHttpSetOption(request, WINHTTP_OPTION_RECEIVE_TIMEOUT, &forever, sizeof(forever)); // (the socket inherits it)
     {
       std::lock_guard lock(mSendLock); // (an interrupt() from another thread may look meanwhile)
       mSocket = WinHttpWebSocketCompleteUpgrade(request, 0);
@@ -128,6 +148,7 @@ public:
       error = lastError("WinHttpWebSocketCompleteUpgrade");
       return false;
     }
+    WinHttpSetOption(mSocket, WINHTTP_OPTION_RECEIVE_TIMEOUT, &forever, sizeof(forever)); // (and on it, where allowed)
     return true;
   }
 
@@ -252,7 +273,11 @@ public:
       error = "can't connect to " + u.host + ":" + std::to_string(u.port);
       return false;
     }
-    // the upgrade (RFC 6455 4.1); the server's key isn't checked
+    // the upgrade (RFC 6455 4.1); the server's key isn't checked. Its answer comes in 10 s or the try
+    // fails (a server that never answers isn't "connecting" for good); after it, a receive waits as long
+    // as the room is quiet
+    timeval handshake = {10, 0}, forever = {0, 0};
+    setsockopt(mFd, SOL_SOCKET, SO_RCVTIMEO, &handshake, sizeof(handshake));
     unsigned char key[16];
     std::random_device rd;
     for (unsigned char& k : key) {
@@ -278,6 +303,7 @@ public:
       error = "the server answered " + head.substr(0, head.find('\r')) + ", not a WebSocket";
       return false;
     }
+    setsockopt(mFd, SOL_SOCKET, SO_RCVTIMEO, &forever, sizeof(forever));
     return true;
   }
 

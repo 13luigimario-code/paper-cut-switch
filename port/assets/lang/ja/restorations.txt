@@ -6,9 +6,6 @@ Restorations
 The Japanese release is already this way: these are for the US and European ones.
 日本版はもともとこの形です。これらは北米版と欧州版のための設定です。
 
-What the Japanese release had and the US and European releases changed, put back from your own discs. Text (Vivian's lines and the like) comes from fan text packs: see docs/DELOCALIZATION.md.
-日本版にあって北米版・欧州版で変更されたものを、あなた自身のディスクから元に戻します。テキスト（ビビアンのセリフなど）はファンのテキストパックで変えられます。docs/DELOCALIZATION.md を参照してください。
-
 Chalk outline: in use, from your Japanese disc.
 チョークの人型：あなたの日本版ディスクから使用中です。
 

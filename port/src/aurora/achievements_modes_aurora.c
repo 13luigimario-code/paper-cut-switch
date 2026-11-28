@@ -11,6 +11,8 @@
 #include "port/playmodes.h"
 #include "port/pm64_foes.h"
 #include "port/postgame.h"
+#include "port/playbill.h"
+#include "port/remix2.h"
 #include "port/settings.h"
 #include "port/statesync.h"
 #include "port/versus.h"
@@ -185,7 +187,8 @@ void portAchievementsModesFrame(void) {
     /* boss rush, refights, the endless Glitz Pit */
     {
         const PortModeStatus* st = portModeStatus();
-        if (st->mode == PORT_MODE_BOSS_RUSH && st->finished == 1) {
+        if (st->mode == PORT_MODE_BOSS_RUSH && st->finished == 1 && st->step >= st->steps) {
+            /* (the last boss beaten: a test's rush cut short, $TTYD_MODE_LAST, isn't the rush won) */
             portAchievementCounterMax("bossrush_won", 1);
         } else if (st->mode == PORT_MODE_REFIGHT && st->finished == 1) {
             portAchievementCounterMax("refight_won", 1);
@@ -215,12 +218,37 @@ void portAchievementsModesFrame(void) {
         if (sPrevStory >= 0 && story > sPrevStory && seq == SEQ_GAME) {
             for (i = 0; i < sizeof(kChapterEnds) / sizeof(kChapterEnds[0]); i++) {
                 if (sPrevStory < kChapterEnds[i] && story >= kChapterEnds[i]) {
-                    const int* remix = portSettingsFind("remix_enemies");
                     if (portHardcoreActive() && i == 0) {
                         portAchievementCounterMax("hardcore_ch1", 1);
                     }
-                    if (remix != NULL && *remix) {
+                    if (portRemix2Fights() != PORT_RX_FIGHTS_GAME) { /* (Remix v2: any remixed fights) */
+                        /* chapter i + 1 cleared (the last: the story's end); the Playbill (port/playbill.h): a
+                           chapter is the run, Master Quest's every second chapter a rank (2/4/6/8: 1-4), and
+                           a Remix finished after Master Quest's rank 4 the fifth */
+                        const int chapter = (int)i + 1;
+                        const int last = i + 1 == sizeof(kChapterEnds) / sizeof(kChapterEnds[0]);
                         portAchievementCounterMax("remix_chapter", 1);
+                        portModePlayed(PB_REMIX);
+                        if (portRemix2Fights() == PORT_RX_FIGHTS_MASTER) {
+                            portModeGoal(PB_REMIX, last ? "mq_end" : "mq_chapter");
+                            if (chapter % 2 == 0) {
+                                portModeRank(PB_REMIX, chapter / 2);
+                            }
+                        } else if (last) {
+                            portModeGoal(PB_REMIX, "remix_end");
+                            if (portPlaybillRankOf(PB_REMIX) >= 4) {
+                                portModeRank(PB_REMIX, 5);
+                            }
+                        }
+                    }
+                    if (portRemix2Draft()) {
+                        /* the badge draft (a badge chosen at each chapter's curtain) won through: a chapter its
+                           run and goal (badge rank 3, after a loadout stored 1 and a badge built 2), the whole
+                           story 4, the whole of Master Quest 5 */
+                        const int last = i + 1 == sizeof(kChapterEnds) / sizeof(kChapterEnds[0]);
+                        portModePlayed(PB_BADGES);
+                        portModeGoal(PB_BADGES, "draft");
+                        portModeRank(PB_BADGES, !last ? 3 : portRemix2Fights() == PORT_RX_FIGHTS_MASTER ? 5 : 4);
                     }
                     if (portLuigiOn()) {
                         portAchievementCounterMax("luigi_chapter", 1);

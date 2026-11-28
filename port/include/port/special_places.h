@@ -62,9 +62,20 @@ void portSpecialFrame(void);
 /* the trip about to be made is the player's own (fast travel, a practice warp): a visit ending on it
  * goes where it goes */
 void portSpecialLeaving(void);
-/* seqdrv.c seqSetSeq: a map change (where to, rewritable) or another sequence */
-void portSpecialMapChange(const char** map, const char** bero);
+/* seqdrv.c seqSetSeq, before every other map-change hook: on a visit, a map change into the place's rooms
+ * stays in it and any other goes home (rewritten); 1 when it was the visit's (the open world's gates, the
+ * interlude skip and Archipelago's then leave it alone). Another sequence: a reset, a load or a Game Over ends
+ * a visit with the file put back. */
+int portSpecialMapChange(const char** map, const char** bero);
 void portSpecialSeq(int seq);
+/* seq_mapchange.c _unload, after the area's words are cleared: the place's story state laid over the words
+ * on the way in; the whole file back on the way home (before the home room's script runs) */
+void portSpecialAreaReset(void);
+/* what a visit lends (PORT_LEND_*, port/mode_lending.h; modes_aurora.c portModeLending adds it): from the trip
+ * asked to Mario back in his spot. Saves, autosave, quick resume, achievements and online keep out. */
+int portSpecialLending(void);
+/* itemdrv.c: a field item picked up (its GSWF): kept at home (the rest of the visit is undone) */
+void portSpecialPickup(int item, int flag);
 /* win_main.c, Bowser's pause each frame (this frame's presses): {X} or a click or tap on its line
  * leaves a visit; 1 when it asked to (the pause then closes) */
 int portSpecialBowserPause(int buttons);
@@ -81,6 +92,24 @@ int portEvtSpecialVisit(struct EventEntry* event, int isFirstCall);
 int portEvtSpecialPipe(struct EventEntry* event, int isFirstCall);
 /* CALL(portEvtSpecialBack): a visit's way back now (Bowser's hall's far door) */
 int portEvtSpecialBack(struct EventEntry* event, int isFirstCall);
+
+/* The cannon to the Moon after the ending (GitHub #77; "The cannon to the Moon after the ending", Enhancements,
+ * Field, Experimental: the Lab moon_cannon): once the game is beaten, Fahr Outpost's mayor (bom_01) offers the
+ * cannon again, and its flight (moo_03) lands on the Moon's first crater (moo_00, in from the west road) instead
+ * of the story's crash. No save word changes: the story value is never touched.
+ * CALL(portEvtMoonCannonOn, LW(n)): LW(n) = 1 when it is offered (the setting on, the story after the ending);
+ * CALL(portEvtMoonCannonText, 0|1, LW(n)): the question (0) or its two answers (1), in the game's encoding. */
+int portEvtMoonCannonOn(struct EventEntry* event, int isFirstCall);
+int portEvtMoonCannonText(struct EventEntry* event, int isFirstCall);
+
+/* Mario's top bunk (GitHub #81; "Rest in Mario's top bunk", Enhancements, Field, Experimental: the Lab
+ * mario_bunk): on a Special places visit to Mario's house, {A} at the bunk bed asks, and a yes plays an inn's rest
+ * on the top bunk (HP, FP and the partners restored). Only on a visit: the story's own scenes there are untouched.
+ * CALL(portEvtBunkOn, LW(n)): 1 when the bunk is offered; CALL(portEvtBunkText, 0|1, LW(n)): the question or its
+ * answers; CALL(portEvtBunkLie, FLOAT(deg)): Mario flat, facing deg, until the script deletes it (FLOAT(-1): up). */
+int portEvtBunkOn(struct EventEntry* event, int isFirstCall);
+int portEvtBunkText(struct EventEntry* event, int isFirstCall);
+int portEvtBunkLie(struct EventEntry* event, int isFirstCall);
 
 #ifdef __cplusplus
 }

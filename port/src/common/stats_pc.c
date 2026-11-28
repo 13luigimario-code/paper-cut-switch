@@ -23,6 +23,7 @@
 #include "port/practice.h"
 #include "port/replay.h"
 #include "port/stats.h"
+#include "port/wrapped.h"
 #define makeDir(p) portMkdir(p) /* (UTF-8 paths: port/file_pc.h) */
 
 /* each counter's name in the files (PORT_STAT_* order) */
@@ -168,6 +169,7 @@ void portStatsFileLoaded(void) {
     snprintf(sName, sizeof(sName), "%.16s", (const char*)gp->playerName);
     snprintf(sPath, sizeof(sPath), "%s/Stats/%s/file%d.txt", portPracticeUserDir(), PORT_GAME_ID,
              (int)gp->lastSlot + 1);
+    portWrappedFileLoaded(); /* the Wrapped counters in the save (port/include/port/wrapped.h) */
     /* a new game (the story not begun) starts its own record; a file continued, its own again */
     if (swByteGet(GSW_STORY_PROGRESS) == 0) {
         sFileDirty = 1;
@@ -180,6 +182,12 @@ void portStatsFileLoaded(void) {
 }
 
 /* --- counting --- */
+
+static int counting(void);
+
+int portStatsCountsFile(void) {
+    return (counting() & 1) != 0;
+}
 
 /* what's counted now: this file's (1), the device's (2) */
 static int counting(void) {
@@ -266,12 +274,63 @@ void portStatsBattleOver(int result, const PortBattleRecap* recap, int jumps, in
     }
 }
 
+/* tests: $TTYD_ACHIEVEMENT_FILE=<1-4> counts a game booted into a map as that file (as achievements_pc.c does: a
+   TTYD_STORY start has no file loaded, so the Wrapped card read nothing, r62), and $TTYD_STATS_SEED="key=value,..."
+   gives it a played file's numbers: the record's keys (kKeys: play_frames, battles_won, superguards, coins...) and
+   the Wrapped words (portWrappedTestSeed: game_overs, partner<n>, boss<n>, badge<item>) */
+static void testFile(void) {
+    static int sDone;
+    const char* file;
+    const char* seed;
+    char buf[512];
+    char* tok;
+    if (sDone || seqGetSeq() != SEQ_GAME || sPath[0] != '\0') {
+        return;
+    }
+    sDone = 1;
+    file = getenv("TTYD_ACHIEVEMENT_FILE");
+    if (file == NULL || atoi(file) < 1 || atoi(file) > 4) {
+        return;
+    }
+    readTotals();
+    snprintf(sName, sizeof(sName), "%.16s", (const char*)gp->playerName);
+    snprintf(sPath, sizeof(sPath), "%s/Stats/%s/file%d.txt", portPracticeUserDir(), PORT_GAME_ID, atoi(file));
+    seed = getenv("TTYD_STATS_SEED");
+    snprintf(buf, sizeof(buf), "%s", seed != NULL ? seed : "");
+    for (tok = strtok(buf, ","); tok != NULL; tok = strtok(NULL, ",")) {
+        char* eq = strchr(tok, '=');
+        long long v;
+        int k, done = 0;
+        if (eq == NULL) {
+            continue;
+        }
+        *eq = '\0';
+        v = atoll(eq + 1);
+        for (k = 0; k < PORT_STAT_COUNT; k++) {
+            if (strcmp(tok, kKeys[k]) == 0) {
+                sFile.v[k] = v;
+                done = 1;
+            }
+        }
+        if (!done && !portWrappedTestSeed(tok, (int)v)) {
+            printf("[stats] test seed: no key '%s'\n", tok);
+        }
+    }
+    sFileDirty = 1;
+    printf("[stats] test file %d: counted as loaded%s\n", atoi(file), seed != NULL ? ", seeded" : "");
+    fflush(stdout);
+}
+
 void portStatsFrame(void) {
     static unsigned sTick;
     static int sWasBattle;
     const SequenceType seq = seqGetSeq();
     const int playing = gp != NULL && (seq == SEQ_GAME || seq == SEQ_BATTLE) && pouchGetPtr() != NULL;
-    const int which = playing ? counting() : 0;
+    int which;
+    if (playing) {
+        testFile();
+    }
+    which = playing ? counting() : 0;
     if (which == 0) {
         sPrevMotion = -1;
         sPrevCoins = -1;
@@ -322,6 +381,7 @@ void portStatsFrame(void) {
             sPrevPlace = 0;
         }
     }
+    portWrappedFrame(); /* the Wrapped counters never go back (port/include/port/wrapped.h) */
     if (playing && !gp->inBattle && (sFileDirty || sTotalsDirty) && (++sTick % 600 == 0 || sWasBattle)) {
         portStatsSave(); /* every ten seconds or so while it changes, and as a battle ends; outside battles */
     }

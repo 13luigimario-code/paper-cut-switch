@@ -81,8 +81,8 @@ Restart and record a hardcore run
 Recording isn't possible here.
 ここでは録画できません。
 
-The game starts again at the title, recording (Practice > Replays): start a new file. The Game Over saves the run, a ghost to race in Ghost races.
-録画しながらタイトルから再起動します(練習 > リプレイ)。新しいファイルを始めてください。ゲームオーバーでプレイが保存され、ゴーストレースのゴーストになります。
+The game starts again at the title, recording (Tools > Replays): start a new file. The Game Over saves the run, a ghost to race in Ghost races.
+録画しながらタイトルから再起動します(ツール > リプレイ)。新しいファイルを始めてください。ゲームオーバーでプレイが保存され、ゴーストレースのゴーストになります。
 
 Badge draft: choose one for this chapter
 バッジドラフト: このチャプターのバッジを1つ選ぼう
@@ -180,7 +180,7 @@ Added to your challenges.
 That isn't a challenge code.
 チャレンジコードではありません。
 
-The chapter's story again with this file's Mario: it begins once the menu is closed.
+The chapter's story again with this file's Mario. It begins once the menu is closed.
 このファイルのマリオで、チャプターのストーリーをもう一度。メニューを閉じると始まります。
 
 The chapter begins once the menu is closed.

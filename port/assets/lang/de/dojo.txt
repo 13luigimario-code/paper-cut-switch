@@ -36,8 +36,8 @@ Trick
 Every turn
 Jeden Zug
 
-When you choose Defend
-Wenn du Verteidigen wählst
+On Defend
+Bei Verteidigen
 
 Never
 Nie
@@ -96,8 +96,8 @@ Alle Attacken
 (every partner at Ultra Rank, Ultra Boots and Hammer, every Jump and Hammer badge, all Star Powers, lent for the dojo)
 (jeder Partner auf Ultra-Rang, Ultra-Stiefel und -Hammer, jeder Sprung- und Hammer-Orden, alle Sternenkräfte, fürs Dojo geliehen)
 
-The dummy attacks
-Die Übungspuppe greift an
+Dummy attacks
+Puppe greift an
 
 Enter the dojo
 Ins Dojo

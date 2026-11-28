@@ -7,7 +7,12 @@
 #include "port/rules.h"
 #include "port/versus.h"
 #include "port/view.h"
+#include <dolphin/vi.h>
 #include <stdio.h>
+/* Remake audience (packet B2, port/src/common/remake_audience_pc.c) */
+void portRemakeAudienceStep(void);
+int portRemakeAudienceDraw(int i, float (*rot)[4], const float* at, float height, int flip, float (*view)[4]);
+int portRemakeAudienceItemDraw(int itemType, const float* pos, float rotZ, float scale, float (*view)[4]);
 #endif
 #include "version.h"
 #include "wide_x.h"
@@ -1263,6 +1268,9 @@ BOOL PORT_HOOKABLE(BattleAudience_CheckReactionPerPhase)(void) {
 void PORT_HOOKABLE(BattleAudience_Disp)(void) {
     BattleAudienceBaseGetPtr();
     BattleAudienceAnimProcess();
+#ifdef TARGET_PC
+    portRemakeAudienceStep(); /* the remake audience's clip clocks (remake_audience_pc.c) */
+#endif
     if (!(BattleAudienceBaseGetPtr()->flags & AUDIENCE_FLAG_HIDDEN)) {
         dispEntry(CAMERA_3D, 0.0f, 1, BattleAudienceDispAudience, NULL);
         dispEntry(CAMERA_3D, 0.0f, 2, BattleAudienceDispAudience, NULL);
@@ -2638,6 +2646,28 @@ static void BattleAudienceAnimProcess(void) {
         GXWGFifo.u8 = (a);  \
     } while (0)
 #endif
+#ifdef TARGET_PC
+/* the member quads' GX state (BattleAudienceDispAudience's, the US and later), set again after a remake model */
+static void audienceQuadGXAgain(GXTexObj* tex) {
+    GXSetCullMode(GX_CULL_NONE);
+    GXClearVtxDesc();
+    GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GXSetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+    GXSetNumChans(1);
+    GXSetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_VTX, GX_SRC_REG, GX_LIGHT_NULL, GX_DF_CLAMP, GX_AF_NONE);
+    GXSetNumTexGens(1);
+    GXSetTexCoordGen2(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY, GX_FALSE, GX_PTIDENTITY);
+    GXSetNumTevStages(1);
+    GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ONE, GX_CC_TEXC, GX_CC_RASC);
+    GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_RASA, GX_CA_TEXA, GX_CA_ZERO);
+    GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+    GXLoadTexObj(tex, GX_TEXMAP0);
+}
+#endif
 /**
  * Draws the audience: each present member as a camera-facing textured quad in its seat,
  * front and back rows in separate passes (render modes 1 and 2), with flipping, hop offsets and fade colours.
@@ -2662,6 +2692,9 @@ static void BattleAudienceDispAudience(CameraId camId, void* param) {
     BOOL front;
     s32* cur;
     f32 hw;
+#ifdef TARGET_PC
+    s32 remakeDrew = 0;
+#endif
 
     audience = BattleAudienceBaseGetPtr();
     cam = camGetPtr(CAMERA_3D);
@@ -2776,6 +2809,40 @@ static void BattleAudienceDispAudience(CameraId camId, void* param) {
             scl[1][3] = scl[1][3] + (m->bobOffset + (m->hopY + (-oy + m->position.y)));
         }
 #endif
+#ifdef TARGET_PC
+        /* Remake audience (packet B2, port/src/common/remake_audience_pc.c): the member as the remake's model at the
+           quad's bottom middle, as tall as the quad, mirrored as the quad is (the flip below, read without changing
+           the member) */
+        {
+            f32 at[3];
+            f32 ang = m->angle;
+            s32 pflip;
+            s32* curAnim = m->animStart;
+            at[0] = scl[0][3];
+            at[1] = scl[1][3];
+            at[2] = scl[2][3];
+            while (ang >= 360.0f) {
+                ang -= 360.0f;
+            }
+            while (ang < 0.0f) {
+                ang += 360.0f;
+            }
+            pflip = ang > 0.0f && ang <= 180.0f;
+            if ((u8)BattleAudience_GetFront(i) == 1 && curAnim != m->animTable[9] && curAnim != m->animTable[8] &&
+                curAnim != m->animTable[7]) {
+                pflip ^= 1;
+            }
+            if (portRemakeAudienceDraw(i, rot, at, 40.0f * m->scale.y, pflip, cam->view)) {
+                remakeDrew = 1;
+                continue;
+            }
+            if (remakeDrew) {
+                /* (a remake model drew before this quad: the quads' GX state again) */
+                audienceQuadGXAgain(&tex);
+                remakeDrew = 0;
+            }
+        }
+#endif
         PSMTXConcat(cam->view, scl, fin);
         GXLoadPosMtxImm(fin, 0);
         {
@@ -2849,12 +2916,27 @@ static void BattleAudienceDispItem(CameraId camId, void* param) {
     u16 iconId;
     Mtx mtx;
     Mtx rot;
+#ifdef TARGET_PC
+    s32 remakeDrew = 0;
+#endif
 
     BattleAudienceGXInit();
     i = 0;
     item = BattleAudienceItemGetPtr(0);
     for (; i < 100; i++, item++) {
         if ((item->flags & AUDIENCE_ITEM_FLAG_ACTIVE) && (item->flags & AUDIENCE_ITEM_FLAG_VISIBLE)) {
+#ifdef TARGET_PC
+            /* the junk (can, rock, bone, hammer) as the remake's StgGuest props (remake_audience_pc.c) */
+            if (portRemakeAudienceItemDraw(item->itemType, &item->position.x, item->rotZ, item->scale,
+                                           camGetPtr(camId)->view)) {
+                remakeDrew = 1;
+                continue;
+            }
+            if (remakeDrew) {
+                BattleAudienceGXInit(); /* (the icons' state again after a remake model) */
+                remakeDrew = 0;
+            }
+#endif
             iconId = itemDataTable[item->itemType].icon_id;
             PSMTXTrans(mtx, 0.0f, -20.0f, 0.0f);
             PSMTXRotRad(rot, 'z', 0.017453292f * item->rotZ);
@@ -2903,12 +2985,36 @@ static void BattleAudienceDispApSrc(CameraId camId, void* param) {
  * the audience icon and the count shown (2D display callback queued by BattleAudience_Disp).
  * The demos draw the icon slightly larger.
  */
+#ifdef TARGET_PC
+/* PC port (port/src/common/ui_kit_pc.c): where the count's plate was last drawn (left, bottom, right, top) and
+ * when, so the port's low notices start right of it (drawn after them: "Leave the boss rush" ran under it) */
+static f32 sPortAudienceRect[4];
+static u32 sPortAudienceAt;
+int portAudienceWinRect(float out[4]);
+int portAudienceWinRect(float out[4]) {
+    if (sPortAudienceAt == 0 || (u32)VIGetRetraceCount() + 1u - sPortAudienceAt > 3u)
+        return 0;
+    out[0] = sPortAudienceRect[0];
+    out[1] = sPortAudienceRect[1];
+    out[2] = sPortAudienceRect[2];
+    out[3] = sPortAudienceRect[3];
+    return 1;
+}
+#endif
+
 static void BattleAudienceDispWin(CameraId camId, void* param) {
     BattleAudienceWindow* win;
     Mtx mtx;
 
     BattleAudienceBaseGetPtr();
     win = BattleAudienceWinGetPtr();
+#ifdef TARGET_PC
+    sPortAudienceRect[0] = win->x;
+    sPortAudienceRect[1] = win->y - 40.0f;
+    sPortAudienceRect[2] = win->x + 90.0f;
+    sPortAudienceRect[3] = win->y;
+    sPortAudienceAt = (u32)VIGetRetraceCount() + 1u;
+#endif
     {
         GXColor col = {0xFF, 0xFF, 0xFF, 0xCF};
         windowDispGX_Waku_col(0, col, win->x, win->y, 90.0f, 40.0f, 10.0f);

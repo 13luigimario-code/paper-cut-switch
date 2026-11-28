@@ -67,7 +67,24 @@ int portPitMoverReady(void);
 int portExhibitionCount(void);
 const char* portExhibitionName(int team);
 int portExhibitionOpen(int team);
+/* team's btlsetup_tou_tbl entry and its fighter id in tou.c's fighterDt (its name's tag stg3_tou_sensyu_<id>,
+ * in tou_03's text); -1 for no such team (the Glitz Pit career's ladder: port/include/port/glitz_career.h) */
+int portExhibitionTeamSetup(int team);
+int portExhibitionTeamFighter(int team);
 int portExhibitionStart(int team, const char** why);
+/* Champions' medals (Lab "exhibition_medals"): each team's challenge at a tier (a win, Grubba's condition kept,
+ * Heat: the condition and the team stronger); the medal won (0 none .. 3 gold), all of them and their most; the
+ * tier's English name. The champions' gauntlet: the top five teams back to back (then the Golden Talon after the
+ * credits), no rest between; open, started, the bout being fought (0 none), the best and last runs (bouts won). */
+enum { PORT_EXHIBITION_TIER_WIN, PORT_EXHIBITION_TIER_CARD, PORT_EXHIBITION_TIER_HEAT, PORT_EXHIBITION_TIERS };
+int portExhibitionMedalsOn(void);
+int portExhibitionStartTier(int team, int tier, const char** why);
+int portExhibitionMedal(int team);
+int portExhibitionMedalCount(int* total);
+const char* portExhibitionTierName(int tier);
+int portExhibitionGauntletOpen(void);
+int portExhibitionGauntletStart(const char** why);
+int portExhibitionGauntlet(int* best, int* last);
 /* The returning champion and Nighttail: open, beaten, started. */
 int portChampionOpen(void);
 int portChampionStart(const char** why);
@@ -126,6 +143,9 @@ int portPgJpBadEnding(void);
 /* pmario_sound.c through portMusicPick: the battle theme chosen for the
  * area Mario is in, or id. */
 int portPgBattleTheme(int id);
+/* The same; *pinned is 1 when the area's row picked a track (even the usual one, "Battle"), which the music
+ * shuffle then leaves as it is. */
+int portPgBattleThemePinned(int id, int* pinned);
 /* The battle tracks on the disc to choose from (0 the game's own). */
 int portPgBattleThemeCount(void);
 const char* portPgBattleThemeName(int i);
@@ -152,7 +172,8 @@ const char* portPgTr(const char* english);
 
 /* The game's messages these add (tags "pc_pg_..."), set again whenever the
  * language changes. kind: 0 plain, 1 speech (laid out in pages), 2 a choice
- * (english: the options split by '|', made a <select> list). */
+ * (english: the options split by '|', made a <select> list), 3 the same choice
+ * placed clear of Mario (the left or right of the picture, msgdrv). */
 typedef struct PortPgText {
     const char* tag;
     const char* english;

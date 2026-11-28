@@ -142,6 +142,14 @@ struct Result {
 
 Result generate(const Options& options);
 
+// The shop shelves the story buys from, which the shop stock never moves or
+// writes (GitHub #111): the Rogueport shop's Mushroom (its words are also
+// goods_list2's first, where the Contact Lens Zess T. waits for is sold) and
+// the Westside shop's Dried Shroom and Dizzy Dial (bought in that order there,
+// gor_03's uraguchi_check, they are the Pianta Parlor's password). By the
+// kTtydApLocations id.
+bool storyShelf(int64_t location);
+
 // Paper Cut's open world: can one-way trip `trip` (pc_world.h's trips: 0 the
 // ship to Keelhaul Key, 1 the train's first ride, 2 the cannon to the moon)
 // be finished with `held` in hand (Archipelago item ids, one per copy;
@@ -226,6 +234,11 @@ int gameItemOf(int64_t item);
 int partnerOf(int64_t item);
 // An item's Archipelago id by its name (kTtydRandoItemNames), or 0.
 int64_t itemByName(const char* name);
+// The TTYD apworld's own rule for one location (json/rules.json) with these items in hand (Archipelago ids,
+// each as many times as held) and these locations reached: 1 it holds, 0 not, -1 not a location the logic
+// knows. The place's region is the caller's to know. (Archipelago's open world: ttyd_ap.cpp checks the places
+// of scenes an Archipelago file never plays once this holds where they are.)
+int apRuleHolds(int64_t location, const std::vector<int64_t>& held, const std::vector<int64_t>& reached);
 // Whether a location's script word, holding `now` (as its area linked), is the item the game gives
 // there, so a seed's item may go in it. Some of the apworld's places are words the TTYD AP mod's
 // reworked scenes read, which in the game's own script are something else (a partner's joining

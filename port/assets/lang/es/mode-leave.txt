@@ -45,8 +45,8 @@ El modo del anfitrión: solo el anfitrión puede dejarlo.
 No mode is running.
 No hay ningún modo en curso.
 
-Press Start again to leave, or wait to play on.
-Start otra vez para dejarlo, o espera para seguir.
+Press {START} again to leave, or wait to play on.
+Pulsa {START} otra vez para dejarlo, o espera para seguir.
 
 It begins once this page is closed.
 Empieza cuando se cierre esta página.
@@ -56,3 +56,13 @@ Dejar %s y empezar %s
 
 It is left, and this one begins, once this page is closed.
 Cuando se cierre esta página, se deja y empieza este.
+
+Click again to confirm.
+Haz clic otra vez para confirmar.
+
+Click again to leave it.
+Haz clic otra vez para dejarlo.
+
+Click here to leave, or wait to play on.
+Haz clic aquí para dejarlo, o espera para seguir.
+

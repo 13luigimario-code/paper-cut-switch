@@ -197,3 +197,9 @@ Alle spielen dein Abenteuer. Party... startet ein Spiel für alle.
 
 Room open. Party... starts a game for everyone, no save needed. Or close this page and choose Play: once you're in a file, everyone joins your adventure.
 Raum offen. Party... startet ein Spiel für alle, ohne Spielstand. Oder schließ diese Seite und wähle Spielen: Sobald du in einer Datei bist, kommen alle in dein Abenteuer.
+
+Everyone plays your adventure.
+Alle spielen dein Abenteuer.
+
+Watching the host's game.
+Du schaust beim Spiel des Hosts zu.

@@ -40,6 +40,7 @@ enum {
     PORT_DOJO_GUARD,
     PORT_DOJO_SUPERGUARD,
     PORT_DOJO_STYLISH,
+    PORT_DOJO_TEAM, /* team attacks: Bros. Attacks' beats and duo moves' halves */
     PORT_DOJO_TYPES
 };
 
@@ -82,6 +83,12 @@ void portDojoAfterResult(struct BattleWork* wp);
 /* BattleActionCommandCheckDefence, judged (before its pad record is cleared). */
 void portDojoGuardJudged(struct BattleUnit* unit, struct BattleWeapon* weapon, int normal, int superguard, int mash,
                          const struct BattleWorkPad* pad, int result);
+/* A team attack's beat judged (bros_attacks_pc.c, duo_pc.c): timed 1 a press with a window of `window` frames,
+ * press at t frames from its first (-99 none); timed 0 a charge, mash or the like (result only); result 0
+ * missed, 1 good, 2 just right. */
+void portDojoTeamJudged(int timed, int window, int t, char button, int result);
+/* "By command type"'s level for team attacks (0-3): a Simplifier's step each (two frames more each side) */
+int portDojoTeamAssist(void);
 /* BattleActionCommandSetDifficulty with "ac_attack_assist" 3: the difficulty for unit's command. */
 int portDojoAssistAttack(struct BattleUnit* unit, int difficulty);
 /* The guard windows (frames) after Accessibility's guard assist (either kind). */
@@ -129,6 +136,8 @@ void portDojoRegisterMaps(void);
 /* The set-up of the dojo running, while it runs (the dummy's attacks can change meanwhile). */
 void portDojoSetAttacks(int attacks);
 int portDojoAttacks(void);
+/* The live timing bar's rect (2D, top-left x and top) while it shows: other kit windows keep off it. */
+int portDojoBarRect(float* x, float* top, float* w, float* h);
 
 #ifdef __cplusplus
 }

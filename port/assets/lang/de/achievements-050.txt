@@ -576,8 +576,8 @@ Erreiche Level 99.
 Big Spender
 Großzügiger Kunde
 
-Spend 9,999 coins.
-Gib 9.999 Münzen aus.
+Spend 5,000 coins.
+Gib 5.000 Münzen aus.
 
 Coin Magnet
 Münzmagnet

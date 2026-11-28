@@ -18,7 +18,9 @@
 #include "port/gameplus.h"
 #include "port/online.h"
 #include "port/replay.h"
+#include "port/rules.h"
 #include "port/settings.h"
+#include "driver/icondrv.h"
 #include "driver/itemdrv.h"
 #include "driver/swdrv.h"
 #include "evt/evt_cmd.h"
@@ -47,6 +49,11 @@ static int playOn(const char* key) {
 
 int portPgRecipeCook(int a, int b) {
 #if VERSION != VERSION_JP
+    if ((a == ITEM_THUNDER_RAGE && b == ITEM_THUNDER_BOLT) || (a == ITEM_THUNDER_BOLT && b == ITEM_THUNDER_RAGE)) {
+        /* (tests, $TTYD_RULE_TRACE) */
+        portRuleTrace("pg_jp_recipes", playOn("pg_jp_recipes"), "Thunder Rage with Thunder Bolt: %s",
+                      playOn("pg_jp_recipes") ? "a Trial Stew" : "the game's own dish");
+    }
     if (playOn("pg_jp_recipes") && ((a == ITEM_THUNDER_RAGE && b == ITEM_THUNDER_BOLT) ||
                                     (a == ITEM_THUNDER_BOLT && b == ITEM_THUNDER_RAGE))) {
         printf("[postgame] Japanese recipe: 0x%x + 0x%x -> Trial Stew\n", (unsigned)a, (unsigned)b);
@@ -117,9 +124,17 @@ int portEvtCranePrize(struct EventEntry* event, int isFirstCall) {
             const u16 type = entry->type;
             EvtWord* pickup = (EvtWord*)entry->evtCode;
             char keep[sizeof entry->name];
+            /* (the coin's unblended flags carried over: a door's npc_dark or the map's blend may have set them,
+               and the new icon would go black or unseen in a darkened room without them) */
+            const IconEntry* oldIcon = iconNameToPtr(entry->name);
+            const s16 lit = oldIcon != NULL ? (s16)(oldIcon->uflags & (ICON_FLAG_NO_MAP_BLEND | ICON_FLAG_ITEM_NO_BLEND))
+                                            : 0;
             strcpy(keep, entry->name);
             itemDelete(keep);
             itemEntry(pos.x, pos.y, pos.z, keep, prize, type, -1, pickup);
+            if (lit != 0 && iconNameToPtr(keep) != NULL) {
+                iconFlagOn(keep, lit);
+            }
         }
     }
     return EVT_RETURN_DONE;
@@ -138,6 +153,7 @@ int portPgJpBadEnding(void) {
 int portEvtJpBadEnding(struct EventEntry* event, int isFirstCall) {
     const int jp = portPgJpBadEnding();
     (void)isFirstCall;
+    portRuleTrace("pg_jp_bad_ending", jp, "the bad ending: %s", jp ? "the Japanese release's" : "the original");
     printf("[postgame] bad ending: %s\n", jp ? "the Japanese release's" : "the original");
     fflush(stdout);
     evtSetValue(event, event->args[0], jp);
@@ -211,9 +227,16 @@ static int trackId(const char* name) {
 }
 
 int portPgBattleTheme(int id) {
+    return portPgBattleThemePinned(id, NULL);
+}
+
+int portPgBattleThemePinned(int id, int* pinned) {
     static int sUsual = -2;
     static int* sKeys[PORT_PG_THEME_AREAS];
     int area, a, pick, to;
+    if (pinned != NULL) {
+        *pinned = 0;
+    }
     if (sUsual == -2) {
         sUsual = trackId("BGM_ZAKO_BATTLE1");
         for (area = 0; area < PORT_PG_THEME_AREAS; area++) {
@@ -233,7 +256,17 @@ int portPgBattleTheme(int id) {
                     return id;
                 }
                 to = trackId(kThemes[pick].track);
-                return to > 0 ? to : id;
+                if (to <= 0) {
+                    return id;
+                }
+                /* (a pick, "Battle" too, is the area's: the music shuffle leaves it be) */
+                if (pinned != NULL) {
+                    *pinned = 1;
+                }
+                printf("[music] battle theme in %s: %s (%s)\n", kAreas[area].name, kThemes[pick].name,
+                       kThemes[pick].track);
+                fflush(stdout);
+                return to;
             }
         }
     }

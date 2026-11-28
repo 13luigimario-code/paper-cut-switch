@@ -24,8 +24,8 @@ Stand on the pedestal to read the plaques.
 Plaques: %d of %d
 プレート：%d / %d
 
-And %d more on the Achievements tab
-ほか %d こは実績タブで
+And %d more in Journal > Progress
+ほか %d こは きろく > 進行状況で
 
 Visit it from the field, with a file loaded.
 セーブデータをロードして、フィールドから行ってください。

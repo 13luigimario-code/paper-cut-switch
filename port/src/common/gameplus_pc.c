@@ -1,22 +1,36 @@
 /* Enhancements and accessibility options (port/include/port/gameplus.h): every
  * one off by default, so the game plays as the original until a setting says
  * otherwise; any build takes $TTYD_SET_<key> for a run. */
+#include "port/shared_storage.h"
+#include "port/labs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include "port/achievements.h"
 #include "port/gameplus.h"
+#include "port/look_hp.h" /* each partner's own HP */
+#include "port/brothers.h"
 #include "port/area_maps.h"
 #include "port/fast_travel.h"
 #include "port/rules.h"
+#include "port/player_trouble.h"
 #include "port/statesync.h"
+#include "port/special_places.h"
 #include "port/qol.h"
 #include "port/online.h"
 #include "port/replay.h"
+#include "port/pit1000.h"
+#include "port/rogue.h"
 #include "port/companion.h"
 #include "port/pm64.h"
+#include "port/spm.h" /* the wheel's Pixls (portSpmPixlWheelChoice) */
 #include "port/settings.h"
 #include "port/toggles.h"
+#include "port/one_switch.h"
 #include "port/open_world.h"
+#include "port/menu_tap.h"
+#include "port/pou.h"
+#include "port/ui_kit.h"
+#include <dolphin/vi.h>
 #include "mario/mario_party.h"
 #include "mario/mario_pouch.h"
 #include "mario/mario.h"
@@ -29,6 +43,7 @@
 #include "battle/battle_monosiri.h"
 #include "battle/battle.h"
 #include "battle/battle_unit.h"
+#include "port/dojo.h" /* (no assist while the dojo's battles run: portGameplus) */
 #include "battle/battle_weapon_power.h"
 #include "driver/seqdrv.h"
 #include "mario/mariost.h"
@@ -38,6 +53,7 @@
 #include "manager/evtmgr.h"
 #include "manager/evtmgr_cmd.h"
 #include "evt/evt_cmd.h"
+#include "port/world_npc_clear.h"
 #include <dolphin/pad.h>
 
 void portCoopNotice(const char* english); /* second_player_pc.c: a notice over the picture (keeps the pointer) */
@@ -52,6 +68,7 @@ static const struct {
     {"partner_revive", 0, 0, 1},
     {"levelup_dpad", 0, 0, 1},
     {"heal_all_partners", 0, 0, 1},
+    {"shared_partner_hp", 0, 0, 1}, /* the partners in one place share one HP (port/look_hp.h) */
     {"save_no_prompt", 0, 0, 1},
     {"difficulty", 0, 0, 3},
     {"difficulty_enemy_hp", 100, 25, 300},
@@ -68,11 +85,12 @@ static const struct {
     {"glitz_pit_kind", 0, 0, 1},
     {"battle_popups", 0, 0, 1},
     {"free_tattle", 0, 0, 1},
-    {"playable_luigi", 0, 0, 3}, /* Play as: 0 Mario, 1 Luigi, 2 Peach, 3 Bowser */
+    {"playable_luigi", 0, 0, 6}, /* Play as: 0 Mario, 1 Luigi, 2 Peach, 3 Bowser, 4 Goombella, 5 Yoshi, 6 Vivian */
     {"luigi_high_jump", 1, 0, 1}, /* (on: it only acts while Luigi is the pick; luigi_jump_pc.c) */
     {"new_game_plus_from", 1, 1, 4},
     {"start_in_rogueport", 0, 0, 1}, /* (0.5.0's earlier switch: 1 now means rogueport_start Always) */
     {"rogueport_start", 0, 0, 2},    /* Start in Rogueport: 0 off (the original file menu), 1 offered, 2 always */
+    {"stat_caps", 0, 0, 2},          /* Stat caps: 0 original (200/200/99), 1 doubled, 2 up to 999 */
 };
 
 static int sDeclared;
@@ -94,6 +112,17 @@ int portGameplus(const char* key) {
     int* v;
     portGameplusDeclare();
     v = portSettingsFind(key);
+    if (key[0] == 'a' && key[1] == 'c' && (strcmp(key, "ac_attack_assist") == 0 || strcmp(key, "ac_guard_assist") == 0)) {
+        /* the dojo's battles judge the player's own presses: no assist while they run (the setting itself left
+           as it is, so it is the player's again however the dojo ends) */
+        if (portDojoRunning()) {
+            return 0;
+        }
+        /* story mode's battles (port/include/port/rules.h): their action commands and guards automatic */
+        if (portStoryModeBattle() || portOneSwitchAutoCommands()) {
+            return 2; /* (and one-switch play's: port/include/port/one_switch.h) */
+        }
+    }
     return v != NULL ? *v : 0;
 }
 
@@ -101,16 +130,34 @@ int portGameplus(const char* key) {
 
 int (*gPortQuickSwapHeld)(void);
 int gPortQuickSwapTouch;
+int gPortSprintTouch;
 int gPortPartnerWheelOwns, gPortPartnerWheelOpen, gPortPartnerWheelPort;
+volatile int gPortPartnerWheelSetPresses;
 static int sSwapPressed, sSwapHeld, sSwapCoop, sSwapPick;
 
 void portPartnerWheelPad(PADStatus* pads) {
     /* the wheel's choosing stick isn't its player's walk (this game's own players,
      * before online's exchange: what goes out is what this game plays); only that
      * player's: player 2 holding it no longer stops Mario */
+    static int sXPort = -1; /* the port whose X the wheel took, kept from the game until it is let go */
     if (gPortPartnerWheelOpen && gPortPartnerWheelPort >= 0 && gPortPartnerWheelPort < 4) {
         pads[gPortPartnerWheelPort].stickX = 0;
         pads[gPortPartnerWheelPort].stickY = 0;
+        /* X: the wheel's next game's partners (gameplus.h), never a partner's field move (a Pixl's job, a
+           partner's ability) while it is open; its press counted once */
+        if (pads[gPortPartnerWheelPort].button & PAD_BUTTON_X) {
+            if (sXPort != gPortPartnerWheelPort) {
+                gPortPartnerWheelSetPresses++;
+                sXPort = gPortPartnerWheelPort;
+            }
+        }
+    }
+    if (sXPort >= 0) {
+        if (pads[sXPort].button & PAD_BUTTON_X) {
+            pads[sXPort].button &= (u16)~PAD_BUTTON_X; /* (held past the wheel's close: still not the game's) */
+        } else {
+            sXPort = -1;
+        }
     }
 }
 
@@ -125,6 +172,10 @@ void portQuickSwapPressCoop(void) {
 
 void portQuickSwapPickCoop(int member) {
     sSwapPick = member;
+}
+
+void portQuickSwapPickWheel(int wheelId) {
+    sSwapPick = wheelId;
 }
 
 /* the partner menu's order (win_party.c winPartyDt): Goombella, Koops,
@@ -158,14 +209,23 @@ int portQuickSwapPoll(int current) {
             printf("[gameplus] TTYD_WHEEL_TEST: partner %d picked (no wheel)\n", at);
             fflush(stdout);
         }
+        if (at <= 0) {
+            at = portPartnerStressPoll(current); /* ($TTYD_PARTNER_STRESS: partner_wheel_pc.c) */
+        }
     }
 #endif
+    if (at > PORT_PIXL_WHEEL_BASE) { /* a Super Paper Mario Pixl from the wheel: on its partner (spm.h) */
+        return portSpmPixlWheelChoice(at, current);
+    }
     if (at >= PM64_WHEEL_BASE) { /* a Paper Mario 64 partner from the wheel: on their host (pm64.h) */
         return portPm64WheelChoice(at, current);
     }
     if (at > 0 && at <= 7) {
-        portPm64PartnerWear(at, 0); /* (the TTYD partner themselves) */
         const u16 flags = pouch->partyData[at].flags;
+        if ((flags & POUCH_PARTY_FLAG_JOINED) && !(flags & POUCH_PARTY_FLAG_AWAY)) {
+            /* (the TTYD partner themselves: no PM64 partner or Pixl in their place; an unjoined one's left alone) */
+            portPartnerLookWear(at, 0);
+        }
         if (at != current && (flags & POUCH_PARTY_FLAG_JOINED) && !(flags & POUCH_PARTY_FLAG_AWAY)) {
             printf("[companion] partner %d to %d\n", current, at);
             fflush(stdout);
@@ -177,6 +237,12 @@ int portQuickSwapPoll(int current) {
     }
     at = sSwapPick; /* the player menu's Character strip (player 2's pick, second_player_pc.c) */
     sSwapPick = 0;
+    if (at > PORT_PIXL_WHEEL_BASE) { /* (a Pixl's id: on its partner, never read as a PM64 partner's) */
+        return portSpmPixlWheelChoice(at, current);
+    }
+    if (at >= PM64_WHEEL_BASE) { /* a PM64 partner's "come along" (portQuickSwapPickWheel) */
+        return portPm64WheelChoice(at, current);
+    }
     if (at > 0 && at <= 7 && at != current && (pouch->partyData[at].flags & POUCH_PARTY_FLAG_JOINED) &&
         !(pouch->partyData[at].flags & POUCH_PARTY_FLAG_AWAY)) {
         printf("[gameplus] player 2's pick: partner %d to %d\n", current, at);
@@ -190,6 +256,9 @@ int portQuickSwapPoll(int current) {
     sSwapPressed = 0;
     coop = sSwapCoop; /* the second player's: whether the Enhancements tab's quick-swap is on or not */
     sSwapCoop = 0;
+    if (portBrothersPartnerBack()) {
+        return -1; /* Brothers mode's Luigi as the partner: the partner out goes back, Luigi comes again */
+    }
     if (!portGameplus("quick_swap") && !coop) {
         return -1;
     }
@@ -214,7 +283,10 @@ int portQuickSwapPoll(int current) {
 
 int portHeldItemBase(void) {
     /* (with the Strange Sack every size is 20, MAX_HELD_ITEMS: the remake's 15 + 5) */
-    switch (portGameplus("bigger_bag")) {
+    const int size = portGameplus("bigger_bag");
+    portRuleTrace("bigger_bag", size != 0, "the bag holds %d (Bag size %d)", size == 1 ? MAX_HELD_ITEMS : size == 2 ? 15 : 10,
+                  size);
+    switch (size) {
         case 1: return MAX_HELD_ITEMS;
         case 2: return 15;
     }
@@ -244,6 +316,7 @@ void portPartyReviveAfterBattle(void) {
             pouch->partyData[i].currentHP = 1;
         }
     }
+    portLookHpRevive(); /* (the looks put away too: port/look_hp.h) */
 }
 
 void portHealOtherPartners(int target, int hp) {
@@ -257,6 +330,7 @@ void portHealOtherPartners(int target, int hp) {
             pouchSetPartyHP(i, pouchGetPartyHP(i) + hp);
         }
     }
+    portLookHpAddAll(hp); /* (the looks put away too: port/look_hp.h) */
 }
 
 /* --- Difficulty --- */
@@ -293,6 +367,8 @@ static int scaled(int v, int percent) {
 
 int portEnemyHp(int hp) {
     const int r = scaled(hp, difficultyPercent(0));
+    portRuleTrace("difficulty", portGameplus("difficulty") != 0, "difficulty %d: an enemy's HP %d -> %d",
+                  portGameplus("difficulty"), hp, r);
     if (r != hp) {
         printf("[gameplus] difficulty: enemy HP %d -> %d\n", hp, r);
         fflush(stdout);
@@ -316,6 +392,8 @@ int portEnemyDamage(int damage) {
  * action-command and Stylish bonuses, Danger/Peril and the BINGO boost for
  * less (its exact numbers aren't published: these are judged to its feel) */
 int portStarPowerRemake(float* root, float* a, float* b, float* mm, float* pm, float* bingo) {
+    portRuleTrace("remake_balance", portGameplus("remake_balance"), "Star Power gained: %s",
+                  portGameplus("remake_balance") ? "the remake's shares" : "the game's");
     if (!portGameplus("remake_balance")) {
         return 0;
     }
@@ -366,7 +444,106 @@ static void fastTravelFrame(void);
 static void sceneSpeedFrame(void);
 static void retryFrame(void);
 
+/* --- Automatic action commands, on and off by a binding (port/include/port/gameplus.h; GitHub #89) --- */
+
+#define AC_AUTO_NOTICE_FRAMES 120 /* two seconds */
+static const char* sAcAutoNotice; /* English (portTrGame'd by the kit), NULL: none */
+static int sAcAutoNoticeLeft;
+
+static void acAutoNotice(const char* english) {
+    sAcAutoNotice = english;
+    sAcAutoNoticeLeft = AC_AUTO_NOTICE_FRAMES;
+    printf("[ac auto] %s\n", english);
+    fflush(stdout);
+}
+
+#define AC_DOJO_NOTICE "Automatic action commands are off in the Dojo."
+
+void portAcAssistsDojoNotice(void) {
+    const int* a = portSettingsFind("ac_attack_assist");
+    const int* g = portSettingsFind("ac_guard_assist");
+    /* (only when an assist would have been on: the dojo's battles have none, portGameplus) */
+    if ((a != NULL && *a != 0) || (g != NULL && *g != 0) || portStoryMode() || portOneSwitchAutoCommands()) {
+        acAutoNotice(AC_DOJO_NOTICE);
+    }
+}
+
+int portAcAutoToggle(void) {
+    static int* sPrev; /* what the two were before the last "on": attack + 4 * guard + 1; 0 none */
+    char text[8];
+    int attack, guard;
+    const SequenceType seq = seqGetSeq();
+    if (seq != SEQ_GAME && seq != SEQ_BATTLE) {
+        return 0; /* (the title, a load: nothing to show it on) */
+    }
+    if (sPrev == NULL) {
+        sPrev = portSettingsDeclare("ac_auto_toggle_prev", 0, 0, 16);
+    }
+    if (portStateSyncOn()) {
+        acAutoNotice("Not online: action command assists stay as the room set them.");
+        return 1;
+    }
+    if (portReplayActive()) {
+        acAutoNotice("Not while a replay records or plays.");
+        return 1;
+    }
+    if (portConsoleAccurate()) {
+        acAutoNotice("Console-accurate mode is on: action commands are up to you.");
+        return 1;
+    }
+    if (portDojoRunning()) {
+        acAutoNotice(AC_DOJO_NOTICE); /* (the setting left alone: the dojo's battles have no assist anyway) */
+        return 1;
+    }
+    if (portStoryMode() || portOneSwitchAutoCommands()) {
+        acAutoNotice("Action commands are automatic in this mode.");
+        return 1;
+    }
+    {
+        const int* a = portSettingsFind("ac_attack_assist");
+        const int* g = portSettingsFind("ac_guard_assist");
+        attack = a != NULL ? *a : 0;
+        guard = g != NULL ? *g : 0;
+    }
+    if (attack == 2 && guard == 2) {
+        /* off: what they were before (both off when nothing was kept, or it was automatic already) */
+        int pa = 0, pg = 0;
+        if (sPrev != NULL && *sPrev > 0) {
+            pa = (*sPrev - 1) & 3;
+            pg = ((*sPrev - 1) >> 2) & 3;
+        }
+        if (pa == 2 && pg == 2) {
+            pa = pg = 0;
+        }
+        snprintf(text, sizeof(text), "%d", pa);
+        portSettingsSetKey("ac_attack_assist", text);
+        snprintf(text, sizeof(text), "%d", pg);
+        portSettingsSetKey("ac_guard_assist", text);
+        acAutoNotice("Automatic action commands: off");
+    } else {
+        if (sPrev != NULL) {
+            *sPrev = attack + 4 * guard + 1;
+        }
+        portSettingsSetKey("ac_attack_assist", "2");
+        portSettingsSetKey("ac_guard_assist", "2");
+        acAutoNotice("Automatic action commands: on");
+    }
+    portSettingsSave();
+    return 1;
+}
+
+static void acAutoFrame(void) {
+    if (sAcAutoNoticeLeft > 0) {
+        sAcAutoNoticeLeft--;
+        /* (not over a menu: its own rows show the assists) */
+        if (sAcAutoNotice != NULL && !portMenuOpen()) {
+            portUiPostNotice("ac-auto", PORT_UI_AT_TOP, PORT_UI_ENGLISH, sAcAutoNotice);
+        }
+    }
+}
+
 void portGameplusFrame(void) {
+    acAutoFrame(); /* the automatic action commands binding's notice */
     remakeData(portGameplus("remake_balance"));
     portRulesFrame(); /* rules_pc.c: the remake's data and rules, each its own setting */
     fastTravelFrame();
@@ -374,11 +551,17 @@ void portGameplusFrame(void) {
     portQolFrame(); /* the partner hint (port/include/port/qol.h) */
     portLoadoutFrame(); /* a loadout worn from the Start menu, once it is closed */
     retryFrame();       /* Retry on Game Over turned on in a room: its retry point now */
+    portSharedStorageFrame(); /* one item storage for every file, when on (port/include/port/shared_storage.h) */
+    portPlayerTroubleFrame(); /* Player Troubles: their requesters, hidden items and goals (port/player_trouble.h) */
+    portLookHpSync(0); /* a look changed in a place: its own HP into the pouch (port/look_hp.h) */
+    portWorldNpcAuditFrame(); /* our people in the story's rooms: never on its ways out or people (world_npc_clear.h) */
 }
 
 /* --- Faster battle menus --- */
 
 int portBattleMenuStep(void) {
+    portRuleTrace("fast_battle_menus", portGameplus("fast_battle_menus"), "the battle menu at x%d",
+                  portGameplus("fast_battle_menus") ? 2 : 1);
     return portGameplus("fast_battle_menus") ? 2 : 1;
 }
 
@@ -398,15 +581,34 @@ __attribute__((weak)) int portHardcoreActive(void) {
     return 0;
 }
 
+/* port/src/aurora/rogue_aurora.c: a roguelike run's Game Over ends it (revives are the run's own), no retry */
+__attribute__((weak)) int portRogueNoRetry(void) {
+    return 0;
+}
+
+/* port/src/aurora/pit1000_aurora.c: a Pit of 1000 run's Game Over ends it (its saves every 10 floors are the run's
+   own), no retry */
+__attribute__((weak)) int portPit1000NoRetry(void) {
+    return 0;
+}
+
+static int modeNoRetry(void) {
+    return portRogueNoRetry() || portPit1000NoRetry();
+}
+
 static int sRetryLoading; /* frames left for the requested load to happen */
 
 /* Retry on Game Over turned on in a room: the retry point taken there and then (the next free moment in the
  * field), not only at the next room's entry; it also replaces one left from before it was turned off. */
 static void retryFrame(void) {
     static int sWas = -1, sPending;
-    const int on = portGameplus("gameover_retry") && !portHardcoreActive();
+    const int on = portGameplus("gameover_retry") && !portHardcoreActive() && !modeNoRetry();
     if (sWas == 0 && on) {
         sPending = 1;
+    }
+    if (sWas != on) {
+        /* (tests, $TTYD_RULE_TRACE: on as a room's play goes on, or off) */
+        portRuleTrace("gameover_retry", on, "a retry point %s", on ? "kept" : "not kept");
     }
     sWas = on;
     if (!on) {
@@ -422,24 +624,59 @@ static void retryFrame(void) {
 
 void portRetryPoint(void) {
     sRetryLoading = 0;
-    if ((portGameplus("gameover_retry") || portBowserRetryRoom()) && !portHardcoreActive()) {
+    if ((portGameplus("gameover_retry") || portBowserRetryRoom()) && !portHardcoreActive() && !modeNoRetry()) {
         portSaveStateRequest(PORT_SAVE_STATE_RETRY, 0);
     }
 }
 
 int portRetryOffer(void) {
-    if (!portGameplus("gameover_retry") || !portSaveStateHas(PORT_SAVE_STATE_RETRY) || portHardcoreActive()) {
+    if (!portGameplus("gameover_retry") || !portSaveStateHas(PORT_SAVE_STATE_RETRY) || portHardcoreActive() ||
+        modeNoRetry()) {
         return 0;
     }
     if (sRetryLoading > 0) {
         sRetryLoading--; /* loads at the end of the frame; if it is refused, the screen goes on */
         return 1;
     }
-    portSaveStateNotice("Y: try again from the last room or battle");
+    portSaveStateNotice("{Y}: try again from the last room or battle");
     if (keyGetButtonTrg(0) & PAD_BUTTON_Y) {
         sRetryLoading = 30;
         portSaveStateRequest(PORT_SAVE_STATE_RETRY, 1);
         return 1;
+    }
+    {
+        /* The third choice (the plan's "meet it there", port/include/port/pou.h): "don't offer this again" turns
+         * Retry on Game Over off, the same value its Settings row changes, after one line asking again. {X}, or a
+         * click or a tap on the line itself (the kit's notice under the retry's). The ask lasts ten seconds. */
+        static u32 sAskAt;
+        static int sAsked;
+        const int asking = sAsked && VIGetRetraceCount() - sAskAt < 600u;
+        float box[4]; /* (left, bottom, right, top) */
+        int pressed = (keyGetButtonTrg(0) & PAD_BUTTON_X) != 0;
+        portUiPostNotice("retry-off", PORT_UI_AT_TOP, PORT_UI_ENGLISH,
+                         asking ? "{X} again: Retry on Game Over goes off. Settings turns it back on."
+                                : "{X}: don't offer this again");
+        if (portUiNoticeRect("retry-off", box) &&
+            portPouBoxTap("retry-off", box[0], box[3], box[2] - box[0], box[3] - box[1])) {
+            pressed = 1;
+        }
+        if (pressed && !asking) {
+            sAsked = 1;
+            sAskAt = VIGetRetraceCount();
+            printf("[s3] retry: don't offer this again? (asked)\n");
+            fflush(stdout);
+        } else if (pressed) {
+            int* on = portSettingsFind("gameover_retry");
+            sAsked = 0;
+            if (on != NULL) {
+                *on = 0;
+                portSettingsApply();
+                portSettingsSave();
+            }
+            portSaveStateNotice("Retry on Game Over is off.");
+            printf("[s3] retry: Retry on Game Over -> Off (from the Game Over screen)\n");
+            fflush(stdout);
+        }
     }
     return 0;
 }
@@ -505,8 +742,10 @@ int portEvtSceneSkip(struct EventEntry* event, int isFirstCall) {
     EvtWord* args = event->args;
     const int scene = evtGetValue(event, args[0]);
     (void)isFirstCall;
-    evtSetValue(event, args[1], sceneSkipped(scene) ||
-                                    (scene == PORT_SCENE_EXPRESS && portPaceTrims())); /* (pace trims: every trip) */
+    /* (never on a special place's visit: the scene is what the player went to see; port/special_places.h) */
+    evtSetValue(event, args[1], portSpecialLending() == 0 &&
+                                    (sceneSkipped(scene) ||
+                                     (scene == PORT_SCENE_EXPRESS && portPaceTrims()))); /* (pace trims: every trip) */
     return EVT_RETURN_DONE;
 }
 
@@ -537,7 +776,7 @@ int portSceneSpeedPct(void) {
 int portEvtSceneSeen(struct EventEntry* event, int isFirstCall) {
     const int scene = evtGetValue(event, event->args[0]);
     (void)isFirstCall;
-    if (scene >= PORT_SCENE_RECORDED) {
+    if (scene >= PORT_SCENE_RECORDED && portSpecialLending() == 0) { /* (a visit's scene isn't the file's) */
         portSceneSeen(scene - PORT_SCENE_RECORDED, 1);
     }
     return EVT_RETURN_DONE;
@@ -548,7 +787,7 @@ int portEvtSceneMs(struct EventEntry* event, int isFirstCall) {
     const int scene = evtGetValue(event, args[0]);
     int ms = evtGetValue(event, args[1]);
     (void)isFirstCall;
-    if (sceneSkipped(scene)) {
+    if (sceneSkipped(scene) && portSpecialLending() == 0) {
         ms = sceneShortMs(scene, ms);
     }
     evtSetValue(event, args[2], ms);
@@ -730,6 +969,23 @@ int portFastTravelUnlocked(int i) {
            portTravelArriveRefusal(portAreaExits[hubWay(i)].room) == NULL;
 }
 
+/* (the Travel to rows' reason: the real one, as the Journal's map says it, not a guess at two) */
+const char* portFastTravelWhyNot(int i) {
+    const char* why = portTravelDepartRefusal();
+    if (why == NULL && hubWay(i) < 0) {
+        /* the room's own reason (not been there, no way in known), not a guess at two */
+        const int room = i >= 0 && i < portFastTravelCount() ? portAreaRoomFind(kHubs[i].map) : -1;
+        why = room >= 0 ? portTravelArriveRefusal(room) : NULL;
+        if (why == NULL) {
+            why = "Not yet: walk there once (or the story keeps it closed now).";
+        }
+    }
+    if (why == NULL) {
+        why = portTravelArriveRefusal(portAreaExits[hubWay(i)].room);
+    }
+    return why;
+}
+
 void portFastTravelRequest(int i) {
     /* (refused or not, through the trip's own checks: a refusal is logged with its reason, never dropped
        silently) */
@@ -738,6 +994,29 @@ void portFastTravelRequest(int i) {
 
 static void fastTravelFrame(void) {
     portTravelFrame();
+}
+
+/* --- Higher stat caps --- */
+
+int portStatCapScale(void) {
+    const int v = portConsoleAccurate() || !portLabOn("stat_caps") ? 0 : portGameplus("stat_caps");
+    return v == 1 ? 2 : v == 2 ? 0 : 1;
+}
+
+int portStatCap(int stat) {
+    /* the original's (battle_seq_end.c, winmgr.c's mario_status_max_table): HP and FP 200, BP 99; doubled they
+       stay on the level-up's steps (10 + 5n HP, 5 + 5n FP, 3 + 3n BP: 400, 400, 198); up to 999 the last steps
+       under three digits (995, 995, 999) */
+    static const int kCap[3][3] = {{200, 200, 99}, {400, 400, 198}, {995, 995, 999}};
+    const int scale = portStatCapScale();
+    if (stat < 0 || stat > 2) {
+        return 0;
+    }
+    return kCap[scale == 1 ? 0 : scale == 2 ? 1 : 2][stat];
+}
+
+int portStatShown(int value) {
+    return value > PORT_STATCAP_SHOWN_MAX ? PORT_STATCAP_SHOWN_MAX : value;
 }
 
 /* --- New Game+ --- */
@@ -764,6 +1043,10 @@ void portNewGamePlus(void) {
     pouch->baseMaxFP = old->baseMaxFP;
     pouch->maximumBP = old->maximumBP;
     pouch->starPoints = old->starPoints;
+    /* (a file played with higher stat caps: the new file's caps are this setting's) */
+    pouch->baseMaxHP = (s16)(pouch->baseMaxHP > portStatCap(PORT_STATCAP_HP) ? portStatCap(PORT_STATCAP_HP) : pouch->baseMaxHP);
+    pouch->baseMaxFP = (s16)(pouch->baseMaxFP > portStatCap(PORT_STATCAP_FP) ? portStatCap(PORT_STATCAP_FP) : pouch->baseMaxFP);
+    pouch->maximumBP = (s16)(pouch->maximumBP > portStatCap(PORT_STATCAP_BP) ? portStatCap(PORT_STATCAP_BP) : pouch->maximumBP);
     if (mode >= 2) {
         memcpy(pouch->badges, old->badges, sizeof(pouch->badges));
     }
@@ -787,6 +1070,10 @@ void portNewGamePlus(void) {
 int portEvtPitFloorCoins(struct EventEntry* event, int isFirstCall) {
     const int floor = evtGetValue(event, GSW(GSW_JON_FLOOR)); /* 0-based: 9, 19 ... are the rest floors */
     (void)isFirstCall;
+    if (floor % 10 != 9) {
+        portRuleTrace("pit_plus", portGameplus("pit_plus"), "floor %d cleared: %d coins", floor + 1,
+                      portGameplus("pit_plus") ? floor / 10 + 1 : 0);
+    }
     if (portGameplus("pit_plus") && floor % 10 != 9) {
         pouchAddCoin(floor / 10 + 1);
     }
@@ -795,6 +1082,10 @@ int portEvtPitFloorCoins(struct EventEntry* event, int isFirstCall) {
 
 int portEvtPitMover(struct EventEntry* event, int isFirstCall) {
     (void)isFirstCall;
+    if (evtGetValue(event, GSW(GSW_JON_DEEPEST_FLOOR)) >= 50) {
+        portRuleTrace("pit_plus", portGameplus("pit_plus"), "floor %d, floor 50 cleared before: the Mover %s",
+                      (int)evtGetValue(event, GSW(GSW_JON_FLOOR)) + 1, portGameplus("pit_plus") ? "comes" : "by chance");
+    }
     if (portGameplus("pit_plus") && evtGetValue(event, GSW(GSW_JON_DEEPEST_FLOOR)) >= 50) {
         evtSetValue(event, event->args[0], 0);
     }
@@ -839,6 +1130,10 @@ static BattleUnit* tattleNext(void) {
 }
 
 int portTattleFreeAvailable(void) {
+    if (pouchGetPtr()->partyData[1].flags & POUCH_PARTY_FLAG_JOINED) {
+        portRuleTrace("free_tattle", portGameplus("free_tattle"), "Mario's menu: %s",
+                      portGameplus("free_tattle") ? "a free Tattle offered" : "no free Tattle");
+    }
     if (!portGameplus("free_tattle") || !(pouchGetPtr()->partyData[1].flags & POUCH_PARTY_FLAG_JOINED)) {
         return 0;
     }

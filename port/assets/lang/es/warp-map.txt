@@ -1,14 +1,5 @@
 # The warp map (port/src/aurora/warp_map_aurora.c, port/settings/features/practice_more.cpp)
 
-Warp map
-Mapa de saltos
-
-Every room on a map of the world: pick an area, a room and a way in.
-Todas las salas en un mapa del mundo: elige una zona, una sala y una entrada.
-
-Room list
-Lista de salas
-
 %d rooms
 %d salas
 

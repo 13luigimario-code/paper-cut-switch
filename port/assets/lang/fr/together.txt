@@ -10,7 +10,7 @@ Who's who
 Qui joue qui
 
 Leave the room
-Quitter la salle
+Quitter le salon
 
 Team bonus
 Bonus d'équipe
@@ -197,3 +197,9 @@ Tout le monde joue ton aventure. Fête... lance un jeu pour tous.
 
 Room open. Party... starts a game for everyone, no save needed. Or close this page and choose Play: once you're in a file, everyone joins your adventure.
 Salon ouvert. Fête... lance un jeu pour tous, sans sauvegarde. Ou ferme cette page et choisis Jouer : dès que tu es dans un fichier, tout le monde rejoint ton aventure.
+
+Everyone plays your adventure.
+Tout le monde joue ton aventure.
+
+Watching the host's game.
+Tu regardes la partie de l'hôte.

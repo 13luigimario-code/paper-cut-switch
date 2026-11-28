@@ -112,7 +112,7 @@ bool readThing(const Json& o, Reader& r, PortMapThing& t) {
         }
       }
     }
-  } else if (portMapThingPlaced(type)) {
+  } else if (portMapThingHasPos(type)) {
     r.error("no \"pos\"");
   }
   if (const Json* v = o.get("ry"); v != nullptr && v->type == Json::Number) {
@@ -151,6 +151,8 @@ bool readThing(const Json& o, Reader& r, PortMapThing& t) {
         t.arg = 0;
       }
       break;
+    case PORT_MT_ENEMY: t.arg = r.integer(o, "battle", 0, 0, 255); break;
+    case PORT_MT_LIGHT: t.arg = r.integer(o, "light", 0, 0, PORT_MT_LIGHT_COUNT - 1); break;
     default: break;
   }
   if (const Json* f = o.get("flag")) {
@@ -210,8 +212,11 @@ bool readThing(const Json& o, Reader& r, PortMapThing& t) {
   if (type == PORT_MT_JUMP_STAND && (t.to[0] != '\0') != (t.entrance[0] != '\0')) {
     r.error("\"to\" and \"entrance\" go together");
   }
-  if (type >= PORT_MT_HIDE_COLLISION && t.target[0] == '\0') {
+  if (portMapThingTargets(type) && t.target[0] == '\0') {
     r.error("needs \"target\" (the room's own thing, by name)");
+  }
+  if (type == PORT_MT_MUSIC && portMapEditsMusicFind(t.target) < 0) {
+    r.error("needs \"target\": the name of one of the game's music (\"BGM_STG1_HEI1\")");
   }
   if (type == PORT_MT_NPC && t.model[0] == '\0') {
     r.error("needs \"model\" (an animation group of the disc's, as \"c_kinopio\")");
@@ -270,6 +275,11 @@ extern "C" int portMapThingCheck(const PortMapThing* t, char* why, int size) {
       case PORT_MT_ITEM: // (as the JSON reader: 0, none, or an id within the item table)
         bad = t->arg == 0 || itemInTable(t->arg) ? nullptr : "\"item\" is not a known one";
         break;
+      case PORT_MT_ENEMY: bad = within(t->arg, 0, 255) ? nullptr : "\"battle\" out of range (0 to 255)"; break;
+      case PORT_MT_LIGHT:
+        bad = within(t->arg, 0, PORT_MT_LIGHT_COUNT - 1) ? nullptr : "\"light\" is not one of the game's";
+        break;
+      case PORT_MT_MUSIC: bad = portMapEditsMusicFind(t->target) >= 0 ? nullptr : "\"target\" is not the game's music"; break;
       default: break;
     }
     for (int i = 0; bad == nullptr && i < t->shopCount; i++) {
@@ -369,7 +379,7 @@ std::string portMapEditsWrite(const std::string& room, const std::vector<PortMap
     if (t.id[0] != '\0') {
       field(out, "id", t.id);
     }
-    if (portMapThingPlaced(t.type)) {
+    if (portMapThingHasPos(t.type)) {
       out += ", \"pos\": [" + num(t.pos[0]) + ", " + num(t.pos[1]) + ", " + num(t.pos[2]) + "]";
     }
     if (t.ry != 0.f) {
@@ -394,6 +404,8 @@ std::string portMapEditsWrite(const std::string& room, const std::vector<PortMap
           field(out, "item", t.arg);
         }
         break;
+      case PORT_MT_ENEMY: field(out, "battle", t.arg); break;
+      case PORT_MT_LIGHT: field(out, "light", t.arg); break;
       default: break;
     }
     if (t.flagKind != PORT_MT_FLAG_NONE) {
@@ -418,7 +430,7 @@ std::string portMapEditsWrite(const std::string& room, const std::vector<PortMap
     if (t.hidden) {
       out += ", \"hidden\": true";
     }
-    if (t.type == PORT_MT_ZONE && t.radius > 0.f) {
+    if ((t.type == PORT_MT_ZONE || t.type == PORT_MT_GOAL) && t.radius > 0.f) {
       out += ", \"radius\": " + num(t.radius);
     }
     if (t.shopCount > 0) {

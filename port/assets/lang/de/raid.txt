@@ -194,3 +194,275 @@ Jeder Boss der Reihe nach
 
 Beat each of the raid rotation's six bosses.
 Besiege jeden der sechs Bosse des Raid-Wechsels.
+
+Raid won: %s beaten in %d turns (%s)
+Raid gewonnen: %s in %d Runden besiegt (%s)
+
+Raid over: %s not beaten (it ended in phase %d)
+Raid vorbei: %s nicht besiegt (Ende in Phase %d)
+
+# Raid 2.0 (Showdown): menu strings, then the game's Start menu rows and notices
+
+Showdown
+Showdown
+
+The weekly raid in three acts with telegraphed attacks, an applause meter, open lobbies online and a real solo; once on: Modes > Party.
+Der wöchentliche Raid in drei Akten mit angekündigten Angriffen, Applausmeter, offenen Online-Lobbys und echtem Solo; wenn an: Modi > Team.
+
+Showdown: one of the game's bosses in three acts, for one to four players. Its box shows its next attack each turn; Stylish moves, guards and duo moves fill the applause meter for a standing ovation. Open a lobby anyone can join, or play with friends or alone, from the Start menu: Modes, Party games, Raid boss. A new boss every Monday (UTC).
+Showdown: einer der Bosse des Spiels in drei Akten, für einen bis vier Spieler. Sein Kasten zeigt jede Runde seinen nächsten Angriff; Tricks, Abwehren und Duo-Attacken füllen das Applausmeter für stehende Ovationen. Öffne eine Lobby, der jeder beitreten kann, oder spiel mit Freunden oder allein, im Startmenü: Modi, Partyspiele, Raid-Boss. Jeden Montag (UTC) ein neuer Boss.
+
+HP: %d alone, %d with two, %d with three, %d with four
+KP: %d allein, %d zu zweit, %d zu dritt, %d zu viert
+
+Its cues borrow %s and %s
+Seine Angriffe leihen sich %s und %s
+
+Par: %d turns for three stars
+Soll: %d Runden für drei Sterne
+
+Act I: the opening number
+1. Akt: die Eröffnungsnummer
+
+Act II: the twist
+2. Akt: die Wendung
+
+Act III: the finale
+3. Akt: das Finale
+
+Next: a heavy hit. Superguard it!
+Gleich: ein harter Treffer. Kontern!
+
+Next: %s. Guard it!
+Gleich: %s. Abwehren!
+
+Next: it pierces defence. Guard it!
+Gleich: Er ignoriert die Verteidigung. Abwehren!
+
+Next: it's winded. Set up!
+Gleich: Er ist außer Atem. Vorbereiten!
+
+Next: %s and %s at once!
+Gleich: %s und %s zugleich!
+
+Standing ovation!
+Stehende Ovationen!
+
+Applause %d/%d
+Applaus %d/%d
+
+It's dazed: hit it hard!
+Er ist benommen: Schlagt hart zu!
+
+Turn %d (par %d): the crowd grows restless
+Runde %d (Soll %d): Das Publikum wird unruhig
+
+The show must go on
+Die Show muss weitergehen
+
+Mixed reviews
+Gemischte Kritiken
+
+Good reviews
+Gute Kritiken
+
+Rave reviews
+Begeisterte Kritiken
+
+%s: %s beaten in %d turns (%s, par %d). %d coins%s
+%s: %s in %d Runden besiegt (%s, Soll %d). %d Münzen%s
+
+ and a Star Piece
+ und ein Sternsplitter
+
+%s: %s not beaten (it ended in act %d)
+%s: %s nicht besiegt (Ende in Akt %d)
+
+%d open this week
+%d offen diese Woche
+
+Asking for lobbies...
+Frage an...
+
+Raid board
+Raid-Tafel
+
+Start menu: Modes, Party games, Raid boss
+Startmenü: Modi, Partyspiele, Raid-Boss
+
+Raid: watching
+Raid: Zuschauen
+
+Raid lobby
+Raid-Lobby
+
+Friends join with %s
+Freunde treten bei mit %s
+
+HP: %d alone to %d with four. Par: %d turns.
+KP: %d allein bis %d zu viert. Soll: %d Runden.
+
+Three acts. Its box shows its next attack:
+Drei Akte. Sein Kasten zeigt, was kommt:
+
+   %s, %s, heavy hits.
+   %s, %s, harte Treffer.
+
+Stylish moves, guards and duo moves fill
+Tricks, Abwehren und Duo-Attacken füllen
+
+   the applause: a standing ovation dazes it,
+   den Applaus: Ovationen betäuben ihn,
+
+   pays Star Power and throws a Life Shroom.
+   geben Sternen-Energie und einen Lebenspilz.
+
+A lobby starts in 90 s, or once four are in.
+Lobby startet nach 90 s oder mit vier Spielern.
+
+Looking for a lobby
+Lobby wird gesucht
+
+This week's open lobbies are being asked for.
+Die offenen Lobbys dieser Woche werden abgefragt.
+
+Start now
+Jetzt starten
+
+Start the raid with everyone in the lobby now (alone, it is a solo raid).
+Den Raid jetzt mit allen in der Lobby starten (allein ist es ein Solo-Raid).
+
+Waiting for the host
+Warten auf den Host
+
+The host's game starts the raid: when four are in, when they say, or when its clock runs out.
+Das Spiel des Hosts startet den Raid: bei vier Spielern, auf sein Wort oder wenn die Zeit abläuft.
+
+Leave the lobby
+Lobby verlassen
+
+Leave this raid lobby (the host's leaving passes it on).
+Diese Raid-Lobby verlassen (geht der Host, wird sie weitergegeben).
+
+Leave this lobby. Friends join it by its code from the Multiplayer tab.
+Diese Lobby verlassen. Freunde treten ihr mit ihrem Code über den Mehrspieler-Tab bei.
+
+Quick join
+Schnell beitreten
+
+Join this week's open raid lobby with room for you; if none is open, yours opens for others to find.
+Einer offenen Raid-Lobby dieser Woche mit freiem Platz beitreten; ist keine offen, öffnet sich deine für andere.
+
+Open a lobby
+Lobby öffnen
+
+Open this week's raid to anyone online: it starts in 90 s, once four are in, or when you say.
+Den Raid dieser Woche für alle online öffnen: Er startet nach 90 s, mit vier Spielern oder auf dein Wort.
+
+Friends only
+Nur Freunde
+
+A lobby that isn't listed: friends join it by its code from the Multiplayer tab.
+Eine nicht gelistete Lobby: Freunde treten mit ihrem Code über den Mehrspieler-Tab bei.
+
+Watch a raid
+Raid zuschauen
+
+Watch an open lobby's raid as a spectator.
+Den Raid einer offenen Lobby als Zuschauer verfolgen.
+
+Play here
+Hier spielen
+
+Alone, or with the players on this computer and Brothers mode's Luigi: it begins once the menu is closed.
+Allein oder mit den Spielern an diesem Computer und Luigi aus dem Brüder-Modus: Er beginnt, sobald das Menü geschlossen ist.
+
+The boss, its acts and its cues.
+Der Boss, seine Akte und seine Angriffe.
+
+Join this lobby.
+Dieser Lobby beitreten.
+
+This lobby is full: watch its raid.
+Diese Lobby ist voll: Schau ihrem Raid zu.
+
+Refresh the board
+Tafel aktualisieren
+
+Ask again for this week's open raid lobbies.
+Die offenen Raid-Lobbys dieser Woche neu abfragen.
+
+%d open
+%d offen
+
+Looking for this week's lobbies...
+Suche die Lobbys dieser Woche...
+
+Looking for a raid to watch...
+Suche einen Raid zum Zuschauen...
+
+Your lobby is open: the raid starts in 90 s, or once four are in.
+Deine Lobby ist offen: Der Raid startet nach 90 s oder mit vier Spielern.
+
+Friends only: they join with the code beside Leave the lobby.
+Nur Freunde: Sie treten mit dem Code neben Lobby verlassen bei.
+
+You left the lobby.
+Du hast die Lobby verlassen.
+
+Asking for this week's lobbies...
+Frage die Lobbys dieser Woche ab...
+
+That lobby is gone: refresh the board.
+Diese Lobby gibt es nicht mehr: Aktualisiere die Tafel.
+
+Joining the lobby...
+Trete der Lobby bei...
+
+Raid lobbies are Showdown's.
+Raid-Lobbys gehören zu Showdown.
+
+You're in a raid lobby already.
+Du bist schon in einer Raid-Lobby.
+
+You're in an online room: start the raid from Raid boss there, or leave the room first.
+Du bist in einem Online-Raum: Starte den Raid dort über Raid-Boss oder verlass erst den Raum.
+
+The lobby couldn't open.
+Die Lobby konnte nicht öffnen.
+
+That lobby couldn't be joined.
+Dieser Lobby konnte nicht beigetreten werden.
+
+No raid to watch right now.
+Gerade gibt es keinen Raid zum Zuschauen.
+
+The lobby list couldn't be reached.
+Die Lobby-Liste war nicht erreichbar.
+
+No lobby was open: yours is, for others to find.
+Keine Lobby war offen: Deine ist es jetzt, für andere.
+
+The lobby closed.
+Die Lobby wurde geschlossen.
+
+# Raid 2.0: the results screen (raid_aurora.c showResultsV2)
+
+Reviews
+Kritiken
+
+Standing ovations
+Stehende Ovationen
+
+Act I
+1. Akt
+
+Act II
+2. Akt
+
+Act III
+3. Akt
+
+Raid again
+Noch ein Raid
+

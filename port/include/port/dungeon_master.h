@@ -24,6 +24,7 @@ extern "C" {
 #endif
 
 struct EventEntry;
+struct BattleUnit;
 
 /* A battle with a dungeon master is on: evtmgr_cmd.c's two hooks look (one
  * load and a branch otherwise). */
@@ -50,6 +51,19 @@ int portDmPlayer(void);
  * so a guard on Mario's side stays the first controller's (no player guards
  * their own enemies' hits). */
 int portDmPlaysEnemies(int player);
+
+/* Enemies whose moves a C function picks, not their script's chances (the look ahead can't see them: the Paper
+ * Mario 64 enemies with no cousin, pm64_bosses_aurora.c): the source lists a unit's moves it may play now (up
+ * to max: each one's English name, its id, its power on one target or 0, and 1 when it hits everyone), 0 for a
+ * unit not its own. The player picks among them as among a script's moves; the source then asks which was
+ * picked (portDmPickedMove: its id, -1 the enemy's own choice or none) as it picks. Aurora only. */
+typedef struct PortDmMove {
+    const char* name; /* English (translated as drawn) */
+    int id, power, all;
+} PortDmMove;
+typedef int (*PortDmMoveSource)(const struct BattleUnit* unit, PortDmMove* out, int max);
+void portDmSetMoveSource(PortDmMoveSource source);
+int portDmPickedMove(const struct BattleUnit* unit);
 
 /* mods.cpp: the frame's and the battle's hooks, once */
 void portDmRegister(void);

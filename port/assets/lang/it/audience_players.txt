@@ -1,6 +1,6 @@
-# Idle players join the audience (port/src/common/crowd_seats_pc.c, port/settings/features/audience_players.cpp), in italiano: una riga in inglese, poi la sua traduzione, poi una riga vuota.
+# Idle players in the crowd (port/src/common/crowd_seats_pc.c, port/settings/features/audience_players.cpp), in italiano: una riga in inglese, poi la sua traduzione, poi una riga vuota.
 
-Idle players join the audience
+Idle players in the crowd
 I giocatori inattivi tra il pubblico
 
 In co-op battles, a player with no character in the fight sits in the crowd: the buttons cheer, and a few times a battle {L} throws a Mushroom to your side or {R} a rock at an enemy. Online, player 1's setting.

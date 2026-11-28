@@ -12,7 +12,7 @@ Il randomizer funziona solo con la versione USA, e così il seme del giorno.
 Today (%s, UTC): seed %s
 Oggi (%s, UTC): seme %s
 
-Remix: each field enemy's fight drawn from its area's
+Remix: each field enemy's fight drawn from its area's fights
 Remix: lo scontro di ogni nemico estratto da quelli della sua zona
 
 A badge draft at each chapter's title card
@@ -74,3 +74,6 @@ La risposta della classifica non è stata capita.
 
 Today's seed, rules and board: on the full page's Modes tab.
 Il seme di oggi, le regole e la classifica sono nella scheda Modalità della pagina delle impostazioni.
+
+(you)
+(tu)

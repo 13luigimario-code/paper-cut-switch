@@ -213,8 +213,8 @@ Non ancora trovati
 The randomizer's places: found, reachable now, or not yet.
 I luoghi del randomizer: trovati, raggiungibili ora o non ancora.
 
-L, R: turn the page. A: every place, the ones reachable now, the ones not found yet.
-L, R: gira pagina. A: tutti i luoghi, quelli raggiungibili ora, quelli non ancora trovati.
+{L}{R}: turn the page. {A}: every place, the ones reachable now, the ones not found yet.
+{L}{R}: gira pagina. {A}: tutti i luoghi, quelli raggiungibili ora, quelli non ancora trovati.
 
 No enabled code mod looks like the TTYD AP mod.
 Nessuna mod di codice attiva sembra la mod TTYD AP.

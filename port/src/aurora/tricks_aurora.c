@@ -213,6 +213,7 @@ void portTricksFrame(void) {
         swByteSet(GSW_STORY_PROGRESS, sWarp.story);
         portPracticeTaint();
         sPlaceWaiting = sWarp.hasPos ? 2 : 0;
+        marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
         seqSetSeq(SEQ_MAP_CHANGE, sWarp.map, sWarp.bero[0] != '\0' ? sWarp.bero : NULL);
         return;
     }

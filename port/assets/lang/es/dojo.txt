@@ -36,8 +36,8 @@ Acrobático
 Every turn
 Cada turno
 
-When you choose Defend
-Cuando eliges Defender
+On Defend
+Al defender
 
 Never
 Nunca
@@ -96,7 +96,7 @@ Todos los ataques
 (every partner at Ultra Rank, Ultra Boots and Hammer, every Jump and Hammer badge, all Star Powers, lent for the dojo)
 (cada compañero en rango Ultra, Ultrabotas y Ultramartillo, cada medalla de salto y de martillo, todos los poderes estelares, prestados para el dojo)
 
-The dummy attacks
+Dummy attacks
 El muñeco ataca
 
 Enter the dojo

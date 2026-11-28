@@ -5,19 +5,29 @@
 #include "driver/seqdrv.h"
 #include "manager/fontmgr.h"
 #include "mario/mariost.h"
+#include "port/discover.h"
+#include "port/notes.h"
+#include "port/story_recap.h"
 #include "port/platform.h"
+#include "port/text_scale.h"
 #include "port/replay.h"
 #include "port/settings.h"
 #include "port/statesync.h"
 #include "port/text_fit.h"
 #include "port/tips.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "port/whats_new.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 int portSettingsHintShowing(void); /* settings_hint_aurora.c */
+
+/* the rest of the game's notices, for the ready notice to wait for (port/include/port/discover.h) */
+int portDiscoverOthersUp(void) {
+    return portTipShowing() || portSettingsHintShowing() || portWhatsNewShowing() || portStoryRecapShowing();
+}
 
 #define TIP_FRAMES 390 /* six and a half seconds, the last half second fading */
 #define TIP_WAIT_FRAMES 300 /* a tip asked for and not shown in this long is let go (its moment passed) */
@@ -34,8 +44,17 @@ static const struct {
        its own here ran over the menu's bottom buttons) */
     {"tip_rogueport", NULL, 2},
     {"tip_scene_skip", NULL, 0},
-    {"tip_notes", "Notes from other players: {NOTE} reads one. Turn them off in Settings: Multiplayer.", 0},
+    {"tip_notes", "Notes from other players: face one and press {A} to read it. Turn them off in Settings: Multiplayer.", 0},
 };
+
+/* the tip's English text: the paper notes' as they open now (by default the notes' button, 0.5.1's way; with "Read
+   paper notes with A" on, A facing one: port/include/port/notes.h) */
+static const char* tipText(int tip) {
+    if (tip == PORT_TIP_NOTES && !portNotesReadByA()) {
+        return "Notes from other players: {NOTE} reads one. Turn them off in Settings: Multiplayer.";
+    }
+    return kTips[tip].text;
+}
 
 static int* sSeen[PORT_TIP_COUNT];
 static int sWaiting[PORT_TIP_COUNT]; /* frames since it was asked for (0: not asked) */
@@ -112,95 +131,14 @@ static int placeUp(int where) {
     return where == 1 ? gp->inBattle : !gp->inBattle && marioStGetSystemLevel() == 0;
 }
 
-/* the text as up to three lines no wider than maxW at scale (between words; the JP release's at its
- * full-width spaces); how many */
-static int breakLines(const char* text, float scale, float maxW, char lines[3][200]) {
-    const int jp = strcmp(PORT_GAME_ID, "G8MJ01") == 0;
-    const char* p = text;
-    int n = 0;
-    while (*p != '\0' && n < 3) {
-        char buf[200];
-        size_t len = strlen(p), fit = len, k;
-        snprintf(buf, sizeof(buf), "%s", p);
-        if (n < 2 && FontGetMessageWidth(buf) * scale > maxW) {
-            fit = 0;
-            for (k = 1; k < len && k < sizeof(buf) - 1; k++) {
-                const unsigned char b = (unsigned char)p[k];
-                const int space = jp ? (b == 0x81 && (unsigned char)p[k + 1] == 0x40) : p[k] == ' ';
-                if (space) {
-                    memcpy(buf, p, k);
-                    buf[k] = '\0';
-                    if (FontGetMessageWidth(buf) * scale <= maxW) {
-                        fit = k;
-                    }
-                }
-                if (jp && ((b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC))) {
-                    k++; /* a letter two bytes long */
-                }
-            }
-            if (fit == 0) {
-                fit = len; /* (no space to break at: scaled down as drawn) */
-            }
-        }
-        if (fit >= sizeof(lines[n])) {
-            fit = sizeof(lines[n]) - 1;
-        }
-        memcpy(lines[n], p, fit);
-        lines[n][fit] = '\0';
-        n++;
-        p += fit;
-        while (*p == ' ') {
-            p++;
-        }
-        if (jp && (unsigned char)p[0] == 0x81 && (unsigned char)p[1] == 0x40) {
-            p += 2;
-        }
-    }
-    return n;
-}
-
-static void tipDraw(void) {
-    const char* text = portTrGame(kTips[sShown].text);
-    const int left = TIP_FRAMES - sAge;
-    const u8 alpha = left < 30 ? (u8)(0xFF * left / 30) : sAge < 10 ? (u8)(0xFF * sAge / 10) : 0xFF;
-    const float maxW = 560.0f; /* inside the 4:3 picture, a little in from its edges */
-    char lines[3][200];
-    const int count = breakLines(text, 0.7f, maxW, lines);
-    int i;
-    FontDrawStart_alpha(alpha);
-    FontDrawEdge();
-    FontDrawColor((GXColor){0xFF, 0xFF, 0xFF, alpha});
-    for (i = 0; i < count; i++) {
-        float scale = 0.7f, w = FontGetMessageWidth(lines[i]) * scale;
-        portTextFit("tip-line", lines[i], w, maxW, 1);
-        if (w > maxW) {
-            scale *= maxW / w;
-            w = maxW;
-        }
-        FontDrawScale(scale);
-        /* low on the screen, where the settings notice goes (below the co-op notices' place) */
-        FontDrawString(-w * 0.5f, -206.0f + (float)(count - 1) * 21.0f - (float)i * 21.0f, lines[i]);
-    }
-}
-
-/* (the game's font takes its random numbers: put back, as the settings notice does) */
-static void tipDisp(CameraId camId, void* param) {
-    const u32 seed = portRandState();
-    (void)camId;
-    (void)param;
-    if (sShown >= 0) {
-        tipDraw();
-    }
-    portRandSetState(seed);
-}
-
 void portTipsFrame(void) {
     int i;
     if (sShown >= 0) {
         if (++sAge >= TIP_FRAMES || !placeUp(kTips[sShown].where) || !portTipsAllowed()) {
             sShown = -1;
         } else {
-            dispEntry(CAMERA_2D, 903.0f, 1, tipDisp, NULL);
+            /* low on the screen, in the game's window and font (port/ui_kit.h) */
+            portUiPostNotice("tip", PORT_UI_AT_BOTTOM, PORT_UI_ENGLISH, tipText(sShown));
         }
         return;
     }
@@ -212,13 +150,14 @@ void portTipsFrame(void) {
             sWaiting[i] = 0;
             continue;
         }
-        if (placeUp(kTips[i].where) && !portSettingsHintShowing() && !portWhatsNewShowing()) {
+        if (placeUp(kTips[i].where) && !portSettingsHintShowing() && !portWhatsNewShowing() &&
+            !portDiscoverShowing()) {
             sWaiting[i] = 0;
             sShown = i;
             sAge = 0;
             *seen(i) = 1;
             portSettingsSave(); /* once: a crash or a closed window doesn't bring it back */
-            printf("[tips] %s: %s\n", kTips[i].key, kTips[i].text);
+            printf("[tips] %s: %s\n", kTips[i].key, tipText(i));
             fflush(stdout);
             return;
         }

@@ -4,6 +4,7 @@
 // or the dojo's suggestions), which "By command type" in Action commands:
 // attacks / guards turns on. The Start menu's Settings tab has the dojo too, on its Modes page
 // (port/include/port/pause_forms.h).
+#include "../settings_ui.h"
 #include "port/dojo.h"
 #include "port/companion_menu.h"
 #include "port/pause_forms.h"
@@ -16,7 +17,7 @@
 
 namespace {
 
-constexpr const char* kAttacks[] = {"Every turn", "When you choose Defend", "Never"};
+constexpr const char* kAttacks[] = {"Every turn", "On Defend", "Never"};
 constexpr const char* kLevels[] = {"Off", "A little wider", "Wider", "Much wider"};
 
 std::string sMessage;
@@ -126,7 +127,7 @@ void dojoSection(int inGame) {
     attacks[i] = portTr(kAttacks[i]);
   }
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
-  if (ImGui::Combo(portTrLabel("The dummy attacks"), &sSetup.attacks, attacks, 3) && running) {
+  if (ImGui::Combo(portTrLabel("Dummy attacks"), &sSetup.attacks, attacks, 3) && running) {
     portDojoSetAttacks(sSetup.attacks); // (changed while it runs: from its next turn)
   }
   ImGui::BeginDisabled(!inGame || online);
@@ -149,10 +150,10 @@ void dojoSection(int inGame) {
     ImGui::TextWrapped("%s", sMessage.c_str());
   }
   if (anyResults(true)) {
-    ImGui::SeparatorText(portTr("Since you entered the dojo"));
+    portui::dottedHeading(portTr("Since you entered the dojo"));
     resultsTable(true);
   }
-  ImGui::SeparatorText(portTr("All your results"));
+  portui::dottedHeading(portTr("All your results"));
   if (anyResults(false)) {
     resultsTable(false);
     ImGui::TextDisabled("%s", portTr("Kept on this device, not in the save file. The average press is how many frames "
@@ -316,7 +317,7 @@ int dojoRows(PortPauseRow* out, int max) {
   out[n++] = portPauseRow("Every move", "Every partner at Ultra Rank, Ultra Boots and Hammer, every Jump and Hammer "
                           "badge, all Star Powers, lent for the dojo.", sSetup.everyMove ? "On" : "Off", kRowEvery,
                           setup);
-  out[n++] = portPauseRow("The dummy attacks", "Its attacks are for practising guards and Superguards.",
+  out[n++] = portPauseRow("Dummy attacks", "Its attacks are for practising guards and Superguards.",
                           kAttacks[sSetup.attacks % 3], kRowAttacks, dojoHeld() ? PORT_PAUSE_ROW_DIM : 0);
   if (running) {
     out[n++] = portPauseRow("Leave the dojo", "In a fight, Run Away to leave (the dummy always lets you).", nullptr,

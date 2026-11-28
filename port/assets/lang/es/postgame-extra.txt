@@ -168,8 +168,8 @@ Sonidos al hablar
 A blip every few letters while someone speaks, in a voice for each kind of speaker, made from the game's own message sounds.
 Un sonido cada pocas letras mientras alguien habla, con una voz para cada tipo de personaje, hecho con los propios sonidos de mensajes del juego.
 
-The music of the usual battles here, from the disc's own battle tracks.
-La música de los combates normales de aquí, con las pistas de combate del propio disco.
+The music of the usual battles here, from the disc's own battle tracks. A pick here stays when the music is shuffled.
+La música de los combates normales de aquí, con las pistas de combate del propio disco. Lo que elijas aquí se mantiene aunque la música esté mezclada.
 
 Whacka
 Guaka

@@ -164,3 +164,119 @@ Talking to them starts a duel too
 
 Knocked out  ATK %d  DEF %d  %s
 ダウン  攻撃 %d  防御 %d  %s
+
+# Tattle cards 2.0 on the battle stage (port/src/aurora/cards_stage_aurora.c)
+
+SP %d/%d
+SP %d/%d
+
+Deck %d
+山札 %d
+
+Turn %d: your turn
+ターン%d：あなたの番
+
+Turn %d: %s
+ターン%d：%s
+
+Curtain!
+開幕！
+
+Turns: %d   Units fallen: %d - %d   Best hit: %d
+ターン：%d　倒れた数：%d - %d　最大ダメージ：%d
+
+{A}: leave the stage.
+{A}：ステージを出る
+
+{Y} Curtain!
+{Y} 開幕！
+
+Pick a row on the stage for the card: {A} play it, {B} back.
+カードを出す列をステージで選ぶ：{A} 出す　{B} もどる
+
+No ability: plain numbers.
+特技なし：数値だけ。
+
+End your turn: your units on stage attack across their rows.
+ターン終了：ステージのユニットが向かいの列を攻撃します。
+
+%s is thinking...
+%sが考え中...
+
+You are thinking...
+考え中...
+
+Miss!
+ミス！
+
+Spiky: whoever hits it takes 1.
+トゲ：攻撃した相手に1ダメージ。
+
+Shock: whoever hits it takes 1.
+電気：攻撃した相手に1ダメージ。
+
+Flying: its hit flies over a unit on the ground to the duelist.
+飛行：地上のユニットを飛び越えて相手に攻撃。
+
+Fiery: what it hits burns, 1 a turn for 2 turns.
+炎：攻撃した相手が燃え、2ターンの間1ずつダメージ。
+
+Icy: what it hits freezes and misses its next attack.
+氷：攻撃した相手が凍り、次の攻撃を休む。
+
+Sleepy: what it hits falls asleep and misses its next attack.
+眠り：攻撃した相手が眠り、次の攻撃を休む。
+
+Poison: what it hits loses 1 HP every turn.
+毒：攻撃した相手は毎ターンHPが1減る。
+
+Charge: +1 Attack each turn, +2 at most.
+ためる：毎ターン攻撃力+1（最大+2）。
+
+Fade: the first hit on it misses.
+かすみ：最初の攻撃をかわす。
+
+Pierce: its hits ignore Defense.
+つらぬく：攻撃が防御力を無視する。
+
+Blast: when it falls, 2 damage to what stands across.
+爆発：倒れると向かいに2ダメージ。
+
+HP left
+残りHP
+
+Units fallen
+倒れたユニット
+
+End turn
+ターン終了
+
+Your turn!
+あなたの番！
+
+Their turn
+相手の番
+
+Hand %d
+手札 %d
+
+Last turn!
+最終ターン！
+
+Across: %s
+向かい：%s
+
+Not enough SP.
+SPが足りない。
+
+No empty row for it.
+空いている列がない。
+
+{A} Play this card   {X} Look at the stage
+{A} このカードを出す　{X} 舞台を見る
+
+Left and right: another unit. {B} back.
+左右：ほかのユニット　{B} もどる
+
+Just on stage: it attacks from the next turn.
+登場したばかり：次のターンから攻撃する。

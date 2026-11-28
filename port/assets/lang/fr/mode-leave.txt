@@ -45,8 +45,8 @@ Le mode de l'hôte : seul l'hôte peut le quitter.
 No mode is running.
 Aucun mode en cours.
 
-Press Start again to leave, or wait to play on.
-Encore Start pour quitter, ou attendez pour continuer.
+Press {START} again to leave, or wait to play on.
+Appuyez encore sur {START} pour quitter, ou attendez pour continuer.
 
 It begins once this page is closed.
 Il commence une fois cette page fermée.
@@ -56,3 +56,13 @@ Quitter %s et lancer %s
 
 It is left, and this one begins, once this page is closed.
 Une fois cette page fermée, il est quitté et celui-ci commence.
+
+Click again to confirm.
+Cliquez encore pour confirmer.
+
+Click again to leave it.
+Cliquez encore pour quitter.
+
+Click here to leave, or wait to play on.
+Cliquez ici pour quitter, ou attendez pour continuer.
+

@@ -25,7 +25,7 @@ Enemies have half their HP, but hit three times as hard.
 Les ennemis ont la moitié de leurs PV, mais frappent trois fois plus fort.
 
 A Guard does nothing: only a Superguard stops a hit. Items can't be used in battle.
-Une Garde ne sert à rien : seul un Contre arrête un coup. Les objets ne peuvent pas être utilisés en combat.
+Un Bloque ne sert à rien : seul un Contre arrête un coup. Les objets ne peuvent pas être utilisés en combat.
 
 Any hit that does damage knocks Mario or the partner out. Superguard, dodge, or win first. Retry on Game Over is on, as a mercy.
 Tout coup qui fait des dégâts met Mario ou le partenaire K.O. Contrez, esquivez ou gagnez avant. Le nouvel essai après un Game Over est activé, par clémence.

@@ -126,6 +126,9 @@ En el público: {A} animar, {B} abuchear, {X} aplaudir, {Y} saltar. Mantén {L} 
 Start in Rogueport: Goombella with you in the plaza, the prologue done and Lord Crump's Star Points. Items and coins as any new file's.
 Empezar en Villa Viciosa: Goomarina contigo en la plaza, el prólogo hecho y los Puntos Estrella de Peke X. Objetos y monedas como cualquier partida nueva.
 
+Notes from other players: face one and press {A} to read it. Turn them off in Settings: Multiplayer.
+Notas de otros jugadores: mira hacia una y pulsa {A} para leerla. Desactívalas en Ajustes: Multijugador.
+
 Notes from other players: {NOTE} reads one. Turn them off in Settings: Multiplayer.
 Notas de otros jugadores: {NOTE} lee una. Desactívalas en Ajustes: Multijugador.
 
@@ -137,3 +140,35 @@ En una pantalla y en línea: unirse, los asientos, las tarjetas, el público, sa
 
 Left and right turn the pages; {B} goes back.
 Izquierda y derecha pasan las páginas; {B} vuelve.
+
+# 0.6.0: the What's new card's lines (launcher_onboard.cpp kNews)
+
+Super Paper Mario's Pixls join your party
+Los Píxeles de Super Paper Mario se unen a tu equipo
+
+Paper Mario 64's bosses in their chapters, and its partners in TTYD's style
+Los jefes de Paper Mario 64 en sus capítulos y sus compañeros con el estilo de TTYD
+
+Remake characters, menus and soundtrack
+Personajes, menús y banda sonora del remake
+
+New modes: a Roguelike, the Pit of 1000 and more
+Modos nuevos: un Roguelike, Mil Mazmorras y más
+
+Seven new Bros. Attacks, Luigi as a partner, and better duo moves
+Siete nuevos Ataques Bros., Luigi como compañero y mejores ataques a dúo
+
+HD textures made from your own disc
+Texturas HD hechas con tu propio disco
+
+A new launcher, with mods by drag and drop
+Un lanzador nuevo, con mods al arrastrar y soltar
+
+Settings regrouped into 13 tabs, with search
+Ajustes reorganizados en 13 pestañas, con búsqueda
+
+Each save file keeps its own hero, rules and seed
+Cada partida guarda su propio héroe, reglas y semilla
+
+Menus in 11 languages, or your own language pack
+Menús en 11 idiomas, o tu propio paquete de idioma

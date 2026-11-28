@@ -29,7 +29,7 @@ void portQuickSwapPress(void);
 void portQuickSwapPressCoop(void);
 /* the player menu's Character strip: player 2's partner switched to that member (1-7) at the next poll */
 void portQuickSwapPickCoop(int member);
-/* Aurora: whether the quick-swap control is held now (keyboard Q, a
+/* Aurora: whether the quick-swap control is held now (keyboard V, a
  * controller's left stick press); NULL elsewhere. Polled by the field. */
 extern int (*gPortQuickSwapHeld)(void);
 /* phones: the on-screen quick-swap button is down (port/touch/touch_overlay.cpp) */
@@ -48,12 +48,23 @@ struct PADStatus;
 void portPartnerWheelPad(struct PADStatus* pads);
 /* touch_overlay.cpp: the finger on the quick-swap button moved (window pixels). */
 void portPartnerWheelPointer(float x, float y);
-/* port/src/common/partner_wheel_pc.c: the partners who can be chosen now
- * (joined, not away; the partner menu's order) and the one out (current, 0
- * none); 0 when the wheel can't open (not Mario in the field). */
+/* The wheel's games (one set of partners shown at a time): the TTYD partners, the Paper Mario 64 partners met,
+ * Super Paper Mario's Pixls; the game's X while it is open goes to the next set shown (portPartnerWheelPad counts
+ * the presses in gPortPartnerWheelSetPresses, and keeps X from the game until it is let go: never a partner's
+ * field move then). One pad path for every device: the controller's X, the key bound to it, the touch X button. */
+enum { PORT_WHEEL_SET_TTYD, PORT_WHEEL_SET_PM64, PORT_WHEEL_SET_PIXLS, PORT_WHEEL_SETS };
+extern volatile int gPortPartnerWheelSetPresses;
+/* port/src/common/partner_wheel_pc.c: the partners of set who can be chosen now (joined, not away; the partner
+ * menu's order; a PM64 partner as PM64_WHEEL_BASE + p, a Pixl as PORT_PIXL_WHEEL_BASE + i) and the one out
+ * (current, 0 none); 0 when the wheel can't open (not Mario in the field) or the set has nobody. */
+int portPartnerWheelSetList(int set, int* ids, int max, int* current);
+/* all the sets' together (the wheel's own test log, the old callers) */
 int portPartnerWheelList(int* ids, int max, int* current);
 /* The field could take a switch now (no scene or menu running). */
 int portPartnerWheelFieldFree(void);
+/* Tests ($TTYD_PARTNER_STRESS=<seed>,<swaps>, headless): the next random swap's wheel or partner id (0 none this
+ * frame), its checks logged as "[stress]" (partner_wheel_pc.c). */
+int portPartnerStressPoll(int current);
 /* Why the wheel can't open now (a battle, Peach or Bowser in the story, a scene, no partner), in English
  * for portTr: said as the quick-swap control is held. */
 const char* portPartnerWheelWhyNot(void);
@@ -91,6 +102,9 @@ int portChallengeDamage(int damage, int targetHp);
 int portChallengeGuard(int result);
 /* battle_ac.c, an attack command's difficulty (0-6) for Mario's side: harder. */
 int portChallengeCommandLevel(int level);
+/* A mode's own challenge rule (the Pit of 1000's rule layers), in memory only, as portDifficultyOverride: key's
+ * value is at least this one while it is set (value < 0: the player's own again). Never the settings, never saved. */
+void portChallengeOverride(const char* key, int value);
 
 /* Every frame (trace_pc.c portTraceFrame): the options that change the
  * game's data tables apply or undo their change. */
@@ -105,6 +119,11 @@ void portGameplusFrame(void);
 int portStarPowerRemake(float* root, float* a, float* b, float* mm, float* pm, float* bingo);
 /* ac_timing_a.c: the bounce count a narrowing timed-A window is judged at. */
 int portPowerBounceCount(int count);
+/* battle_ac.c: TRUE when the unit's attack commands are done for it (the Auto Command badge, the automatic
+ * assist, a versus computer). battle_mario.c mario_get_renzoku_count_max then stops Power Bounce and
+ * Multibonk at PORT_AUTO_BOUNCE_CAP (a boss's own cap), as nothing else would end them (#89). */
+int portAcAttackAuto(const void* unit);
+#define PORT_AUTO_BOUNCE_CAP 10
 
 /* --- Faster battle menus ("fast_battle_menus") --- */
 /* battle_menu_disp.c DrawMainMenu: the command wheel's animation steps per frame. */
@@ -204,6 +223,8 @@ const char* portFastTravelName(int i);
 /* A hub can be travelled to: the setting is on, a game is in the field and
  * the file has the Crystal Stars it needs. */
 int portFastTravelUnlocked(int i);
+/* Why hub i can't be travelled to now (fast travel's own refusal, English), or NULL. */
+const char* portFastTravelWhyNot(int i);
 /* Travels to hub i between frames, once the field is free (no scene running). */
 void portFastTravelRequest(int i);
 
@@ -222,6 +243,20 @@ int portEvtPitMover(struct EventEntry* event, int isFirstCall);
  * come from) --- */
 /* seq_load.c, a new file just set up: copies them from that file. */
 void portNewGamePlus(void);
+
+/* --- Higher stat caps ("stat_caps": 0 the original 200 HP, 200 FP, 99 BP; 1 twice that, 400, 400, 198; 2 up
+ * to 999 each, the most the HUD's and menus' three digits show; Console-accurate keeps 0; online, the host's
+ * rule for the whole session) --- */
+#define PORT_STATCAP_HP 0
+#define PORT_STATCAP_FP 1
+#define PORT_STATCAP_BP 2
+#define PORT_STATCAP_SHOWN_MAX 999 /* any of Mario's HP, FP or BP (badges counted): three digits */
+/* the ceiling a level-up (battle_seq_end.c) or Chet Rippo's trade (winmgr.c) raises Mario's base stat to */
+int portStatCap(int stat);
+/* how far the caps are raised: 1 the original's, 2 doubled, 0 up to 999 (level sync's own ceilings follow) */
+int portStatCapScale(void);
+/* a total (base plus badges) held at PORT_STATCAP_SHOWN_MAX (pouchReviseMarioParam, BtlUnit_SetParamFromPouch) */
+int portStatShown(int value);
 
 /* --- Journal (the settings page's Enhancements tab, while a game runs) --- */
 typedef struct PortJournal {
@@ -278,6 +313,18 @@ void portDifficultyOverride(int hpPercent, int attackPercent);
  * "ac_guard_assist": 0 off, 1 wider windows, 2 automatic, 3 by command type:
  * port/include/port/dojo.h): battle_ac.c --- */
 
+/* The "Automatic action commands (on, off)" binding (Controls > Bindings, no key or button by default; GitHub
+ * #89's follow-up): one press sets both assists to Automatic, the next puts back what they were (kept in the
+ * hidden setting "ac_auto_toggle_prev"), at once, mid-battle too (a Power Bounce on auto ends with the next
+ * press). A notice says which. Refused (with a notice saying why) online, in a replay, under Console-accurate
+ * mode and while story mode or one-switch play make them automatic anyway. Returns nonzero when it did
+ * something visible (the press is then the binding's). The notice is posted by portGameplusFrame. */
+int portAcAutoToggle(void);
+/* The dojo's battles have no action-command assist (portGameplus returns 0 for both while portDojoRunning; the
+ * settings themselves untouched). Its fight's start calls this: the notice "Automatic action commands are off in
+ * the Dojo." when an assist would have been on. The toggle above is refused with it meanwhile. */
+void portAcAssistsDojoNotice(void);
+
 /* ===== The second batch (port/src/common/gameplus2_pc.c; their controls in
  * port/settings/features/gameplus2.cpp) ===== */
 
@@ -303,6 +350,30 @@ int portLoadoutStore(int i);
  * (portLoadoutFrame, each frame; the result as a notice). */
 int portLoadoutWear(int i, char* msg, int msgSize);
 void portLoadoutFrame(void);
+/* The Badges page's loadouts (port/src/aurora/badge_loadouts_aurora.c): loadout i's BP as it would be worn
+ * now (its badges' first copies in the bag; *found how many there are), -1 when no game runs; and worn at
+ * once, the Start menu open (the Badges page wears badges as the game's own list does): PORT_LOADOUT_*,
+ * with its BP and how many of its badges were in the bag. */
+enum { PORT_LOADOUT_NO_GAME = -2, PORT_LOADOUT_TOO_MANY_BP = -1, PORT_LOADOUT_EMPTY = 0, PORT_LOADOUT_WORN = 1 };
+int portLoadoutCost(int i, int* found);
+int portLoadoutWearNow(int i, int* cost, int* found);
+
+/* --- Co-op players' own badges ("coop_own_badges", off by default; docs/PLAYERS.md). In co-op on one
+ * screen, players 2-4 each choose one of the file's loadouts on their card (or Mario's: the game's own
+ * rule). The partner a player plays wears, in battle, that loadout's badges in place of the badges Mario
+ * wears: TTYD's one bag and one BP pool split between them, so the copies are ones Mario isn't wearing and
+ * their BP comes from what Mario leaves free (his availableBP); a set that doesn't fit is not worn (Mario's
+ * then) and the card says why. Kept per file beside the save (coopset<p>). Off online and in replays. --- */
+int portCoopBadgesOn(void);
+/* player (2-4)'s set: a loadout (0-3), or -1 Mario's; stepped through Mario's and the loadouts with badges */
+int portCoopBadgeSetOf(int player);
+void portCoopBadgeSetStep(int player, int dir);
+/* the set's state now: PORT_COOP_BADGES_*, its BP and the BP Mario leaves free */
+enum { PORT_COOP_BADGES_MARIOS, PORT_COOP_BADGES_OWN, PORT_COOP_BADGES_TOO_MANY_BP };
+int portCoopBadgeSetState(int player, int* cost, int* freeBp);
+/* battle.c's BtlUnit_EquipItem for partner member (1-7): its player's set's badges into out (at most max),
+ * their count, or -1: Mario's badges, as the game has it */
+int portCoopPartnerBadges(int member, short* out, int max);
 
 /* --- Item storage at every Save Block ("storage_anywhere"): evt_mobj.c
  * mobj_save_blk_sysevt asks what to do first; storing and taking out work as
@@ -329,6 +400,9 @@ int portEvtStorageText(struct EventEntry* event, int isFirstCall);
 /* Aurora: the boost control is held now by the player on that port (0-3: its
  * controller, the keyboard its seat's; port/settings/features/gameplus2.cpp). */
 extern int (*gPortWalkBoostHeld)(int port);
+/* phones: the on-screen Sprint button is on (a tap runs, a tap again walks): that player's port + 1, else 0
+ * (port/touch/touch_overlay.cpp) */
+extern int gPortSprintTouch;
 /* mot_walk.c marioGetWalkSpd / marioGetDashSpd: Mario's speed scale now
  * (port 0's control: his player's). */
 float portWalkBoost(void);
@@ -364,6 +438,9 @@ void portJukeboxHeard(int id, int ch);
 /* pmario_sound.c: the BGM table's size and a track's name ("" for none). */
 int portBgmCount(void);
 const char* portBgmName(int id);
+/* pmario_sound.c: the disc stream a track plays ("sound/stream/stg_nok1_32k", no ".stm"; "" none). Some tracks are
+   the same stream under two names (the BGM_M_ copies of the places' tracks, a jingle shared by two moments). */
+const char* portBgmStream(int id);
 /* A track was heard on the file being played (while the setting was on). */
 int portJukeboxKnown(int id);
 /* Plays track id on the field channel (-1: the map's own music again). */

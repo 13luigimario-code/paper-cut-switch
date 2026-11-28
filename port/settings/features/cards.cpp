@@ -3,6 +3,7 @@
 // begins once the menu (or this page) is closed and Mario is free.
 #include "port/companion.h"
 #include "port/companion_menu.h"
+#include "port/cards_journey.h"
 #include "port/party.h"
 #include "port/pause_forms.h"
 #include "port/settings.h"
@@ -25,8 +26,23 @@ std::string sMessage;
 
 std::string name(int unit) {
   char out[96];
+  if (portCardsJourneyIndex(unit) >= 0) {
+    return portTr(portCardsJourneyCardName(unit)); // (a card player's signature card: port/include/port/cards_journey.h)
+  }
   portCompanionUtf8(portPartyEnemyName(unit), out, static_cast<int>(sizeof(out)), 0);
   return out;
+}
+
+// the cards the deck builder lists: the Tattle Log's kinds, then the card players' signature cards
+std::vector<int> listedCards() {
+  std::vector<int> ids;
+  for (int u = 1; u < PORT_PARTY_UNITS; u++) {
+    ids.push_back(u);
+  }
+  for (int i = 0; i < portCardsJourneyCards(); i++) {
+    ids.push_back(PORT_CARDS_JOURNEY + i);
+  }
+  return ids;
 }
 
 int starsOf(const std::vector<int>& deck) {
@@ -70,7 +86,7 @@ void deckSection() {
   ImGui::TableSetupColumn(portTr("DEF"), ImGuiTableColumnFlags_WidthFixed);
   ImGui::TableSetupColumn(portTr("Stars"), ImGuiTableColumnFlags_WidthFixed);
   ImGui::TableHeadersRow();
-  for (int u = 1; u < PORT_PARTY_UNITS; u++) {
+  for (int u : listedCards()) {
     if (!portCardsOwned(u)) {
       continue;
     }
@@ -122,7 +138,7 @@ void section(int inGame) {
     return;
   }
   deckSection();
-  ImGui::SeparatorText(portTr("Duels"));
+  portui::dottedHeading(portTr("Duels"));
   ImGui::BeginDisabled(!portCardsAtTable() || portCardsActive());
   for (int i = 0; i < PORT_DUEL_NPCS; i++) {
     char label[96];
@@ -174,7 +190,7 @@ int deckLines(char (*out)[PORT_PAUSE_LINE], int max) {
   for (int i = 0; i < n && lines < max; i++) {
     const PortCardStats card = portCardStats(deck[i]);
     const PortCardStats* s = &card;
-    std::snprintf(out[lines++], PORT_PAUSE_LINE, "%s  HP %d  ATK %d  DEF %d  %s", portPartyEnemyName(deck[i]),
+    std::snprintf(out[lines++], PORT_PAUSE_LINE, "%s  HP %d  ATK %d  DEF %d  %s", portCardsName(deck[i]),
                   s->hp, s->atk, s->def, std::string(static_cast<size_t>(portCardStars(deck[i])), '*').c_str());
   }
   if (lines == 0 && max > 0) {
@@ -238,7 +254,34 @@ struct Register {
                            "tattle cards deck duel card game westside enemies log draft");
     portPauseAddForm(&kForm);
     portSettingsDeclare("cards_talk", 1, 0, 1); // talking to the Westside's card players duels (cards_aurora.c)
+    // the duel as before Tattle cards on the stage (settings merge 5: the stage is how duels play, this the
+    // old way kept; cards_stage_aurora.c's portCardsStageOn)
+    portSettingsDeclare("cards_classic", 0, 0, 1);
+    portSettingsAddToggle(kTab, "Classic duels",
+                          "The card duel as it was before the stage: the cards on the table, no walking on.", 0,
+                          "cards_classic", "tattle cards classic duel table old stage");
+    portSettingsSetInside("Classic duels", "Tattle cards");
   }
 } sRegister;
 
 } // namespace
+
+// A settings.txt from before the stage was how duels play (mark cards_stage_060): its switch, lab_cards_stage, off
+// (its default then) keeps the old duel as Classic duels, once (port/include/port/party.h)
+extern "C" void portCardsCarryOver(void) {
+  if (!portSettingsUpgradeOnce("cards_stage_060", portSettingsFileFound())) {
+    return;
+  }
+  if (portSettingsRunOverride("cards_classic") != nullptr || portSettingsExtraWasSet("cards_classic")) {
+    return;
+  }
+  int stage = 0;
+  if (!portSettingsExtraRaw("lab_cards_stage", &stage)) {
+    stage = 0;
+  }
+  if (stage == 0) {
+    portSettingsExtraSet("cards_classic", "1");
+  }
+  std::printf("[cards] from the settings before the stage: %s\n", stage == 0 ? "Classic duels" : "on the stage");
+  std::fflush(stdout);
+}

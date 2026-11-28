@@ -4,6 +4,7 @@
  * function of the game's own state and the setting, which online takes from
  * the host: both games scale the same enemies the same way. */
 #include "port/toggles.h"
+#include "port/gameplus.h"
 #include "port/settings.h"
 #include "port/versus.h"
 #include "driver/swdrv.h"
@@ -60,6 +61,19 @@ static int syncLevel(void) {
     return 0;
 }
 
+/* Higher stat caps (port/include/port/gameplus.h): a Mario whose HP, FP and BP go on growing past the original's
+ * caps meets enemies whose ceilings grow with them: twice as high with the caps doubled, none (the level gap's
+ * own, at most 98 levels: about 11x HP, 16 more damage) with the caps up to 999 */
+static int hpMax(void) {
+    const int scale = portStatCapScale();
+    return scale == 0 ? 100 + HP_STEP * 98 : HP_MAX * scale;
+}
+
+static int attackMax(void) {
+    const int scale = portStatCapScale();
+    return scale == 0 ? 98 / ATTACK_LEVELS : ATTACK_MAX * scale;
+}
+
 int portLevelSyncHp(int hp, int kindLevel) {
     const int level = syncLevel();
     int percent, r;
@@ -67,18 +81,43 @@ int portLevelSyncHp(int hp, int kindLevel) {
         return hp;
     }
     percent = 100 + HP_STEP * (level - kindLevel);
-    percent = percent > HP_MAX ? HP_MAX : percent;
+    percent = percent > hpMax() ? hpMax() : percent;
     r = (hp * percent + 50) / 100;
-    printf("[level_sync] enemy level %d to %d: HP %d -> %d\n", kindLevel, level, hp, r);
+    printf("[level_sync] enemy level %d to %d: HP %d -> %d (%d%%)\n", kindLevel, level, hp, r, percent);
     fflush(stdout);
     return r;
 }
 
 int portLevelSyncLevel(int level) {
     const int mario = syncLevel();
-    /* two above Mario: Star Points as for an even fight (BtlUnit_GetExp gives
-     * none for an enemy at or below his level) */
-    return mario > 0 && level > 0 && level < mario + 2 ? mario + 2 : level;
+    /* his level (the Star Points: portLevelSyncExp) */
+    return mario > 0 && level > 0 && level < mario ? mario : level;
+}
+
+int portLevelSyncOn(void) {
+    return syncLevel() > 0;
+}
+
+/* #113: an enemy's kind level sits well above the Mario who meets it (a Goomba is level 7, a chapter-8 X-Naut
+ * about 32), so "his level" (or two above it, as up to 0.6.0) paid 0 or 1 a fight: BtlUnit_GetExp gives half
+ * the levels an enemy is over Mario. A fight at a matched level pays as the game's own first one does, a
+ * level-1 Mario against a level-7 Goomba: EVEN_GAP levels, 3 Star Points an enemy (4 in a group of 5), plus
+ * its kind's bonus; never less than the game itself would give. */
+#define EVEN_GAP 6
+
+int portLevelSyncExp(int exp, int bonusExp, int foes) {
+    const float scale = foes <= 2 ? 1.0f : foes == 3 ? 1.1f : foes == 4 ? 1.3f : 1.5f;
+    int even;
+    if (syncLevel() <= 0) {
+        return exp;
+    }
+    even = (int)(scale * (float)EVEN_GAP / 2.0f) + bonusExp;
+    if (even > exp) {
+        printf("[level_sync] star points %d -> %d (%d foes)\n", exp, even, foes);
+        fflush(stdout);
+        return even;
+    }
+    return exp;
 }
 
 int portLevelSyncDamage(int damage, int kindLevel) {
@@ -88,5 +127,5 @@ int portLevelSyncDamage(int damage, int kindLevel) {
         return damage;
     }
     more = (level - kindLevel) / ATTACK_LEVELS;
-    return damage + (more > ATTACK_MAX ? ATTACK_MAX : more);
+    return damage + (more > attackMax() ? attackMax() : more);
 }

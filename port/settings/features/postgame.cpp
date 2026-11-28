@@ -4,18 +4,23 @@
 // Tower (its floor and time over the picture during a climb), and the daily
 // shop specials (today's list, and a notice in a shop that has one).
 #include "port/postgame.h"
+#include "../settings_ui.h"
 #include "port/overlay_place.h"
 #include "port/area_maps.h"
 #include "port/companion_menu.h"
 #include "port/date_seed.h"
 #include "port/practice_tools.h"
 #include "port/mod_host.h"
+#include "port/mode_hud.h"
+#include "port/labs.h"
 #include "port/pause_forms.h"
 #include "port/practice.h"
+#include "port/playbill.h"
 #include "port/achievements.h"
 #include "port/raid.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cfloat>
@@ -55,17 +60,26 @@ int trophyRows(PortPauseRow* out, int max) {
   }
   out[0] = portPauseRow("Visit the trophy room", "The room opens once the menu is closed.", nullptr, 0,
                         portTrophyRoomHere() ? PORT_PAUSE_ROW_DIM : PORT_PAUSE_ROW_CONFIRM);
-  return 1;
+  if (max < 2 || !portTrophyGalleryOn()) {
+    return 1;
+  }
+  // the gallery (Lab trophy_gallery): its plaque wall and exhibits list, by any device, from wherever Mario stands
+  out[1] = portPauseRow("Plaques and exhibits", "The plaque wall opens once the menu is closed.", nullptr, 1,
+                        PORT_PAUSE_ROW_CONFIRM);
+  return 2;
 }
 
 const char* trophyAct(int id, int dir) {
-  if (dir != 0 || id != 0) {
+  if (dir != 0 || (id != 0 && id != 1)) {
     return nullptr;
   }
   if (gPortCompanionMenu) {
     return portPauseSecondScreenAct(id, dir);
   }
   const char* why = nullptr;
+  if (id == 1) {
+    return portTrophyGalleryAsk(&why) ? "The plaque wall opens once the menu is closed." : why;
+  }
   return portTrophyRoomVisit(&why) ? "The room opens once the menu is closed." : why;
 }
 
@@ -73,14 +87,15 @@ const PortPauseForm kTrophyForm = {kTab, "Trophy room", trophyRows, trophyAct};
 
 // the plaques: a board over the picture while Mario stands on the pedestal
 void plaques() {
-  if (!portTrophyRoomHere()) {
-    return;
+  if (!portTrophyRoomHere() || portTrophyGalleryOn()) {
+    return; // (the gallery's Lab on: the pedestal's "!" opens its plaque wall instead of this board)
   }
   if (!portTrophyRoomOnPedestal()) {
-    const char* hint = portTr("Stand on the pedestal to read the plaques.");
-    const float w = ImGui::GetFont()->CalcTextSizeA(13.0f, FLT_MAX, 0.0f, hint).x + 16.0f;
-    portModHostDrawRect(320.0f - w * 0.5f, 446.0f, w, 20.0f, 0x00000080u);
-    portModHostDrawText(328.0f - w * 0.5f, 448.0f, 13.0f, 0xF0D890FFu, hint);
+    // low in the middle, in the game's look (port/mode_hud.h: its frame and font, padded, broken between words
+    // where a language's line is longer than the box; it ran past its box's edge in Dear ImGui's small font)
+    portModeHudBox(PORT_MODE_HUD_BOTTOM, 0.0f);
+    portModeHudRow(portTr("Stand on the pedestal to read the plaques."), PORT_MODE_HUD_INK, nullptr, 0,
+                   PORT_MODE_HUD_SMALL);
     return;
   }
   int count = 0, earned = 0; // (the listed ones: Paper Mario 64's only with a ROM)
@@ -88,19 +103,19 @@ void plaques() {
     count += portAchievementHidden(i) ? 0 : 1;
     earned += !portAchievementHidden(i) && portAchievementEarned(i) != nullptr ? 1 : 0;
   }
-  // a wooden board, a gold plaque per achievement earned (two columns), the rest blank
+  // the game's list window with its blue title tab (port/ui_kit.h; 2D units, y up): a gold plaque with its icon
+  // per achievement earned (two columns), the rest blank
   const int perColumn = 14;
   const int shown = std::min(count, perColumn * 2);
-  const float x0 = 70.0f, y0 = 60.0f, w = 500.0f, rowH = 22.0f;
-  const float h = 44.0f + rowH * std::min(perColumn, (shown + 1) / 2) + 12.0f;
-  portModHostDrawRect(x0 - 4.0f, y0 - 4.0f, w + 8.0f, h + 8.0f, 0x3A2412E0u);
-  portModHostDrawRect(x0, y0, w, h, 0x6B4423E8u);
-  char title[96];
-  std::snprintf(title, sizeof(title), portTr("Plaques: %d of %d"), earned, count);
-  portModHostDrawText(x0 + 12.0f, y0 + 10.0f, 16.0f, 0xF6C445FFu, title);
+  const float w = 480.0f, rowH = 21.0f, x0 = -w * 0.5f;
+  const int rows = std::min(perColumn, (shown + 1) / 2);
+  const float h = 36.0f + rowH * float(rows) + (count > shown ? 22.0f : 8.0f);
+  const float top = 176.0f;
+  portUiPostWindow("plaques", x0, top, w, h, PORT_UI_WHITE);
+  portUiPostTitle("plaques", 0.0f, top + 14.0f, 260.0f, portUiGameFormat("Plaques: %d of %d", earned, count));
   if (const char* file = portAchievementFile(); file[0] != '\0') {
-    const float fw = ImGui::GetFont()->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, file).x;
-    portModHostDrawText(x0 + w - fw - 12.0f, y0 + 13.0f, 12.0f, 0xE8D2ACFFu, file);
+    portUiPostText("plaques", x0 + w - 16.0f, top - 12.0f, 0.55f, PORT_UI_DIM, PORT_UI_RIGHT, 0.0f,
+                   portUiGameFormat("%s", file));
   }
   // earned first, in the list's order, then the ones still to earn
   int order[256];
@@ -112,19 +127,26 @@ void plaques() {
       }
     }
   }
+  const float tileW = w * 0.5f - 24.0f;
   for (int k = 0; k < shown; k++) {
     const int i = order[k];
     const bool got = portAchievementEarned(i) != nullptr;
-    const float x = x0 + 12.0f + (k / perColumn) * (w * 0.5f);
-    const float y = y0 + 40.0f + (k % perColumn) * rowH;
-    portModHostDrawRect(x, y, w * 0.5f - 24.0f, rowH - 4.0f, got ? 0xD8A830F0u : 0x4A3018C0u);
-    portModHostDrawText(x + 6.0f, y + 2.0f, 13.0f, got ? 0x2A1808FFu : 0x9A8060FFu,
-                        got ? portTr(portAchievementName(i)) : "?");
+    const float x = x0 + 16.0f + float(k / perColumn) * (w * 0.5f - 8.0f);
+    const float y = top - 30.0f - float(k % perColumn) * rowH;
+    portUiPostFlat("plaques", x, y, tileW, rowH - 3.0f, got ? 0xE8C060FFu : 0xE4E4E4FFu, 5.0f);
+    if (got) {
+      portUiPostIcon("plaques", x + 10.0f, y - (rowH - 3.0f) * 0.5f, portAchievementIcon(i), 0.4f, 0xFFu);
+    }
+    if (got) {
+      portUiPostText("plaques", x + 22.0f, y - 2.0f, 0.58f, PORT_UI_INK, PORT_UI_SQUEEZE, tileW - 28.0f,
+                     portUiGameText(portAchievementName(i)));
+    } else {
+      portUiPostText("plaques", x + tileW * 0.5f, y - 2.0f, 0.58f, PORT_UI_GREY, PORT_UI_CENTRE, 0.0f, "?");
+    }
   }
   if (count > shown) {
-    char more[64];
-    std::snprintf(more, sizeof(more), portTr("And %d more on the Achievements tab"), count - shown);
-    portModHostDrawText(x0 + 12.0f, y0 + h - 18.0f, 12.0f, 0xE8D2ACFFu, more);
+    portUiPostText("plaques", 0.0f, top - h + 20.0f, 0.55f, PORT_UI_DIM, PORT_UI_CENTRE, w - 32.0f,
+                   portUiGameFormat("And %d more in Journal > Progress", count - shown));
   }
   // the raid plaque (port/include/port/raid.h): the raids won and the bosses beaten, under the board
   if (const int wins = portAchievementCounter("raid_wins"); wins > 0) {
@@ -135,13 +157,13 @@ void plaques() {
         names += (names.empty() ? "" : ", ") + std::string(portTr(portRaidBossName(b)));
       }
     }
-    char line[96];
-    std::snprintf(line, sizeof(line), portTr("Raid plaque: %d raids won"), wins);
-    const float py = std::min(y0 + h + 12.0f, 432.0f);
-    portModHostDrawRect(x0 - 4.0f, py - 2.0f, w + 8.0f, 42.0f, 0x3A2412E0u);
-    portModHostDrawRect(x0, py, w, 38.0f, 0xB0402AF0u);
-    portModHostDrawText(x0 + 12.0f, py + 3.0f, 14.0f, 0xF6C445FFu, line);
-    portModHostDrawText(x0 + 12.0f, py + 20.0f, 12.0f, 0xF8E8C8FFu, names.c_str());
+    // its own window under the board
+    const float py = std::max(top - h - 8.0f, -190.0f);
+    portUiPostWindowKind("plaques-raid", PORT_UI_WIN_MENU, x0, py, w, 44.0f, PORT_UI_WHITE); // (as the board over it)
+    portUiPostText("plaques-raid", x0 + 16.0f, py - 4.0f, 0.62f, PORT_UI_GOLD, PORT_UI_SQUEEZE, w - 32.0f,
+                   portUiGameFormat("Raid plaque: %d raids won", wins));
+    portUiPostText("plaques-raid", x0 + 16.0f, py - 22.0f, 0.55f, PORT_UI_INK, PORT_UI_SQUEEZE, w - 32.0f,
+                   portUiGameFormat("%s", names.c_str()));
   }
 }
 
@@ -204,7 +226,7 @@ void towerSection(int inGame) {
     if (ImGui::Button(portTrLabel("Leave the tower##tower"))) {
       portTowerStop();
     }
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Skip this floor##tower"));
     if (ImGui::Button(portTrLabel("Skip this floor##tower"))) {
       const char* why = nullptr;
       if (!portTowerSkip(&why)) {
@@ -230,14 +252,120 @@ void towerSection(int inGame) {
   }
 }
 
+// --- the playbill (Lab "paper_tower2") ---
+
+const char* const kRoman[7] = {"", "I", "II", "III", "IV", "V", "VI"};
+int* sGilt = nullptr; // paper_tower_gilt: the gilded flats worn (once the Playbill's look is owned)
+int sPickAct = 0; // the pause form's "Start from an act" pick (0: the highest reached)
+
+bool playbillOn() {
+  return portLabOn("paper_tower2") != 0;
+}
+
+// a time as 0:12.3, and a delta as +1.2 / -0.8
+std::string tenths(unsigned long long ms) {
+  char text[32];
+  std::snprintf(text, sizeof(text), "%llu:%02llu.%llu", ms / 60000, ms / 1000 % 60, ms / 100 % 10);
+  return text;
+}
+std::string delta(long long ms) {
+  char text[32];
+  const unsigned long long a = (unsigned long long)(ms < 0 ? -ms : ms);
+  std::snprintf(text, sizeof(text), "%c%llu.%llu", ms < 0 ? '-' : '+', a / 1000, a / 100 % 10);
+  return text;
+}
+
+// the floor's obstacles' names, joined
+std::string kindsLine(const PortTowerInfo& in) {
+  std::string line;
+  int last = -1;
+  for (int k = 0; k < in.kindCount; k++) {
+    if (in.kinds[k] == last) {
+      continue;
+    }
+    last = in.kinds[k];
+    if (!line.empty()) {
+      line += " + ";
+    }
+    line += portTr(portTowerKindName(in.kinds[k]));
+  }
+  return line;
+}
+
+const char* cueText(int cue) {
+  return cue == PORT_TOWER_CUE_NO_ITEMS ? "Bonus: win without using an item" : "Bonus: end the battle with half your HP";
+}
+
+void playbillHud(const PortTowerInfo& in) {
+  char line[128], right[48];
+  // the box at the top right: the act and scene, the clock, the playbill's strip of 30 floors (6 acts), the
+  // last floor's split against the best on this seed, the falls and Star Pieces
+  std::snprintf(line, sizeof(line), portTr("Act %s, Scene %d"), kRoman[in.act], in.scene);
+  std::snprintf(right, sizeof(right), "%s", clock(portTowerElapsed()).c_str());
+  portModeHudBox(PORT_MODE_HUD_RIGHT, 200.0f);
+  portModeHudRow(line, PORT_MODE_HUD_INK, right, PORT_MODE_HUD_INK, PORT_MODE_HUD_NORMAL);
+  // the title card, in the same box as each floor begins (one box at the top right: clear of the status bar and
+  // of the touch controls at every width): what stands in the scene, the overture's hint, the par; a battle's cue
+  if (in.floorFrames < 240) {
+    if (in.battle) {
+      portModeHudRow(portTr("Curtain call"), PORT_MODE_HUD_TITLE, nullptr, 0, PORT_MODE_HUD_NORMAL);
+      portModeHudRow(portTr(cueText(in.cue)), PORT_MODE_HUD_GOLD, nullptr, 0, PORT_MODE_HUD_SMALL);
+    } else {
+      std::snprintf(line, sizeof(line), portTr("Par %s"), clock(in.parMs).c_str());
+      portModeHudRow(kindsLine(in).c_str(), PORT_MODE_HUD_TITLE, line, PORT_MODE_HUD_DIM, PORT_MODE_HUD_NORMAL);
+      if (in.teach && in.kindCount > 0) {
+        portModeHudRow(portTr(portTowerKindHint(in.kinds[0])), PORT_MODE_HUD_GOLD, nullptr, 0, PORT_MODE_HUD_SMALL);
+      }
+    }
+  } else if (in.bumpAge < 150 && in.bumpKind != 0 && !in.battle) {
+    // stopped or caught: the obstacle's hint again
+    portModeHudRow(portTr(portTowerKindHint(in.bumpKind)), PORT_MODE_HUD_GOLD, nullptr, 0, PORT_MODE_HUD_SMALL);
+  }
+  portModeHudBar((float)(in.floor - 1) / (float)PORT_TOWER_FLOORS, 0, PORT_TOWER_ACTS);
+  if (in.lastDeltaFloor != 0 && in.floorFrames < 300) {
+    const int f = in.lastDeltaFloor < 0 ? -in.lastDeltaFloor : in.lastDeltaFloor;
+    std::snprintf(line, sizeof(line), portTr("Floor %d"), f);
+    if (in.lastDeltaFloor > 0) {
+      std::snprintf(right, sizeof(right), "%s", delta(in.lastDelta).c_str());
+      portModeHudRow(line, PORT_MODE_HUD_DIM, right, in.lastDelta <= 0 ? PORT_MODE_HUD_GOOD : PORT_MODE_HUD_BAD,
+                     PORT_MODE_HUD_SMALL);
+    } else {
+      portModeHudRow(line, PORT_MODE_HUD_DIM, portTr("first time"), PORT_MODE_HUD_DIM, PORT_MODE_HUD_SMALL);
+    }
+  }
+  std::snprintf(line, sizeof(line), portTr("Falls %d"), in.falls);
+  std::snprintf(right, sizeof(right), portTr("Star Pieces %d"), in.stars);
+  portModeHudRow(line, PORT_MODE_HUD_DIM, right, PORT_MODE_HUD_GOLD, PORT_MODE_HUD_SMALL);
+}
+
 int towerRows(PortPauseRow* out, int max) {
   int n = 0;
-  if (max < 3) {
+  if (max < 4) {
     return 0;
   }
   if (!portTowerActive()) {
     out[n++] = portPauseRow("Climb the Paper Tower", "30 floors of the game's rooms, remixed, after the credits.",
                             nullptr, 0, portTowerUnlocked() ? PORT_PAUSE_ROW_CONFIRM : PORT_PAUSE_ROW_DIM);
+    const int reached = playbillOn() ? portTowerActReached() : 1;
+    if (reached > 1) {
+      if (sPickAct < 2 || sPickAct > reached) {
+        sPickAct = reached;
+      }
+      PortPauseRow r = portPauseRow("Start from an act",
+                                    "Practice from an act this seed's climb has reached: no best, no rewards. Left "
+                                    "and right pick the act.",
+                                    nullptr, 4, portTowerUnlocked() ? PORT_PAUSE_ROW_CONFIRM : PORT_PAUSE_ROW_DIM);
+      std::snprintf(r.value, sizeof(r.value), "%s", kRoman[sPickAct]);
+      out[n++] = r;
+    }
+    if (playbillOn() && portUnlockOwned("look.tower_gilt") && n < max) {
+      PortPauseRow r = portPauseRow("Gilded flats",
+                                    "The scenery flats in gold and crimson, earned by the whole climb. Left and "
+                                    "right, or confirm, wear them or not.",
+                                    nullptr, 5, PORT_PAUSE_ROW_CONFIRM);
+      std::snprintf(r.value, sizeof(r.value), "%s", portTr(sGilt != nullptr && *sGilt ? "On" : "Off"));
+      out[n++] = r;
+    }
     return n;
   }
   PortPauseRow r = portPauseRow(nullptr, nullptr, nullptr, -1, PORT_PAUSE_ROW_HEADING);
@@ -246,6 +374,10 @@ int towerRows(PortPauseRow* out, int max) {
   out[n++] = r;
   out[n++] = portPauseRow("Leave the tower", "Mario goes back to the room he started from.", nullptr, 1,
                           PORT_PAUSE_ROW_CONFIRM);
+  PortTowerInfo in;
+  if (portTowerInfo(&in) && in.v2 && !in.battle) {
+    out[n++] = portPauseRow("Retry this scene", "Back to the scene's way in; the clock runs on.", nullptr, 3, 0);
+  }
   out[n++] = portPauseRow("Skip this floor", "On to the next floor; the climb counts as helped.", nullptr, 2,
                           PORT_PAUSE_ROW_CONFIRM);
   return n;
@@ -253,6 +385,19 @@ int towerRows(PortPauseRow* out, int max) {
 
 const char* towerAct(int id, int dir) {
   const char* why = nullptr;
+  if (id == 5) {
+    if (sGilt != nullptr) {
+      *sGilt = !*sGilt;
+      portSettingsSave();
+    }
+    return nullptr;
+  }
+  if (id == 4 && dir != 0) {
+    const int reached = portTowerActReached();
+    sPickAct += dir;
+    sPickAct = sPickAct < 2 ? reached : sPickAct > reached ? 2 : sPickAct;
+    return nullptr;
+  }
   if (dir != 0 || id < 0) {
     return nullptr;
   }
@@ -266,6 +411,12 @@ const char* towerAct(int id, int dir) {
     portTowerStop();
     return "The climb ends once the menu is closed.";
   }
+  if (id == 3) {
+    return portTowerRetry(&why) ? "The scene starts again once the menu is closed." : why;
+  }
+  if (id == 4) {
+    return portTowerStartAct(sPickAct, &why) ? "The climb starts once the menu is closed." : why;
+  }
   return portTowerSkip(&why) ? "On to the next floor once the menu is closed." : why;
 }
 
@@ -275,17 +426,24 @@ void towerHud() {
   if (!portTowerActive() || portBattleBubbleUp()) { // (none across a battle's speech bubble)
     return;
   }
+  PortTowerInfo in;
+  if (portTowerInfo(&in) && in.v2) {
+    if (!portOverlayStepAside()) {
+      playbillHud(in);
+    }
+    return;
+  }
   char line[128];
   std::snprintf(line, sizeof(line), portTr("Paper Tower: floor %d/%d   %s"), portTowerFloor(), PORT_TOWER_FLOORS,
                 clock(portTowerElapsed()).c_str());
   const char* kind = portTr(challengeName(portTowerChallenge()));
-  const float w = std::max(ImGui::GetFont()->CalcTextSizeA(14.0f, FLT_MAX, 0.0f, line).x,
-                           ImGui::GetFont()->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, kind).x) +
-                  16.0f;
-  const float dy = portOverlayDrop480(8.0f, 4.0f); // (under the status bar's rows: port/overlay_place.h)
-  portModHostDrawRect(632.0f - w, 8.0f + dy, w, 38.0f, 0x00000090u);
-  portModHostDrawText(638.0f - w, 10.0f + dy, 14.0f, 0xFFFFFFFFu, line);
-  portModHostDrawText(638.0f - w, 28.0f + dy, 12.0f, portTowerHelped() ? 0xB0B0B0FFu : 0xF6C445FFu, kind);
+  if (portOverlayStepAside()) { // (a speech bubble up: not over its words)
+    return;
+  }
+  // at the top right in the game's look, steady under the status bar's rows (port/mode_hud.h)
+  portModeHudBox(PORT_MODE_HUD_RIGHT, 0.0f);
+  portModeHudRow(line, PORT_MODE_HUD_INK, nullptr, 0, PORT_MODE_HUD_NORMAL);
+  portModeHudRow(kind, portTowerHelped() ? PORT_MODE_HUD_DIM : PORT_MODE_HUD_GOLD, nullptr, 0, PORT_MODE_HUD_SMALL);
 }
 
 // --- daily shop specials ---
@@ -370,14 +528,14 @@ int dailyLines(char (*out)[PORT_PAUSE_LINE], int max) {
   return n;
 }
 
-const PortPauseInfo kDailyInfo = {"Today's specials", dailyLines, nullptr, nullptr, nullptr, nullptr, 0};
+const PortPauseInfo kDailyInfo = {"Daily shop specials: today's", dailyLines, nullptr, nullptr, nullptr, nullptr, 0};
 
 int dailyRows(PortPauseRow* out, int max) {
   if (max < 1) {
     return 0;
   }
   // (the date by this computer's clock: only what's drawn differs between games)
-  PortPauseRow r = portPauseRow("Today's specials", "Five shops each put one rare item on a shelf at 30% off, a "
+  PortPauseRow r = portPauseRow("Daily shop specials: today's", "Five shops each put one rare item on a shelf at 30% off, a "
                                 "different one each day and the same for everyone that day (by the UTC date).",
                                 nullptr, 0);
   portDateText(portDateDay(), r.value, sizeof(r.value));
@@ -392,7 +550,7 @@ const char* dailyAct(int id, int dir) {
   return nullptr;
 }
 
-const PortPauseForm kDailyForm = {kTab, "Today's specials", dailyRows, dailyAct};
+const PortPauseForm kDailyForm = {kTab, "Daily shop specials: today's", dailyRows, dailyAct};
 
 void dailyHud() {
   static int sShop = -1;
@@ -412,10 +570,12 @@ void dailyHud() {
   char name[64], line[160];
   portPracticeItemName(item, name, sizeof(name));
   std::snprintf(line, sizeof(line), portTr("Today's special: %s, %d coins (usually %d)"), name, price, usual);
-  const float w = ImGui::GetFont()->CalcTextSizeA(14.0f, FLT_MAX, 0.0f, line).x + 16.0f;
-  const float dy = portOverlayDrop480(52.0f, 4.0f); // (under the status bar's rows: port/overlay_place.h)
-  portModHostDrawRect(320.0f - w * 0.5f, 52.0f + dy, w, 22.0f, 0x6B4423E0u);
-  portModHostDrawText(328.0f - w * 0.5f, 54.0f + dy, 14.0f, 0xF6C445FFu, line);
+  if (portOverlayStepAside()) { // (a speech bubble up: not over its words)
+    return;
+  }
+  // at the top in the middle, in the game's look, under the status bar's rows (port/mode_hud.h)
+  portModeHudBox(PORT_MODE_HUD_CENTRE, 0.0f);
+  portModeHudRow(line, PORT_MODE_HUD_GOLD, nullptr, 0, PORT_MODE_HUD_NORMAL);
 }
 
 void hud(void*) {
@@ -430,6 +590,7 @@ struct Register {
                            "trophy room crystal stars bosses cut-outs plaques achievements post game");
     portPauseAddForm(&kTrophyForm);
     portSettingsDeclare("paper_tower_seed", 0, 0, 99999);
+    sGilt = portSettingsDeclare("paper_tower_gilt", 1, 0, 1);
     portSettingsAddSection(kTab, "The Paper Tower", nullptr, PORT_SETTING_CHANGES_PLAY, towerSection,
                            "paper tower climb floors post game challenge paper mode tube mode wind");
     portSettingsAddSlider(kTab, "Paper Tower seed",
@@ -442,10 +603,14 @@ struct Register {
                           "Five shops each sell one rare item at 30% off, a different one each day and the same for "
                           "everyone. It takes one shelf's place for the day. From the next room.",
                           PORT_SETTING_CHANGES_PLAY, "daily_specials", "daily shop specials discount sale rare items");
-    portSettingsAddSection(kTab, "Today's specials", nullptr, 0, dailySection, "daily shop specials today");
+    portSettingsAddSection(kTab, "Daily shop specials: today's", nullptr, 0, dailySection, "daily shop specials today");
     portPauseAddForm(&kDailyForm);
     portModHostAddDraw(hud, nullptr);
   }
 } sRegister;
 
 } // namespace
+
+extern "C" int portTowerGilt(void) {
+  return sGilt != nullptr && *sGilt && portUnlockOwned("look.tower_gilt");
+}

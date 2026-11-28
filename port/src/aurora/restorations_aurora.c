@@ -14,9 +14,11 @@
 #include "port/statesync.h"
 #include "port/postgame_extra.h"
 #include "port/restorations.h"
+#include "port/remake_vivian.h"
 #include "port/mod_host.h"
 #include "port/online.h"
 #include "port/replay.h"
+#include "port/rules.h"
 #include "port/settings.h"
 #include "port/tr.h"
 #include "driver/animdrv.h"
@@ -56,6 +58,10 @@ static void frogs(void) {
     size_t i;
     if (now == sWas && (!now || lang == sLang)) {
         return;
+    }
+    if (sWas != now) {
+        /* (tests, $TTYD_RULE_TRACE) */
+        portRuleTrace("pg_jp_hooktail_frogs", now, "Hooktail's frog lines %s", now ? "put back" : "left out");
     }
     sWas = now;
     sLang = lang;
@@ -182,6 +188,7 @@ void portRestorationsFrame(void) {
         return;
     }
     frogs();
+    portRemakeVivianFrame(); /* Vivian's lines as in the remake (remake_vivian_aurora.c) */
     portRestorationsApply(); /* the other restorations (port/include/port/restorations.h) */
     if (seqGetSeq() == SEQ_GAME) {
         blips();

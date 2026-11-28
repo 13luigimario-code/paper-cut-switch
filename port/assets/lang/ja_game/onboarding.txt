@@ -60,6 +60,9 @@ In the audience: {A} cheer, {B} boo, {X} clap, {Y} jump. Hold {L} to throw a gif
 Start in Rogueport: Goombella with you in the plaza, the prologue done and Lord Crump's Star Points. Items and coins as any new file's.
 ゴロツキタウンから：ひろばで　クリスチーヌと　いっしょ　プロローグは　おわり　ペケダーせんの　スターポイントつき　アイテムと　コインは　あたらしい　ファイルの　まま
 
+Notes from other players: face one and press {A} to read it. Turn them off in Settings: Multiplayer.
+ほかの　プレイヤーの　メモ　メモに　むかって　{A}で　よめます　せっていの　みんなであそぶで　オフに　できます
+
 Notes from other players: {NOTE} reads one. Turn them off in Settings: Multiplayer.
 ほかの　プレイヤーの　メモ　{NOTE}で　よめます　せっていの　みんなであそぶで　オフに　できます
 

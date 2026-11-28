@@ -1,10 +1,9 @@
 /* Remix modes (port/include/port/playmodes.h), each off by default:
  *
- * - remix_enemies: the fight behind each field enemy is drawn from all of
- *   its area's ordinary fights (npcSetupBattleInfo's setup swapped), the
- *   same each time for a room and a seed (remix_seed). Bosses and scripted
- *   fights (no escape, losing allowed, no Jump or Hammer...) and the Glitz
- *   Pit's and the Pit of 100 Trials' are left as they are.
+ * - remix_enemies: once the fight behind each field enemy swapped whole for
+ *   another of its area's (its stage with it: a castle's rocks over a
+ *   meadow); now it is Remix v2's Remixed fights (port/include/port/remix2.h,
+ *   Master Quest's formations: the room's own stage, the area's own units).
  * - remix_badge_draft: at each chapter's title card, three badges to choose
  *   one from (the card waits for A anyway; that A takes the badge).
  * - hardcore: a file started with "hardcore_next" set is marked (GSW
@@ -14,14 +13,18 @@
  *   the Game Over, as a ghost to race (docs/REPLAYS.md). */
 #include "port/file_pc.h"
 #include "port/menu_buttons.h"
+#include "port/text_scale.h"
+#include "port/menu_tap.h"
 #include "port/platform.h"
 #include "port/playmodes.h"
+#include "port/remix2.h"
 #include "port/modes.h"
 #include "port/mod_host.h"
 #include "port/hook_list.h"
 #include "port/replay.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "port/directors_cut.h"
 #include "port/raid.h"
 #include "port/save_words.h"
@@ -42,6 +45,7 @@
 #include "system.h"
 
 #include <dolphin/os.h>
+#include <demo/DEMOPad.h>
 #include <dolphin/pad.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,57 +85,6 @@ static u32 hashInt(u32 h, u32 v) {
     return h;
 }
 
-/* --- enemies ------------------------------------------------------------- */
-
-#define SCRIPTED                                                                                                   \
-    (NPC_BATTLE_NO_ESCAPE | NPC_BATTLE_LOSS_OK | NPC_BATTLE_NO_PLAYER_ENTRY | NPC_BATTLE_NO_JUMP |                \
-     NPC_BATTLE_NO_HAMMER | NPC_BATTLE_NO_PARTY_CHANGE)
-
-static int ordinary(const NpcSetupBattleInfo* s) {
-    return s->name != NULL && s->select != NULL && s->select->weight > 0 && s->randomMode == 0 &&
-           (s->battleFlags & SCRIPTED) == 0;
-}
-
-static int setupPre(NpcEntry** npc, NpcSetupBattleInfo** setup) {
-    char area[4];
-    NpcSetupBattleInfo* table;
-    int count = 0, picks = 0, i, pick;
-    portRemixDeclare();
-    if (!*sEnemies || *setup == NULL || !ordinary(*setup) || gp == NULL) {
-        return 0;
-    }
-    if ((portModeStatus()->mode != PORT_MODE_NONE && !portModeStatus()->finished) || portRaidActive()) {
-        return 0; /* the boss rush's, the Glitz Pit's and the raid's own fights */
-    }
-    memcpy(area, gp->currentMapName, 3);
-    area[3] = '\0';
-    if (strcmp(area, "tou") == 0 || strcmp(area, "jon") == 0) {
-        return 0;
-    }
-    table = areaDataPtr(area) != NULL ? (NpcSetupBattleInfo*)areaDataPtr(area)->btlSetupTbl : NULL;
-    if (table == NULL) {
-        return 0;
-    }
-    for (count = 0; table[count].name != NULL && count < 512; count++) {
-        picks += ordinary(&table[count]);
-    }
-    if (picks < 2) {
-        return 0;
-    }
-    pick = (int)(hashStr(hashStr(hashInt(2166136261u, (u32)*sSeed), gp->currentMapName),
-                         *npc != NULL ? (*npc)->description : (*setup)->name) %
-                 (u32)picks);
-    for (i = 0; i < count; i++) {
-        if (ordinary(&table[i]) && pick-- == 0) {
-            *setup = &table[i];
-            printf("[remix] %s: the fight %s\n", gp->currentMapName, table[i].name);
-            fflush(stdout);
-            break;
-        }
-    }
-    return 0;
-}
-
 /* --- the badge draft ------------------------------------------------------ */
 
 #define DRAFT_CHOICES 3
@@ -140,6 +93,17 @@ static int sDrafting;    /* the choice is up */
 int portRemixDrafting(void) {
     return sDrafting;
 }
+
+/* tests (flows' "pick:N" while the draft is up): badge choice's place in the 2D units (draftDisp's columns, at
+   the icons' row; -1 the last) */
+int portRemixDraftChoiceAt(int choice, float* gx, float* gy) {
+    if (!sDrafting || choice >= 3 || choice < -1) {
+        return 0;
+    }
+    *gx = -170.0f + 170.0f * (float)(choice < 0 ? 2 : choice);
+    *gy = 40.0f;
+    return 1;
+}
 static int sCardDrafted; /* this visit to the title card had its draft */
 static s16 sChoices[DRAFT_CHOICES];
 static int sCursor;
@@ -147,7 +111,7 @@ static int sCursor;
 static int draftable(int id) {
     return id >= BADGE_MIN && id < BADGE_MAX && itemDataTable[id].bp_cost > 0 && id != ITEM_AUTO_COMMAND_BADGE &&
            id != ITEM_UNUSED_DEFEND_BADGE && id != ITEM_UNUSED_DEFEND_BADGE_P &&
-           (!portDirectorsCutBadge(id) || portDirectorsCut()); /* the cut badges: named only with Director's Cut */
+           (!portDirectorsCutBadge(id) || portDirectorsCut()); /* the cut badges: drafted only with Director's Cut */
 }
 
 static void makeDraft(void) {
@@ -174,9 +138,16 @@ static void makeDraft(void) {
 }
 
 /* a scale for text of width at most room at the scale wanted (a long badge name, a language's longer words) */
+/* (Large text and a phone's floor, port/include/port/text_scale.h: the draft's and the notice's letters, to a third
+   larger, the cost line's step with them; each still fitted to its room) */
+#define GROW portUiGameScaleK(0.7f, 0.95f)
+
 static float fitScale(float width, float room, float want) {
     return width * want > room && width > 0.0f ? room / width : want;
 }
+
+#define DRAFT_OPEN_GUARD 12 /* frames on screen before the draft takes a pick (as the roguelike's windows) */
+static PortUiOpen sDraftUi; /* the window opening and closing as the game's, its contents with it (port/ui_kit.h) */
 
 static void draftDisp(CameraId cam, void* param) {
     const float w = 520.0f, x0 = -w / 2, y0 = 110.0f;
@@ -200,20 +171,27 @@ static void draftDisp(CameraId cam, void* param) {
             iconH = (float)ih;
         }
     }
-    rowY = y0 - 32.0f - iconH * 1.3f;
+    rowY = y0 - 32.0f * GROW - iconH * 1.3f;
     nameY = rowY - 14.0f;
-    descTop = y0 - nameY + 22.0f + 30.0f; /* (the cost line, 22 under the name, and a gap) */
+    descTop = y0 - nameY + 22.0f * GROW + 30.0f; /* (the cost line, 22 under the name, and a gap) */
     need = descTop + (float)(descLines + 1) * 28.0f * descScale + 14.0f;
     h = need > 190.0f ? need : 190.0f;
     /* the game's font takes random numbers per letter, and this text is in each
      * player's menu language: the random state as it was (win_root.c) */
     const u32 seed = portRandState();
+    u8 a;
     (void)cam;
     (void)param;
-    windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xF0}, x0, y0, w, h, 10.0f);
-    FontDrawStart();
+    sDraftUi.sound = 1;
+    /* (taken: the draft fades out where it stood with its badges on it) */
+    a = (u8)(255.0f * portUiDialogFade(&sDraftUi, sDrafting, x0, y0, w, h, 0));
+    if (a == 0) {
+        portRandSetState(seed);
+        return;
+    }
+    FontDrawStart_alpha(a);
     FontDrawColor((GXColor){0x00, 0x00, 0x00, 0xFF});
-    s = fitScale((float)FontGetMessageWidth(title), w - 30.0f, 0.8f);
+    s = fitScale((float)FontGetMessageWidth(title), w - 30.0f, 0.8f * GROW);
     FontDrawScale(s);
     FontDrawString(-(float)FontGetMessageWidth(title) * s * 0.5f, y0 - 10.0f, title);
     for (i = 0; i < DRAFT_CHOICES; i++) {
@@ -221,17 +199,17 @@ static void draftDisp(CameraId cam, void* param) {
         const char* name = msgSearch(itemDataTable[sChoices[i]].name);
         char bp[16];
         Vec pos = {cx, rowY, 0.0f};
-        iconDispGx(&pos, ICON_DISP_2D, itemDataTable[sChoices[i]].icon_id, i == sCursor ? 1.3f : 1.0f);
-        FontDrawStart();
+        iconDispGxAlpha(&pos, ICON_DISP_2D, itemDataTable[sChoices[i]].icon_id, a, i == sCursor ? 1.3f : 1.0f);
+        FontDrawStart_alpha(a);
         FontDrawColor(i == sCursor ? (GXColor){0xD0, 0x20, 0x20, 0xFF} : (GXColor){0x40, 0x40, 0x40, 0xFF});
-        s = fitScale((float)FontGetMessageWidth(name), 160.0f, 0.7f); /* (in its column, clear of the next) */
+        s = fitScale((float)FontGetMessageWidth(name), 160.0f, 0.7f * GROW); /* (in its column, clear of the next) */
         FontDrawScale(s);
         FontDrawString(cx - (float)FontGetMessageWidth(name) * s * 0.5f, nameY, name);
-        FontDrawScale(0.7f);
-        snprintf(bp, sizeof(bp), "%d BP", (int)itemDataTable[sChoices[i]].bp_cost);
-        FontDrawString(cx - (float)FontGetMessageWidth(bp) * 0.35f, nameY - 22.0f, bp);
+        FontDrawScale(0.7f * GROW);
+        snprintf(bp, sizeof(bp), portTrGame("%d BP"), (int)itemDataTable[sChoices[i]].bp_cost); /* (OP, PM, PB, PT) */
+        FontDrawString(cx - (float)FontGetMessageWidth(bp) * 0.35f * GROW, nameY - 22.0f * GROW, bp);
     }
-    FontDrawStart();
+    FontDrawStart_alpha(a);
     FontDrawColor((GXColor){0x30, 0x30, 0x30, 0xFF});
     /* (FontDrawMessage draws at full size whatever the scale: a matrix shrinks it) */
     PSMTXTrans(m, x0 + 20.0f, y0 - descTop, 0.0f);
@@ -248,6 +226,12 @@ static void draftFrame(void) {
     u32 trg;
     if (gp == NULL || strcmp(gp->currentMapName, "sys_01") != 0 || seqGetSeq() != SEQ_GAME) {
         if (gp == NULL || strcmp(gp->currentMapName, "sys_01") != 0) {
+            if (sDrafting) {
+                /* (the card is held while the draft is up, so only a way out that isn't its A gets here: no badge
+                   is ever given that the player didn't pick) */
+                printf("[remix] badge draft: left with no pick\n");
+                fflush(stdout);
+            }
             sCardDrafted = 0;
             sDrafting = 0;
         }
@@ -258,17 +242,52 @@ static void draftFrame(void) {
         makeDraft();
     }
     if (!sDrafting) {
+        if (sDraftUi.live || sDraftUi.closing) {
+            dispEntry(CAMERA_2D, 900.0f, 1, draftDisp, NULL); /* (closing: its badges fade out with it) */
+        }
+        return;
+    }
+    if (portUiOpenAge(&sDraftUi) < DRAFT_OPEN_GUARD) {
+        /* (not on screen yet, or opening: an A mashed through the chapter's end took a badge unseen; the card
+           still takes its own A as before) */
+        dispEntry(CAMERA_2D, 900.0f, 1, draftDisp, NULL);
         return;
     }
     trg = portMenuButtons(0, keyGetButtonTrg(0)); /* (the controller's own confirm: port/include/port/menu_buttons.h) */
+    /* the stick turns the cursor as the d-pad does (the keyboard's arrows and WASD are the stick: they had no
+       way to the other choices) */
+    trg |= ((keyGetDirTrg(0) & DEMO_STICK_LEFT) ? PAD_BUTTON_LEFT : 0u) |
+           ((keyGetDirTrg(0) & DEMO_STICK_RIGHT) ? PAD_BUTTON_RIGHT : 0u);
+    {
+        /* the mouse and a finger: over a badge's column in the window (draftDisp's: 520 wide from y 110 down, a
+           column 170 wide each) its badge is chosen; a click or a tap there takes it, as A */
+        float gx, gy;
+        const int how = portMenuPoint(&gx, &gy);
+        if (how != 0 && gx >= -255.0f && gx <= 255.0f && gy <= 110.0f && gy >= -80.0f) {
+            const int col = gx < -85.0f ? 0 : gx < 85.0f ? 1 : 2;
+            if (col != sCursor) {
+                sCursor = col;
+                portUiSfx(PORT_UI_SFX_MOVE);
+            }
+            if (how == 1) {
+                trg = (trg & ~(u32)(PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) | PAD_BUTTON_A;
+                printf("[remix] badge draft: %s on badge %d\n", portMenuPointMouse() ? "click" : "tap", col);
+            }
+        }
+    }
     if (trg & PAD_BUTTON_LEFT) {
         sCursor = (sCursor + DRAFT_CHOICES - 1) % DRAFT_CHOICES;
+        portUiSfx(PORT_UI_SFX_MOVE);
     } else if (trg & PAD_BUTTON_RIGHT) {
         sCursor = (sCursor + 1) % DRAFT_CHOICES;
+        portUiSfx(PORT_UI_SFX_MOVE);
     } else if (trg & PAD_BUTTON_A) {
+        portUiSfx(PORT_UI_SFX_OK);
         pouchGetItem((ItemType)sChoices[sCursor]);
-        sDrafting = 0;
-        return;
+        printf("[remix] badge draft: badge %d taken, %d frames after it showed\n", sChoices[sCursor],
+               portUiOpenAge(&sDraftUi));
+        fflush(stdout);
+        sDrafting = 0; /* (drawn on below this frame: its close starts with no gap for the kit) */
     }
     dispEntry(CAMERA_2D, 900.0f, 1, draftDisp, NULL);
 }
@@ -322,16 +341,25 @@ static void markDead(int id) {
     }
 }
 
+static PortUiOpen sRefusedUi; /* the window opening and closing as the game's, its line with it (port/ui_kit.h) */
+
 static void refusedDisp(CameraId cam, void* param) {
     const char* text = portTrGame("This hardcore file fell: it can't be played again.");
     const u32 seed = portRandState(); /* (the font's random numbers, as in draftDisp) */
+    u8 a;
     (void)cam;
     (void)param;
-    windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, 0xF0}, -260.0f, 40.0f, 520.0f, 50.0f, 10.0f);
-    FontDrawStart();
+    sRefusedUi.sound = 1;
+    /* (its time up: the notice fades out with its line) */
+    a = (u8)(255.0f * portUiDialogFade(&sRefusedUi, sRefused > 0, -260.0f, 40.0f, 520.0f, 50.0f, 0));
+    if (a == 0) {
+        portRandSetState(seed);
+        return;
+    }
+    FontDrawStart_alpha(a);
     {
         /* (fitted to the box: the line is longer than it at 0.8, and longer still in some languages) */
-        const float s = fitScale((float)FontGetMessageWidth(text), 500.0f, 0.8f);
+        const float s = fitScale((float)FontGetMessageWidth(text), 500.0f, 0.8f * GROW);
         FontDrawScale(s);
         FontDrawColor((GXColor){0x00, 0x00, 0x00, 0xFF});
         FontDrawString(-(float)FontGetMessageWidth(text) * s * 0.5f, 25.0f, text);
@@ -345,6 +373,8 @@ static void hardcoreFrame(void) {
     if (sRefused > 0) {
         sRefused--;
         dispEntry(CAMERA_2D, 900.0f, 1, refusedDisp, NULL);
+    } else if (sRefusedUi.live || sRefusedUi.closing) {
+        dispEntry(CAMERA_2D, 900.0f, 1, refusedDisp, NULL); /* (closing: its line fades out with it) */
     }
     if (sPrevSeq == SEQ_LOAD && seq != SEQ_LOAD && seq != SEQ_TITLE && gp != NULL) {
         sDeadMarked = 0;
@@ -396,10 +426,14 @@ static void hardcoreFrame(void) {
 void portRemixFrame(void) {
     portRemixDeclare();
     draftFrame();
+    /* the title card waits for A, B or Start (sys.c's evt_start): held while the draft is up, so it goes on
+       only with the A that picks a badge (or a press after), never one that only passed the card */
+    portScriptKeysHold(sDrafting);
     hardcoreFrame();
+    portRemix2Frame(); /* Remix v2's area card (remix2_aurora.c) */
 }
 
 void portRemixInit(void) {
     portRemixDeclare();
-    portModHostAddHook(0, kSlot_npcSetupBattleInfo, (void*)setupPre);
+    /* (remix_enemies: Remix v2's Remixed fights now, port/include/port/remix2.h) */
 }

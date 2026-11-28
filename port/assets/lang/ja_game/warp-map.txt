@@ -1,14 +1,5 @@
 # The warp map in Japanese for the JP release's own font (the Start menu's Settings tab): kana and its few kanji, words apart.
 
-Warp map
-ワープマップ
-
-Every room on a map of the world: pick an area, a room and a way in.
-世界の　地図で　部屋を　えらびます　エリア　部屋　入り口の　じゅんです
-
-Room list
-部屋の　リスト
-
 %d rooms
 部屋：%d
 

@@ -37,7 +37,29 @@ enum {
     PORT_MT_REMOVE_NPC,     /* target: the room's NPC, deleted */
     PORT_MT_REMOVE_ITEM,    /* target: the room's field item, deleted */
     PORT_MT_EXIT,           /* target: an entrance's hit name, sent to (to, entrance) */
+    /* (0.6.0, the level editor: docs/MAP_EDITOR.md) */
+    PORT_MT_COIN,           /* a coin on the floor */
+    PORT_MT_ENEMY,          /* a field enemy: arg its battle, the room's area's battle table's entry (its look by
+                               the battle's first enemy); ry its facing */
+    PORT_MT_START,          /* a level's start: Mario put here (placed, nothing in the room) */
+    PORT_MT_GOAL,           /* a level's goal spot: radius (0: 40) */
+    PORT_MT_SHOW_COLLISION, /* target: the room's collision object, on */
+    PORT_MT_SHOW_MODEL,     /* target: the room's model, shown */
+    PORT_MT_MOVE,           /* target: the room's own mobj or NPC, moved to pos */
+    PORT_MT_MUSIC,          /* arg: the room's music, an entry of the game's music list (portMapEditsMusic) */
+    PORT_MT_LIGHT,          /* arg: the room's light, one of the game's own (PORT_MT_LIGHT_*) */
     PORT_MT_COUNT
+};
+
+/* PORT_MT_LIGHT's: fog and tints the game's own rooms use (their scripts' values) */
+enum {
+    PORT_MT_LIGHT_OWN,      /* the room's own */
+    PORT_MT_LIGHT_MIST,     /* Hooktail Castle's night mist (gon_11) */
+    PORT_MT_LIGHT_HAZE,     /* the Moon's white haze (aji_15) */
+    PORT_MT_LIGHT_DUSK,     /* Rogueport's dusk (gor_00) */
+    PORT_MT_LIGHT_ALARM,    /* the X-Naut fortress's alarm (aji_17) */
+    PORT_MT_LIGHT_RED,      /* its deep red */
+    PORT_MT_LIGHT_COUNT
 };
 
 /* a thing's flag (switch pressed, item taken, block hit): none, GSWF, LSWF */
@@ -80,7 +102,17 @@ typedef struct PortMapThing {
     int shopCount;
     char shows[PORT_MT_SHOWS_MAX][24]; /* a switch's: the ids it places */
     float radius;      /* a zone's (0: 40) */
+    int tint;          /* a pipe's colour: PORT_MT_TINT_* (0: the model's own green) */
 } PortMapThing;
+
+/* A pipe's colour (PortMapThing.tint): the game's green pipe drawn blue, as the remake's pipe room's chapter
+ * pipes (GitHub #80): its texture's colours with green and blue swapped (portMapEditsTintTex). */
+enum { PORT_MT_TINT_NONE = 0, PORT_MT_TINT_BLUE = 1 };
+/* For animdrv.c (TARGET_PC): the pose being drawn (NULL after), and a texture's texels to draw for it: a blue
+ * copy while the pose is a blue pipe's, the texture's own otherwise (fmt: GXTexFmt; CMPR is recoloured, others
+ * kept). */
+void portMapEditsTintPose(const void* pose);
+const void* portMapEditsTintTex(const void* data, int width, int height, int fmt);
 
 /* A thing with nothing set (no conditions, no flag). */
 void portMapThingInit(PortMapThing* t, int type);
@@ -89,6 +121,12 @@ int portMapThingType(const char* name);
 const char* portMapThingTypeName(int type);
 /* The type places something you can see (not a change to the room's own). */
 int portMapThingPlaced(int type);
+/* The type has a place (a placed thing's, or PORT_MT_MOVE's: where the room's own thing goes). */
+int portMapThingHasPos(int type);
+/* The type changes the room's own thing named by target. */
+int portMapThingTargets(int type);
+/* A block (it floats 60 above the floor, as the game's). */
+int portMapThingBlock(int type);
 /* A thing's numbers within what the game can take (port/mods/map_edits.cpp):
  * the ranges a maps/ file is read with (flags, items, saved bytes, the shop,
  * finite positions within a room). 1 if it is; else 0 and why (size bytes).
@@ -164,6 +202,50 @@ int portMapEditorTakeRequest(void);
 /* The shop window of a map edit's NPC (winmgr's PORT_SELECT_REMAKE_TOAD):
  * its items while one is talking, else -1. */
 int portMapEditsShopStock(int* out, int max);
+
+/* --- a level's set (port/include/port/levels.h): the level being edited or played ---
+ * While on, a room the level has shows its things only (not the remake's or the mods'), and a thing taken (an
+ * item, a coin) or beaten (an enemy) stays gone in it until the level's reset (a restart). */
+void portMapEditsLevelClear(void);
+void portMapEditsLevelAdd(const char* room, const PortMapThing* thing);
+void portMapEditsLevelOn(int on);
+int portMapEditsLevelIsOn(void);
+/* the room is one of the level's (it has a thing there) */
+int portMapEditsLevelHas(const char* room);
+/* taken and beaten forgotten, the room's things placed again (the next frame) */
+void portMapEditsLevelReset(void);
+/* since the reset: items and coins taken, enemies beaten; the level's enemies in all */
+void portMapEditsLevelCounts(int* items, int* coins, int* beaten, int* enemies);
+/* the level's first thing of type (PORT_MT_START, PORT_MT_GOAL): its room and thing, 0 none */
+int portMapEditsLevelFind(int type, char room[16], PortMapThing* out);
+
+/* --- for the level editor: the room's own, the game's lists --- */
+
+/* The room's area's battles (its battle table, while the room's area is loaded): entry i's enemies as the game
+ * names them ("Goomba, Goomba, Paragoomba") into out; 0 past the last. */
+int portMapEditsFormation(int i, char* out, int size);
+/* Its entry's own name (kept with an enemy as its target: the same battle in every release), NULL none. */
+const char* portMapEditsFormationName(int i);
+/* The game's music list: entry i's name ("BGM_STG1_HEI1"), NULL past the last; only the music (BGM_); and a
+ * name's entry, -1 none. */
+const char* portMapEditsMusic(int i);
+int portMapEditsMusicFind(const char* name);
+/* The friendly characters a level may place (a fixed list of the disc's models), NULL past the last; and its
+ * English name ("A Toad"). */
+const char* portMapEditsSafeModel(int i);
+const char* portMapEditsSafeModelName(int i);
+/* The room's own models and collision objects by name (NULL past the last), and the one a ray through the room
+ * hits (collision: 1 and its name; size bytes). */
+const char* portMapEditsRoomModel(int i);
+const char* portMapEditsRoomCollision(int i);
+int portMapEditsCastName(const float origin[3], const float dir[3], float dist, char* name, int size);
+/* The room's own mobjs and NPCs by name (for PORT_MT_MOVE), NULL past the last; and where one is (1 found). */
+const char* portMapEditsRoomActor(int i);
+int portMapEditsActorPos(const char* name, float out[3]);
+/* An item's name in the game's text (UTF-8) into out: 1 if the game has the item (the game's own ids only). */
+int portMapEditsItemName(int id, char* out, int size);
+/* Mario put at p now (the field, not in a battle): 1 if he was. */
+int portMapEditsPutMario(const float p[3], float ry);
 
 #ifdef __cplusplus
 }

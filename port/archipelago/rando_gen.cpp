@@ -397,6 +397,27 @@ int64_t itemByName(const char* name) {
   return 0;
 }
 
+int apRuleHolds(int64_t location, const std::vector<int64_t>& held, const std::vector<int64_t>& reached) {
+  int at = -1;
+  for (int i = 0; i < kLocationCount; i++) {
+    if (kTtydRandoLocations[i].id == location) {
+      at = i;
+      break;
+    }
+  }
+  if (at < 0) return -1;
+  Sweep s;
+  for (const int64_t item : held) s.collect(item);
+  for (const int64_t id : reached) {
+    for (int i = 0; i < kLocationCount; i++) {
+      if (kTtydRandoLocations[i].id == id) s.reached[i] = 1;
+    }
+  }
+  s.regions(); // (the apworld's own regions with these items: a rule's "can_reach" of one; the place's own
+               // region is the caller's to know, by the room Mario is in)
+  return s.eval(kTtydRandoLocations[at].rule) ? 1 : 0;
+}
+
 bool scriptWordIsItem(const TtydApLocation& loc, long long now) {
   if (now == loc.vanilla) return true;
   if (notItemWord(loc.id)) return false;
@@ -1417,6 +1438,17 @@ std::vector<int64_t> heldOf(const Options& o, const std::vector<Placement>& plac
   return held;
 }
 
+bool storyShelf(int64_t location) {
+  switch (location) {
+  case 78780030: // Rogueport Center Shop: Mushroom (its words are goods_list2's first too: the Contact Lens)
+  case 78780072: // Rogueport Westside Shop: Dizzy Dial (gor_03's uraguchi_check: the password)
+  case 78780073: // Rogueport Westside Shop: Dried Shroom (the same)
+    return true;
+  default:
+    return false;
+  }
+}
+
 namespace {
 
 // Shop stock (Options::extra's kExtraShops): the shops' shelves of items
@@ -1446,13 +1478,32 @@ void shuffleShops(const Options& o, Result& r) {
   const std::vector<int64_t> own = stock;
   Rng rng(r.hash ^ 0x53484F5053484F50ull ^ (uint64_t(o.logic) << 60)); // (its own numbers: the rest stays as it was)
   rng.shuffle(stock);
+  // The story's shelves (storyShelf) get their own items back: the shelf that
+  // drew one gives it up for what the story's shelf drew, so every other
+  // shelf keeps this draw (GitHub #111)
   for (size_t k = 0; k < shelves.size(); k++) {
+    if (!storyShelf(kTtydApLocations[shelves[k]].id) || stock[k] == own[k]) continue;
+    for (size_t j = 0; j < shelves.size(); j++) {
+      if (j != k && stock[j] == own[k] && !(storyShelf(kTtydApLocations[shelves[j]].id) && own[j] == own[k])) {
+        std::swap(stock[j], stock[k]);
+        break;
+      }
+    }
+  }
+  int kept = 0;
+  for (size_t k = 0; k < shelves.size(); k++) {
+    if (storyShelf(kTtydApLocations[shelves[k]].id)) {
+      kept++;
+      continue; // (unwritten: the shelf as the disc has it, the Contact Lens's slot with it)
+    }
     r.placements.push_back({shelves[k], stock[k], true});
     r.moved += stock[k] != own[k];
   }
-  r.shuffled += int(shelves.size());
-  r.spoiler += "\nShop stock (" + std::to_string(shelves.size()) + " shelves):\n";
+  r.shuffled += int(shelves.size()) - kept;
+  r.spoiler += "\nShop stock (" + std::to_string(shelves.size() - kept) + " shelves; the " + std::to_string(kept) +
+               " the story needs keep their items):\n";
   for (size_t k = 0; k < shelves.size(); k++) {
+    if (storyShelf(kTtydApLocations[shelves[k]].id)) continue;
     r.spoiler += std::string("  ") + kTtydApLocations[shelves[k]].name + ": " + itemName(stock[k]) + "\n";
   }
 }

@@ -5,12 +5,18 @@
  * default. What a file keeps of them (loadouts, tracks heard) is in a text
  * file beside the save, never in it. */
 #include "port/file_pc.h"
+#include "port/discover.h"
+#include "port/labs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "port/file_write.h"
 #include "port/gameplus.h"
+#include "port/player_menu.h"
 #include "port/qol.h"
+#include "port/replay.h"
+#include "port/rules.h"
+#include "port/statesync.h"
 #include "port/settings.h"
 #include "port/practice.h"
 #include "port/tr.h"
@@ -33,8 +39,9 @@ static const struct {
     int def, min, max;
 } kSettings2[] = {
     {"badge_loadouts", 0, 0, 1},
+    {"coop_own_badges", 0, 0, 1}, /* co-op players 2-4's own badge sets (portCoopPartnerBadges) */
     {"storage_anywhere", 0, 0, 1},
-    {"walk_boost", 0, 0, 1},
+    {"walk_boost", 1, 0, 1}, /* Sprint: on by default (0.6.0; only while its control is held) */
     {"walk_boost_speed", 150, 110, 200},
     {"walk_boost_key", 0, 0, 3},
     {"walk_boost_pad", 0, 0, 3},
@@ -80,10 +87,12 @@ static struct {
     u32 heard[BGM_WORDS];
     Loadout loadouts[PORT_LOADOUT_COUNT];
     u32 seen[2]; /* the scenes seen on this file (portSceneSeen, qol_pc.c) */
+    u32 inn[2];  /* the partner chats at inns heard on this file (portInnChatHeard, inn_chats_pc.c) */
     char fortunes[PORT_FORTUNE_COUNT][24]; /* Merluvlee's last readings, newest first (portFortuneRecord) */
     int stock; /* the shop stock last told of by the restock notice (portFileStock, qol_pc.c) */
     int tattles; /* Goombella's field Tattles heard on this file: their messages' hashes (portTattleHeard) */
     u32 tattle[PORT_TATTLE_MAX];
+    int coopSet[3]; /* co-op players 2-4's badge sets: 1 + a loadout, 0 Mario's (portCoopBadgeSetOf) */
 } sFile = {-1};
 
 static void filePath(char* out, size_t size, int slot) {
@@ -115,6 +124,9 @@ static void fileWrite(void) {
     }
     fprintf(f, "\n");
     fprintf(f, "seen=%08x,%08x\n", (unsigned)sFile.seen[0], (unsigned)sFile.seen[1]);
+    if (sFile.inn[0] != 0 || sFile.inn[1] != 0) {
+        fprintf(f, "inn=%08x,%08x\n", (unsigned)sFile.inn[0], (unsigned)sFile.inn[1]);
+    }
     fprintf(f, "stock=%d\n", sFile.stock);
     fprintf(f, "tattle=");
     for (i = 0; i < sFile.tattles; i++) {
@@ -133,6 +145,11 @@ static void fileWrite(void) {
             fprintf(f, "%s%d", j ? "," : "", l->badges[j]);
         }
         fprintf(f, "\n");
+    }
+    for (i = 0; i < 3; i++) {
+        if (sFile.coopSet[i] > 0) {
+            fprintf(f, "coopset%d=%d\n", i + 2, sFile.coopSet[i]);
+        }
     }
     portFileWriteClose(f, path);
 }
@@ -168,6 +185,11 @@ static void fileRead(int slot) {
                 sFile.seen[i] = (u32)strtoul(v, &v, 16);
                 v += *v == ',';
             }
+        } else if (!strcmp(line, "inn")) {
+            for (i = 0; i < 2 && *v != '\0'; i++) {
+                sFile.inn[i] = (u32)strtoul(v, &v, 16);
+                v += *v == ',';
+            }
         } else if (!strcmp(line, "stock")) {
             sFile.stock = atoi(v);
         } else if (!strcmp(line, "tattle")) {
@@ -181,6 +203,11 @@ static void fileRead(int slot) {
                 v = end;
                 sFile.tattle[sFile.tattles++] = t;
                 v += *v == ',';
+            }
+        } else if (!strncmp(line, "coopset", 7)) {
+            i = atoi(line + 7) - 2;
+            if (i >= 0 && i < 3 && atoi(v) >= 0 && atoi(v) <= PORT_LOADOUT_COUNT) {
+                sFile.coopSet[i] = atoi(v);
             }
         } else if (!strncmp(line, "fortune", 7)) {
             i = atoi(line + 7);
@@ -240,7 +267,23 @@ void portGameplus2NewFile(void) {
     fileRead(gp->saveSlot);
     memset(sFile.heard, 0, sizeof(sFile.heard)); /* the loadouts stay: they are the player's */
     memset(sFile.seen, 0, sizeof(sFile.seen));
+    memset(sFile.inn, 0, sizeof(sFile.inn));
     fileWrite();
+}
+
+/* --- Partner chats at inns heard on this file (inn_chats_pc.c) --- */
+
+int portInnChatHeard(int id, int mark) {
+    int was;
+    if (id < 0 || id >= 64 || !fileLoad()) {
+        return 1;
+    }
+    was = (sFile.inn[id / 32] >> (id % 32)) & 1;
+    if (mark && !was) {
+        sFile.inn[id / 32] |= 1u << (id % 32);
+        fileWrite();
+    }
+    return was;
 }
 
 /* --- Scenes seen on this file (Skip repeated scenes, qol_pc.c) --- */
@@ -314,6 +357,13 @@ const char* portTattleTag(const char* name) {
         return "pc_tattle_npc";
     }
     return name;
+}
+
+const char* (*gPortTattleMapHook)(const char* tag);
+
+const char* portTattleMapTag(const char* tag) {
+    const char* own = gPortTattleMapHook != NULL ? gPortTattleMapHook(tag) : NULL;
+    return own != NULL && portMsgHas(own) ? own : tag;
 }
 
 int portFileStock(int set, int value) {
@@ -424,6 +474,8 @@ int portLoadoutStore(int i) {
         snprintf(l->name, PORT_LOADOUT_NAME, "Loadout %d", i + 1);
     }
     fileWrite();
+    printf("[gameplus] loadout %d stored: %d badges\n", i + 1, l->count);
+    fflush(stdout);
     return l->count;
 }
 
@@ -451,6 +503,63 @@ void portLoadoutFrame(void) {
     portSaveStateNotice(msg);
 }
 
+/* each badge of list takes the first copy in the bag not taken yet (and not worn in skip, by bag slot, when
+ * skip isn't NULL): worn by bag slot (zeroed first), *cost their BP; how many were found */
+static int takeCopies(const s16* list, int count, const s16* skip, s16* worn, int* cost) {
+    PouchData* pouch = pouchGetPtr();
+    int j, k, found = 0;
+    memset(worn, 0, sizeof(s16) * MAX_BADGES);
+    *cost = 0;
+    for (j = 0; j < count; j++) {
+        for (k = 0; k < MAX_BADGES; k++) {
+            if (pouch->badges[k] == list[j] && worn[k] == 0 && (skip == NULL || skip[k] == 0)) {
+                worn[k] = pouch->badges[k];
+                *cost += itemDataTable[worn[k]].bp_cost;
+                found++;
+                break;
+            }
+        }
+    }
+    return found;
+}
+
+int portLoadoutCost(int i, int* found) {
+    s16 worn[MAX_BADGES];
+    int cost, n;
+    if (i < 0 || i >= PORT_LOADOUT_COUNT || !fileLoad()) {
+        return -1;
+    }
+    n = takeCopies(sFile.loadouts[i].badges, sFile.loadouts[i].count, NULL, worn, &cost);
+    if (found != NULL) {
+        *found = n;
+    }
+    return cost;
+}
+
+int portLoadoutWearNow(int i, int* cost, int* found) {
+    PouchData* pouch = pouchGetPtr();
+    s16 worn[MAX_BADGES];
+    const Loadout* l;
+    if (i < 0 || i >= PORT_LOADOUT_COUNT || !fileLoad() || pouch == NULL) {
+        return PORT_LOADOUT_NO_GAME;
+    }
+    l = &sFile.loadouts[i];
+    if (l->count == 0) {
+        return PORT_LOADOUT_EMPTY;
+    }
+    *found = takeCopies(l->badges, l->count, NULL, worn, cost);
+    if (*cost > pouch->maximumBP) {
+        return PORT_LOADOUT_TOO_MANY_BP;
+    }
+    memcpy(pouch->equippedBadges, worn, sizeof(worn));
+    pouchReviseMarioParam();
+    pouchRevisePartyParam();
+    printf("[gameplus] loadout %d worn from the Badges page: %d of %d badges, %d BP\n", i + 1, *found, l->count,
+           *cost);
+    fflush(stdout);
+    return PORT_LOADOUT_WORN;
+}
+
 int portLoadoutWear(int i, char* msg, int msgSize) {
     PouchData* pouch = pouchGetPtr();
     s16 worn[MAX_BADGES];
@@ -475,18 +584,9 @@ int portLoadoutWear(int i, char* msg, int msgSize) {
         snprintf(msg, msgSize, "This loadout is empty: store the badges worn now first.");
         return 0;
     }
-    /* each badge of the loadout takes the first copy in the bag not taken yet */
-    memset(worn, 0, sizeof(worn));
-    for (j = 0; j < l->count; j++) {
-        for (k = 0; k < MAX_BADGES; k++) {
-            if (pouch->badges[k] == l->badges[j] && worn[k] == 0) {
-                worn[k] = pouch->badges[k];
-                cost += itemDataTable[worn[k]].bp_cost;
-                found++;
-                break;
-            }
-        }
-    }
+    (void)k;
+    (void)j;
+    found = takeCopies(l->badges, l->count, NULL, worn, &cost);
     if (cost > pouch->maximumBP) {
         snprintf(msg, msgSize, "Needs %d BP; Mario has %d. Nothing changed.", cost, pouch->maximumBP);
         return 0;
@@ -504,11 +604,95 @@ int portLoadoutWear(int i, char* msg, int msgSize) {
     return 1;
 }
 
+/* --- Co-op players' own badges ("coop_own_badges") --- */
+
+int portCoopBadgesOn(void) {
+    /* (on one screen only: online the host's world would need each guest's choice in its state, and a
+       replay's recording hasn't the device's loadouts) */
+    return portGameplus("coop_own_badges") && portLabOn("coop_badges") && !portReplayActive() && !portStateSyncOn();
+}
+
+int portCoopBadgeSetOf(int player) {
+    if (player < 2 || player > 4 || !fileLoad()) {
+        return -1;
+    }
+    return sFile.coopSet[player - 2] - 1;
+}
+
+void portCoopBadgeSetStep(int player, int dir) {
+    int* s;
+    int k;
+    if (player < 2 || player > 4 || !fileLoad()) {
+        return;
+    }
+    /* Mario's (0), then each loadout that has badges */
+    s = &sFile.coopSet[player - 2];
+    for (k = 0; k <= PORT_LOADOUT_COUNT; k++) {
+        *s = ((*s + dir) % (PORT_LOADOUT_COUNT + 1) + PORT_LOADOUT_COUNT + 1) % (PORT_LOADOUT_COUNT + 1);
+        if (*s == 0 || sFile.loadouts[*s - 1].count > 0) {
+            break;
+        }
+    }
+    fileWrite();
+}
+
+/* the set's badges as they'd be worn: copies Mario isn't wearing, and their BP; how many were found */
+static int coopCopies(int set, s16* worn, int* cost) {
+    PouchData* pouch = pouchGetPtr();
+    if (set < 0 || set >= PORT_LOADOUT_COUNT || pouch == NULL) {
+        *cost = 0;
+        return 0;
+    }
+    return takeCopies(sFile.loadouts[set].badges, sFile.loadouts[set].count, pouch->equippedBadges, worn, cost);
+}
+
+int portCoopBadgeSetState(int player, int* cost, int* freeBp) {
+    PouchData* pouch = pouchGetPtr();
+    s16 worn[MAX_BADGES];
+    const int set = portCoopBadgeSetOf(player);
+    *cost = 0;
+    *freeBp = pouch != NULL ? pouch->availableBP : 0;
+    if (set < 0) {
+        return PORT_COOP_BADGES_MARIOS;
+    }
+    coopCopies(set, worn, cost);
+    return *cost <= *freeBp ? PORT_COOP_BADGES_OWN : PORT_COOP_BADGES_TOO_MANY_BP;
+}
+
+int portCoopPartnerBadges(int member, s16* out, int max) {
+    s16 worn[MAX_BADGES];
+    int player, set, cost, k, n = 0;
+    PouchData* pouch = pouchGetPtr();
+    if (!portCoopBadgesOn() || member < 1 || member > 7 || pouch == NULL) {
+        return -1;
+    }
+    player = portCoopPartnerPlayer(member);
+    set = portCoopBadgeSetOf(player);
+    if (set < 0) {
+        return -1;
+    }
+    coopCopies(set, worn, &cost);
+    if (cost > pouch->availableBP) {
+        return -1; /* (more than Mario leaves free: Mario's, as the card says) */
+    }
+    for (k = 0; k < MAX_BADGES && n < max; k++) {
+        if (worn[k] != 0) {
+            out[n++] = worn[k];
+        }
+    }
+    printf("[gameplus] partner %d wears player %d's badges: loadout %d, %d badges, %d BP\n", member, player,
+           set + 1, n, cost);
+    fflush(stdout);
+    return n;
+}
+
 /* --- Storage at every Save Block --- */
 
 int portEvtStorageOn(struct EventEntry* event, int isFirstCall) {
     (void)isFirstCall;
     event->lwData[0] = portGameplus("storage_anywhere");
+    portRuleTrace("storage_anywhere", portGameplus("storage_anywhere"), "a Save Block: %s",
+                  portGameplus("storage_anywhere") ? "storage offered" : "no storage");
     return EVT_RETURN_DONE;
 }
 
@@ -536,19 +720,19 @@ int portEvtStorageText(struct EventEntry* event, int isFirstCall) {
     size_t n;
     (void)isFirstCall;
     if (which == PORT_STORAGE_TEXT_SELECT) {
-        n = (size_t)snprintf(sSelect, sizeof(sSelect), "<select 0 3 260 140>\n%s", portTrGame("Save"));
+        n = (size_t)snprintf(sSelect, sizeof(sSelect), "<select 0 3 260 999>\n%s", portTrGame("Save"));
         n += (size_t)snprintf(sSelect + n, sizeof(sSelect) - n, "\n%s", portTrGame("Store items"));
         n += (size_t)snprintf(sSelect + n, sizeof(sSelect) - n, "\n%s", portTrGame("Take out items"));
         snprintf(sSelect + n, sizeof(sSelect) - n, "\n%s", portTrGame("Leave"));
         evtSetValue(event, args[1], (EvtWord)sSelect);
     } else if (which == PORT_STORAGE_TEXT_SELECT_SHOP) { /* the Howz of Badges' box (gor_01.c) */
-        n = (size_t)snprintf(sSelect, sizeof(sSelect), "<select 0 3 260 140>\n%s", portTrGame("Shop"));
+        n = (size_t)snprintf(sSelect, sizeof(sSelect), "<select 0 3 260 999>\n%s", portTrGame("Shop"));
         n += (size_t)snprintf(sSelect + n, sizeof(sSelect) - n, "\n%s", portTrGame("Store items"));
         n += (size_t)snprintf(sSelect + n, sizeof(sSelect) - n, "\n%s", portTrGame("Take out items"));
         snprintf(sSelect + n, sizeof(sSelect) - n, "\n%s", portTrGame("Leave"));
         evtSetValue(event, args[1], (EvtWord)sSelect);
     } else if (which == PORT_STORAGE_TEXT_SELL_FROM) { /* a shop's selling (evt_shop.c) */
-        n = (size_t)snprintf(sSelect, sizeof(sSelect), "<select 0 2 260 105>\n%s", portTrGame("From the bag"));
+        n = (size_t)snprintf(sSelect, sizeof(sSelect), "<select 0 2 260 999>\n%s", portTrGame("From the bag"));
         n += (size_t)snprintf(sSelect + n, sizeof(sSelect) - n, "\n%s", portTrGame("From storage"));
         snprintf(sSelect + n, sizeof(sSelect) - n, "\n%s", portTrGame("Leave"));
         evtSetValue(event, args[1], (EvtWord)sSelect);
@@ -566,13 +750,18 @@ int (*gPortWalkBoostHeld)(int port);
 /* each player's own boost: before, anyone's control sped Mario and nobody's sped their own partner */
 float portWalkBoostFor(int port) {
     if (!portGameplus("walk_boost") || gPortWalkBoostHeld == NULL || !gPortWalkBoostHeld(port)) {
+        if (portRuleTracing() && gPortWalkBoostHeld != NULL && gPortWalkBoostHeld(port)) {
+            portRuleTrace("walk_boost", 0, "the boost held: 100%% speed (player %d)", port + 1);
+        }
         return 1.0f;
     }
+    portRuleTrace("walk_boost", 1, "the boost held: %d%% speed (player %d)", portGameplus("walk_boost_speed"), port + 1);
     {
         static int sTold[4]; /* once a player: the boost first used */
         if (port >= 0 && port < 4 && !sTold[port]) {
             sTold[port] = 1;
             printf("[gameplus] walk boost: %d%% speed (player %d)\n", portGameplus("walk_boost_speed"), port + 1);
+            portDiscoverUsed("sprint"); /* (it leaves Things to try) */
         }
     }
     return portGameplus("walk_boost_speed") / 100.0f;
@@ -592,6 +781,7 @@ static int multiplied(int v, const char* key) {
 
 int portBattleCoins(int coins) {
     const int r = multiplied(coins, "coin_multiplier");
+    portRuleTrace("coin_multiplier", portGameplus("coin_multiplier") != 0, "a battle's coins %d -> %d", coins, r);
     if (r != coins) {
         printf("[gameplus] coins: %d -> %d\n", coins, r);
         fflush(stdout);
@@ -601,6 +791,7 @@ int portBattleCoins(int coins) {
 
 int portBattleExp(int exp) {
     const int r = multiplied(exp, "exp_multiplier");
+    portRuleTrace("exp_multiplier", portGameplus("exp_multiplier") != 0, "a battle's Star Points %d -> %d", exp, r);
     if (r != exp) {
         printf("[gameplus] star points: %d -> %d\n", exp, r);
         fflush(stdout);
@@ -708,6 +899,10 @@ int portCollectiblesHere(int* pieces, int* piecesTotal, int* sprites, int* sprit
 /* --- Faster text outside battle --- */
 
 int portFieldTextScale(void) {
+    if (seqGetSeq() != SEQ_BATTLE) {
+        portRuleTrace("fast_field_text", portGameplus("fast_field_text"), "field text at x%d",
+                      portGameplus("fast_field_text") ? 3 : 1);
+    }
     return portGameplus("fast_field_text") && seqGetSeq() != SEQ_BATTLE ? 3 : 1;
 }
 

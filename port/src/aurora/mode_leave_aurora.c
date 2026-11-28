@@ -1,14 +1,20 @@
 /* Leaving a mode, one way for all of them: port/include/port/mode_leave.h */
 #include "port/mode_leave.h"
+#include "port/labs.h"
 #include "port/battlex.h"
 #include "port/dojo.h"
 #include "port/modes.h"
 #include "port/playmodes.h"
 #include "port/postgame.h"
+#include "port/pit1000.h"
+#include "port/rogue.h"
+#include "port/levels.h"
 #include "port/statesync.h"
 #include "port/versus.h"
 #include "port/mod_host.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
+#include "port/menu_tap.h"
 #include "battle/battle.h"
 #include "driver/seqdrv.h"
 #include "mario/mariost.h"
@@ -23,7 +29,7 @@ static int running(int mode) {
 }
 
 static int rushOn(void) {
-    return running(PORT_MODE_BOSS_RUSH);
+    return running(PORT_MODE_BOSS_RUSH); /* (Original or Remixed: one mode, port/boss_rush2.h) */
 }
 static int pitOn(void) {
     return running(PORT_MODE_ENDLESS_PIT);
@@ -57,6 +63,9 @@ static const struct {
     {"Chapter select", "Leave the chapter", chapterOn, portChapterAbandon},
     {"Pit of 100 Trials in co-op", "Leave the Pit in co-op", portPitCoopActive, portPitCoopStop},
     {"Versus", "Leave the versus", portVersusBusy, versusLeave},
+    {"Roguelike", "Leave the run", portRogueActive, portRogueStop},
+    {"Pit of 1000", "Leave the Pit of 1000", portPit1000Active, portPit1000Stop},
+    {"Your levels", "Leave the level", portLevelPlaying, portLevelLeave},
 };
 #define MODES ((int)(sizeof(kModes) / sizeof(kModes[0])))
 
@@ -164,11 +173,14 @@ const char* portModeLeaveAskRefusal(void) {
 #define BATTLE_ASK_FRAMES 240 /* (4 s to press it again) */
 #define SAID_FRAMES 180
 static int sBattleAsk;      /* frames left of the ask shown */
+static int sAskMouse;       /* the ask came from a right click: answered by a click (or tap) on its notice */
+static int sRightSeen;      /* portMenuRightClicks at the last frame */
 static const char* sSaid;   /* a leave refused in a battle (English), shown SAID_FRAMES */
 static int sSaidFrames;
 
 static void battleFrame(void) {
     u32 trg;
+    int rights, rightNow, clicked = 0;
     static int sEscapeTries; /* frames the run away has waited for the battle's main phase */
     if (sEscapeIn > 0 && --sEscapeIn == 0) {
         /* (a frame after the stop was asked: the mode's battle end then sees it pending and goes back, where
@@ -198,16 +210,32 @@ static void battleFrame(void) {
     if (sSaidFrames > 0) {
         sSaidFrames--;
     }
+    rights = portMenuRightClicks();
+    rightNow = rights != sRightSeen;
+    sRightSeen = rights;
     if (gp == NULL || !gp->inBattle || now() < 0 || sEscapeIn > 0 || portVersusOn()) {
         sBattleAsk = 0; /* (versus: Start is its own there, as its fight's pause) */
         return;
     }
     trg = keyGetButtonTrg(0);
+    /* the mouse (input parity): a battle has no mouse Start (its right click is the menus' B), so a right click
+       there asks too, its B going on to the battle as ever; the ask then says "click here", and only a click on
+       its notice leaves, never a second right click (backing out of a submenu twice must not end the run) */
+    if (sBattleAsk > 0 && sAskMouse && !clicked) {
+        float gx, gy, r[4];
+        if (portUiNoticeRect("mode-leave", r) && portMenuPoint(&gx, &gy) == 1 && gx >= r[0] && gx <= r[2] &&
+            gy >= r[1] && gy <= r[3]) {
+            clicked = 1;
+            printf("[modes] leave: the ask's notice clicked\n");
+            fflush(stdout);
+        }
+    }
     if (sBattleAsk > 0) {
         sBattleAsk--;
-        if (trg & PAD_BUTTON_START) {
+        if ((trg & PAD_BUTTON_START) || clicked) {
             const char* why = NULL;
             sBattleAsk = 0;
+            sAskMouse = 0;
             if (!portModeLeave(&why)) { /* (left: portModeLeave ends the battle) */
                 printf("[modes] leave refused: %s\n", why);
                 fflush(stdout);
@@ -215,36 +243,35 @@ static void battleFrame(void) {
                 sSaidFrames = SAID_FRAMES;
             }
         }
-    } else if (trg & PAD_BUTTON_START) {
+    } else if ((trg & PAD_BUTTON_START) || rightNow) {
         sBattleAsk = BATTLE_ASK_FRAMES;
-        printf("[modes] leave asked in a battle: %s\n", portModeLeaveLabel());
+        sAskMouse = !(trg & PAD_BUTTON_START);
+        printf("[modes] leave asked in a battle%s: %s\n", sAskMouse ? " (a right click)" : "", portModeLeaveLabel());
         fflush(stdout);
     }
 }
 
-/* the ask (or a refusal) over the picture, in the modes' own box (port/settings/features/modes.cpp) */
-static void battleDraw(void* user) {
-    const char* line1;
-    const char* line2;
-    (void)user;
+/* the ask (or a refusal) over the picture: a notice in the game's window low in the middle (port/ui_kit.h), posted
+ * each game frame it is up. Low, not in the middle or at the top: the command wheel over Mario's head (and its
+ * "Jump" bubble) drew over a notice in the middle and hid its first words, and under the status bar and a mode's
+ * boxes a two-line notice at the top reaches down to the wheel's top too */
+static void battlePost(void) {
+    char text[512];
     if (sBattleAsk > 0 && portModeLeaveLabel() != NULL) {
-        line1 = portTr(portModeLeaveLabel());
-        line2 = portTr("Press Start again to leave, or wait to play on.");
+        snprintf(text, sizeof(text), "%s\n%s", portUiGameText(portModeLeaveLabel()),
+                 portUiGameText(sAskMouse ? "Click here to leave, or wait to play on."
+                                          : "Press {START} again to leave, or wait to play on."));
     } else if (sSaidFrames > 0 && sSaid != NULL) {
-        line1 = portTr(sSaid);
-        line2 = NULL;
+        snprintf(text, sizeof(text), "%s", portUiGameText(sSaid));
     } else {
         return;
     }
-    portModHostDrawRect(140.0f, 200.0f, 360.0f, line2 != NULL ? 52.0f : 30.0f, 0x000000C0u);
-    portModHostDrawText(150.0f, 206.0f, 15.0f, 0xFFFFFFFFu, line1);
-    if (line2 != NULL) {
-        portModHostDrawText(150.0f, 228.0f, 13.0f, 0xFFE080FFu, line2);
-    }
+    portUiPostNotice("mode-leave", PORT_UI_AT_BOTTOM, PORT_UI_SOUND, text);
 }
 
 void portModeLeaveInit(void) {
-    portModHostAddDraw(battleDraw, NULL);
+    portUiAddPoster(battlePost);
+    portModeSetRunning(portModeLeaveName); /* (a mode switched off keeps its rows while it runs: labs.h) */
 }
 
 void portModeSwitchFrame(void) {

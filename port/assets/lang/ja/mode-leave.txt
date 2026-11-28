@@ -45,8 +45,8 @@ The host's mode: only the host can leave it.
 No mode is running.
 実行中のモードはありません。
 
-Press Start again to leave, or wait to play on.
-もう一度スタートでやめます。待てば続けます。
+Press {START} again to leave, or wait to play on.
+もう一度{START}でやめます。待てば続けます。
 
 It begins once this page is closed.
 このページを閉じると始まります。
@@ -56,3 +56,13 @@ Leave %s and start %s
 
 It is left, and this one begins, once this page is closed.
 このページを閉じると、やめてこちらが始まります。
+
+Click again to confirm.
+もう一度クリックで決定します。
+
+Click again to leave it.
+もう一度クリックでやめます。
+
+Click here to leave, or wait to play on.
+ここをクリックでやめます。待てば続けます。
+

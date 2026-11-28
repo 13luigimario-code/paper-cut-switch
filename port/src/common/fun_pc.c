@@ -1,9 +1,9 @@
 /* Fun toggles (port/include/port/toggles.h): silly switches on the Modes tab.
- * Big heads, paper-thin, spinning and Cool Mode only change how models are drawn (the
+ * Big heads, spinning and Cool Mode only change how models are drawn (the
  * matrices the draw uses, after anything the game keeps: world positions,
- * a paper character's turn), so they never touch the game's state. Moon
- * gravity changes play: online it is the host's, as every setting that
- * changes play. Luigi's voice is the sound alone. */
+ * a paper character's turn), so they never touch the game's state; so does
+ * paper-thin, chaos mode's alone (no setting of its own). Moon gravity
+ * changes play: online it is the host's, as every setting that changes play. */
 #include "port/toggles.h"
 #include "port/settings.h"
 #include "port/platform.h"
@@ -19,9 +19,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char* const kKeys[PORT_FUN_COUNT] = {"fun_big_heads", "fun_moon_gravity", "fun_paper_thin",
-                                                  "fun_luigi_voice", "fun_spin", "fun_cool"};
+/* (NULL: chaos mode's only, no setting) */
+static const char* const kKeys[PORT_FUN_COUNT] = {"fun_big_heads", "fun_moon_gravity", NULL, "fun_spin",
+                                                  "fun_cool"};
 static int* sOn[PORT_FUN_COUNT];
+static int sNever; /* a toggle with no setting: never on by itself */
 static unsigned sChaos; /* chaos mode's effects running now (chaos_pc.c), a bit per toggle */
 
 #define HEAD_SCALE 1.8f
@@ -34,7 +36,7 @@ void portFunDeclare(void) {
         return;
     }
     for (i = 0; i < PORT_FUN_COUNT; i++) {
-        sOn[i] = portSettingsDeclare(kKeys[i], 0, 0, 1);
+        sOn[i] = kKeys[i] != NULL ? portSettingsDeclare(kKeys[i], 0, 0, 1) : &sNever;
     }
 }
 

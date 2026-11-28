@@ -44,3 +44,16 @@ The host's mode: only the host can leave it.
 
 No mode is running.
 うごいている　モードは　ありません
+
+Click again to confirm.
+もういちど　クリックで　けってい
+
+Click again to leave it.
+もういちど　クリックで　やめる
+
+Click here to leave, or wait to play on.
+ここを　クリックで　やめる　まてば　つづける
+
+Press {START} again to leave, or wait to play on.
+もういちど　{START}で　やめる　まてば　つづける
+

@@ -19,6 +19,7 @@
 #include "port/file_pc.h"
 #include "port/file_write.h"
 #include "port/dojo.h"
+#include "port/ui_kit.h"
 #include "battle/battle.h"
 #include "battle/battle_ac.h"
 #include "battle/battle_event_default.h"
@@ -34,11 +35,13 @@
 #include "port/gameplus.h"
 #include "port/platform.h"
 #include "port/settings.h"
+#include "port/text_scale.h"
 #ifdef TTYD_BACKEND_AURORA
 #include "port/tr.h"
 #else
 #define portTrGame(english) (english) /* (the headless build has no translations) */
 #endif
+#include <dolphin/vi.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,11 +60,11 @@ extern s32 ac_stickkeepleft_ok_frame[7]; /* ac_stick_keep_left.c */
 
 static const char* const kKeys[PORT_DOJO_TYPES] = {
     "jump",   "hammer",  "special", "goombella", "koops", "flurrie",    "yoshi",
-    "vivian", "bobbery", "mowz",    "guard",     "superguard", "stylish",
+    "vivian", "bobbery", "mowz",    "guard",     "superguard", "stylish", "team",
 };
 static const char* const kNames[PORT_DOJO_TYPES] = {
     "Jump",   "Hammer",  "Special moves", "Goombella", "Koops",      "Flurrie", "Yoshi",
-    "Vivian", "Bobbery", "Ms. Mowz",      "Guard",     "Superguard", "Stylish",
+    "Vivian", "Bobbery", "Ms. Mowz",      "Guard",     "Superguard", "Stylish", "Team attacks",
 };
 
 const char* portDojoTypeKey(int type) {
@@ -81,7 +84,7 @@ int portDojoTypeGroup(int type) {
 static const char* gameTypeName(int type) {
     static const char* const kMsg[PORT_DOJO_TYPES] = {
         "btl_cmd_act_jump", "btl_cmd_act_hammer", "btl_cmd_act_super_action", "name_party0", "name_party1",
-        "name_party4", NULL, "name_party5", "name_party2", "name_party6", NULL, NULL, NULL,
+        "name_party4", NULL, "name_party5", "name_party2", "name_party6", NULL, NULL, NULL, NULL,
     };
     const char* s;
     if (type == PORT_DOJO_YOSHI) {
@@ -152,6 +155,10 @@ static int assistLevel(int type) {
 int portDojoAssistAttack(BattleUnit* unit, int difficulty) {
     const int level = assistLevel(typeOfUnit(_battleWorkPointer, unit, 0));
     return difficulty > level ? difficulty - level : 0; /* one Simplifier's step a level (3: the "Wider windows" choice) */
+}
+
+int portDojoTeamAssist(void) {
+    return assistLevel(PORT_DOJO_TEAM);
 }
 
 void portDojoAssistGuard(int* normal, int* superguard) {
@@ -367,6 +374,19 @@ static void verdict(int type, int window, int superWindow, int t, char button, i
 /* a press within or before the window: in time or early */
 static void timed(int type, int window, int superWindow, int t, char button) {
     verdict(type, window, superWindow, t, button, t >= window ? V_LATE : t >= 0 ? V_HIT : V_EARLY);
+}
+
+void portDojoTeamJudged(int timed_, int window, int t, char button, int result) {
+    if (!portDojoWanted()) {
+        return;
+    }
+    if (!timed_) {
+        verdict(PORT_DOJO_TEAM, 0, 0, 0, button, result >= 1 ? V_DONE : V_MISSED);
+    } else if (t == -99) {
+        verdict(PORT_DOJO_TEAM, window, 0, 0, button, V_NONE);
+    } else {
+        timed(PORT_DOJO_TEAM, window, 0, t, button);
+    }
 }
 
 /* --- a press waited for after the judgement --- */
@@ -699,6 +719,10 @@ static const GXColor kEarly = {0xD0, 0x70, 0x10, 0xFF};
 static const GXColor kLate = {0x20, 0x60, 0xC8, 0xFF};
 static const GXColor kMiss = {0xC0, 0x20, 0x20, 0xFF};
 
+/* (Large text and a phone's floor, port/include/port/text_scale.h: the verdict box, the live bar and the hint
+   grow with their letters, 0.8 to 1.1 at the most) */
+#define GROW portUiGameScaleK(0.8f, 1.1f)
+
 static GXColor withAlpha(GXColor c, u8 a) {
     c.a = (u8)(c.a * a / 0xFF);
     return c;
@@ -718,7 +742,7 @@ static void textCentered(f32 cx, f32 y, f32 scale, GXColor color, const char* s)
 /* a row of frame cells: [from, to] in frames from the window's first, the
  * window's own in colour (a guard's Superguard frames at its end in gold), the press marked */
 static void frameBar(f32 cx, f32 y, int window, int superWindow, int press, char button, u8 alpha, int now) {
-    const f32 cell = 11.0f, step = 13.0f;
+    const f32 cell = 11.0f * GROW, step = 13.0f * GROW; /* (29 cells at most: 403 x 1.375 still on the 608) */
     int from = -3, to = window + 2, t;
     f32 x0;
     if (press != -99 && press < from) {
@@ -757,8 +781,8 @@ static void frameBar(f32 cx, f32 y, int window, int superWindow, int press, char
             const f32 px = x0 + (f32)(t - from) * step;
             windowDispGX_Waku_col(0, withAlpha(kMiss, alpha), px + 1.0f, y + 5.0f, cell - 2.0f, 4.0f, 1.0f);
             if (button != 0) {
-                char b[2] = {button, 0};
-                textCentered(px + cell * 0.5f, y + 22.0f, 0.55f, withAlpha(kInk, alpha), b);
+                /* the button's picture, as the controller in hand shows it (port/button_markup.h) */
+                textCentered(px + cell * 0.5f, y + 22.0f * GROW, 0.55f * GROW, withAlpha(kInk, alpha), button == 'B' ? "{B}" : "{A}");
             }
         }
         if (now != -99 && t == now) {
@@ -829,11 +853,43 @@ static void tallyText(int type, char* out, size_t size) {
  * Command cue can see coming (ac_cue_pc.c) */
 extern int gPortAcCueToJudge, gPortAcCueWindow, gPortAcCueKind;
 
-static void liveBar(BattleWork* wp, u8 alpha) {
+static unsigned sBarShownAt; /* the retrace count + 1 of the bar's last draw (0: none) */
+static f32 sBarDy;
+
+/* the verdict box's top and the live bar's (its label's top less 12) as they grow: the box rises by half its
+   growth so its foot stays on the screen, the bar stays over it */
+static f32 boxTop(void) {
+    return -118.0f + 46.0f * (GROW - 1.0f);
+}
+
+static f32 barTop(void) {
+    return boxTop() + 3.0f + 45.0f * GROW;
+}
+
+int portDojoBarRect(float* x, float* top, float* w, float* h) {
+    /* (by the retrace count, not the dojo's own frames: the bar shows in any battle with the timing help on, and
+       portDojoActive is the dojo map's only, and Aurora's) */
+    if (sBarShownAt == 0 || (unsigned)VIGetRetraceCount() + 1u - sBarShownAt > 3u) {
+        return 0;
+    }
+    *x = -190.0f * GROW;
+    *top = barTop() + sBarDy;
+    *w = 380.0f * GROW;
+    *h = 45.0f * GROW;
+    return 1;
+}
+
+static void liveBar(BattleWork* wp, u8 alpha, f32 dy) {
+    sBarShownAt = 0;
+    if ((sStylishArmed && wp->stylishResult == 0 && sStylishEnd > sStylishStart) ||
+        (gPortAcCueToJudge >= 0 && gPortAcCueWindow > 0 && gPortAcCueToJudge <= 40)) {
+        sBarShownAt = (unsigned)VIGetRetraceCount() + 1u;
+        sBarDy = dy;
+    }
     if (sStylishArmed && wp->stylishResult == 0 && sStylishEnd > sStylishStart) {
         const int window = sStylishEnd - sStylishStart;
-        textCentered(0.0f, -82.0f, 0.6f, withAlpha(kInk, alpha), portTrGame("Stylish"));
-        frameBar(0.0f, -100.0f, window, 0, -99, 'A', alpha, wp->stylishCurFrame - sStylishStart - 1);
+        textCentered(0.0f, barTop() - 12.0f + dy, 0.6f * GROW, withAlpha(kInk, alpha), portTrGame("Stylish"));
+        frameBar(0.0f, barTop() - 12.0f - 18.0f * GROW + dy, window, 0, -99, 'A', alpha, wp->stylishCurFrame - sStylishStart - 1);
     } else if (gPortAcCueToJudge >= 0 && gPortAcCueWindow > 0 && gPortAcCueToJudge <= 40) {
         const int window = gPortAcCueWindow;
         int sg = 0;
@@ -842,8 +898,8 @@ static void liveBar(BattleWork* wp, u8 alpha) {
             portDojoAssistGuard(&n, &s);
             sg = s < window ? s : window;
         }
-        textCentered(0.0f, -82.0f, 0.6f, withAlpha(kInk, alpha), portTrGame(gPortAcCueKind == 2 ? "Guard" : "Timed press"));
-        frameBar(0.0f, -100.0f, window, sg, -99, gPortAcCueKind == 2 ? 'A' : 0, alpha, window - 1 - gPortAcCueToJudge);
+        textCentered(0.0f, barTop() - 12.0f + dy, 0.6f * GROW, withAlpha(kInk, alpha), portTrGame(gPortAcCueKind == 2 ? "Guard" : "Timed press"));
+        frameBar(0.0f, barTop() - 12.0f - 18.0f * GROW + dy, window, sg, -99, gPortAcCueKind == 2 ? 'A' : 0, alpha, window - 1 - gPortAcCueToJudge);
     }
 }
 
@@ -851,24 +907,40 @@ static void disp(CameraId cam, void* param) {
     BattleWork* wp = (BattleWork*)param;
     const u32 seed = portRandState(); /* the font's random numbers: as they were */
     char line[160], tally[160];
+    /* the touch-safe area (port/ui_kit.h): the verdict box and the live bar moved up off a row of touch
+       controls across the bottom middle (a phone held sideways at 16:9 and wider; they never move), each only
+       as far as it needs, the bar never under the box */
+    const f32 g = GROW;
+    const f32 boxW = 420.0f * g < 600.0f ? 420.0f * g : 600.0f;
+    const f32 boxDy = sHaveVerdict ? portUiTouchLift(-boxW * 0.5f, boxTop(), boxW, 92.0f * g) : 0.0f;
+    const f32 barDy = portUiTouchLift(-190.0f * g, barTop(), 380.0f * g, 45.0f * g);
+    const f32 dy = boxDy;
     (void)cam;
     if (sHaveVerdict) {
         const Verdict* v = &sVerdict;
         const unsigned age = sFrame - v->shownAt;
         const u8 alpha = age < SHOW_FRAMES - 30 ? 0xFF : (u8)(0xFF * (SHOW_FRAMES - age) / 30);
-        const f32 w = 420.0f, h = 92.0f, x0 = -w * 0.5f, y0 = -118.0f;
+        const f32 w = boxW, h = 92.0f * g, x0 = -w * 0.5f, y0 = boxTop() + dy;
         char head[96];
-        windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, (u8)(0xF0 * alpha / 0xFF)}, x0, y0, w, h, 10.0f);
+        windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, (u8)(0xCF * alpha / 0xFF)}, x0, y0, w, h, 10.0f);
         snprintf(head, sizeof(head), "%s:", gameTypeName(v->type));
         verdictText(v, line, sizeof(line));
         {
-            const f32 hw = (f32)FontGetMessageWidth(head) * 0.8f, lw = (f32)FontGetMessageWidth(line) * 0.8f;
-            const f32 x = -(hw + 10.0f + lw) * 0.5f;
-            text(x, y0 - 8.0f, 0.8f, withAlpha(kInk, alpha), head);
-            text(x + hw + 10.0f, y0 - 8.0f, 0.8f, withAlpha(verdictColor(v), alpha), line);
+            /* (0.8 x the growth, smaller only where the two words would run past the box's sides) */
+            const f32 hw1 = (f32)FontGetMessageWidth(head), lw1 = (f32)FontGetMessageWidth(line);
+            f32 s = 0.8f * g;
+            if ((hw1 + lw1) * s + 10.0f * g > w - 24.0f && hw1 + lw1 > 0.0f) {
+                s = (w - 24.0f - 10.0f * g) / (hw1 + lw1);
+            }
+            {
+                const f32 hw = hw1 * s, lw = lw1 * s;
+                const f32 x = -(hw + 10.0f * g + lw) * 0.5f;
+                text(x, y0 - 8.0f * g, s, withAlpha(kInk, alpha), head);
+                text(x + hw + 10.0f * g, y0 - 8.0f * g, s, withAlpha(verdictColor(v), alpha), line);
+            }
         }
         if (v->window > 0 && v->kind != V_NO_SUPER && v->kind != V_DONE && v->kind != V_MISSED) {
-            frameBar(0.0f, y0 - 46.0f, v->window, v->superWindow, v->press, v->button, alpha, -99);
+            frameBar(0.0f, y0 - 46.0f * g, v->window, v->superWindow, v->press, v->button, alpha, -99);
         }
         if (v->kind == V_HIT && v->window > 0) {
             snprintf(line, sizeof(line), portTrGame("frame %d of %d"), v->press + 1, v->window);
@@ -890,18 +962,25 @@ static void disp(CameraId cam, void* param) {
         } else {
             snprintf(line, sizeof(line), "%s", tally);
         }
-        textCentered(0.0f, y0 - 66.0f, 0.55f, withAlpha((GXColor){0x50, 0x50, 0x50, 0xFF}, alpha), line);
+        {
+            const f32 lw1 = (f32)FontGetMessageWidth(line);
+            const f32 s = lw1 * 0.55f * g > w - 24.0f && lw1 > 0.0f ? (w - 24.0f) / lw1 : 0.55f * g;
+            textCentered(0.0f, y0 - 66.0f * g, s, withAlpha((GXColor){0x50, 0x50, 0x50, 0xFF}, alpha), line);
+        }
     }
-    liveBar(wp, 0xFF);
+    liveBar(wp, 0xFF, barDy > boxDy ? barDy : boxDy);
     if (sRunning && sBattleFrames > 0 && sBattleFrames < HINT_FRAMES) {
         const u8 alpha = sBattleFrames < HINT_FRAMES - 30 ? 0xFF : (u8)(0xFF * (HINT_FRAMES - sBattleFrames) / 30);
         const char* hint = portTrGame(sAttacks == PORT_DOJO_DUMMY_EVERY_TURN ? "Dojo: the dummy attacks every turn. Run Away to leave."
                                       : sAttacks == PORT_DOJO_DUMMY_ON_DEFEND
                                           ? "Dojo: choose Defend and the dummy attacks. Run Away to leave."
                                           : "Dojo: the dummy never attacks. Run Away to leave.");
-        const f32 w = (f32)FontGetMessageWidth(hint) * 0.55f + 32.0f;
-        windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, (u8)(0xF0 * alpha / 0xFF)}, -w * 0.5f, 134.0f, w, 30.0f, 8.0f);
-        textCentered(0.0f, 127.0f, 0.55f, withAlpha(kInk, alpha), hint);
+        /* (0.55 x the growth, narrowed only where it would pass 600 across) */
+        const f32 hw1 = (f32)FontGetMessageWidth(hint);
+        const f32 s = hw1 * 0.55f * g + 32.0f * g > 600.0f && hw1 > 0.0f ? (600.0f - 32.0f * g) / hw1 : 0.55f * g;
+        const f32 w = hw1 * s + 32.0f * g;
+        windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFF, 0xFF, (u8)(0xCF * alpha / 0xFF)}, -w * 0.5f, 134.0f, w, 30.0f * g, 10.0f);
+        textCentered(0.0f, 134.0f - 7.0f * g, s, withAlpha(kInk, alpha), hint);
     }
     portRandSetState(seed);
 }

@@ -6,6 +6,7 @@
  * English the step's name too. Nothing is shown until it is asked for. */
 #include "port/journal_hint.h"
 #include "port/pause_settings.h"
+#include "port/place_names.h"
 #include "driver/msgdrv.h"
 #include "driver/swdrv.h"
 #include "evt/evt_story.h"
@@ -64,10 +65,19 @@ const char* portJournalHintMsg(const char* tag) {
             return sText;
         }
         snprintf(tagArea, sizeof(tagArea), "menu_monosiri_%s", s->area);
-        if (portTrLanguage() == 0) { /* the step's name is English only */
-            snprintf(raw, sizeof(raw), "%s %s (%s)", portTrGame("Where next:"), msgSearch(tagArea), s->name);
-        } else {
-            snprintf(raw, sizeof(raw), "%s %s", portTrGame("Where next:"), msgSearch(tagArea));
+        {
+            /* the step's name after the place: in the menu's language (where it has one; else none), and not
+               when it is the place again ("Rogueport (Rogueport)") */
+            /* (the remake's name where "remake_place_names" renames it, as the banner and the partner hint) */
+            const char* remake = portPlaceNameRemakeArea(s->area);
+            char place[96], step[96];
+            snprintf(place, sizeof(place), "%s", remake != NULL ? portTrGame(remake) : msgSearch(tagArea));
+            snprintf(step, sizeof(step), "%s", portTrGame(s->name));
+            if ((portTrLanguage() == 0 || strcmp(step, s->name) != 0) && strcmp(step, place) != 0) {
+                snprintf(raw, sizeof(raw), "%s %s (%s)", portTrGame("Where next:"), place, step);
+            } else {
+                snprintf(raw, sizeof(raw), "%s %s", portTrGame("Where next:"), place);
+            }
         }
         portPauseWrap(raw, sText, sizeof(sText));
         return sText;

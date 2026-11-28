@@ -576,8 +576,8 @@ Llega al nivel 99.
 Big Spender
 Derrochador
 
-Spend 9,999 coins.
-Gasta 9.999 monedas.
+Spend 5,000 coins.
+Gasta 5.000 monedas.
 
 Coin Magnet
 Imán de monedas

@@ -42,7 +42,8 @@ void portModeRunFrame(void);
  *   TTYD_MODERUN_PITCOOP=<n>     the Pit of 100 Trials in co-op asked for the same way; once floor n + 1 is
  *                                reached and Mario is free on it, Leave; while it is set the Pit's Mover
  *                                never comes (gameplus_pc.c portEvtPitMover: his floor has no enemy and its
- *                                pipe opens only by paying him, which the test's script can't tell apart)
+ *                                pipe opens only by paying him, which the test's script can't tell apart);
+ *                                "<n>,menu": not asked for (the player starts it from its Modes row), only left
  *   TTYD_MODERUN_RAID_GUARD=1    in the raid's fury (phase 3), a guard counts as a Superguard (the
  *                                auto-battler's automatic guards are never Superguards: phase 3 never ends)
  *   (with TTYD_MODERUN) the raid, which isn't one of Leave's modes, gets the same started / over / control
@@ -89,10 +90,28 @@ typedef struct PortTowerAutoFloor {
     int reverse;      /* in by the east way ("e_bero"), out by the west */
     int gatesLive;    /* the floor's gates in force (its room's ways read) */
     int gateCount;
-    int gateKind[3];  /* PORT_TOWER_PAPER, _TUBE or _WIND (port/include/port/postgame.h) */
-    float gateAt[3];  /* where on the way across, 0-1 */
+    int gateKind[4];  /* PORT_TOWER_PAPER, _TUBE, _WIND, the playbill's _HAMMER ... (port/include/port/postgame.h) */
+    float gateAt[4];  /* where on the way across, 0-1 */
+    float gateY[4];   /* the floor's height at each gate */
     const char* map;  /* the floor's map (the host's name) */
+    /* the playbill's (Lab paper_tower2) */
+    int v2;
+    int gateDone[4];  /* a banner torn, a curtain lifted */
+    int stand;        /* a springboard 55 before each tall flat */
+    int switchLive;   /* the curtain's blue switch, at switchPos */
+    float switchPos[3];
+    int gateStand[4]; /* a springboard before this tall flat (0: the Spring Jump, no level run-up for one) */
+    /* a set piece (PORT_TOWER_PLANE or _BOAT; 0 none): its ways, the panel Mario sets off from and the far one */
+    int set;
+    const char* wayIn;
+    const char* wayOut;
+    float launch[3], land[3];
+    int crossed;      /* on foot on the far side */
 } PortTowerAutoFloor;
+/* the playbill's boat crossing: a wave row's gap, across the way (+ left of the way out) frames from now */
+float portTowerAutoWaveGap(int g, int ahead);
+/* the playbill: a spotlight's beam, across the way (+ left of the way out) frames from now */
+float portTowerAutoSpot(int g, int ahead);
 /* the climb's floor now (port/src/aurora/paper_tower_aurora.c); 0: no climb */
 int portTowerAutoFloor(PortTowerAutoFloor* out);
 /* TTYD_TOWER_AUTO=nogates: the climb's start takes every floor's gates off */

@@ -7,6 +7,7 @@
  * into its no-save file, the bingo card in the room; the rest the host's game
  * starts in every game itself (versus, the raid, the quiz, the card duel) or
  * the co-op engine brings the guests along (the adventure, the boss rush). */
+#include "port/labs.h"
 #include "port/achievements.h"
 #include "port/together.h"
 #include "port/brothers.h"
@@ -14,12 +15,14 @@
 #include "port/hook_list.h"
 #include "port/mod_host.h"
 #include "port/modes.h"
+#include "port/online_labs.h"
 #include "port/online_menu.h"
 #include "port/party.h"
 #include "port/platform.h"
 #include "port/player_menu.h"
 #include "port/players.h"
 #include "port/raid.h"
+#include "port/results.h"
 #include "port/settings.h"
 #include "port/statesync.h"
 #include "port/title_menu.h"
@@ -203,6 +206,28 @@ static void leaveTitle(int pick) {
     }
 }
 
+/* a party game's mode switch (port/include/port/labs.h's portModeOn), NULL for the adventure */
+static const char* modeOfPick(int pick) {
+    switch (pick) {
+        case PORT_PICK_VERSUS:
+            return "versus";
+        case PORT_PICK_RAID:
+            return "raid";
+        case PORT_PICK_BOSS_RUSH:
+            return "boss_rush";
+        case PORT_PICK_QUIZ:
+            return "quiz";
+        case PORT_PICK_CARDS:
+            return "cards";
+        case PORT_PICK_BINGO:
+            return "bingo";
+        case PORT_PICK_DM:
+            return "dungeon_master";
+        default:
+            return NULL;
+    }
+}
+
 int portTogetherChoose(int pick, int arg, const char** why) {
     *why = NULL;
     if (find(pick) == NULL) {
@@ -215,6 +240,17 @@ int portTogetherChoose(int pick, int arg, const char** why) {
     }
     if (gPortCompanionMenu && pick != PORT_PICK_TOGETHER) {
         *why = "Not on the second screen: use the game's Start menu.";
+        return 0;
+    }
+    if (online() && portOnlineLabOfPick(pick) != NULL && !portOnlineLabOr(portOnlineLabOfPick(pick), "the host's pick")) {
+        /* (online the party games are a Lab: refused here, before the pick is kept or started on this game; the
+           page's Party... row is gone then, but a test's pick or the second screen's still come here) */
+        *why = "Party games online are in Labs: switch them on there first.";
+        return 0;
+    }
+    if (!portModeOn(modeOfPick(pick))) {
+        /* (its mode switched off, Enhancements > Field > Modes: online the host's switch, port/labs.h) */
+        *why = "That mode is switched off: Enhancements, Field, Modes.";
         return 0;
     }
     if (pick == PORT_PICK_BINGO) {
@@ -612,6 +648,9 @@ static unsigned sPartyFrames;
 
 static void partyOver(void) {
     sParty = 0;
+    if (sDmRun == 1) {
+        sDmRun = 2; /* (a dungeon master's run that never began: its setting put back all the same, below) */
+    }
     if (online() && !guest()) {
         portStateSyncPickSet(PORT_PICK_TOGETHER, 0, 0);
         sPicked = PORT_PICK_TOGETHER;
@@ -620,13 +659,43 @@ static void partyOver(void) {
     }
 }
 
+/* a mode (the boss rush, a Dungeon master run) still on: under way, or finished with its last fight, its black or
+   its results screen still up. A finished run's status stays set until the next run starts (modes_aurora.c's
+   finish), so its mode alone never went back to none and the party game never ended after a run's result */
+static int sModeOn;
+
+/* each frame, once: a finished run counts as on until a second of the field free with no results screen up or
+   waiting (the run's results are begun in the frames after its end: taken over at once, the room went back to the
+   adventure under the results screen, the host's game held at system level 1) */
+static void modeOnFrame(void) {
+    static unsigned sQuiet;
+    const PortModeStatus* s = portModeStatus();
+    if (s->mode == PORT_MODE_NONE) {
+        sModeOn = 0;
+        sQuiet = 0;
+        return;
+    }
+    if (!s->finished || portResultsUp() || !portPartyFieldReady()) {
+        sModeOn = 1;
+        sQuiet = 0;
+        return;
+    }
+    if (sModeOn && ++sQuiet >= 60) {
+        sModeOn = 0;
+    }
+}
+
+static int modeOn(void) {
+    return sModeOn;
+}
+
 static void partyFrame(void) {
     int running;
     if (sParty == 0) {
         return;
     }
     /* (versus online: asked, its start waiting for the other player's yes, counts; dropped on a no, over) */
-    running = portQuizActive() || portCardsActive() || portModeStatus()->mode != PORT_MODE_NONE || portVersusBusy() ||
+    running = portQuizActive() || portCardsActive() || modeOn() || portVersusBusy() ||
               portStateSyncVersusPending() || portRaidActive();
     if (sParty == 1) {
         if (running) {
@@ -670,13 +739,17 @@ void portTogetherFrame(void) {
     }
     guestGo();
     hostFrame();
+    modeOnFrame();
     partyFrame();
     if (sAskFrom != 0 && (online() || !portCoopPlayerHere(sAskFrom - 1))) {
         printf("[together] %dP's ask for seat %d is gone (%s)\n", sAskFrom, sAskSeat, online() ? "online" : "they left");
         fflush(stdout);
         sAskSeat = sAskFrom = 0;
     }
-    if (sDmRun && portModeStatus()->mode == PORT_MODE_NONE) { /* (the party's over: the story's battles as before) */
+    if (sDmRun == 1 && portModeStatus()->mode != PORT_MODE_NONE && !portModeStatus()->finished) {
+        sDmRun = 2; /* (its run under way: a start waits for the field, an older run's status stood till then) */
+    }
+    if (sDmRun == 2 && !modeOn()) { /* (the party's over: the story's battles as before) */
         int* dm = portSettingsFind("dungeon_master");
         sDmRun = 0;
         if (dm != NULL) {

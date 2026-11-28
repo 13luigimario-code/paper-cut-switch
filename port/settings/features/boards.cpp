@@ -5,18 +5,20 @@
 // - Record a run: the game starts again recording from where the player is
 //   (replay.cpp), armed for the board; the recording is saved as the run ends.
 // - Check and upload: the game starts again playing the run's replay; if the
-//   run ends on the same frame as it did, its replay (zlib, without the ghost
-//   track) goes to the board. A run that doesn't play out the same is not
-//   sent.
+//   run ends on the same frame as it did, its replay (zlib, with its ghost
+//   track when that fits the relay's size, so others can race it) goes to the
+//   board. A run that doesn't play out the same is not sent.
 // - Watch: an entry's replay downloaded to <user>/replays/boards/ and played;
 //   as it ends this game tells the relay whether the run took the same frames
 //   here (each game once), which the board shows as its checks.
+// - Race its ghost: the same download, then a ghost race of it (replay.cpp);
+//   a run sent without its ghost gets one by being watched to its end.
 // What this device checked is kept in <user>/replays/checked.txt.
 // The Start menu's Settings tab has the same on its Modes page (port/include/port/pause_forms.h).
 #include "port/file_pc.h"
+#include "port/labs.h"
 #include "port/detach.h"
 #include "port/boards.h"
-#include "port/overlay_place.h"
 #include "port/companion_menu.h"
 #include "port/pause_forms.h"
 #include "port/http.h"
@@ -26,6 +28,7 @@
 #include "port/replay.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "port/versions.h"
 #include "../settings_ui.h"
 #include "../file_util.h"
@@ -51,13 +54,16 @@ int portReplayCanRestart(void);
 int portReplayCanRecordHere(void);
 int portReplayRestartForBoard(int board, const char* name);
 int portReplayRestartPlay(const char* path, const char* env, const char* value);
+int portReplayRestartRace(const char* path);
 int portReplayPlayingBoard(int* board, unsigned* frames, int* done);
 const char* portReplayPlayingPath(void);
 }
 namespace port_replay {
 bool boardRun(const std::string& path, int& board, unsigned& frames, bool& done, std::string& name, std::string& date,
               std::string& game, std::string& version);
-bool forUpload(const std::string& path, std::string& bytes);
+bool forUpload(const std::string& path, std::string& bytes, bool withGhost);
+bool hasGhost(const std::string& path);
+bool samePlay(const std::string& path);
 } // namespace port_replay
 
 namespace {
@@ -80,10 +86,16 @@ struct Board {
 
 std::mutex sLock;
 Board sBoards[PORT_BOARD_COUNT];
+
+// the boards offered: the roguelike's daily run (the last) only while its Lab is on (port/include/port/labs.h)
+int boardCount() {
+  return portLabOn("rogue") ? PORT_BOARD_COUNT : PORT_BOARD_ROGUE;
+}
 std::string sNews; // the last upload's, download's or check's answer (UTF-8, shown under the board)
 bool sBusy;        // an upload or a download under way
 int sPicked;       // the board shown
 std::string sPlayPath, sPlayEntry; // a downloaded entry to play (started on the main thread: overlay)
+bool sPlayRace;                    // ... to race its ghost instead
 // the last Watch and Check and upload that couldn't happen, in English: the Start menu's rows say it in the
 // help box (sNews is shown only on the full page); cleared as another starts
 const char* sWatchSaid;
@@ -114,7 +126,42 @@ using portrelay::percent;
 
 using portrelay::unpercent;
 
-std::string clock(unsigned frames) {
+// what "Restart and record a run" does for a board (English: shown through portTr)
+const char* recordHint(int board) {
+  if (board == PORT_BOARD_PIT) {
+    return "The game starts again from where you are, recording; the clock starts as you enter the Pit's "
+           "floor 1 and stops on floor 100. Then check and upload it below.";
+  }
+  if (board == PORT_BOARD_PIT1000) {
+    return "The game starts again from where you are, recording, and a Pit of 1000 run starts in the field from "
+           "floor 1, on the same floors for everyone (controller or keyboard picks: the pointer isn't recorded). It "
+           "is never kept to continue: the deepest floor ranks first, then the fastest. Then check and upload it "
+           "below.";
+  }
+  if (board == PORT_BOARD_ROGUE) {
+    return "The game starts again from where you are, recording, and today's roguelike run starts in the field "
+           "(controller or keyboard picks: the pointer isn't recorded). The deepest floor ranks first, then the "
+           "fastest. Then check and upload it below.";
+  }
+  if (board >= PORT_BOARD_RUSH2_NORMAL && board <= PORT_BOARD_RUSH2_EXPERT) {
+    return "The game starts again from where you are, recording, and the remixed boss rush starts in the field at this "
+           "board's difficulty (Normal with the mid-game loadout, Hard and Expert with the late game's); the clock "
+           "stops as the last boss falls. Then check and upload it below.";
+  }
+  return "The game starts again from where you are, recording, and the boss rush starts in the field with "
+         "this board's loadout; the clock stops as the last boss falls. Then check and upload it below.";
+}
+
+// board: whose score it is (-1: the board shown)
+std::string clock(unsigned frames, int board = -1) {
+  int floor = 0;
+  unsigned plain = 0;
+  if (portBoardScoreOf(board < 0 ? sPicked : board, frames, &floor, &plain)) {
+    // (the rogue and Pit of 1000 boards' score: the floor reached, then the time)
+    char text[48];
+    std::snprintf(text, sizeof(text), portTr("Floor %d, %s"), floor, clock(plain, board < 0 ? sPicked : board).c_str());
+    return text;
+  }
   const unsigned fps = fiftyHz() ? 50 : 60;
   const unsigned cs = unsigned((unsigned long long)frames * 100 / fps);
   char text[32];
@@ -210,6 +257,9 @@ void fetchBoard(int board, std::string url) {
         entries.push_back(e);
       }
     }
+    std::printf("[boards] board %d: %s, %d entries\n", board, state == READY ? "fetched" : "an older relay's answer",
+                int(entries.size()));
+    std::fflush(stdout);
   }
   std::lock_guard<std::mutex> lock(sLock);
   sBoards[board].state = state;
@@ -267,9 +317,15 @@ bool inflateAll(const uint8_t* in, size_t size, std::string& out, size_t limit) 
 
 // --- uploads, downloads, checks (threads of their own) ---
 
+void postRun(int board, unsigned frames, const std::string& packed, const std::string& name);
+
 void upload(int board, unsigned frames, std::string path, std::string name) {
   std::string bytes, packed;
-  if (!port_replay::forUpload(path, bytes) || !deflateAll(bytes, packed)) {
+  if (!port_replay::forUpload(path, bytes, true) || !deflateAll(bytes, packed)) {
+    newsFor(&sRunsSaid, "The run's replay couldn't be read.");
+    return;
+  }
+  if (packed.size() > kMaxReplay && (!port_replay::forUpload(path, bytes, false) || !deflateAll(bytes, packed))) {
     newsFor(&sRunsSaid, "The run's replay couldn't be read.");
     return;
   }
@@ -277,6 +333,11 @@ void upload(int board, unsigned frames, std::string path, std::string name) {
     newsFor(&sRunsSaid, "That replay is larger than a board keeps.");
     return;
   }
+  postRun(board, frames, packed, name);
+}
+
+// a checked run's replay (packed) to the board, and the answer told
+void postRun(int board, unsigned frames, const std::string& packed, const std::string& name) {
   const std::string url = relayHttps() + "/board?" + query(board) + "&frames=" + std::to_string(frames) +
                           "&name=" + percent(name);
   std::vector<uint8_t> out;
@@ -299,7 +360,7 @@ void upload(int board, unsigned frames, std::string path, std::string name) {
   }
 }
 
-void download(int board, std::string id) {
+void download(int board, std::string id, bool race) {
   const std::string url = relayHttps() + "/replay?" + query(board) + "&id=" + id;
   std::vector<uint8_t> packed;
   std::string error, bytes;
@@ -319,11 +380,17 @@ void download(int board, std::string id) {
     newsFor(&sWatchSaid, "The replay couldn't be saved.");
     return;
   }
+  if (race && !port_replay::hasGhost(path)) {
+    newsFor(&sWatchSaid, "This run was sent without its ghost: watch it to its end once and its ghost is kept, then "
+                         "race it.");
+    return;
+  }
   std::lock_guard<std::mutex> lock(sLock);
   sBusy = false;
   sNews.clear();
   sPlayPath = path;
   sPlayEntry = std::to_string(board) + ":" + id;
+  sPlayRace = race;
 }
 
 void check(int board, std::string id, unsigned frames) {
@@ -391,7 +458,8 @@ void listRuns() {
       std::string game, version;
       r.path = dir + "/" + found[i];
       if (port_replay::boardRun(r.path, r.board, r.frames, done, r.name, r.date, game, version) && done &&
-          game == gameId() && version == portBuildVersion()) {
+          game == gameId() && (version == portBuildVersion() || port_replay::samePlay(r.path))) {
+        // (this version's, or another build's of the same game logic: it plays in step here, replay_compat.h)
         r.done = done;
         r.checked = checkedOf(r.path);
         sRuns.push_back(r);
@@ -424,7 +492,7 @@ void playbackFrame() {
   std::fflush(stdout);
   char line[240];
   if (ok) {
-    std::snprintf(line, sizeof(line), portTr("Checked: the run took the same %s here."), clock(took).c_str());
+    std::snprintf(line, sizeof(line), portTr("Checked: the run took the same %s here."), clock(took, board).c_str());
   } else {
     std::snprintf(line, sizeof(line), "%s", portTr("Checked: the run didn't play out the same here."));
   }
@@ -452,16 +520,43 @@ void overlay(int pageOpen) {
   (void)pageOpen;
   playbackFrame();
   {
+    // tests: $TTYD_BOARD_POST_TEST=<board>:<frames>, once, a run put on that board as Check and upload puts a
+    // checked one (the same request and answer: postRun), its replay a stand-in's few bytes (the check's playback
+    // is the replay tests'); with $TTYD_RELAY_HTTP the local worker answers (tools/port/relay_http_standin.mjs)
+    static bool sPosted;
+    const char* post = SDL_getenv("TTYD_BOARD_POST_TEST");
+    if (!sPosted && post != nullptr && std::strchr(post, ':') != nullptr && !relayHttps().empty()) {
+      sPosted = true;
+      const int b = std::atoi(post);
+      const long frames = std::atol(std::strchr(post, ':') + 1);
+      std::string packed;
+      if (b >= 0 && b < PORT_BOARD_COUNT && frames > 0 && deflateAll("a test's run: not a real replay", packed)) {
+        std::printf("[boards] test: a run of %ld frames to board %d\n", frames, b);
+        std::fflush(stdout);
+        portDetach(postRun, b, unsigned(frames), packed, std::string("Test Runner"));
+      }
+    }
+  }
+  {
     std::string path, entry;
+    bool race;
     {
       std::lock_guard<std::mutex> lock(sLock);
       path.swap(sPlayPath);
       entry.swap(sPlayEntry);
+      race = sPlayRace;
     }
-    if (!path.empty() && !portReplayRestartPlay(path.c_str(), "TTYD_BOARD_ENTRY", entry.c_str())) {
+    if (!path.empty() && race && !portReplayRestartRace(path.c_str())) {
+      newsFor(&sWatchSaid, "The game can't start again here to race it.");
+    } else if (!path.empty() && !race && !portReplayRestartPlay(path.c_str(), "TTYD_BOARD_ENTRY", entry.c_str())) {
       newsFor(&sWatchSaid, "The game can't start again here to play it.");
     }
   }
+}
+
+// the run's label: the game's edged text top left, under the replay's label (replay.cpp's: its line and up to two
+// more), posted in the game's frame (port/ui_kit.h)
+void label() {
   int board = -1, done = 0;
   unsigned frames = 0;
   std::string text;
@@ -471,7 +566,7 @@ void overlay(int pageOpen) {
     if (text.empty()) {
       char line[200];
       std::snprintf(line, sizeof(line), portTr("%s: %s so far (the run: %s)"), portTr(portBoardTitle(board)),
-                    clock(portBoardRunFrames()).c_str(), clock(frames).c_str());
+                    clock(portBoardRunFrames()).c_str(), clock(frames, board).c_str());
       text = line;
     }
   } else if (portReplayRecording() && portBoardRunBoard() >= 0) {
@@ -486,17 +581,11 @@ void overlay(int pageOpen) {
   } else {
     return;
   }
-  // under the replay's label (replay.cpp's, at the top left)
-  ImDrawList* draw = ImGui::GetForegroundDrawList();
-  const float size = ImGui::GetFontSize();
-  // (moved down as far as the replay's label is, under the HUD's rows: port/overlay_place.h)
-  const ImVec2 display = ImGui::GetIO().DisplaySize;
-  const ImVec2 at(size * 0.6f, portOverlayTopClear(size * 0.6f, display.x, display.y, size * 0.4f) + size * 2.8f);
-  const ImVec2 box = ImGui::CalcTextSize(text.c_str());
-  draw->AddRectFilled(ImVec2(at.x - size * 0.3f, at.y - size * 0.2f),
-                      ImVec2(at.x + box.x + size * 0.3f, at.y + box.y + size * 0.2f), IM_COL32(0, 0, 0, 150),
-                      size * 0.3f);
-  draw->AddText(at, IM_COL32(255, 230, 150, 255), text.c_str());
+  // right under the replay's line while recording (it has no second line then); 56 under it in a playback, past
+  // its out-of-step lines. A fixed 56 put it on a battle's command ring round Mario (r56 uis17_board_label_rush_mid)
+  const float under = portReplayRecording() ? 24.f * 0.8f + 2.f : 56.f;
+  portUiPostText("boardlabel", -portUiSafeHalfWidth() + 16.f, portUiTopClearCorner(1, 8.f) - under, 0.7f, 0xFFE696FFu,
+                 PORT_UI_EDGE, 0.f, portUiGameTextMade(text.c_str())); // (made of translations)
 }
 
 // --- the section ---
@@ -514,8 +603,8 @@ void section(int inGame) {
     names[i] = portTr(portBoardTitle(i));
   }
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.f);
-  ImGui::Combo(portTrLabel("Board##boards"), &sPicked, names, PORT_BOARD_COUNT);
-  sPicked = std::clamp(sPicked, 0, PORT_BOARD_COUNT - 1);
+  ImGui::Combo(portTrLabel("Board##boards"), &sPicked, names, boardCount());
+  sPicked = std::clamp(sPicked, 0, boardCount() - 1);
   if (!sOpened[sPicked]) {
     sOpened[sPicked] = true;
     refreshBoard(sPicked); // (as it's first shown, and on Refresh: never polled)
@@ -567,7 +656,17 @@ void section(int inGame) {
           sWatchSaid = nullptr;
           sNews = portTr("Downloading the replay...");
         }
-        portDetach(download, sPicked, e.id);
+        portDetach(download, sPicked, e.id, false);
+      }
+      ImGui::SameLine();
+      if (portLabOn("ghost_races") && ImGui::SmallButton(portTrLabel("Race its ghost##board_race"))) {
+        {
+          std::lock_guard<std::mutex> lock(sLock);
+          sBusy = true;
+          sWatchSaid = nullptr;
+          sNews = portTr("Downloading the replay...");
+        }
+        portDetach(download, sPicked, e.id, true);
       }
       ImGui::EndDisabled();
       ImGui::PopID();
@@ -575,6 +674,10 @@ void section(int inGame) {
     ImGui::EndTable();
     hint("Watch plays the run's replay (the game starts again); as it ends, this game tells the board whether "
          "it played out the same here.");
+    if (portLabOn("ghost_races")) {
+      hint("Race its ghost: the game starts again from the run's start with you in control, and the run's Mario "
+           "runs beside you, see-through. Each room says how far ahead or behind you are.");
+    }
   }
   if (!newsText.empty()) {
     ImGui::TextWrapped("%s", newsText.c_str());
@@ -588,11 +691,7 @@ void section(int inGame) {
     portReplayRestartForBoard(sPicked, portBoardTitle(sPicked));
   }
   ImGui::EndDisabled();
-  hint(sPicked == PORT_BOARD_PIT
-           ? "The game starts again from where you are, recording; the clock starts as you enter the Pit's "
-             "floor 1 and stops on floor 100. Then check and upload it below."
-           : "The game starts again from where you are, recording, and the boss rush starts in the field with "
-             "this board's loadout; the clock stops as the last boss falls. Then check and upload it below.");
+  hint(recordHint(sPicked));
   if (!portReplayCanRecordHere()) {
     hint("Recording needs a file in play (quick resume's save) and a game that can start "
          "itself again (not on phones and tablets).");
@@ -695,7 +794,7 @@ const char* boardHelp() { return "{A} fetches the board again."; }
 
 const PortPauseInfo kBoardInfo = {"Leaderboards", boardLines, boardButton, boardHelp, nullptr, nullptr, 0};
 
-enum { kRowBoard, kRowShow, kRowWatch, kRowRecord, kRowRuns };
+enum { kRowBoard, kRowShow, kRowWatch, kRowRace, kRowRecord, kRowRuns };
 
 // this device's runs on the board shown
 std::vector<int> boardRuns() {
@@ -710,7 +809,7 @@ std::vector<int> boardRuns() {
 
 int boardRows(PortPauseRow* out, int max) {
   int n = 0;
-  if (max < 5) {
+  if (max < 6) {
     return 0;
   }
   if (relayHttps().empty()) {
@@ -718,7 +817,7 @@ int boardRows(PortPauseRow* out, int max) {
                             kRowBoard, PORT_PAUSE_ROW_DIM);
     return n;
   }
-  sPicked = std::clamp(sPicked, 0, PORT_BOARD_COUNT - 1);
+  sPicked = std::clamp(sPicked, 0, boardCount() - 1);
   if (!sFormOpened[sPicked]) {
     sFormOpened[sPicked] = true;
     refreshBoard(sPicked); // (as it's first shown, and on the board's page: never polled)
@@ -757,14 +856,23 @@ int boardRows(PortPauseRow* out, int max) {
                   clock(e.frames).c_str());
   }
   out[n++] = w;
+  // (the same run as Watch's: left and right on either choose it)
+  PortPauseRow race = portPauseRow("Race a run's ghost",
+                                   busy ? "Wait: a download or upload is under way."
+                                   : watchSaid != nullptr
+                                       ? watchSaid
+                                       : "Left and right choose a run; the game starts again from its start with you "
+                                         "in control and its Mario beside you, see-through. Each room says how far "
+                                         "ahead or behind you are.",
+                                   nullptr, kRowRace,
+                                   entries > 0 && !busy && portReplayCanRestart() ? PORT_PAUSE_ROW_CONFIRM
+                                                                                  : PORT_PAUSE_ROW_DIM);
+  std::snprintf(race.value, sizeof(race.value), "%s", w.value);
+  if (portLabOn("ghost_races")) {
+    out[n++] = race;
+  }
   out[n++] = portPauseRow("Restart and record a run",
-                          sPicked == PORT_BOARD_PIT
-                              ? "The game starts again from where you are, recording; the clock starts as you enter "
-                                "the Pit's floor 1 and stops on floor 100. Then check and upload it below."
-                              : "The game starts again from where you are, recording, and the boss rush starts in the "
-                                "field with this board's loadout; the clock stops as the last boss falls. Then check "
-                                "and upload it below.",
-                          nullptr, kRowRecord, portReplayCanRecordHere() ? PORT_PAUSE_ROW_CONFIRM : PORT_PAUSE_ROW_DIM);
+                          recordHint(sPicked), nullptr, kRowRecord, portReplayCanRecordHere() ? PORT_PAUSE_ROW_CONFIRM : PORT_PAUSE_ROW_DIM);
   const std::vector<int> runs = boardRuns();
   sRunPick = runs.empty() ? 0 : std::clamp(sRunPick, 0, int(runs.size()) - 1);
   PortPauseRow r = portPauseRow("Check and upload",
@@ -790,11 +898,11 @@ int boardRows(PortPauseRow* out, int max) {
 const char* boardAct(int id, int dir) {
   const int step = dir < 0 ? -1 : 1;
   if (id == kRowBoard && !relayHttps().empty()) {
-    sPicked = (sPicked + step + PORT_BOARD_COUNT) % PORT_BOARD_COUNT;
+    sPicked = (sPicked + step + boardCount()) % boardCount();
     sWatchPick = sRunPick = 0;
     return nullptr;
   }
-  if (id == kRowWatch && dir != 0) {
+  if ((id == kRowWatch || id == kRowRace) && dir != 0) {
     const int entries = int(formBoard().entries.size());
     sWatchPick = entries > 0 ? (sWatchPick + step + entries) % entries : 0;
     return nullptr;
@@ -825,7 +933,10 @@ const char* boardAct(int id, int dir) {
     portReplayRestartForBoard(sPicked, portBoardTitle(sPicked));
     return nullptr;
   }
-  if (id == kRowWatch) {
+  if (id == kRowRace && !portLabOn("ghost_races")) {
+    return nullptr;
+  }
+  if (id == kRowWatch || id == kRowRace) {
     const Board board = formBoard();
     if (board.entries.empty() || sWatchPick >= int(board.entries.size())) {
       return "No runs on this board yet.";
@@ -842,7 +953,7 @@ const char* boardAct(int id, int dir) {
       sWatchSaid = nullptr;
       sNews = portTr("Downloading the replay...");
     }
-    portDetach(download, sPicked, board.entries[sWatchPick].id);
+    portDetach(download, sPicked, board.entries[sWatchPick].id, id == kRowRace);
     return "Downloading the replay...";
   }
   if (id == kRowRuns) {
@@ -872,6 +983,7 @@ struct Register {
     portSettingsAddSection("Modes", "Leaderboards", nullptr, 0, section,
                            "leaderboard leaderboards board times ranking speedrun replay boss rush pit 100 trials");
     portSettingsAddOverlay(overlay, nullptr);
+    portUiAddPoster(label);
   }
 } sRegister;
 

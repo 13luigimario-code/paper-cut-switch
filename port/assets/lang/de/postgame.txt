@@ -24,8 +24,8 @@ Stell dich auf den Sockel, um die Plaketten zu lesen.
 Plaques: %d of %d
 Plaketten: %d von %d
 
-And %d more on the Achievements tab
-Und %d weitere im Reiter Erfolge
+And %d more in Journal > Progress
+Und %d weitere in Tagebuch > Fortschritt
 
 Visit it from the field, with a file loaded.
 Besuche ihn im Feld, mit geladenem Spielstand.

@@ -36,8 +36,8 @@ Stylish
 Every turn
 毎ターン
 
-When you choose Defend
-ぼうぎょを選んだとき
+On Defend
+ぼうぎょ時
 
 Never
 しない
@@ -96,8 +96,8 @@ Every move
 (every partner at Ultra Rank, Ultra Boots and Hammer, every Jump and Hammer badge, all Star Powers, lent for the dojo)
 （なかまは全員ウルトラランク、ウルトラブーツとウルトラハンマー、ジャンプとハンマーのバッジすべて、スターパワーすべてを道場の間だけ貸します）
 
-The dummy attacks
-練習相手のこうげき
+Dummy attacks
+あいてのこうげき
 
 Enter the dojo
 道場に入る

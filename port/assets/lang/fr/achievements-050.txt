@@ -337,7 +337,7 @@ Iron Wall
 Mur d'acier
 
 Superguard 100 times.
-Réussir 100 super gardes.
+Réussir 100 Contres.
 
 Showboat
 Frimeur
@@ -499,7 +499,7 @@ Ringside Seat
 Au bord du ring
 
 Visit every room of Glitzville.
-Visiter toutes les salles de Glitzville.
+Visiter toutes les salles de Yunnanville.
 
 Steeple Chase
 Course au clocher
@@ -576,8 +576,8 @@ Atteindre le niveau 99.
 Big Spender
 Panier percé
 
-Spend 9,999 coins.
-Dépenser 9 999 pièces.
+Spend 5,000 coins.
+Dépenser 5 000 pièces.
 
 Coin Magnet
 Aimant à pièces

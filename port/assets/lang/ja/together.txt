@@ -197,3 +197,9 @@ Everyone plays your adventure. Party... starts a game for all of you.
 
 Room open. Party... starts a game for everyone, no save needed. Or close this page and choose Play: once you're in a file, everyone joins your adventure.
 ルームを開きました。パーティー...で　セーブなしの　ゲームが　みんなで　始まります。または　このページを　とじて　遊ぶを　えらぶと、ファイルに　入ったとき　みんなが　あなたの冒険に　参加します。
+
+Everyone plays your adventure.
+みんなで　あなたの冒険を　遊びます。
+
+Watching the host's game.
+ホストのゲームを観戦中です。

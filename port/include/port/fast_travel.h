@@ -28,8 +28,11 @@
  *   area maps, so never left from.
  * - arriving: a room Mario has been in, through a way in he knows, where the
  *   story lets him walk to now (the same table: the train never, Keelhaul Key
- *   once it can be sailed to any time, the Moon after chapter 7, never the
- *   X-Naut Fortress, Riverside Station or Cortez's ship).
+ *   once it can be sailed to any time, the Moon after chapter 7, the X-Naut
+ *   Fortress and the Palace's last rooms once the game is beaten, never
+ *   Riverside Station or the Grotto's wave run). A room he has been in with
+ *   no way in on his record (one from before the entrances were kept) has
+ *   its first way in, as a seeded hub has.
  * The trip waits for a scene or a battle to end (online: a shared one); it is
  * dropped at the title or a Game Over. In a replay (recorded or played) it is
  * off, so a playback stays as it was recorded. Online, fast_travel stays each

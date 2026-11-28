@@ -40,7 +40,7 @@ static int envInt(const char* name, int def) {
 static void take(Snap* s) {
     memcpy(&s->pouch, pouchGetPtr(), sizeof(PouchData));
     s->story = swStoryPeek();
-    s->partner = marioGetPartyId();
+    s->partner = marioGetParty();
 }
 
 static int idleField(void) {
@@ -90,7 +90,7 @@ static void check(const char* mode) {
            mode, out, a->coins, b->coins, a->starPoints, b->starPoints,
            sBefore.story == swStoryPeek() ? "same" : "changed", sBefore.story,
            sBefore.story == swStoryPeek() ? ", now " : " -> ", swStoryPeek(), more,
-           sBefore.partner == marioGetPartyId() ? "same" : "changed", sBefore.partner, marioGetPartyId());
+           sBefore.partner == marioGetParty() ? "same" : "changed", sBefore.partner, marioGetParty());
     fflush(stdout);
 }
 

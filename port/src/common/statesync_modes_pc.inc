@@ -9,6 +9,8 @@
  * game shows the host's state as it comes (the question, the picks, the scores) and sends what its
  * player presses, which the host's game takes as that player's controller (player 2, 3 or 4). */
 #include "port/statesync.h"
+#include "port/letters.h"
+#include "port/online.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -20,7 +22,27 @@ enum {
     M_RAID_START,               /* the host: s32 week, s32 players */
     M_TOGETHER,                 /* the host: u32 kind (PORT_TOGETHER_*), u32 the tower's seed */
     M_PARTY_LEAVE,              /* a guest: u8 game: its player left the host's party game */
+    M_ROGUE,                    /* the roguelike online: u8 origin player, u8 to (0 all), u8 kind, its payload
+                                   (portStateSyncRogueSend; a guest's goes to the host, which passes it on) */
+    M_HANDOFF,                  /* 0.6.0, the host hand-off: u8 kind, its bytes (statesync_handoff_pc.inc); a game
+                                   without it logs it as not known and is never offered the room */
+    /* 0.6.0 (an older game logs these as not known: the protocol stays the same) */
+    M_LUA,  /* a Lua party mode's words (port/mods/lua_host.cpp): the host's to a guest or all, a guest's to the host */
+    M_MAIL, /* letters from friends (port/letters.h): u8 origin player, its letters address (8 characters); a
+               guest's to the host, which passes it on */
+    M_LOOK, /* a player's Wardrobe colours (port/cosmetics.h, docs/ONLINE_COLOURS.md): u8 origin player, u8
+               version (LOOK_VERSION), u8 count, count x (u8 slot, u8 r, u8 g, u8 b); a slot not listed is the
+               game's own colour; bytes after the entries are a later build's and skipped */
 };
+_Static_assert(M_HANDOFF == SS_R_MODES + 6 && M_LUA == SS_R_MODES + 7 && M_MAIL == SS_R_MODES + 8 &&
+                   M_LOOK == SS_R_MODES + 9,
+               "the modes' message numbers never move (an older game reads them by number)");
+_Static_assert(M_LOOK < SS_R_MODES_END, "the modes' messages stay in their range");
+static void handoffRel(int from, const uint8_t* p, size_t n); /* statesync_handoff_pc.inc */
+
+#define LUA_WORD_MAX 4096
+
+#define ROGUE_WORD_MAX 2048
 
 #define PARTY_STATE_MAX 8192
 
@@ -201,6 +223,7 @@ int portStateSyncRaidTake(int* week, int* players) {
 #ifdef TTYD_BACKEND_AURORA
 #include "port/playmodes.h"
 #include "port/postgame.h"
+#include "port/rogue.h"
 #define towerOn() portTowerActive()
 #define towerFloor() portTowerFloor()
 #else
@@ -215,11 +238,296 @@ static struct {
     unsigned followAt; /* G.frame of the last follow asked */
 } sTogether;
 
-/* the floor this player stands on: the Pit's 1000 + floor (1-100), the tower's 2000 + floor, 0 */
+/* ---- the roguelike online (rogue_net_aurora.c): its words, through the host ---- */
+
+void portStateSyncRogueSend(int to, int kind, const void* p, size_t n) {
+    static uint8_t buf[3 + ROGUE_WORD_MAX];
+    const int me = ssNetMe();
+    if (!portStateSyncLinked() || me < 1 || n > ROGUE_WORD_MAX || to < SS_ALL || to > SS_PLAYERS || to == me) {
+        return;
+    }
+    buf[0] = (uint8_t)me;
+    buf[1] = (uint8_t)to;
+    buf[2] = (uint8_t)kind;
+    if (n > 0) {
+        memcpy(buf + 3, p, n);
+    }
+    /* (a guest reaches only the host, which passes on what isn't only its own) */
+    ssNetSendRelTo(ssNetIsHost() ? to : 1, M_ROGUE, buf, 3 + n);
+}
+
+/* the host: a guest's word for another guest or for everyone passed on (never back to its sender) */
+static void roguePass(int from, const uint8_t* p, size_t n) {
+    int q;
+    if (!ssNetIsHost() || from < 2) {
+        return;
+    }
+    for (q = 2; q <= SS_PLAYERS; q++) {
+        if (q != from && (p[1] == SS_ALL || p[1] == q) && ssNetLinked(q)) {
+            ssNetSendRelTo(q, M_ROGUE, p, n);
+        }
+    }
+}
+
+static void rogueHeard(int from, const uint8_t* p, size_t n) {
+    if (n < 3 || n > 3 + ROGUE_WORD_MAX || p[0] < 1 || p[0] > SS_PLAYERS || p[1] > SS_PLAYERS) {
+        return;
+    }
+    if (from != 1 && p[0] != from) {
+        return; /* (a guest speaks only for itself; the host passes on the others' words) */
+    }
+    roguePass(from, p, n);
+    if (p[1] != SS_ALL && p[1] != ssNetMe()) {
+        return;
+    }
+#ifdef TTYD_BACKEND_AURORA
+    portRogueNetRel(p[0], p[2], p + 3, n - 3);
+#endif
+}
+
+/* ---- Lua party modes (port/mods/lua_host.cpp): the host's game runs the mode; its words go out, the guests'
+   reports come in. Never passed between guests ---- */
+
+void portStateSyncLuaSend(int to, const void* p, size_t n) {
+    if (!portStateSyncLinked() || n == 0 || n > LUA_WORD_MAX || to < SS_ALL || to > SS_PLAYERS || to == ssNetMe()) {
+        return;
+    }
+    ssNetSendRelTo(ssNetIsHost() ? to : 1, M_LUA, p, n);
+}
+
+static void luaHeard(int from, const uint8_t* p, size_t n) {
+    if (n == 0 || n > LUA_WORD_MAX || from < 1 || from > SS_PLAYERS || (!ssNetIsHost() && from != 1) ||
+        (ssNetIsHost() && from == 1)) {
+        return; /* (the host speaks to the guests, a guest to the host: nothing else is a mode's word) */
+    }
+#ifdef PORT_MODS
+    portLuaPartyRel(from, p, n);
+#endif
+}
+
+/* ---- letters from friends (port/letters.h): each game's letters address, to everyone in the room ---- */
+
+static int mailAddressOk(const uint8_t* a) {
+    int i;
+    for (i = 0; i < PORT_ONLINE_CODE_LENGTH; i++) {
+        if (a[i] == '\0' || strchr(PORT_ONLINE_CODE_CHARS, a[i]) == NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+void portStateSyncMailSay(const char* address) {
+    uint8_t m[1 + PORT_ONLINE_CODE_LENGTH];
+    const int me = ssNetMe();
+    if (!portStateSyncLinked() || me < 1 || address == NULL || strlen(address) != PORT_ONLINE_CODE_LENGTH ||
+        G.watch) {
+        return;
+    }
+    m[0] = (uint8_t)me;
+    memcpy(m + 1, address, PORT_ONLINE_CODE_LENGTH);
+    ssNetSendRelTo(ssNetIsHost() ? SS_ALL : 1, M_MAIL, m, sizeof(m));
+}
+
+static void mailHeard(int from, const uint8_t* p, size_t n) {
+    char address[PORT_ONLINE_CODE_LENGTH + 1];
+    int q;
+    if (n != 1 + PORT_ONLINE_CODE_LENGTH || p[0] < 1 || p[0] > SS_PLAYERS || (from != 1 && p[0] != from) ||
+        !mailAddressOk(p + 1)) {
+        return; /* (a guest speaks only for itself; the host passes on the others') */
+    }
+    if (ssNetIsHost() && from >= 2) {
+        for (q = 2; q <= SS_PLAYERS; q++) {
+            if (q != from && ssNetLinked(q)) {
+                ssNetSendRelTo(q, M_MAIL, p, n);
+            }
+        }
+    }
+    memcpy(address, p + 1, PORT_ONLINE_CODE_LENGTH);
+    address[PORT_ONLINE_CODE_LENGTH] = '\0';
+    portLettersHeard(p[0], address);
+}
+
+/* ---- Wardrobe colours (port/cosmetics.h "Other players' colours"): each game's look, to everyone in the room ----
+ * Said when the players in the room change (a join, a new session in a number), when this player's look
+ * changes, and every ten seconds; a watcher says none. Whatever comes is checked whole before any of it is taken:
+ * a message that isn't one is refused, and the look that player had stays. */
+
+#define LOOK_VERSION 1
+#define LOOK_HEAD 3
+#define LOOK_BYTES_MAX 512 /* a whole message: its entries (4 x PORT_COSMETIC_LOOK_MAX) and a later build's more */
+#define LOOK_CHECK_FRAMES 20
+#define LOOK_AGAIN_FRAMES 600 /* said again this often, changed or not: a game that lost it has it back */
+
+static struct {
+    uint8_t said[LOOK_HEAD + 4 * PORT_COSMETIC_LOOK_MAX];
+    int saidN;       /* 0: nothing said this session */
+    unsigned room;   /* the players in the room and their sessions, as last said to */
+    unsigned saidAt; /* G.frame */
+    unsigned firstAt; /* G.frame of the first one said this session */
+    int badDone;
+} sLook;
+
+static void lookTake(int player, const uint8_t* entries, int n) {
+#ifdef TTYD_BACKEND_AURORA
+    portCosmeticsLookHeard(player, entries, n);
+#else
+    (void)player;
+    (void)entries;
+    (void)n;
+#endif
+}
+
+/* this game's look as the message's entries (-1: a game with no picture, no Wardrobe) */
+static int lookWrite(uint8_t* out, int cap) {
+#ifdef TTYD_BACKEND_AURORA
+    return portCosmeticsLookWrite(out, cap);
+#else
+    (void)out;
+    (void)cap;
+    return -1;
+#endif
+}
+
+/* that player's look forgotten (another game took their number, the session over) */
+static void lookForget(int player) {
+    lookTake(player, NULL, -1);
+}
+
+/* a session with that player, new or again: this game's look is said again; a new one (another game in that
+   number) is forgotten first */
+static void lookSession(int player, int fresh) {
+    if (fresh) {
+        lookForget(player);
+    }
+    sLook.room = 0;
+}
+
+static void lookForgetAll(void) {
+    int p;
+    for (p = 1; p <= SS_PLAYERS; p++) {
+        lookForget(p);
+    }
+    memset(&sLook, 0, sizeof(sLook));
+}
+
+/* why a message isn't a look (NULL: it is one) */
+static const char* lookBad(int from, const uint8_t* p, size_t n) {
+    if (n < LOOK_HEAD || n > LOOK_BYTES_MAX) {
+        return "its length";
+    }
+    if (p[0] < 1 || p[0] > SS_PLAYERS || p[0] == ssNetMe() || (from != 1 && p[0] != from)) {
+        return "whose it says it is"; /* (a guest speaks only for itself; the host passes on the others') */
+    }
+    if (p[1] != LOOK_VERSION) {
+        return "its version";
+    }
+    if (p[2] > PORT_COSMETIC_LOOK_MAX || (size_t)LOOK_HEAD + 4u * p[2] > n) {
+        return "its count";
+    }
+    return NULL;
+}
+
+static void lookHeard(int from, const uint8_t* p, size_t n) {
+    const char* bad = lookBad(from, p, n);
+    if (bad != NULL) {
+        ssLog("look: player %d's message (%u bytes) refused: %s", from, (unsigned)n, bad);
+        return;
+    }
+    /* (a guest's reaches the other guests as every message of the modes does: the host's ssOnRel passes it on) */
+    ssLog("look: player %d's colours (%d)", p[0], p[2]);
+    lookTake(p[0], p + LOOK_HEAD, 4 * p[2]);
+}
+
+/* tests: $TTYD_SYNC_LOOK_BAD=<frames>: that long after this game first said its look, it says four things that
+   aren't one (too short, another version, a count past its bytes, another player's number on it), each of which
+   the others must refuse, keeping the look they have */
+static void lookBadSay(void) {
+    static const uint8_t count[] = {0, LOOK_VERSION, 60, 0, 255, 0, 0};
+    const char* v = getenv("TTYD_SYNC_LOOK_BAD");
+    const int me = ssNetMe();
+    const int to = ssNetIsHost() ? SS_ALL : 1;
+    uint8_t m[LOOK_HEAD + 4];
+    if (v == NULL || sLook.badDone || me < 1 || sLook.firstAt == 0 || G.frame - sLook.firstAt < (unsigned)atoi(v)) {
+        return;
+    }
+    sLook.badDone = 1;
+    m[0] = (uint8_t)me;
+    m[1] = LOOK_VERSION;
+    ssNetSendRelTo(to, M_LOOK, m, 2);
+    m[1] = LOOK_VERSION + 8;
+    m[2] = 1;
+    m[3] = 0;
+    m[4] = m[5] = m[6] = 0xFF;
+    ssNetSendRelTo(to, M_LOOK, m, sizeof(m));
+    memcpy(m, count, sizeof(m));
+    m[0] = (uint8_t)me;
+    ssNetSendRelTo(to, M_LOOK, m, sizeof(m));
+    m[0] = (uint8_t)(me == 1 ? 2 : 1);
+    m[1] = LOOK_VERSION;
+    m[2] = 1;
+    ssNetSendRelTo(to, M_LOOK, m, sizeof(m));
+    ssLog("look: four messages that aren't a look sent (the test's)");
+}
+
+/* each linked frame: this game's look said when it should be */
+static void lookFrame(void) {
+    uint8_t m[LOOK_HEAD + 4 * PORT_COSMETIC_LOOK_MAX];
+    unsigned room = 0;
+    const int me = ssNetMe();
+    int p, n = 0;
+    for (p = 1; p <= SS_PLAYERS; p++) {
+        /* (a player out of the room keeps their look here: a link down for a moment is no reason to lose it;
+           another game in that number is a new session, lookSession) */
+        if (p != me && ssPlayerIn(p)) {
+            room = room * 31u + (unsigned)p * 1000003u + G.sessEpoch[p] + 1u;
+        }
+    }
+    if (me < 1 || G.watch || room == 0) {
+        sLook.room = 0;
+        return;
+    }
+    lookBadSay();
+    if (room == sLook.room && G.frame % LOOK_CHECK_FRAMES != 0) {
+        return;
+    }
+    n = lookWrite(m + LOOK_HEAD, (int)sizeof(m) - LOOK_HEAD);
+    if (n < 0) {
+        return; /* (a game with no picture has no Wardrobe: nothing to say) */
+    }
+    m[0] = (uint8_t)me;
+    m[1] = LOOK_VERSION;
+    m[2] = (uint8_t)(n / 4);
+    n += LOOK_HEAD;
+    if (room == sLook.room && sLook.saidN == n && !memcmp(sLook.said, m, (size_t)n) &&
+        G.frame - sLook.saidAt < LOOK_AGAIN_FRAMES) {
+        return;
+    }
+    memcpy(sLook.said, m, (size_t)n);
+    sLook.saidN = n;
+    sLook.room = room;
+    sLook.saidAt = G.frame;
+    if (sLook.firstAt == 0) {
+        sLook.firstAt = G.frame > 0 ? G.frame : 1;
+    }
+    ssNetSendRelTo(ssNetIsHost() ? SS_ALL : 1, M_LOOK, m, (size_t)n);
+    ssLog("look: this player's colours said (%d)", m[2]);
+}
+
+/* the floor this player stands on: the Pit's 1000 + floor (1-100), the tower's 2000 + floor, a roguelike run's
+   3000 + its floor (together) or 4000 + 100 player + floor (each their own: rogue_net_aurora.c), 0 */
 static int myModeFloor(void) {
     if (gp == NULL) {
         return 0;
     }
+#ifdef TTYD_BACKEND_AURORA
+    {
+        const int rogue = portRogueNetModeFloor(); /* (before the Pit's: the run's rooms are its "jon" files) */
+        if (rogue != 0) {
+            return rogue;
+        }
+    }
+#endif
     if (!strncmp(gp->currentMapName, "jon", 3)) {
         return 1000 + G.pitFloor + 1;
     }
@@ -297,6 +605,7 @@ static void modesFrame(void) {
     if (gp == NULL || !portStateSyncLinked()) {
         return;
     }
+    lookFrame();
     /* (never under this game's open Start menu: a map change there wiped it with the field still hidden behind
        its backdrop, followHeld) */
     if (sTogether.pending && G.seq == SEQ_GAME && !seqCheckSeq() && !gp->inBattle && marioChkKey() && !winCheck()) {
@@ -411,6 +720,21 @@ void ssModesRel(int from, int type, const uint8_t* p, size_t n) {
             ssLog("raid: the host started one (week %d, %d players)", m[0], m[1]);
             break;
         }
+        case M_ROGUE:
+            rogueHeard(from, p, n);
+            break;
+        case M_LUA:
+            luaHeard(from, p, n);
+            break;
+        case M_MAIL:
+            mailHeard(from, p, n);
+            break;
+        case M_HANDOFF:
+            handoffRel(from, p, n);
+            break;
+        case M_LOOK:
+            lookHeard(from, p, n);
+            break;
         default:
             ssLog("modes: player %d's message %d (%u bytes): not known here", from, type, (unsigned)n);
             break;

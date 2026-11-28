@@ -6,7 +6,7 @@ Badge draft: choose one for this chapter
 This hardcore file fell: it can't be played again.
 この　ハードコア　ファイルは　おわりました　もう　あそべません
 
-The chapter's story again with this file's Mario: it begins once the menu is closed.
+The chapter's story again with this file's Mario. It begins once the menu is closed.
 この　ファイルの　マリオで　チャプターを　もういちど　メニューを　とじると　はじまります
 
 The chapter begins once the menu is closed.

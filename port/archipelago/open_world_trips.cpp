@@ -84,7 +84,9 @@ void portOpenFileState(const std::vector<ttyd_rando::Placement>& placements, std
 }
 
 extern "C" int portOpenTripCanEnd(int trip) {
-  if (!portOpenOn()) return 1;
+  // (an Archipelago file: the apworld's logic has no one-way trips and the server's seed isn't one this
+  // check can play: the trip is the player's to take)
+  if (!portOpenOn() || portOpenApFile()) return 1;
   const Trips& t = trips();
   if (!t.ok) return 1;
   std::vector<int64_t> held;

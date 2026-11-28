@@ -81,8 +81,8 @@ Reiniciar y grabar una partida extrema
 Recording isn't possible here.
 Aquí no se puede grabar.
 
-The game starts again at the title, recording (Practice > Replays): start a new file. The Game Over saves the run, a ghost to race in Ghost races.
-El juego se reinicia en el título grabando (Práctica > Repeticiones): empieza una partida nueva. El Game Over guarda la partida, un fantasma contra el que correr en Carreras de fantasmas.
+The game starts again at the title, recording (Tools > Replays): start a new file. The Game Over saves the run, a ghost to race in Ghost races.
+El juego se reinicia en el título grabando (Herramientas > Repeticiones): empieza una partida nueva. El Game Over guarda la partida, un fantasma contra el que correr en Carreras de fantasmas.
 
 Badge draft: choose one for this chapter
 Elección de medalla: elige una para este capítulo
@@ -180,8 +180,8 @@ Añadido a tus desafíos.
 That isn't a challenge code.
 Eso no es un código de desafío.
 
-The chapter's story again with this file's Mario: it begins once the menu is closed.
-La historia del capítulo otra vez con el Mario de esta partida: empieza al cerrar el menú.
+The chapter's story again with this file's Mario. It begins once the menu is closed.
+La historia del capítulo otra vez con el Mario de esta partida. Empieza al cerrar el menú.
 
 The chapter begins once the menu is closed.
 El capítulo empieza al cerrar el menú.

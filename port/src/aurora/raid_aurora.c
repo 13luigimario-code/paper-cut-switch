@@ -20,6 +20,7 @@
  * Phases go by the boss's HP (75 %, 50 %, 25 %); each is decided where the
  * damage is, on the game's frame, so online games decide alike. */
 #include "port/raid.h"
+#include "port/hud.h"
 #include "port/date_seed.h"
 #include "port/duo.h"
 #include "port/hook_list.h"
@@ -33,10 +34,19 @@
 #include "port/pm64.h"
 #include "port/achievements.h"
 #include "port/brothers.h"
+#include "port/battlex.h"
+#include "port/labs.h"
+#include "port/hub.h"
+#include "port/results.h"
+#include "port/ui_kit.h"
+#include "port/playbill.h"
+#include "port/tr.h"
 #include "port/statesync.h"
+#include "port/tattles_plus.h"
 #include "port/versus.h"
 #include "battle/battle.h"
 #include "battle/battle_ac.h"
+#include "battle/battle_audience.h"
 #include "battle/battle_damage.h"
 #include "battle/battle_database_common.h"
 #include "battle/battle_status_effect.h"
@@ -47,13 +57,16 @@
 #include "evt/evt_npc.h"
 #include "manager/evtmgr.h"
 #include "manager/evtmgr_cmd.h"
+#include "mario/mario.h"
 #include "mario/mario_party.h"
+#include "party.h"
 #include "mario/mario_pouch.h"
 #include "mario/mariost.h"
 #include "system.h"
 #include <dolphin/os.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 
 void portCoopNotice(const char* english); /* second_player_pc.c: a notice over the picture */
 #include <stdlib.h>
@@ -102,15 +115,16 @@ typedef struct RaidBoss {
     int hp;
     int self;
     const char* name;
+    int soloHp; /* Raid 2.0: its HP for one player (sized for the lent loadout: about 12-14 turns) */
 } RaidBoss;
 
 static const RaidBoss kBosses[] = {
-    {"jon_r0", "jon_06", 51, UNIT_BONETAIL, 260, 2, "Bonetail"},
-    {"gon_r0", "gon_11", 20, UNIT_HOOKTAIL, 160, 0, "Hooktail"},
-    {"aji_r0", "aji_00", 5, UNIT_MAGNUS2_0, 220, 5, "Magnus von Grapple 2.0"},
-    {"las_r0", "las_26", 14, UNIT_GLOOMTAIL, 240, 1, "Gloomtail"},
-    {"tou_r0", "tou_03", 23, UNIT_MACHO_GRUBBA, 180, 3, "Macho Grubba"},
-    {"rsh_r0", "rsh_06_a", 1, UNIT_SMORG, 200, 4, "Smorg"},
+    {"jon_r0", "jon_06", 51, UNIT_BONETAIL, 260, 2, "Bonetail", 150},
+    {"gon_r0", "gon_11", 20, UNIT_HOOKTAIL, 160, 0, "Hooktail", 100},
+    {"aji_r0", "aji_00", 5, UNIT_MAGNUS2_0, 220, 5, "Magnus von Grapple 2.0", 130},
+    {"las_r0", "las_26", 14, UNIT_GLOOMTAIL, 240, 1, "Gloomtail", 140},
+    {"tou_r0", "tou_03", 23, UNIT_MACHO_GRUBBA, 180, 3, "Macho Grubba", 110},
+    {"rsh_r0", "rsh_06_a", 1, UNIT_SMORG, 200, 4, "Smorg", 120},
 };
 #define BOSSES ((int)(sizeof(kBosses) / sizeof(kBosses[0])))
 
@@ -155,7 +169,11 @@ void portRaidWeekText(int week, char* out, int size) {
         snprintf(out, (size_t)size, "-");
         return;
     }
-    portDateText((unsigned)monday, out, (size_t)size);
+    {
+        char iso[16];
+        portDateText((unsigned)monday, iso, sizeof(iso));
+        portDateShown(iso, out, (size_t)size); /* (shown: the language's date order) */
+    }
 }
 
 /* The boss goes round the list week by week; the two borrows are drawn from the week's seed. */
@@ -187,13 +205,78 @@ int portRaidHp(int boss, int players) {
     return kBosses[boss].hp * (4 + players - 2) / 4; /* 2 players 100 %, 3 125 %, 4 150 % */
 }
 
+/* --- Raid 2.0, "Showdown" (the Lab raid_v2) ------------------------------------------- */
+
+#define V2_PAR 14              /* turns for a rave review (three stars) */
+#define V2_RESTLESS_FROM 18    /* the final curtain: from this turn each boss hit gets +1 a turn more */
+#define V2_RESTLESS_MAX 5
+#define V2_APPLAUSE_SOLO 8     /* the applause meter's size for one player, +3 for each more */
+#define V2_APPLAUSE_PER 3
+#define V2_LIFE_SHROOMS 2      /* the crowd throws Life Shrooms up to this many in the pouch */
+
+int portRaidV2On(void) {
+    return portLabOn("raid_v2");
+}
+
+/* HP grows less than the party: more heroes also means more openings (Monster Hunter's curves) */
+int portRaidHpV2(int boss, int players) {
+    static const int kPct[4] = {100, 135, 165, 190};
+    const char* tune = getenv("TTYD_RAID_HP_PCT"); /* tests and tuning: a share of it */
+    int hp;
+    if (boss < 0 || boss >= BOSSES) {
+        return 0;
+    }
+    players = players < 1 ? 1 : players > 4 ? 4 : players;
+    hp = kBosses[boss].soloHp * kPct[players - 1] / 100;
+    if (tune != NULL && atoi(tune) > 0) {
+        hp = hp * atoi(tune) / 100;
+    }
+    return hp < 1 ? 1 : hp > 999 ? 999 : hp;
+}
+
+int portRaidParV2(void) {
+    return V2_PAR;
+}
+
+int portRaidStarsV2(int turns, int par) {
+    return turns <= par ? 3 : turns <= par + 6 ? 2 : 1;
+}
+
+/* the cues an act draws from (the week's seed and the turn pick one) */
+static const int kCuesAct1[] = {PORT_RAID_CUE_HEAVY, PORT_RAID_CUE_BORROW_A, PORT_RAID_CUE_HEAVY,
+                                PORT_RAID_CUE_WINDED};
+static const int kCuesAct2[] = {PORT_RAID_CUE_BORROW_A, PORT_RAID_CUE_PIERCE, PORT_RAID_CUE_HEAVY,
+                                PORT_RAID_CUE_WINDED, PORT_RAID_CUE_BORROW_A};
+static const int kCuesAct3[] = {PORT_RAID_CUE_BORROW_A, PORT_RAID_CUE_BORROW_B, PORT_RAID_CUE_COMBO,
+                                PORT_RAID_CUE_PIERCE, PORT_RAID_CUE_HEAVY};
+
+static int rollCue(int week, int act, int turn) {
+    const int* pool = act <= 1 ? kCuesAct1 : act == 2 ? kCuesAct2 : kCuesAct3;
+    const int n = act <= 1 ? (int)(sizeof(kCuesAct1) / sizeof(int))
+                  : act == 2 ? (int)(sizeof(kCuesAct2) / sizeof(int))
+                             : (int)(sizeof(kCuesAct3) / sizeof(int));
+    PortSeedRand r;
+    if (turn <= 1) {
+        return PORT_RAID_CUE_HEAVY; /* (the first turn: the plainest cue, so the box teaches itself) */
+    }
+    portSeedRandInit(&r, (unsigned)week * 131u + (unsigned)turn * 17u + (unsigned)act * 7919u + 0x5332u);
+    return pool[portSeedRandNext(&r, (unsigned)n)];
+}
+
 /* --- the run ------------------------------------------------------------------------ */
 
 static PortRaidStatus sSt;
 static PortRaidResult sLast;
+/* the raid's fight asked for already: the boss's room after the battle (the shared one's end brings a guest back
+   through it) starts no second one and holds no black for it. Armed again, the black waited out its 600 frames on
+   the guest's way home: 10 s of black after a won online raid (test infra #9b, raid2_online_lobby's guest) */
+static int sFightAsked;
+
 static int sAsk;            /* a start asked for in the game's frame */
 static int sAskThread;      /* __atomic: from the settings page */
 static char sReturnMap[16];
+static Vec sReturnPos;      /* where Mario stood as the raid began */
+static int sReturnPosAsked; /* put back there once he is free in sReturnMap again */
 static PouchData sSavedPouch;
 static int sPouchSaved;
 static int sBattleOn;       /* this battle is the raid's */
@@ -206,6 +289,14 @@ static unsigned sFights;    /* the raid's battles begun here (unitSetupPre): a g
 static unsigned sFights0;   /* sFights when this raid began (begin) */
 static unsigned sHostAway;  /* a guest: frames the host's game has been in the field outside the boss's room */
 static int sHostSeen;       /* a guest: the host's game seen in the boss's room (this raid) */
+static int sFromHost;       /* this raid is a host's, joined as its guest */
+/* Raid 2.0 */
+static int sCueTurn;        /* the turn the cue was drawn for */
+static int sStyleBase[3];   /* battlex's Stylish, Superguard and guard counts already put on the meter */
+static int sDuoCounted;     /* this duo move's hit already applauded */
+static int sOvationTurn;    /* the turn the last standing ovation came (-10: none) */
+static int sRestlessSaid;   /* the crowd's booing once, as the final curtain nears */
+static unsigned sActFrames[PORT_RAID_ACTS + 1]; /* the fight's frames as each act began (the results' splits) */
 
 int portRaidActive(void) {
     return sSt.active;
@@ -233,6 +324,9 @@ static int playersNow(void) {
     if (n < 2 && portBrothersOn()) {
         n = 2; /* Brothers mode's Luigi is a second hero, played as the mode has him */
     }
+    if (portRaidV2On()) {
+        return n < 1 ? 1 : n; /* Raid 2.0: one player is a raid of its own (its solo HP and meter) */
+    }
     return solo != NULL && n < 2 ? 2 : n;
 }
 
@@ -254,17 +348,47 @@ const char* portRaidRefusal(void) {
     if ((refusal = portModeStartRefusal()) != NULL) { /* (any mode lending, indoors, the story's stretches) */
         return refusal;
     }
-    if (playersNow() < 2) {
+    /* (Raid 2.0 has a real solo: playersNow() counts one player as one, so its floor is one; before, every
+       Play here with the Lab on was refused here, raid2_solo_touch / mm_raid_touch r67_mpfix10) */
+    if (playersNow() < (portRaidV2On() ? 1 : 2)) {
         return "A raid needs two players or more: online, a second controller, or Brothers mode's Luigi.";
     }
     return NULL;
 }
 
+static int sPastWeek = -1; /* portRaidStartBoss: the week whose boss the next start plays (-1: this week's) */
+
 int portRaidStart(const char** why) {
     if ((*why = portRaidRefusal()) != NULL) {
         return 0;
     }
+    sPastWeek = -1;
     sAsk = 1;
+    return 1;
+}
+
+/* (the reachability sweep, 11-20: one boss a week, so "Every Boss in Turn" and the Raid rank's six bosses took six
+   weeks of play and missed a week for good; any boss again from the Raid page, offline) */
+int portRaidStartBoss(int boss, const char** why) {
+    const int now = portRaidWeek();
+    int week;
+    if (boss < 0 || boss >= BOSSES) {
+        *why = "Not now.";
+        return 0;
+    }
+    if (portStateSyncLinked()) {
+        *why = "Online, a raid is this week's boss.";
+        return 0;
+    }
+    if ((*why = portRaidRefusal()) != NULL) {
+        return 0;
+    }
+    for (week = now; week > now - BOSSES && portRaidOfWeek(week, NULL, NULL) != boss; week--) {
+    }
+    sPastWeek = week;
+    sAsk = 1;
+    printf("[raid] a past boss asked for: %s (week %d)\n", kBosses[boss].name, week);
+    fflush(stdout);
     return 1;
 }
 
@@ -317,6 +441,7 @@ static void giveBack(void) {
         *pouchGetPtr() = sSavedPouch;
         sPouchSaved = 0;
         portPm64JoinHold(0);
+        portStatusWinSnap(); /* (the bar counted the loadout's down to the file's on screen, blinking) */
     }
 }
 
@@ -324,21 +449,115 @@ static void giveBack(void) {
 static void begin(int week, int players) {
     memset(&sSt, 0, sizeof(sSt));
     sSt.active = 1;
+    sFightAsked = 0;
+    sFromHost = 0;
+    if (week < 0 && getenv("TTYD_RAID_TEST") != NULL && getenv("TTYD_RAID_WEEK") != NULL) {
+        week = atoi(getenv("TTYD_RAID_WEEK")); /* tests: that week's raid (its boss: the week % the bosses) */
+    }
+    if (week < 0 && sPastWeek >= 0 && !portStateSyncLinked()) {
+        week = sPastWeek; /* (a past boss from the Raid page, portRaidStartBoss) */
+    }
+    sPastWeek = -1;
     sSt.week = week >= 0 ? week : portRaidWeek();
     sSt.boss = portRaidOfWeek(sSt.week, &sSt.borrowA, &sSt.borrowB);
     sSt.players = players > 0 ? players : playersNow();
     portStateSyncRaidSend(sSt.week, sSt.players); /* (the host: the guests' games start it too) */
     sSt.phase = 1;
     sSt.shellNeeded = SHELL_HITS;
+    /* (latched here: the Lab switched mid-raid changes nothing; online, the host's set is everyone's) */
+    sSt.v2 = portRaidV2On();
+    sSt.par = sSt.v2 ? V2_PAR : 0;
+    sSt.applauseNeed = V2_APPLAUSE_SOLO + V2_APPLAUSE_PER * (sSt.players - 1);
     sHostAway = 0;
     sHostSeen = 0;
     sFights0 = sFights;
     snprintf(sReturnMap, sizeof(sReturnMap), "%s", gp->currentMapName);
+    sReturnPos = marioGetPtr()->position;
+    sReturnPosAsked = 0;
     lendLoadout();
-    printf("[raid] week %d: %s (%s, %s), %d players\n", sSt.week, kBosses[sSt.boss].name,
-           kBorrows[sSt.borrowA].name, kBorrows[sSt.borrowB].name, sSt.players);
+    if (sSt.v2) {
+        portRunStatsBegin(); /* (the shared results screen's battle numbers: this raid's fight) */
+    }
+    printf("[raid] week %d: %s (%s, %s), %d players%s\n", sSt.week, kBosses[sSt.boss].name,
+           kBorrows[sSt.borrowA].name, kBorrows[sSt.borrowB].name, sSt.players, sSt.v2 ? ", Showdown (2.0)" : "");
     fflush(stdout);
-    seqSetSeq(SEQ_MAP_CHANGE, kBosses[sSt.boss].map, NULL);
+    /* (black from here: the boss's room is only the way into the fight, and it showed, its status bar sliding
+       in, for the 20 frames before the fight's script took the hold. Faded in over the room, then the map
+       change: asked at once, the room cut to black in one frame) */
+    portModeFadeToMap(kBosses[sSt.boss].map);
+}
+
+/* Showdown's end on the shared results screen (port/include/port/results.h): the boss, its time (a best kept per
+ * boss and party size), each act's split, the critics' review, turns against par, the ovations, the battle's
+ * numbers, what it paid; Raid again (the host's, or alone), Modes, Leave. Each game shows its own (online too). */
+static int resultsAct(unsigned action);
+
+static void showResultsV2(int how) {
+    static const char* const kReview[4] = {"The show must go on", "Mixed reviews", "Good reviews", "Rave reviews"};
+    static const char* const kAct[PORT_RAID_ACTS] = {"Act I", "Act II", "Act III"};
+    char key[32];
+    int a;
+    unsigned retry;
+    snprintf(key, sizeof(key), "raid.%d.%dp", sSt.boss, sSt.players);
+    portResultsBegin(key, "Raid boss", how == 1 ? PORT_RESULTS_WON : PORT_RESULTS_LOST, 0);
+    portResultsSubtitle(kBosses[sSt.boss].name);
+    portResultsTime((unsigned long long)sSt.frames * 1000ull / 60ull, how == 1 ? PORT_RESULTS_AUTO : 0);
+    for (a = 1; a <= PORT_RAID_ACTS && a <= sSt.phase; a++) {
+        const unsigned end = a < sSt.phase ? sActFrames[a + 1] : sSt.frames;
+        portResultsSplit(kAct[a - 1], (unsigned long long)(end - sActFrames[a]) * 1000ull / 60ull,
+                         a < sSt.phase || how == 1);
+    }
+    portResultsStat("Reviews", kReview[sLast.stars < 0 ? 0 : sLast.stars > 3 ? 3 : sLast.stars]);
+    portResultsStatInt("Turns", sSt.turns, PORT_RESULTS_LOWER);
+    portResultsStatInt("Par", sSt.par, PORT_RESULTS_PLAIN);
+    portResultsStatInt("Standing ovations", sSt.ovations, PORT_RESULTS_HIGHER);
+    portResultsBattleStats(NULL);
+    if (sLast.coins > 0) {
+        portResultsRewardMade(-1, portUiGameFormat("%d coins", sLast.coins));
+    }
+    if (sLast.starPiece) {
+        portResultsReward(-1, "A Star Piece");
+    }
+    /* Raid again: alone or a lobby's host (a guest's comes from its host) */
+    retry = portStateSyncPartyRole() == 2 ? 0u : PORT_RESULTS_RETRY;
+    portResultsActions(retry | PORT_RESULTS_MODES | PORT_RESULTS_LEAVE, resultsAct);
+    portResultsRetryLabel("Raid again");
+    portResultsShow(PORT_RESULTS_IN_FIELD);
+}
+
+/* The Playbill (port/include/port/playbill.h; nothing while its Lab is off): this device's own pay, so every game
+ * calls it at its own raid's end (host and guests alike: each game's finish runs from its own fight's end, never
+ * sent). Goals: played, won, four raids won. Ranks: a first win, two wins, four wins, a win in par (Showdown's
+ * three stars), every boss of the rotation beaten (raid_kinds, counted just before). A one-off for each boss
+ * beaten: once per key, so each boss pays once ever (one beaten before the Playbill too). The trophy shelf's
+ * Raid trophy follows the raid achievements (raid_wins, raid_kinds), bumped here as before. */
+static void playbill(int how) {
+    const int wins = portAchievementCounter("raid_wins");
+    portModePlayed(PB_RAID);
+    portModeGoal(PB_RAID, "played");
+    if (how != 1) {
+        return;
+    }
+    portModeGoal(PB_RAID, "won");
+    if (wins >= 4) {
+        portModeGoal(PB_RAID, "four"); /* (playbill_goals.inc: "Four raids won") */
+    }
+    portModeReward(PB_RAID, PB_REWARD_BONUS, 10, kBosses[sSt.boss].name);
+    if (wins >= 1) {
+        portModeRank(PB_RAID, 1);
+    }
+    if (wins >= 2) {
+        portModeRank(PB_RAID, 2);
+    }
+    if (wins >= 4) {
+        portModeRank(PB_RAID, 3);
+    }
+    if (sSt.v2 && sLast.stars >= 3) {
+        portModeRank(PB_RAID, 4);
+    }
+    if (portAchievementCounter("raid_kinds") >= BOSSES) {
+        portModeRank(PB_RAID, 5);
+    }
 }
 
 /* the raid over: 1 won, 2 lost, fled or stopped */
@@ -346,6 +565,7 @@ static void finish(int how) {
     if (!sSt.active) {
         return;
     }
+    portModeFadeToMapCancel(); /* (over before its room: no map change) */
     giveBack();
     sLast.result = how;
     sLast.week = sSt.week;
@@ -369,8 +589,42 @@ static void finish(int how) {
             }
         }
     }
+    sLast.v2 = sSt.v2;
+    sLast.par = sSt.par;
+    sLast.ovations = sSt.ovations;
+    sLast.stylish = sSt.stylish;
+    sLast.superguards = sSt.superguards;
+    sLast.stars = 0;
+    sLast.coins = 0;
+    sLast.starPiece = 0;
+    if (how == 1 && sSt.v2) {
+        /* the critics' stars by turns; coins by stars, and the week's first win a Star Piece (after the lent
+           pouch went back: they stay) */
+        static const int kCoins[4] = {0, 30, 60, 100};
+        sLast.stars = portRaidStarsV2(sSt.turns, sSt.par);
+        sLast.coins = kCoins[sLast.stars];
+        pouchAddCoin(sLast.coins);
+        if (portAchievementCounter("raid_v2_week") < sSt.week + 1) {
+            portAchievementCounterMax("raid_v2_week", sSt.week + 1);
+            pouchGetItem(ITEM_STAR_PIECE);
+            sLast.starPiece = 1;
+        }
+        if (sLast.stars >= 3) {
+            portAchievementCounterAdd("raid_v2_raves", 1);
+        }
+        if (sSt.players == 1) {
+            portAchievementCounterAdd("raid_v2_solo", 1);
+        }
+        printf("[raid] reviews: %d star(s) in %d turns (par %d), %d ovation(s), %d coins%s\n", sLast.stars,
+               sSt.turns, sSt.par, sSt.ovations, sLast.coins, sLast.starPiece ? ", a Star Piece" : "");
+    }
+    if (sSt.v2) {
+        showResultsV2(how);
+    }
     if (how == 1) {
-        pouchAddCoin(50); /* (after the lent pouch went back: the coins stay) */
+        if (!sSt.v2) {
+            pouchAddCoin(50); /* (after the lent pouch went back: the coins stay) */
+        }
         /* the achievements' counters: draw-only, kept beside the memory cards */
         portAchievementCounterAdd("raid_wins", 1);
         {
@@ -386,6 +640,7 @@ static void finish(int how) {
             portAchievementCounterMax("raid_full", 1);
         }
     }
+    playbill(how);
     printf("[raid] %s: week %d, %s, %u frames, %d turns\n", how == 1 ? "won" : "over", sSt.week,
            kBosses[sSt.boss].name, sSt.frames, sSt.turns);
     fflush(stdout);
@@ -433,8 +688,12 @@ EVT_END()
 USER_FUNC(evt_raid_battle) {
     s32 battle = -1;
     (void)isFirstCall;
-    if (sSt.active && strcmp(gp->currentMapName, kBosses[sSt.boss].map) == 0) {
+    if (sSt.active && !sFightAsked && strcmp(gp->currentMapName, kBosses[sSt.boss].map) == 0) {
+        sFightAsked = 1;
         battle = kBosses[sSt.boss].battle;
+        /* (the boss's room is only the way into the fight: black over it, its status bar sliding in, until the
+           battle's curtain) */
+        portModeHoldBlackToBattle();
     }
     evtSetValue(event, event->args[0], battle);
     return EVT_RETURN_DONE;
@@ -490,6 +749,11 @@ USER_FUNC(evt_raid_join_host) {
         evtSetValue(event, event->args[0], 1);
         return EVT_RETURN_DONE;
     }
+    if (portStateSyncPartyRole() != 2 && sFromHost) {
+        /* (a host's raid with no link to the host now: never a fight of this game's own. A relink's blip of a
+           frame or two goes on waiting; a host gone for good ends this raid, hostRaidOver, and above) */
+        return EVT_RETURN_BLOCK;
+    }
     if (portStateSyncPartyRole() != 2) {
         evtSetValue(event, event->args[0], sJoined);
         return EVT_RETURN_DONE;
@@ -528,7 +792,9 @@ USER_FUNC(evt_raid_battle_end) {
     (void)isFirstCall;
     if (sSt.active) {
         finish(result == 1 ? 1 : 2);
+        marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
         seqSetSeq(SEQ_MAP_CHANGE, sReturnMap[0] != '\0' ? sReturnMap : "gor_01", NULL);
+        sReturnPosAsked = sReturnMap[0] != '\0';
     }
     return EVT_RETURN_DONE;
 }
@@ -543,8 +809,13 @@ static BattleUnit* bossUnit(void) {
     return wp->units[sBossUnit];
 }
 
+static int phasesNow(void) {
+    return sSt.v2 ? PORT_RAID_ACTS : PORT_RAID_PHASES;
+}
+
 static int lineOf(int phase, int maxHp) {
-    return phase >= PORT_RAID_PHASES ? 0 : maxHp * (PORT_RAID_PHASES - phase) / PORT_RAID_PHASES;
+    const int n = phasesNow();
+    return phase >= n ? 0 : maxHp * (n - phase) / n;
 }
 
 static int isHero(const BattleUnit* u) {
@@ -576,6 +847,9 @@ static int furyStopped(void) {
 }
 
 static int gateOpen(void) {
+    if (sSt.v2) {
+        return 1; /* (Showdown: no gates; a big hit carries into the next act) */
+    }
     switch (sSt.phase) {
         case 1: return 1;
         case 2: return sShellBroken;
@@ -591,13 +865,32 @@ static void setPhase(int phase) {
     sStaggered = 0;
     sShellBroken = 0;
     sSt.shellHits = 0;
-    printf("[raid] phase %d at turn %d\n", phase, sSt.turns);
+    if (sSt.v2) {
+        if (phase >= 1 && phase <= PORT_RAID_ACTS) {
+            sActFrames[phase] = sSt.frames;
+        }
+        printf("[raid] act %d at turn %d\n", phase, sSt.turns);
+        if (phase >= 2 && _battleWorkPointer != NULL && sBattleOn) {
+            BattleAudienceSoundCheer(120, 60); /* (the curtain's beat: the crowd as an act begins) */
+        }
+    } else {
+        printf("[raid] phase %d at turn %d\n", phase, sSt.turns);
+    }
     fflush(stdout);
+    if (phase >= 2 && getenv("TTYD_RAID_SHOTS") != NULL) {
+        /* tests: a named capture as a phase begins ("raid_phaseN") and 15 s on ("raid_phaseN_end"): the marks
+           a review clip of that phase's start begins and ends at (testpass.py "clip": "@raid_phaseN" ..) */
+        char name[32];
+        snprintf(name, sizeof(name), "raid_phase%d", phase);
+        portShotRequest(name);
+        snprintf(name, sizeof(name), "raid_phase%d_end", phase);
+        portShotRequestIn(name, 900);
+    }
 }
 
 /* the phase moves on once the boss is at its line and the phase's condition is met */
 static void advance(int hp, int maxHp) {
-    while (sSt.phase < PORT_RAID_PHASES && gateOpen() && hp <= lineOf(sSt.phase, maxHp)) {
+    while (sSt.phase < phasesNow() && gateOpen() && hp <= lineOf(sSt.phase, maxHp)) {
         setPhase(sSt.phase + 1);
     }
 }
@@ -609,9 +902,22 @@ static int unitSetupPre(BOOL* result, BattleWork** wpp) {
     sBattleOn = sSt.active && gp != NULL && strcmp(gp->currentMapName, kBosses[sSt.boss].map) == 0;
     sBossUnit = -1;
     if (sBattleOn) {
+        portModeHoldBlackAfterBattle(); /* (the boss's dark room showed, its status bar on it, on the way back) */
         sFights++;
         sSt.inFight = 1;
         sSt.frames = 0;
+        sCueTurn = -1;
+        sDuoCounted = 0;
+        sOvationTurn = -10;
+        sRestlessSaid = 0;
+        sStyleBase[0] = sStyleBase[1] = sStyleBase[2] = 0; /* (battlex's counts start again with the battle) */
+        sSt.applause = 0;
+        sSt.ovation = 0;
+        sSt.ovations = 0;
+        sSt.stylish = 0;
+        sSt.superguards = 0;
+        sSt.restless = 0;
+        sSt.cue = PORT_RAID_CUE_NONE;
         setPhase(1);
     }
     return 0;
@@ -626,12 +932,14 @@ static void entryPost(BattleUnit** result, BattleUnitSetup* setup) {
         sBossUnit >= 0) {
         return;
     }
-    hp = portRaidHp(sSt.boss, sSt.players);
+    hp = sSt.v2 ? portRaidHpV2(sSt.boss, sSt.players) : portRaidHp(sSt.boss, sSt.players);
     hp = hp > 999 ? 999 : hp;
     unit->baseMaxHp = (s16)hp;
     unit->maxHp = (s16)hp;
     unit->currentHp = (s16)hp;
     sBossUnit = unit->unitId;
+    /* Goombella's Tattle of the raid version (the Lab tattles_plus): its HP here, the week's borrowed attacks */
+    portTattlesPlusRaid((int)unit->currentKind, sSt.boss, hp, sSt.borrowA, sSt.borrowB);
 }
 
 /* the weapon's status from a borrowed attack (the larger chance wins) */
@@ -681,35 +989,49 @@ static int checkDamagePre(s32* result, BattleUnit** attacker, BattleUnit** targe
         (*target)->alliance != 0) {
         return 0;
     }
-    /* the Superguard BattleCheckDamage is about to see (its own test) */
-    if (sSt.phase == 3 && !sStaggered && !((*weapon)->special & SPECIAL_UNGUARDABLE) &&
-        BtlUnit_GetACPossibility(*target) &&
-        (BattleActionCommandGetDefenceResult() == 5 || portModeRunRaidGuard(BattleActionCommandGetDefenceResult()))) {
-        if (isHero(*target) && (*target)->unitId >= 0 && (*target)->unitId < BATTLE_UNIT_MAX) {
-            sGuarded |= 1ull << (*target)->unitId;
+    if (sSt.v2) {
+        /* Showdown: the turn's cue is real. Its borrowed attack (status, strength, piercing) or piercing goes on
+           a copy of the weapon; its strength is added in damagePost. A guard stops a status (the game's rule) */
+        const int cue = sSt.ovation && sOvationTurn == sSt.turns ? PORT_RAID_CUE_NONE : sSt.cue;
+        if (cue == PORT_RAID_CUE_BORROW_A || cue == PORT_RAID_CUE_COMBO) {
+            borrows[0] = &kBorrows[sSt.borrowA];
         }
-        sGuardTotal++;
-        if (furyStopped()) {
-            const BattleUnit* boss = bossUnit();
-            sStaggered = 1;
-            printf("[raid] the fury stopped: staggered\n");
-            fflush(stdout);
-            if (boss != NULL) {
-                advance(boss->currentHp, boss->maxHp);
+        if (cue == PORT_RAID_CUE_BORROW_B || cue == PORT_RAID_CUE_COMBO) {
+            borrows[1] = &kBorrows[sSt.borrowB];
+        }
+        pierce = cue == PORT_RAID_CUE_PIERCE;
+    } else {
+        /* the Superguard BattleCheckDamage is about to see (its own test) */
+        if (sSt.phase == 3 && !sStaggered && !((*weapon)->special & SPECIAL_UNGUARDABLE) &&
+            BtlUnit_GetACPossibility(*target) &&
+            (BattleActionCommandGetDefenceResult() == 5 ||
+             portModeRunRaidGuard(BattleActionCommandGetDefenceResult()))) {
+            if (isHero(*target) && (*target)->unitId >= 0 && (*target)->unitId < BATTLE_UNIT_MAX) {
+                sGuarded |= 1ull << (*target)->unitId;
+            }
+            sGuardTotal++;
+            if (furyStopped()) {
+                const BattleUnit* boss = bossUnit();
+                sStaggered = 1;
+                printf("[raid] the fury stopped: staggered\n");
+                fflush(stdout);
+                if (boss != NULL) {
+                    advance(boss->currentHp, boss->maxHp);
+                }
             }
         }
+        if (sSt.phase == 2 || sSt.phase == 4) {
+            borrows[0] = &kBorrows[sSt.borrowA];
+        }
+        if (sSt.phase == 4) {
+            borrows[1] = &kBorrows[sSt.borrowB];
+        }
+        pierce = sSt.phase == 3;
     }
-    if (sSt.phase == 2 || sSt.phase == 4) {
-        borrows[0] = &kBorrows[sSt.borrowA];
-    }
-    if (sSt.phase == 4) {
-        borrows[1] = &kBorrows[sSt.borrowB];
-    }
-    pierce = sSt.phase == 3;
     for (k = 0; k < 2; k++) {
         pierce |= borrows[k] != NULL && borrows[k]->pierce;
     }
-    if ((*weapon)->hpDamageFn == NULL || (!pierce && borrows[0] == NULL)) {
+    if ((*weapon)->hpDamageFn == NULL || (!pierce && borrows[0] == NULL && borrows[1] == NULL)) {
         return 0;
     }
     w = &sCopies[sCopyNext];
@@ -727,6 +1049,49 @@ static int checkDamagePre(s32* result, BattleUnit** attacker, BattleUnit** targe
     return 0;
 }
 
+/* Showdown's damage: the boss's side's hits with the act's strength, the cue's and the final curtain's (half in
+ * a standing ovation's turn, 1 less when it is winded); the heroes' on the boss 1.5x while the ovation lasts and
+ * double for a duo move in the finale. No line holds a hit back: a big one carries into the next act. */
+static const int kActAttack[PORT_RAID_ACTS] = {1, 1, 2};
+
+static void damageV2(s32* result, BattleUnit* attacker, BattleUnit* target) {
+    int damage = *result;
+    if (attacker->alliance == 1 && target->alliance == 0) {
+        const int cue = sSt.ovation && sOvationTurn == sSt.turns ? PORT_RAID_CUE_NONE : sSt.cue;
+        int k;
+        damage += kActAttack[(sSt.phase < 1 ? 1 : sSt.phase > PORT_RAID_ACTS ? PORT_RAID_ACTS : sSt.phase) - 1];
+        damage += cue == PORT_RAID_CUE_HEAVY ? 2 : 0;
+        damage -= cue == PORT_RAID_CUE_WINDED ? 1 : 0;
+        for (k = 0; k < 2; k++) {
+            const int b = k == 0 ? sSt.borrowA : sSt.borrowB;
+            const int on = k == 0 ? cue == PORT_RAID_CUE_BORROW_A || cue == PORT_RAID_CUE_COMBO
+                                  : cue == PORT_RAID_CUE_BORROW_B || cue == PORT_RAID_CUE_COMBO;
+            damage += on ? kBorrows[b].attack : 0;
+        }
+        damage += sSt.restless;
+        if (sSt.ovation && sOvationTurn == sSt.turns) {
+            damage = (damage + 1) / 2; /* (dazed by the ovation: its attacks this turn at half) */
+        }
+        *result = damage < 1 ? 1 : damage;
+        return;
+    }
+    if (attacker->alliance == 0 && target->unitId == sBossUnit && sBossUnit >= 0) {
+        const int duo = portDuoActive();
+        if (duo && !sDuoCounted) {
+            sDuoCounted = 1; /* (a duo move's first hit: the crowd's +4, once a move) */
+            sSt.applause += 4;
+        }
+        if (duo && sSt.phase >= PORT_RAID_ACTS) {
+            damage *= 2;
+        }
+        if (sSt.ovation) {
+            damage = (damage * 3 + 1) / 2;
+        }
+        *result = damage;
+        advance(target->currentHp - damage, target->maxHp);
+    }
+}
+
 /* BattleCalculateDamage(...), after: the damage as the phase has it */
 static void damagePost(s32* result, BattleUnit* attacker, BattleUnit* target, BattleUnitPart* part,
                        BattleWeapon* weapon, u32* resultFlags, u32 flags) {
@@ -736,6 +1101,10 @@ static void damagePost(s32* result, BattleUnit* attacker, BattleUnit* target, Ba
     (void)resultFlags;
     (void)flags;
     if (!sBattleOn || damage <= 0 || attacker == NULL || target == NULL) {
+        return;
+    }
+    if (sSt.v2) {
+        damageV2(result, attacker, target);
         return;
     }
     if (attacker->alliance == 1 && target->alliance == 0) {
@@ -807,6 +1176,64 @@ static void snapshot(void) {
     }
 }
 
+/* Showdown, each frame of its battle: the turn's cue, the applause meter from what the game counts (Stylish moves,
+ * Superguards, guards; duo moves in damageV2), the standing ovation when it fills, the final curtain. All from the
+ * game's own state and the week: every game of a session alike. */
+static void frameV2(void) {
+    BattleWork* wp = _battleWorkPointer;
+    int counts[3] = {0, 0, 0};
+    int turn;
+    if (wp == NULL || !sBattleOn) {
+        return;
+    }
+    turn = wp->turnCount;
+    if (!portDuoActive()) {
+        sDuoCounted = 0;
+    }
+    portBattlexStyleCounts(&counts[0], &counts[1], &counts[2]);
+    if (counts[0] > sStyleBase[0] || counts[1] > sStyleBase[1] || counts[2] > sStyleBase[2]) {
+        sSt.applause += 2 * (counts[0] - sStyleBase[0]) + 3 * (counts[1] - sStyleBase[1]) +
+                        (counts[2] - sStyleBase[2]);
+        sSt.stylish += counts[0] - sStyleBase[0];
+        sSt.superguards += counts[1] - sStyleBase[1];
+    }
+    sStyleBase[0] = counts[0];
+    sStyleBase[1] = counts[1];
+    sStyleBase[2] = counts[2];
+    if (turn != sCueTurn && turn >= 1) {
+        sCueTurn = turn;
+        sSt.cue = rollCue(sSt.week, sSt.phase, turn);
+        sSt.restless = turn >= V2_RESTLESS_FROM ? turn - V2_RESTLESS_FROM + 1 : 0;
+        sSt.restless = sSt.restless > V2_RESTLESS_MAX ? V2_RESTLESS_MAX : sSt.restless;
+        if (turn > sSt.par && !sRestlessSaid) {
+            sRestlessSaid = 1;
+            BattleAudienceSoundBooing(); /* (past par: the crowd grows restless) */
+        }
+        printf("[raid] turn %d: cue %d, applause %d/%d\n", turn, sSt.cue, sSt.applause, sSt.applauseNeed);
+        fflush(stdout);
+    }
+    sSt.ovation = turn <= sOvationTurn + 1;
+    if (!sSt.ovation && sSt.applause >= sSt.applauseNeed) {
+        /* a standing ovation: the boss dazed for this turn and the next, a Star Power bar, and a Life Shroom
+           thrown on stage (the lent pouch's: it revives the next hero who falls, by the game's own rule) */
+        sOvationTurn = turn;
+        sSt.ovation = 1;
+        sSt.ovations++;
+        sSt.applause = 0;
+        pouchAddAP(100);
+        if (pouchCheckItem(ITEM_LIFE_SHROOM) < V2_LIFE_SHROOMS) {
+            pouchGetItem(ITEM_LIFE_SHROOM);
+        }
+        BattleAudienceSoundCheer(180, 120);
+        BattleAudienceSoundWhistle();
+        printf("[raid] standing ovation %d at turn %d\n", sSt.ovations, turn);
+        fflush(stdout);
+    }
+    if (sSt.applause > sSt.applauseNeed) {
+        sSt.applause = sSt.applauseNeed; /* (full: it waits for the ovation's turns to end) */
+    }
+}
+
 /* a guest, its raid on, in the field: the host's game back in the field outside the boss's room for a while
    (its raid won, lost or stopped) ends this game's too, back to the host's room. Its own end (the fight's
    script, evt_raid_battle_end) is the rule; this is for a guest whose fight never came or ended without
@@ -815,7 +1242,27 @@ static void snapshot(void) {
 #define HOST_AWAY_FRAMES 300
 #define HOST_UNSEEN_FRAMES 3600
 static int hostRaidOver(void) {
+    static unsigned sNoHost;
     const SsPeer* host;
+    if (sFromHost && portStateSyncPartyRole() != 2 && gp != NULL && seqGetSeq() == SEQ_GAME && !seqCheckSeq() &&
+        !gp->inBattle) {
+        /* a host's raid whose host is gone (the link down for good, or the room left): its end is never coming
+           from there. Before, the guest's party role of 0 skipped every check here, and its raid's script started
+           a fight of this game's own: a guest dropped mid-raid stood in the boss's room fighting alone after the
+           host had won (cov_online_party_drop_raid_pad). Two seconds on end, not a relink's blip */
+        if (++sNoHost < 120) {
+            return 0;
+        }
+        sNoHost = 0;
+        printf("[raid] the host's game is gone: this game's raid ends too\n");
+        fflush(stdout);
+        finish(2);
+        marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
+        seqSetSeq(SEQ_MAP_CHANGE, sReturnMap[0] != '\0' ? sReturnMap : "gor_01", NULL);
+        sReturnPosAsked = sReturnMap[0] != '\0';
+        return 1;
+    }
+    sNoHost = 0;
     if (portStateSyncPartyRole() != 2 || gp == NULL || seqGetSeq() != SEQ_GAME || seqCheckSeq() || gp->inBattle) {
         return 0;
     }
@@ -845,14 +1292,452 @@ static int hostRaidOver(void) {
             snprintf(map, sizeof(map), "%s", sReturnMap[0] != '\0' ? sReturnMap : "gor_01");
         }
         if (strcmp(gp->currentMapName, map) != 0) {
+            marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
             seqSetSeq(SEQ_MAP_CHANGE, map, NULL);
         }
     }
     return 1;
 }
 
+/* Back where the raid began (as a mode's end, modes_aurora.c returnToSpot): the map change alone left Mario at
+ * the room's default entry, in gor_01 behind the plaza's gallows, back to the camera (r37 mm_raid_end) */
+static void returnToSpot(void) {
+    PartyEntry* party;
+    int i;
+    if (!sReturnPosAsked || gp == NULL || seqGetSeq() != SEQ_GAME || seqCheckSeq() || gp->inBattle || sSt.active) {
+        return;
+    }
+    if (strcmp(gp->currentMapName, sReturnMap) != 0) {
+        sReturnPosAsked = 0; /* (somewhere else: a Game Over's file loaded, the host's room) */
+        return;
+    }
+    if (!marioChkCtrl()) {
+        return;
+    }
+    sReturnPosAsked = 0;
+    marioGetPtr()->position = sReturnPos;
+    for (i = 0; i < 2; i++) {
+        if ((party = partyGetPtr(i == 0 ? partyCtrlNo : 1)) != NULL) {
+            party->position = sReturnPos;
+        }
+    }
+    printf("[raid] back at %.0f %.0f %.0f in %s\n", sReturnPos.x, sReturnPos.y, sReturnPos.z, sReturnMap);
+    fflush(stdout);
+}
+
+/* --- Showdown's lobbies (raid.h) -------------------------------------------------------- */
+
+const char* portOnlineMenuName(void); /* online_prefs.cpp: the player's name online */
+
+static PortRaidLobby sLobby;
+static const char* sLobbyNote = "";
+
+/* a lobby step's outcome after the menu closed (a search answered, the room gone): said over the game too */
+static void lobbySay(const char* note) {
+    sLobbyNote = note != NULL ? note : "";
+    if (sLobbyNote[0] != '\0') {
+        portCoopNotice(sLobbyNote);
+    }
+}
+static unsigned sLobbyFrames;  /* the host's clock: frames since the lobby opened (or was taken on) */
+static int sLobbyStartAsked;
+static int sLobbyWasHost;
+static unsigned sLobbyAlone;   /* frames out of any room while in a lobby: it ended */
+static int sLobbyQuickWatch;
+static unsigned sLobbySearch;  /* frames since the list was asked for */
+static int sLobbyBoardOnly;    /* the search only fills the board (no join) */
+static PortRaidBoardEntry sBoard[PORT_RAID_BOARD_MAX];
+static int sBoardCount = -1;   /* -1 never asked */
+static int sBoardWeek = -1;
+static unsigned lobbyLimit(void);
+static void leaveHub(void);
+
+int portRaidBoardCount(void) {
+    return sBoardWeek == portRaidWeek() ? sBoardCount : -1;
+}
+
+const PortRaidBoardEntry* portRaidBoardAt(int i) {
+    return i >= 0 && i < sBoardCount ? &sBoard[i] : NULL;
+}
+
+/* "<CODE> <PLAYING>/<MAX> <NAME>" lines after "rooms <N>": the board (the name %-encoded by the relay) */
+static void boardRead(const char* text) {
+    const char* line = strchr(text, '\n');
+    sBoardCount = 0;
+    sBoardWeek = portRaidWeek();
+    while (line != NULL && line[1] != '\0' && sBoardCount < PORT_RAID_BOARD_MAX) {
+        PortRaidBoardEntry* e = &sBoard[sBoardCount];
+        char name[96] = "";
+        int k = 0;
+        const char* c;
+        line++;
+        memset(e, 0, sizeof(*e));
+        if (sscanf(line, "%15s %d/%d %95s", e->code, &e->players, &e->max, name) >= 3) {
+            for (c = name; *c != '\0' && k < (int)sizeof(e->name) - 1; c++) {
+                if (c[0] == '%' && c[1] != '\0' && c[2] != '\0') {
+                    char hex[3] = {c[1], c[2], 0};
+                    e->name[k++] = (char)strtol(hex, NULL, 16);
+                    c += 2;
+                } else {
+                    e->name[k++] = *c;
+                }
+            }
+            e->name[k] = '\0';
+            sBoardCount++;
+        }
+        line = strchr(line, '\n');
+    }
+}
+
+const PortRaidLobby* portRaidLobby(void) {
+    return &sLobby;
+}
+
+const char* portRaidLobbyNote(void) {
+    return sLobbyNote;
+}
+
+static void lobbyTag(void) {
+    char tag[12];
+    snprintf(tag, sizeof(tag), "-raid%d", portRaidWeek());
+    portStateSyncListTag(tag);
+}
+
+static void lobbyClear(void) {
+    portStateSyncListTag("");
+    portStateSyncListAs("");
+    portStateSyncWatchNext(0);
+    memset(&sLobby, 0, sizeof(sLobby));
+    sLobbyFrames = 0;
+    sLobbyStartAsked = 0;
+    sLobbyAlone = 0;
+}
+
+static const char* lobbyRefusal(void) {
+    if (!portRaidV2On()) {
+        return "Raid lobbies are Showdown's.";
+    }
+    if (gp == NULL || seqGetSeq() != SEQ_GAME) {
+        return "Start it in the field, with a file loaded.";
+    }
+    if (sLobby.state != PORT_RAID_LOBBY_OFF) {
+        return "You're in a raid lobby already.";
+    }
+    if (portStateSyncCode()[0] != '\0' || portStateSyncLinked()) {
+        return "You're in an online room: start the raid from Raid boss there, or leave the room first.";
+    }
+    return NULL;
+}
+
+int portRaidLobbyOpen(int listed, const char** why) {
+    const char* name = portOnlineMenuName();
+    sLobbyNote = "";
+    if ((*why = lobbyRefusal()) != NULL) {
+        return 0;
+    }
+    leaveHub();
+    lobbyTag();
+    portStateSyncListAs(listed ? (name != NULL && name[0] != '\0' ? name : "Raid") : "");
+    portStateSyncWatchNext(0);
+    if (!portStateSyncHost(0, 0)) {
+        *why = portStateSyncNote()[0] != '\0' ? portStateSyncNote() : "The lobby couldn't open.";
+        lobbyClear();
+        return 0;
+    }
+    sLobby.state = PORT_RAID_LOBBY_OPEN;
+    sLobby.host = 1;
+    sLobby.listed = listed != 0;
+    sLobby.players = 1;
+    sLobby.secondsLeft = (int)(lobbyLimit() / 60u);
+    sLobbyFrames = 0;
+    sLobbyWasHost = 1;
+    printf("[raid] lobby opened (%s), week %d\n", listed ? "listed" : "friends only", portRaidWeek());
+    fflush(stdout);
+    return 1;
+}
+
+/* a hub's link is the relay's one connection: a lobby step taken in a hub leaves it first */
+static void leaveHub(void) {
+    if (portHubState() != PORT_HUB_OFF) {
+        printf("[raid] lobby: leaving the hub for the lobby\n");
+        fflush(stdout);
+        portHubLeave();
+    }
+}
+
+int portRaidLobbyJoin(const char* code, int watch, const char** why) {
+    sLobbyNote = "";
+    if ((*why = lobbyRefusal()) != NULL) {
+        return 0;
+    }
+    if (code == NULL || code[0] == '\0') {
+        *why = "That lobby is gone: refresh the board.";
+        return 0;
+    }
+    leaveHub();
+    lobbyTag();
+    printf("[raid] lobby: joining %s%s\n", code, watch ? " to watch" : "");
+    fflush(stdout);
+    portStateSyncWatchNext(watch != 0);
+    if (!portStateSyncJoin(code)) {
+        *why = portStateSyncNote()[0] != '\0' ? portStateSyncNote() : "That lobby couldn't be joined.";
+        lobbyClear();
+        return 0;
+    }
+    sLobby.state = PORT_RAID_LOBBY_OPEN;
+    sLobby.host = 0;
+    sLobby.listed = 1;
+    sLobby.watch = watch != 0;
+    sLobby.players = 1;
+    sLobby.secondsLeft = -1;
+    sLobbyWasHost = 0;
+    return 1;
+}
+
+static int startSearch(int watch, int boardOnly, const char** why) {
+    char version[48];
+    sLobbyNote = "";
+    if ((*why = lobbyRefusal()) != NULL) {
+        return 0;
+    }
+    lobbyTag();
+    snprintf(version, sizeof(version), "%s", portStateSyncListVersionTagged());
+    sLobby.state = PORT_RAID_LOBBY_SEARCHING;
+    sLobby.watch = watch != 0;
+    sLobbyQuickWatch = watch != 0;
+    sLobbyBoardOnly = boardOnly;
+    sLobbySearch = 0;
+    if (getenv("TTYD_SYNC_TEST_RELAY") == NULL) {
+        portRaidLobbyFetch(version); /* (raid.cpp: https, off the game's thread) */
+    }
+    printf("[raid] lobby: looking for this week's lobbies (%s)%s\n", version,
+           boardOnly ? " for the board" : watch ? " to watch" : "");
+    fflush(stdout);
+    return 1;
+}
+
+int portRaidLobbyQuick(int watch, const char** why) {
+    return startSearch(watch, 0, why);
+}
+
+int portRaidBoardRefresh(const char** why) {
+    return startSearch(0, 1, why);
+}
+
+void portRaidLobbyStartNow(void) {
+    if ((sLobby.state == PORT_RAID_LOBBY_OPEN || sLobby.state == PORT_RAID_LOBBY_DONE) && sLobby.host) {
+        sLobbyStartAsked = 1;
+    }
+}
+
+void portRaidLobbyLeave(void) {
+    if (sLobby.state == PORT_RAID_LOBBY_OFF) {
+        return;
+    }
+    printf("[raid] lobby left\n");
+    fflush(stdout);
+    if (portStateSyncCode()[0] != '\0') {
+        portStateSyncLeave(); /* (a host's Leave passes the room on to a player in it: succession) */
+    }
+    lobbyClear();
+}
+
+/* the list's first lobby with a place ("<CODE> <PLAYING>/<MAX> <NAME>" lines after "rooms <N>"): 1 and its code */
+static int lobbyPick(const char* text, char* code, size_t cap) {
+    const char* line = strchr(text, '\n');
+    while (line != NULL && line[1] != '\0') {
+        char c[24];
+        int playing = 0, max = 0;
+        line++;
+        if (sscanf(line, "%23s %d/%d", c, &playing, &max) == 3 && playing < max) {
+            snprintf(code, cap, "%s", c);
+            return 1;
+        }
+        line = strchr(line, '\n');
+    }
+    return 0;
+}
+
+static void lobbySearchFrame(void) {
+    static char text[2048];
+    char code[24];
+    int got = 0;
+    const char* why = NULL;
+    sLobbySearch++;
+    if (getenv("TTYD_SYNC_TEST_RELAY") != NULL) {
+        got = portStateSyncTestRoomList(portStateSyncListVersionTagged(), text, sizeof(text)) ? 1 : -1;
+    } else {
+        got = portRaidLobbyFetched(text, (int)sizeof(text));
+        if (got == 0 && sLobbySearch > 20u * 60u) {
+            got = -1; /* (20 s and no answer) */
+        }
+    }
+    if (got == 0) {
+        return;
+    }
+    sLobby.state = PORT_RAID_LOBBY_OFF;
+    if (got > 0) {
+        boardRead(text);
+        printf("[raid] lobby: the board has %d lobby(s)\n", sBoardCount);
+        fflush(stdout);
+    }
+    if (sLobbyBoardOnly) {
+        if (got < 0) {
+            lobbySay("The lobby list couldn't be reached.");
+        }
+        lobbyClear();
+        return;
+    }
+    if (got > 0 && lobbyPick(text, code, sizeof(code))) {
+        if (!portRaidLobbyJoin(code, sLobbyQuickWatch, &why)) {
+            lobbySay(why != NULL ? why : "That lobby couldn't be joined.");
+        }
+        return;
+    }
+    if (sLobbyQuickWatch) {
+        lobbySay(got > 0 ? "No raid to watch right now." : "The lobby list couldn't be reached.");
+        lobbyClear();
+        return;
+    }
+    /* nobody's lobby open: this player's own, listed, for the next to find (alone, it plays solo) */
+    printf("[raid] lobby: none open%s: opening one\n", got > 0 ? "" : " (the list couldn't be reached)");
+    fflush(stdout);
+    lobbyClear();
+    if (!portRaidLobbyOpen(1, &why)) {
+        lobbySay(why);
+    } else {
+        lobbySay("No lobby was open: yours is, for others to find.");
+    }
+}
+
+/* each game frame: the search, the host's clock and its start, the lobby's end */
+static unsigned lobbyLimit(void) {
+    const char* secs = getenv("TTYD_RAID_LOBBY_SECS"); /* tests: a shorter clock */
+    return (secs != NULL && atoi(secs) > 0 ? (unsigned)atoi(secs) : PORT_RAID_LOBBY_SECONDS) * 60u;
+}
+
+/* tests: $TTYD_RAID_LOBBY=<open|friends|quick|watch>:<frame>: that step, as its Start menu row does, at that
+   game frame (the rows themselves: the scenarios that press them) */
+static void lobbyTestFrame(void) {
+    static int sDone;
+    static unsigned sFrames;
+    const char* spec = getenv("TTYD_RAID_LOBBY");
+    const char* colon;
+    const char* why = NULL;
+    int ok;
+    if (sDone || spec == NULL || (colon = strchr(spec, ':')) == NULL) {
+        return;
+    }
+    if (++sFrames < (unsigned)atoi(colon + 1) || gp == NULL || seqGetSeq() != SEQ_GAME || !portPartyFieldReady()) {
+        return;
+    }
+    sDone = 1;
+    if (strncmp(spec, "open", 4) == 0 || strncmp(spec, "friends", 7) == 0) {
+        ok = portRaidLobbyOpen(spec[0] == 'o', &why);
+    } else {
+        ok = portRaidLobbyQuick(strncmp(spec, "watch", 5) == 0, &why);
+    }
+    if (!ok) {
+        printf("[raid] lobby test step refused: %s\n", why != NULL ? why : "?");
+        fflush(stdout);
+    }
+}
+
+static void lobbyFrame(void) {
+    const int inRoom = portStateSyncCode()[0] != '\0';
+    static int sHubWas = PORT_HUB_OFF;
+    lobbyTestFrame();
+    {
+        /* in a hub: its raid board asked for once as the player comes in (never polled) */
+        const int hub = portHubState();
+        if (hub == PORT_HUB_IN && sHubWas != PORT_HUB_IN && portRaidV2On() && sLobby.state == PORT_RAID_LOBBY_OFF) {
+            const char* why = NULL;
+            (void)portRaidBoardRefresh(&why);
+        }
+        sHubWas = hub;
+    }
+    if (sLobby.state == PORT_RAID_LOBBY_OFF) {
+        return;
+    }
+    if (sLobby.state == PORT_RAID_LOBBY_SEARCHING) {
+        lobbySearchFrame();
+        return;
+    }
+    sLobby.players = portStateSyncPlayersNow();
+    if (sLobby.players < 1) {
+        sLobby.players = 1;
+    }
+    snprintf(sLobby.code, sizeof(sLobby.code), "%s", portStateSyncCode());
+    if (!inRoom) {
+        if (++sLobbyAlone > 10u * 60u) { /* (out of the room 10 s: it ended, or this game was put out) */
+            printf("[raid] lobby over: no longer in its room\n");
+            fflush(stdout);
+            lobbySay(portStateSyncNote()[0] != '\0' ? portStateSyncNote() : "The lobby closed.");
+            lobbyClear();
+        }
+        return;
+    }
+    sLobbyAlone = 0;
+    sLobby.host = ssNetIsHost();
+    if (sLobby.host && !sLobbyWasHost) {
+        sLobbyWasHost = 1;
+        sLobbyFrames = 0; /* (the room passed to this game: its clock starts anew) */
+        printf("[raid] lobby: this game took the lobby on\n");
+        fflush(stdout);
+    }
+    if (sSt.active) {
+        sLobby.state = PORT_RAID_LOBBY_PLAYING;
+        sLobby.secondsLeft = -1;
+        return;
+    }
+    if (sLobby.state == PORT_RAID_LOBBY_PLAYING) {
+        sLobby.state = PORT_RAID_LOBBY_DONE; /* (its raid over: the host may start another; nobody's clock) */
+        sLobbyStartAsked = 0;
+    }
+    if (!sLobby.host) {
+        sLobby.secondsLeft = -1;
+        return;
+    }
+    if (sLobby.state == PORT_RAID_LOBBY_OPEN) {
+        const unsigned limit = lobbyLimit();
+        sLobbyFrames++;
+        sLobby.secondsLeft = sLobbyFrames >= limit ? 0 : (int)((limit - sLobbyFrames + 59u) / 60u);
+        if (sLobby.players >= 4 || sLobbyFrames >= limit) {
+            sLobbyStartAsked = 1;
+        }
+    } else {
+        sLobby.secondsLeft = -1;
+    }
+    if (sLobbyStartAsked && !sAsk) {
+        const char* why = NULL;
+        if (portRaidRefusal() == NULL && portPartyFieldReady() && portRaidStart(&why)) {
+            sLobbyStartAsked = 0;
+            printf("[raid] lobby: the raid starts with %d player(s)\n", sLobby.players);
+            fflush(stdout);
+        }
+        /* (else: tried again each frame until Mario is free in the field) */
+    }
+}
+
+/* the results screen's buttons (showResultsV2): Raid again starts it again (a lobby's host: with everyone in it);
+   Modes and Leave are the kit's */
+static int resultsAct(unsigned action) {
+    if (action == PORT_RESULTS_RETRY) {
+        const char* why = NULL;
+        if (sLobby.state != PORT_RAID_LOBBY_OFF) {
+            portRaidLobbyStartNow();
+        } else if (!portRaidStart(&why)) {
+            portCoopNotice(why != NULL ? why : "Not now.");
+        }
+        return 1;
+    }
+    return 0;
+}
+
 /* after marioStMain, each frame of the game */
 static void frameHook(void) {
+    lobbyFrame();
+    returnToSpot();
     portModeRunRaidFrame(sSt.active); /* (tests: $TTYD_MODERUN's lines for the raid, port/include/port/moderun.h) */
     if (__atomic_exchange_n(&sAskThread, 0, __ATOMIC_SEQ_CST)) {
         const char* why = NULL;
@@ -900,6 +1785,7 @@ static void frameHook(void) {
             } else {
                 printf("[raid] the host started one: joining\n");
                 begin(week, players);
+                sFromHost = 1;
             }
         }
     }
@@ -918,6 +1804,9 @@ static void frameHook(void) {
     }
     if (gp != NULL && gp->inBattle && sBattleOn) {
         sSt.frames++;
+        if (sSt.v2) {
+            frameV2();
+        }
     } else if (sSt.inFight && !(gp != NULL && gp->inBattle)) {
         sSt.inFight = 0;
     }

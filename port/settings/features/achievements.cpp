@@ -104,7 +104,9 @@ void row(int i) {
     ImGui::TextDisabled("%s", portTr(have >= 1 ? "done" : "not yet"));
   }
   ImGui::TableNextColumn();
-  ImGui::TextUnformatted(when != nullptr ? when : "");
+  char shown[32];
+  portDateShown(when, shown, sizeof(shown)); // (the language's date order)
+  ImGui::TextUnformatted(shown);
   ImGui::PopID();
 }
 
@@ -151,7 +153,7 @@ void list(int) {
   }
   if (portPracticeTainted()) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("%s", portTr("The Practice tab changed this game: none are given until a file is loaded again."));
+    ImGui::TextWrapped("%s", portTr("The Tools tab changed this game: none are given until a file is loaded again."));
     ImGui::PopStyleColor();
   }
   if (!ImGui::BeginTabBar("achievement groups", ImGuiTabBarFlags_FittingPolicyScroll)) {

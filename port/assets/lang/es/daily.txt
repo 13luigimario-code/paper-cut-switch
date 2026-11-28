@@ -12,7 +12,7 @@ El randomizer solo funciona con la versión de EE. UU., y la semilla del día ta
 Today (%s, UTC): seed %s
 Hoy (%s, UTC): semilla %s
 
-Remix: each field enemy's fight drawn from its area's
+Remix: each field enemy's fight drawn from its area's fights
 Remix: el combate de cada enemigo sale de los de su zona
 
 A badge draft at each chapter's title card
@@ -74,3 +74,6 @@ No se entendió la respuesta del tablón.
 
 Today's seed, rules and board: on the full page's Modes tab.
 La semilla de hoy, sus reglas y el tablón están en la pestaña Modos de la página de ajustes.
+
+(you)
+(tú)

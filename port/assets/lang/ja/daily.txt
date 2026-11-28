@@ -12,7 +12,7 @@ The randomizer works on the US version only, so the daily seed does too.
 Today (%s, UTC): seed %s
 今日 (%s、UTC): シード %s
 
-Remix: each field enemy's fight drawn from its area's
+Remix: each field enemy's fight drawn from its area's fights
 リミックス: 敵との戦闘をそのエリアの戦闘から選ぶ
 
 A badge draft at each chapter's title card
@@ -74,3 +74,6 @@ The board's answer wasn't understood.
 
 Today's seed, rules and board: on the full page's Modes tab.
 今日のシードとルール、ボードは設定ページのモードタブにあります。
+
+(you)
+(あなた)

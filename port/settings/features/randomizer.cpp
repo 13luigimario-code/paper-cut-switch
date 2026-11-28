@@ -114,7 +114,7 @@ void presetRows(PortRandoSettings* s, bool& changed) {
     }
     ImGui::EndCombo();
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Use preset"));
   if (ImGui::Button(portTrLabel("Use preset"))) {
     portRandoApplyPreset(sPreset);
     sCheck.clear();
@@ -129,7 +129,7 @@ void presetRows(PortRandoSettings* s, bool& changed) {
         portRandoDeletePreset(sPreset);
         sConfirmDelete = -1;
       }
-      ImGui::SameLine();
+      portui::sameLineOrButton(portTrLabel("Keep it"));
       if (ImGui::Button(portTrLabel("Keep it"))) sConfirmDelete = -1;
     }
   } else if (portRandoPresetNote(sPreset)[0] != '\0') {
@@ -137,7 +137,7 @@ void presetRows(PortRandoSettings* s, bool& changed) {
   }
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
   ImGui::InputText(portTrLabel("Name"), sPresetName, sizeof(sPresetName));
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Save as a preset"));
   if (ImGui::Button(portTrLabel("Save as a preset")) && sPresetName[0] != '\0') {
     portRandoSavePreset(sPresetName);
     sPresetName[0] = '\0';
@@ -150,7 +150,7 @@ void presetRows(PortRandoSettings* s, bool& changed) {
   if (ImGui::Button(portTrLabel("Copy the permalink"))) ImGui::SetClipboardText(link);
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 18.0f);
   ImGui::InputText(portTrLabel("Paste a permalink"), sPaste, sizeof(sPaste));
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Use it"));
   if (ImGui::Button(portTrLabel("Use it"))) {
     const char* why = portRandoApplyPermalink(sPaste);
     sPasteNote = why != nullptr ? portTr(why) : portTr("The seed and settings are the permalink's.");
@@ -267,10 +267,10 @@ void soundEditorRows() {
   }
   ImGui::EndChild();
   if (ImGui::Button(portTrLabel("Replace this")) && !sEditPick.empty()) sEditFrom = sEditPick;
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("With this"));
   if (ImGui::Button(portTrLabel("With this")) && !sEditPick.empty()) sEditTo = sEditPick;
   ImGui::Text("%s -> %s", sEditFrom.empty() ? "?" : sEditFrom.c_str(), sEditTo.empty() ? "?" : sEditTo.c_str());
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Add"));
   if (ImGui::Button(portTrLabel("Add")) && !sEditFrom.empty() && !sEditTo.empty()) {
     portRandoSoundEditSet(sEditKind, sEditFrom.c_str(), sEditTo.c_str());
     sEditFrom.clear();
@@ -309,7 +309,7 @@ void section(int inGame) {
     ImGui::TextWrapped(portTr("This file: Paper Cut's open world, seed %s"), portOpenFileSeed());
   }
   if (portApSeedPath()[0] != '\0') {
-    warn("An Archipelago seed is chosen on the Archipelago tab; it is used instead of this one.");
+    warn("An Archipelago seed is chosen on the Archipelago page; it is used instead of this one.");
     if (ImGui::Button(portTrLabel("Use the built-in randomizer instead"))) {
       portApSetSeed("");
     }
@@ -334,7 +334,7 @@ void section(int inGame) {
   if (ImGui::InputText(portTrLabel("Seed"), s->seed, sizeof(s->seed))) {
     changed = true;
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("New seed"));
   if (ImGui::Button(portTrLabel("New seed"))) {
     portRandoNewSeed();
     sCheck.clear();
@@ -442,6 +442,7 @@ void section(int inGame) {
   }
   if (inGame) {
     hint("Changes apply the next time the game starts.");
+    hint("The seed's items are placed into the game as it starts."); // (why: port/include/port/restart.h)
   }
   if (changed) {
     sCheck.clear();

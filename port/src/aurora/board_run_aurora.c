@@ -5,23 +5,86 @@
  * asked for at start-up (portModeQueue), so it comes on the same frame in a
  * recording and its playback. */
 #include "port/boards.h"
+#include "port/date_seed.h"
 #include "port/modes.h"
+#include "port/boss_rush2.h"
+#include "port/pit1000.h"
+#include "port/rogue.h"
 #include "driver/seqdrv.h"
 #include "driver/swdrv.h"
 #include "evt/evt_story.h"
+#include "mario/mario.h"
 #include "mario/mariost.h"
 #include <stdio.h>
 #include <string.h>
 
-static const char* const kKeys[PORT_BOARD_COUNT] = {"bossrush-mid", "bossrush-late", "pit100"};
+static const char* const kKeys[PORT_BOARD_COUNT] = {"bossrush-mid", "bossrush-late", "pit100", "rogue",
+                                                    "pit1000", "bossrush2-normal", "bossrush2-hard",
+                                                    "bossrush2-expert"};
 static const char* const kTitles[PORT_BOARD_COUNT] = {"Boss rush (mid-game)", "Boss rush (late game)",
-                                                      "Pit of 100 Trials"};
+                                                      "Pit of 100 Trials", "Roguelike daily run", "Pit of 1000",
+                                                      "Boss rush (Remixed, Normal)", "Boss rush (Remixed, Hard)",
+                                                      "Boss rush (Remixed, Expert)"};
+
+/* a boss rush board's remix tier (0: the story's fights) */
+static int boardRemix(int board) {
+    return board >= PORT_BOARD_RUSH2_NORMAL && board <= PORT_BOARD_RUSH2_EXPERT ? board - PORT_BOARD_RUSH2_NORMAL + 1
+                                                                                : 0;
+}
 
 static int sBoard = -1;
 static int sState;
 static unsigned sFrames;
+static char sRogueKey[24];   /* the rogue run's board, named as it started (its day's code) */
+static int sRogueSeen;       /* portRogueResult's count when it started */
+static int sPit1000Seen;     /* portPit1000Result's count when it started */
+
+static void end(int state);
+
+/* the Pit of 1000's run (docs/PIT_OF_1000.md), started on the first frame Mario is free in the field (the same frame
+   in the playback); done when it ends however it ends (its score: the deepest floor, then the frames) */
+static void pit1000Frame(int seq) {
+    int result = 0, floor = 0;
+    unsigned long long ms = 0;
+    const int count = portPit1000Result(&result, &floor, &ms);
+    if (sState == PORT_BOARD_RUN_ARMED) {
+        if (portPit1000Active()) {
+            sState = PORT_BOARD_RUN_RUNNING;
+            sPit1000Seen = count;
+            printf("[boards] pit1000 run started\n");
+            fflush(stdout);
+        } else if (seq == SEQ_GAME && !seqCheckSeq() && !gp->inBattle && marioChkKey()) {
+            const char* why = NULL;
+            (void)portPit1000StartBoard(&why); /* (asked each free frame until it's taken) */
+        }
+    } else if (!portPit1000Active()) {
+        if (count != sPit1000Seen && floor >= 1) {
+            sFrames = portBoardPit1000Score(floor, sFrames);
+            printf("[boards] pit1000 run over on floor %d\n", floor);
+            end(PORT_BOARD_RUN_DONE);
+        } else {
+            end(PORT_BOARD_RUN_FAILED); /* (never started, the title) */
+        }
+    }
+}
+
+/* the rogue board's: "rogue-" and a day's code without its dash */
+static void rogueKey(unsigned day, char* out, size_t size) {
+    char code[16];
+    portRogueDailyCode(day, code, sizeof(code));
+    snprintf(out, size, "rogue-%.3s%.3s", code, code + 4);
+}
 
 const char* portBoardKey(int board) {
+    static char sToday[24];
+    if (board == PORT_BOARD_ROGUE) {
+        /* (a run of this session's, recorded or played back: its own day's; else today's) */
+        if (sBoard == PORT_BOARD_ROGUE && sRogueKey[0] != '\0') {
+            return sRogueKey;
+        }
+        rogueKey(portDateDay(), sToday, sizeof(sToday));
+        return sToday;
+    }
     return board >= 0 && board < PORT_BOARD_COUNT ? kKeys[board] : "";
 }
 
@@ -36,9 +99,13 @@ void portBoardRunArm(int board) {
     sBoard = board;
     sState = PORT_BOARD_RUN_ARMED;
     sFrames = 0;
+    sRogueKey[0] = '\0';
     if (board == PORT_BOARD_RUSH_MID || board == PORT_BOARD_RUSH_LATE) {
         /* started on the first frame in the field (modes_aurora.c's frameHook) */
         portModeQueue(PORT_MODE_BOSS_RUSH, board == PORT_BOARD_RUSH_MID ? PORT_LOADOUT_MID : PORT_LOADOUT_LATE);
+    } else if (boardRemix(board) > 0) {
+        /* (Boss Rush 2.0's: Normal with the mid-game loadout, Hard and Expert the late game's) */
+        portModeQueueRemix(boardRemix(board), board == PORT_BOARD_RUSH2_NORMAL ? PORT_LOADOUT_MID : PORT_LOADOUT_LATE);
     }
     printf("[boards] run armed: %s\n", kKeys[board]);
     fflush(stdout);
@@ -64,6 +131,39 @@ void portBoardRunFrame(void) {
     if (sState == PORT_BOARD_RUN_RUNNING) {
         sFrames++;
     }
+    if (sBoard == PORT_BOARD_ROGUE) {
+        /* the daily run, started on the first frame Mario is free in the field (the same frame in the playback);
+           done when it ends won or lost (its score: the floor reached, then the frames), failed when left */
+        int result = 0, floor = 0;
+        unsigned long long ms = 0;
+        const int count = portRogueResult(&result, &floor, &ms);
+        if (sState == PORT_BOARD_RUN_ARMED) {
+            if (portRogueActive()) {
+                sState = PORT_BOARD_RUN_RUNNING;
+                sRogueSeen = count;
+                rogueKey(portDateDay(), sRogueKey, sizeof(sRogueKey));
+                printf("[boards] rogue run started: %s\n", sRogueKey);
+                fflush(stdout);
+            } else if (seq == SEQ_GAME && !seqCheckSeq() && !gp->inBattle && marioChkKey()) {
+                const char* why = NULL;
+                (void)portRogueStartDaily(&why); /* (asked each free frame until it's taken) */
+            }
+        } else if (!portRogueActive()) {
+            if (count != sRogueSeen && (result == ROGUE_WON || result == ROGUE_LOST) && floor >= 1 && floor <= 30) {
+                const unsigned f = sFrames < (1u << PORT_BOARD_SCORE_SHIFT) ? sFrames : (1u << PORT_BOARD_SCORE_SHIFT) - 1u;
+                sFrames = ((unsigned)(31 - floor) << PORT_BOARD_SCORE_SHIFT) | f;
+                printf("[boards] rogue run over on floor %d after %u frames\n", floor, f);
+                end(PORT_BOARD_RUN_DONE);
+            } else {
+                end(PORT_BOARD_RUN_FAILED); /* left, or the title */
+            }
+        }
+        return;
+    }
+    if (sBoard == PORT_BOARD_PIT1000) {
+        pit1000Frame(seq);
+        return;
+    }
     if (sBoard == PORT_BOARD_PIT) {
         if (seq != SEQ_GAME && seq != SEQ_GAME_OVER && seq != SEQ_TITLE) {
             return; /* (a map change, a battle: the clock runs on) */
@@ -85,12 +185,12 @@ void portBoardRunFrame(void) {
     {
         const PortModeStatus* s = portModeStatus();
         if (sState == PORT_BOARD_RUN_ARMED) {
-            if (s->mode == PORT_MODE_BOSS_RUSH && !s->finished) {
+            if (s->mode == PORT_MODE_BOSS_RUSH && !s->finished && s->remix == boardRemix(sBoard)) {
                 sState = PORT_BOARD_RUN_RUNNING;
                 printf("[boards] boss rush run started\n");
                 fflush(stdout);
             }
-        } else if (s->mode != PORT_MODE_BOSS_RUSH) {
+        } else if (s->mode != PORT_MODE_BOSS_RUSH || s->remix != boardRemix(sBoard)) {
             end(PORT_BOARD_RUN_FAILED); /* stopped */
         } else if (s->finished) {
             end(s->finished == 1 ? PORT_BOARD_RUN_DONE : PORT_BOARD_RUN_FAILED);

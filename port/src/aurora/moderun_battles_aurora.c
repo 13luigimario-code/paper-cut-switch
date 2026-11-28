@@ -98,12 +98,22 @@ void portModeRunDojoFrame(void) {
 /* --- the Pit of 100 Trials in co-op --- */
 
 void portModeRunPitCoopFrame(void) {
-    static int sFloors = -1, sFrames, sStarted, sLeft;
+    static int sFloors = -1, sFrames, sStarted, sLeft, sMenu;
     static const char* sLastWhy;
     if (sFloors < 0) {
+        const char* env = getenv("TTYD_MODERUN_PITCOOP");
         sFloors = envInt("TTYD_MODERUN_PITCOOP", 0);
+        sMenu = env != NULL && strstr(env, "menu") != NULL; /* "<n>,menu": started by the player, only left */
     }
     if (sFloors <= 0 || gp == NULL) {
+        return;
+    }
+    if (!sStarted && sMenu) {
+        if (portPitCoopActive()) {
+            sStarted = 1;
+            printf("[moderun] Pit in co-op started (by the menu): %d floors, then leave\n", sFloors);
+            fflush(stdout);
+        }
         return;
     }
     if (!sStarted) {

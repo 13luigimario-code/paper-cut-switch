@@ -26,6 +26,8 @@ enum {
 
 /* A command, from any thread; dropped if one is already waiting. */
 void portCrowdPush(int command);
+/* The chat's commands taken so far (portCrowdPush's): the input script's "wait_crowd N" (tests) */
+unsigned portCrowdChatTaken(void);
 /* The same from the game's own frame (chaos mode, port/src/common/chaos_pc.c): online too, as
  * every game of a session pushes it in the same frame (a chat's commands, portCrowdPush, are
  * one game's alone, so off online). */

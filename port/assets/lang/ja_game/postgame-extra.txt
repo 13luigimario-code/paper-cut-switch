@@ -168,8 +168,8 @@ Talk blips
 A blip every few letters while someone speaks, in a voice for each kind of speaker, made from the game's own message sounds.
 だれかが　はなしている　あいだ　なんもじかごとに　おとが　なります　はなす　ひとの　しゅるいごとに　こえが　あり　ゲームの　メッセージの　おとから　つくっています
 
-The music of the usual battles here, from the disc's own battle tracks.
-ここの　ふつうの　バトルの　音がく　ディスクの　バトルきょくから　えらびます
+The music of the usual battles here, from the disc's own battle tracks. A pick here stays when the music is shuffled.
+ここの　ふつうの　バトルの　音がく　ディスクの　バトルきょくから　えらびます　シャッフルでも　えらんだ　きょくは　かわりません
 
 Whacka
 コブロン

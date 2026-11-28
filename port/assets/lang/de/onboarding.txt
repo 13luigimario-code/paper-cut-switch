@@ -126,6 +126,9 @@ Im Publikum: {A} jubeln, {B} buhen, {X} klatschen, {Y} springen. Halt {L} für e
 Start in Rogueport: Goombella with you in the plaza, the prologue done and Lord Crump's Star Points. Items and coins as any new file's.
 In Rohlingen beginnen: Gumbrina bei dir auf dem Platz, der Prolog geschafft und Crucillus' Sternpunkte. Items und Münzen wie bei jeder neuen Datei.
 
+Notes from other players: face one and press {A} to read it. Turn them off in Settings: Multiplayer.
+Notizen von anderen Spielern: Schau eine an und drück {A}, um sie zu lesen. Abschalten unter Einstellungen: Mehrspieler.
+
 Notes from other players: {NOTE} reads one. Turn them off in Settings: Multiplayer.
 Notizen von anderen Spielern: {NOTE} liest eine. Abschalten unter Einstellungen: Mehrspieler.
 
@@ -137,3 +140,35 @@ Auf einem Bildschirm und online: mitmachen, die Plätze, die Karten, das Publiku
 
 Left and right turn the pages; {B} goes back.
 Links und rechts blättern; {B} geht zurück.
+
+# 0.6.0: the What's new card's lines (launcher_onboard.cpp kNews)
+
+Super Paper Mario's Pixls join your party
+Die Pixls aus Super Paper Mario schließen sich deiner Gruppe an
+
+Paper Mario 64's bosses in their chapters, and its partners in TTYD's style
+Bosse aus Paper Mario 64 in ihren Kapiteln, seine Partner im TTYD-Look
+
+Remake characters, menus and soundtrack
+Remake-Figuren, -Menüs und -Soundtrack
+
+New modes: a Roguelike, the Pit of 1000 and more
+Neue Modi: ein Roguelike, der Duellkerker der 1000 Etagen und mehr
+
+Seven new Bros. Attacks, Luigi as a partner, and better duo moves
+Sieben neue Bros.-Attacken, Luigi als Partner und bessere Duo-Attacken
+
+HD textures made from your own disc
+HD-Texturen aus deiner eigenen Disc
+
+A new launcher, with mods by drag and drop
+Ein neuer Launcher, Mods per Drag and Drop
+
+Settings regrouped into 13 tabs, with search
+Einstellungen in 13 Reitern neu geordnet, mit Suche
+
+Each save file keeps its own hero, rules and seed
+Jeder Spielstand behält seinen eigenen Helden, seine Regeln und seinen Seed
+
+Menus in 11 languages, or your own language pack
+Menüs in 11 Sprachen, oder dein eigenes Sprachpaket

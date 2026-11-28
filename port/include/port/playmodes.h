@@ -44,6 +44,50 @@ int portChapterLastResult(int* chapter, unsigned long long* ms);
 /* Milliseconds into the replay now. */
 unsigned long long portChapterElapsed(void);
 
+/* --- chapter select v2, the Playbill (the Lab "chapters2"; off: the calls above as they were) --- */
+
+#define PORT_CHAPTER_KIT_FILE 0  /* this file's Mario: his level, badges, items */
+#define PORT_CHAPTER_KIT_STAGE 1 /* the Stage kit: the chapter's fixed kit, the pouch put back after */
+#define PORT_CHAPTER_KITS 2
+#define PORT_CHAPTER_SPLITS 5
+#define PORT_CHAPTER_STAMPS 6 /* curtain call, Star Pieces, Shine Sprites, no Game Over, Stage kit, encore */
+
+/* The Lab is on: the Start menu's Chapter select is the Playbill. */
+int portChapterV2(void);
+/* The kit the next start uses (the Playbill's Kit row), and sets it. */
+int portChapterKit(void);
+void portChapterSetKit(int kit);
+/* The running replay is a v2 one: its kit, game frames into it (60 a second). */
+int portChapterV2Active(int* kit, unsigned* frames);
+/* The last split reached: its count (a different one each split), its index in the chapter's splits, its time
+ * against the best run's (frames; INT_MIN when there is no best yet). */
+unsigned portChapterSplitSerial(int* index, int* delta);
+/* A chapter's split i (0-4): its name (English), or NULL past the last. */
+const char* portChapterSplitName(int chapter, int i);
+/* The Playbill's page for chapter 1-8 over the Start menu's Settings tab. */
+void portChapterOpenPlaybill(int chapter);
+/* the page's rows for tests ("dev click prow:Kit"): Kit, Start, Next, Previous; 0 when the page isn't up */
+int portChapterPlaybillRowAt(const char* name, float* gx, float* gy);
+/* A chapter's stamps (bit i: PORT_CHAPTER_STAMPS' order) and its best time on a kit (frames, 0 none). */
+unsigned portChapterStamps(int chapter);
+unsigned portChapterBest(int chapter, int kit);
+/* game frames as h:mm:ss.cc */
+void portChapterClock(unsigned frames, char* out, size_t size);
+
+/* The last v2 replay's end: count a different one each end. */
+typedef struct PortChapterResult {
+    unsigned count;
+    int chapter, kit, done; /* done 0: left */
+    unsigned frames, best;  /* best: the best before this run (0 none) */
+    int newBest;
+    unsigned splits[PORT_CHAPTER_SPLITS];
+    int splitN;
+    int pieces, piecesTotal, shines, shinesTotal, battles, gameOvers;
+    unsigned newStamps, stamps;
+    int resumed; /* a save loaded during it: no records */
+} PortChapterResult;
+const PortChapterResult* portChapterResult(void);
+
 /* --- remix modes --------------------------------------------------------- */
 
 /* The remix settings declared (the page and the game call it). */
@@ -52,6 +96,8 @@ void portRemixDeclare(void);
 int portHardcoreActive(void);
 /* The remix's badge draft is up (save states refused meanwhile). */
 int portRemixDrafting(void);
+/* tests: where the draft's badge choice (0-2, -1 the last) is, in the 2D units; 0 when the draft isn't up */
+int portRemixDraftChoiceAt(int choice, float* gx, float* gy);
 
 /* --- trick practice (port/src/aurora/tricks_aurora.c) --------------------- */
 
@@ -80,6 +126,26 @@ double portGhostRaceSeconds(void);
 /* The player's time in the room just entered minus the ghost's (seconds);
  * returns a count that changes with each room matched. */
 int portGhostDelta(float* seconds);
+/* The rooms matched so far this race (the splits), and whether the ghost's run has ended (its track's last
+ * sample passed) with its length in seconds. */
+int portGhostSplits(void);
+int portGhostDone(double* seconds);
+/* The finish: the player has reached the ghost's last room (the room its run ends in). 1 then, with the player's
+ * time there (seconds) and the split there against the ghost's; 0 before. */
+int portGhostFinished(double* seconds, float* delta);
+/* A playback of a replay without a ghost track: its Mario kept as it plays, as a recording keeps him, so a
+ * replay from before ghost tracks (or a leaderboard run sent without one) can be raced once it has been
+ * watched to its end (replay.cpp keeps it beside the file, <file>.ghost). portGhostBlob gives it. */
+void portGhostMakeFromPlayback(int on);
+/* Ghosts are drawn as paper silhouettes, the game's Mario multiplied down to one flat tone: */
+#define PORT_GHOST_INK 0    /* a replay's ghost, a time trial's best */
+#define PORT_GHOST_PENCIL 1 /* a time trial's last run */
+#define PORT_GHOST_GOLD 2   /* a time trial's par run */
+/* A time trial (port/include/port/courses.h): from now, the run is kept as a ghost track (portGhostCourseBlob
+ * gives it) and race (a track, or NULL) is drawn beside it in tone; 1 when a ghost is raced. Again to restart. */
+int portGhostCourseBegin(const unsigned char* race, size_t size, int tone);
+void portGhostCourseEnd(void);
+size_t portGhostCourseBlob(unsigned char* out, size_t room);
 
 /* --- the Pit of 100 Trials in co-op (port/src/aurora/pit_coop_aurora.c) --- */
 

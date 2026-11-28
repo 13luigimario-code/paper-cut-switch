@@ -29,3 +29,18 @@ L'hôte a lancé le Donjon aux 100 étages pour tout le monde.
 
 The host started the Paper Tower for everyone.
 L'hôte a lancé la Tour de papier pour tout le monde.
+
+Each in their own game
+Chacun sa partie
+
+Everyone plays their own adventure instead of yours together, the progress shared both ways. Off: your adventure together again.
+Chacun joue sa propre aventure au lieu de la vôtre ensemble, la progression partagée dans les deux sens. Non : de nouveau votre aventure ensemble.
+
+Not while a party game is on: once it's over.
+Pas pendant un jeu de groupe : une fois qu'il est fini.
+
+Each in their own game: everyone plays their own adventure now.
+Chacun sa partie : chacun joue maintenant sa propre aventure.
+
+Together again: the room plays your adventure.
+De nouveau ensemble : le salon joue votre aventure.

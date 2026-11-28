@@ -26,6 +26,11 @@ struct WindowWork;
 int portPhotoJournalEntry(void);
 /* its button at (x, y), as the Journal draws its own (the cursor's lifted over its shadow, the others grey) */
 void portPhotoJournalButton(struct WindowWork* wp, float x, float y, int selected);
+/* how far up the Journal's chosen entry stands (win_log.c sets it for its row spacing; the entry buttons use it) */
+extern float gPortJournalSelLift;
+/* the entry buttons' pass (win_log.c): 0 whole, 1 the button alone, 2 its picture and name alone: the names go
+ * on after every button, as the entries overlap a little and the next one hid a name's descenders */
+extern int gPortJournalPass;
 /* the entry opened; once a frame while it is (0 stay, -1 back to the entries, -2 the menu closed by Start);
  * its pages drawn at the Journal's (x, y); closed */
 void portPhotoJournalOpen(struct WindowWork* wp);

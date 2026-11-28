@@ -105,6 +105,16 @@ int portAreaMapsVisited(int* total);
  * ("m <room>", "w <room> <exit>"; a record from before them: its own rooms and exits, but the
  * X-Naut Fortress's). */
 int portAreaRoomFind(const char* map);
+/* The map to load for a room (a table name, "rsh_03"), into out: its own name when the game has that map,
+ * else the part the game itself would load now of one kept by six letters (the Excess Express's cars:
+ * rsh_03 is rsh_03_a, _b or _c by the day and hour; the part Mario is in on the train). "" when this build
+ * has no map for it (Director's Cut's sewer rooms on the headless build). A trip or a warp loads this, never
+ * the table name. */
+const char* portAreaRoomMapName(const char* room, char* out, int size);
+/* Every room of the tables through portAreaRoomMapName, logged ("[area] check ..."): the count that resolve
+ * to nothing in this build (the Aurora-only Director's Cut rooms aside). Run at the start of a travel sweep
+ * and with $TTYD_AREA_CHECK=1 (port/src/common/fast_travel_pc.c); scenario travel_rooms_resolve. */
+int portAreaRoomsCheck(void);
 int portAreaMineVisited(int room);
 int portAreaMineWay(int exit);
 /* A warp or a trip: the next room isn't reached through an exit, none counted as taken. */

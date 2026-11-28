@@ -97,6 +97,10 @@ bool sForRun = false; // the session's settings (online, a replay): never saved
 bool sBooted = false; // portApInit has run: the classic randomizer applied (or not)
 std::string sRunText; // the settings it applied at start-up, as text ("" none)
 bool sRunMystery = false; // this run's places show their items as a Mystery
+// a save file's own randomizer for this start (portRandoFileRun): what the run applies, over randomizer.json, which
+// stays the player's (the Randomizer page, new files, files from before)
+bool sFileRun = false;
+PortRandoSettings sFileRunSettings = kDefaults;
 
 std::string settingsFile() { return sUserPath + "/randomizer.json"; }
 
@@ -531,13 +535,14 @@ bool portRandoRunSeed(ttyd_rando::Options& options, std::vector<ttyd_rando::Plac
 
 bool portRandoStartRun(const char* userPath, PortRandoRun& out) {
   portRandoSettings(userPath);
-  const PortRandoSettings& s = sSettings;
+  // (a save file's own, when this start is for it: save_files.cpp; never with a session's settings)
+  const PortRandoSettings& s = sFileRun && !sForRun ? sFileRunSettings : sSettings;
   if (!s.enabled || s.openWorld) return false; // (Paper Cut's open world is a file's, not a run's: portOpenArmNewFile)
   if (!portRandoSupported()) {
     SDL_Log("randomizer: on in the settings, but its location data is the US version's (this is %s)", PORT_GAME_ID);
     return false;
   }
-  if (s.seed[0] == '\0') portRandoNewSeed(); // on with no seed: one now, kept
+  if (s.seed[0] == '\0') portRandoNewSeed(); // on with no seed: one now, kept (the player's own only: a file's has one)
   const ttyd_rando::Options o = optionsOf(s);
   const ttyd_rando::Result r = ttyd_rando::generate(o);
   if (!r.ok) {
@@ -585,6 +590,41 @@ std::string portRandoRunTextOf(const std::string& settingsText) {
   sSettings = mine;
   // (as portRandoStartRun: on, not the open world's, on the US version)
   return theirs.enabled && !theirs.openWorld && portRandoSupported() ? textOf(theirs) : std::string();
+}
+
+std::string portRandoPermalinkOf(const std::string& settingsText) {
+  if (settingsText.empty()) return {};
+  const PortRandoSettings mine = sSettings;
+  sSettings = kDefaults;
+  parseSettings(std::vector<uint8_t>(settingsText.begin(), settingsText.end()), "a run's settings");
+  const PortRandoSettings theirs = sSettings;
+  sSettings = mine;
+  if (!theirs.enabled || theirs.openWorld || theirs.seed[0] == '\0') return {};
+  char head[24];
+  std::snprintf(head, sizeof(head), "PC1-%07X-", unsigned(codeOf(theirs)));
+  return head + std::string(theirs.seed);
+}
+
+bool portRandoFileRun(const std::string& permalink) {
+  PortRandoSettings s = kDefaults;
+  s.enabled = 0;
+  if (!permalink.empty() && permalink != "-") {
+    // (as portRandoApplyPermalink reads one)
+    if (permalink.size() < 13 || permalink.compare(0, 4, "PC1-") != 0 || permalink[11] != '-') return false;
+    char* end = nullptr;
+    const std::string hexPart = permalink.substr(4, 7);
+    const unsigned long code = std::strtoul(hexPart.c_str(), &end, 16);
+    const std::string seed = permalink.substr(12);
+    if (end == nullptr || *end != '\0' || code > kCodeBits || seed.empty() || seed.size() >= sizeof(s.seed)) {
+      return false;
+    }
+    applyCode(s, uint32_t(code));
+    std::snprintf(s.seed, sizeof(s.seed), "%s", seed.c_str());
+    s.enabled = 1;
+  }
+  sFileRunSettings = s;
+  sFileRun = true;
+  return true;
 }
 
 void portRandoSettingsForRun(const std::string& text) {

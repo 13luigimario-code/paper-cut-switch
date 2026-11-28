@@ -10,7 +10,7 @@ Mid-game
 Mitad del juego
 
 Late game
-Final del juego
+Partida avanzada
 
 The boss rush is over.
 La serie de jefes ha terminado.

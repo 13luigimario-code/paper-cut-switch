@@ -17,10 +17,11 @@ constexpr const char* kTab = "Modes";
 std::string sMessage;
 
 void section(int inGame) {
-  ImGui::TextWrapped("%s", portTr("Trivia for up to four players on one screen, about the game itself: what an item "
-                                  "restores or sells for, a badge's BP, the enemies' HP, Attack and Defense. Each "
-                                  "player answers with {A}, {B}, {X} or {Y} on their own controller; a right answer is worth "
-                                  "100 points and up to 50 more for being quick. Ten questions to a round."));
+  ImGui::TextWrapped("%s", portTr("Thwomp's Quiz Show: the game's own quiz host asks about the game itself, from its "
+                                  "own items, badges, enemies, Tattles, places, music, Crystal Stars and partners. Two "
+                                  "to four players play rounds (pictures and tunes, closest number, a final where the "
+                                  "first right answer wins); one player alone takes Thwomp's Trial: five right before "
+                                  "three wrong. Answer with {A}, {B}, {X} or {Y}, or a click or a tap."));
   ImGui::BeginDisabled(!inGame || portQuizActive());
   if (ImGui::Button(portTrLabel("Start a quiz party##quiz"))) {
     const char* why = nullptr;
@@ -47,7 +48,7 @@ int formRows(PortPauseRow* out, int max) {
   if (max < 1) {
     return 0;
   }
-  out[0] = portPauseRow("Start a quiz party", "Game trivia for up to four players, once the menu closes.", nullptr, 0,
+  out[0] = portPauseRow("Start a quiz party", "Thwomp's Quiz Show for one to four players, once the menu closes.", nullptr, 0,
                         portQuizActive() ? PORT_PAUSE_ROW_DIM : 0);
   return 1;
 }
@@ -68,7 +69,7 @@ const PortPauseForm kForm = {kTab, "Quiz party", formRows, formAct};
 struct Register {
   Register() {
     portSettingsAddSection(kTab, "Quiz party", nullptr, 0, section,
-                           "quiz party trivia questions players controllers quizmo game show");
+                           "quiz party trivia questions players controllers quizmo game show thwomp trial");
     portPauseAddForm(&kForm);
   }
 } sRegister;

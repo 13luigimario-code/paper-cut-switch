@@ -82,8 +82,8 @@ Not found yet
 The randomizer's places: found, reachable now, or not yet.
 ランダマイザーの　ばしょ：みつけた／いま　いける／まだ　いけない
 
-L, R: turn the page. A: every place, the ones reachable now, the ones not found yet.
-L　R：ページを　めくる　A：すべて／いま　いける／まだ　みつけていない
+{L}{R}: turn the page. {A}: every place, the ones reachable now, the ones not found yet.
+{L}{R}：ページを　めくる　{A}：すべて／いま　いける／まだ　みつけていない
 
 Counted on by the logic when on (Paper Cut's open world).
 オンなら　ロジックに　入ります（Paper Cutの　オープンワールド）

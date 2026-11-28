@@ -7,7 +7,7 @@ Boss rush (mid-game)
 Serie de jefes (mitad del juego)
 
 Boss rush (late game)
-Serie de jefes (final del juego)
+Serie de jefes (partida avanzada)
 
 Pit of 100 Trials
 Cien Mazmorras

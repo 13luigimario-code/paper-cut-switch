@@ -25,6 +25,7 @@
 #include "port/replay.h"
 #include "port/statesync.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "data/item_data.h"
 #include "driver/camdrv.h"
 #include "driver/dispdrv.h"
@@ -87,19 +88,33 @@ static const char kLetters[4] = {'A', 'B', 'X', 'Y'};
 static const char* const kTokens[4] = {"{A}", "{B}", "{X}", "{Y}"};
 
 int portQuizActive(void) {
-    return sState != S_OFF;
+    return sState != S_OFF || portQuizShowActive();
 }
 
 int portQuizPad(void) {
-    return sState != S_OFF;
+    return sState != S_OFF || portQuizShowActive();
 }
 
 int portQuizLastWinner(int* score) {
+    if (sWinner < 0) {
+        return portQuizShowLastWinner(score); /* (the show's: the quiz party now) */
+    }
     *score = sWinnerScore;
     return sWinner;
 }
 
+/* the quiz party is Thwomp's Quiz Show now (quiz_show_aurora.c); this quiz's own start stays for its tests */
+static int classicStart(const char** why);
+
 int portQuizStart(const char** why) {
+    if (sState != S_OFF) {
+        *why = "A party game is already up.";
+        return 0;
+    }
+    return portQuizShowStart(why);
+}
+
+static int classicStart(const char** why) {
     if (portReplayActive()) {
         *why = "Not during a replay.";
         return 0;
@@ -324,6 +339,8 @@ static void guestFrame(void) {
     }
 }
 
+static int sHosted; /* the host: this quiz began online (its other players' games) */
+
 /* the host: the players who left (their own leave, or gone from the room) taken out of the quiz; with no one
    left in it, it ends */
 static void hostLeft(void) {
@@ -331,13 +348,11 @@ static void hostLeft(void) {
                                                 "Player 4 left the quiz."};
     unsigned left;
     int p;
-    if (portStateSyncPartyRole() != 1) {
-        return;
+    if ((portStateSyncPartyRole() != 1 && !sHosted) || sState == S_OFF) {
+        return; /* (off: the leaves are the show's to take) */
     }
-    left = portStateSyncPartyLeft(PORT_PARTY_QUIZ);
-    if (sState == S_OFF) {
-        return;
-    }
+    /* (a quiz begun online: still that once the room has no link left, its party role 0 then, every guest gone) */
+    left = portStateSyncPartyRole() == 1 ? portStateSyncPartyLeft(PORT_PARTY_QUIZ) : 0;
     for (p = 1; p < PLAYERS; p++) {
         if ((sJoined >> p & 1u) && !portStateSyncPlayerInRoom(p + 1)) {
             left |= 1u << (p + 1); /* (gone from the room: its answers never come) */
@@ -689,16 +704,22 @@ static void disp(CameraId camId, void* param) {
     const u32 seed = portRandState();
     char line[200];
     int p, k;
-    float y;
+    float y, footTop;
+    const char* foot;
+    static PortUiOpen sUi; /* the window opening and closing as the game's (port/ui_kit.h) */
     (void)camId;
     (void)param;
     if (sState == S_OFF) {
         return; /* (queued before a save state or rewind put this frame back, and since closed) */
     }
-    portPartyWindow(WIN_X, WIN_Y, WIN_W, WIN_H);
+    sUi.sound = 1;
+    if (!portPartyWindowOpen(&sUi, WIN_X, WIN_Y, WIN_W, WIN_H)) { /* (opening as the game's windows: party.h) */
+        portRandSetState(seed);
+        return;
+    }
     if (sState == S_JOIN) {
-        portPartyText(WIN_X + 30.0f, WIN_Y - 30.0f, 1.0f, 0xFFE050FFu, 0.0f, portTrGame("Quiz party!"));
-        portPartyText(WIN_X + 30.0f, WIN_Y - 80.0f, 0.7f, 0xFFFFFFFFu, WIN_W - 60.0f,
+        portPartyText(WIN_X + 30.0f, WIN_Y - 30.0f, 1.0f, PORT_UI_BLUE, 0.0f, portTrGame("Quiz party!"));
+        portPartyText(WIN_X + 30.0f, WIN_Y - 80.0f, 0.7f, PORT_UI_INK, WIN_W - 60.0f,
                       portTrGame("Ten questions about the game. Each player presses {A} on their own controller to "
                                  "join; then {START} begins."));
         /* online (each player in their own game): the players in the room, each told which one they are;
@@ -707,7 +728,7 @@ static void disp(CameraId camId, void* param) {
         const int mine = online ? portStateSyncMe() - 1 : -1;
         if (mine >= 0) {
             snprintf(line, sizeof(line), portTrGame("You are player %d."), mine + 1);
-            portPartyText(WIN_X + 30.0f, WIN_Y - 150.0f, 0.7f, 0xFFE050FFu, WIN_W - 60.0f, line);
+            portPartyText(WIN_X + 30.0f, WIN_Y - 150.0f, 0.7f, PORT_UI_BLUE, WIN_W - 60.0f, line);
         }
         for (p = 0; p < PLAYERS; p++) {
             const int in = sJoined >> p & 1u;
@@ -715,16 +736,16 @@ static void disp(CameraId camId, void* param) {
             snprintf(line, sizeof(line), portTrGame(in ? "Player %d: in!" : there ? "Player %d: press {A}" : "Player %d: -"),
                      p + 1);
             portPartyText(WIN_X + 60.0f + (p % 2) * 250.0f, WIN_Y - 190.0f - (p / 2) * 40.0f, 0.75f,
-                          in ? 0x90FF90FFu : p == mine ? 0xFFE050FFu : 0xB0B8D0FFu, 0.0f, line);
+                          in ? PORT_UI_GOOD : p == mine ? PORT_UI_BLUE : PORT_UI_HEAD, 0.0f, line);
         }
-        portPartyText(WIN_X + 30.0f, WIN_Y - WIN_H + 40.0f, 0.55f, 0xB0B8D0FFu, WIN_W - 60.0f,
+        portPartyText(WIN_X + 30.0f, WIN_Y - WIN_H + 40.0f, 0.6f, PORT_UI_HEAD, WIN_W - 60.0f,
                       portTrGame("{A}: join   {START}: begin   {B} on the first controller: leave"));
         portRandSetState(seed);
         return;
     }
     if (sState == S_RESULTS) {
         int order[PLAYERS], n = 0, i, j;
-        portPartyText(WIN_X + 30.0f, WIN_Y - 30.0f, 1.0f, 0xFFE050FFu, 0.0f, portTrGame("The results"));
+        portPartyText(WIN_X + 30.0f, WIN_Y - 30.0f, 1.0f, PORT_UI_BLUE, 0.0f, portTrGame("The results"));
         for (p = 0; p < PLAYERS; p++) {
             if (sJoined >> p & 1u) {
                 order[n++] = p;
@@ -741,31 +762,33 @@ static void disp(CameraId camId, void* param) {
         }
         for (i = 0; i < n; i++) {
             snprintf(line, sizeof(line), portTrGame("Player %d: %d points"), order[i] + 1, sScore[order[i]]);
-            portPartyText(WIN_X + 60.0f, WIN_Y - 100.0f - i * 40.0f, 0.85f, i == 0 ? 0xFFE050FFu : 0xFFFFFFFFu, 0.0f,
+            portPartyText(WIN_X + 60.0f, WIN_Y - 100.0f - i * 40.0f, 0.85f, i == 0 ? PORT_UI_BLUE : PORT_UI_INK, 0.0f,
                           line);
         }
-        if (sWinner == 0) {
-            snprintf(line, sizeof(line), "%s", portTrGame("A draw!"));
-        } else {
-            snprintf(line, sizeof(line), portTrGame("Player %d wins!"), sWinner);
+        if (n >= 2) { /* (a solo quiz has no one to beat: its points alone, as quizWon and the log have it) */
+            if (sWinner == 0) {
+                snprintf(line, sizeof(line), "%s", portTrGame("A draw!"));
+            } else {
+                snprintf(line, sizeof(line), portTrGame("Player %d wins!"), sWinner);
+            }
+            portPartyText(WIN_X + 30.0f, WIN_Y - 290.0f, 0.9f, PORT_UI_GOOD, 0.0f, line);
         }
-        portPartyText(WIN_X + 30.0f, WIN_Y - 290.0f, 0.9f, 0x90FF90FFu, 0.0f, line);
         /* (a guest: the host plays again; this player's B leaves) */
-        portPartyText(WIN_X + 30.0f, WIN_Y - WIN_H + 40.0f, 0.55f, 0xB0B8D0FFu, WIN_W - 60.0f,
+        portPartyText(WIN_X + 30.0f, WIN_Y - WIN_H + 40.0f, 0.6f, PORT_UI_HEAD, WIN_W - 60.0f,
                       portStateSyncPartyRole() == 2 ? portTrGame("{B}: leave the quiz")
                                                     : portTrGame("{A}: play again   {B}: leave"));
         portRandSetState(seed);
         return;
     }
     snprintf(line, sizeof(line), portTrGame("Question %d of %d"), sNumber, QUESTIONS);
-    portPartyText(WIN_X + 30.0f, WIN_Y - 26.0f, 0.65f, 0xFFE050FFu, 0.0f, line);
+    portPartyText(WIN_X + 30.0f, WIN_Y - 26.0f, 0.65f, PORT_UI_BLUE, 0.0f, line);
     if (sState == S_ASK) {
         snprintf(line, sizeof(line), "%d", (ANSWER_FRAMES - sClock + 59) / 60);
-        portPartyText(WIN_X + WIN_W - 60.0f, WIN_Y - 26.0f, 0.8f, sClock > ANSWER_FRAMES - 180 ? 0xFF8060FFu : 0xFFFFFFFFu,
+        portPartyText(WIN_X + WIN_W - 60.0f, WIN_Y - 26.0f, 0.8f, sClock > ANSWER_FRAMES - 180 ? PORT_UI_RED : PORT_UI_INK,
                       0.0f, line);
     }
     y = WIN_Y - 66.0f;
-    y -= 24.0f * 0.8f * (float)portPartyText(WIN_X + 30.0f, y, 0.8f, 0xFFFFFFFFu, WIN_W - (sQ.icon >= 0 ? 130.0f : 60.0f),
+    y -= 24.0f * 0.8f * (float)portPartyText(WIN_X + 30.0f, y, 0.8f, PORT_UI_INK, WIN_W - (sQ.icon >= 0 ? 130.0f : 60.0f),
                                                sQ.text);
     if (sQ.icon >= 0) {
         winIconInit(); /* the icon's vertex set-up: the text above left the font's */
@@ -774,33 +797,35 @@ static void disp(CameraId camId, void* param) {
     }
     y -= 20.0f;
     for (k = 0; k < 4; k++) {
-        static const unsigned kLetterColour[4] = {0x40E070FFu, 0xFF5050FFu, 0xD0D0D0FFu, 0xD0D0D0FFu};
+        static const unsigned kLetterColour[4] = {PORT_UI_GOOD, PORT_UI_RED, PORT_UI_INK, PORT_UI_INK};
         const int revealed = sState == S_REVEAL;
-        const unsigned c = !revealed ? 0xFFFFFFFFu : k == sQ.right ? 0x90FF90FFu : 0x8088A0FFu;
-        portPartyText(WIN_X + 50.0f, y, 0.8f, revealed && k != sQ.right ? 0x8088A0FFu : kLetterColour[k], 0.0f,
+        const unsigned c = !revealed ? PORT_UI_INK : k == sQ.right ? PORT_UI_GOOD : PORT_UI_GREY;
+        portPartyText(WIN_X + 50.0f, y, 0.8f, revealed && k != sQ.right ? PORT_UI_GREY : kLetterColour[k], 0.0f,
                       kTokens[k]);
         /* (an answer that wraps pushes the next one down, not into it) */
         const int lines = portPartyText(WIN_X + 90.0f, y, 0.75f, c, WIN_W - 130.0f, sQ.option[k]);
         y -= 36.0f + (float)(lines > 1 ? lines - 1 : 0) * 24.0f * 0.75f;
     }
+    /* the foot at the help lines' one size, the scores' row above however many lines it takes */
+    foot = portStateSyncPartyRole() == 2
+               ? portTrGame("Answer with {A}, {B}, {X} or {Y}. {Z} leaves the quiz.")
+               : portTrGame("Answer with {A}, {B}, {X} or {Y}. {Z} on the first controller ends the quiz.");
+    footTop = WIN_Y - WIN_H + 34.0f + (float)(portPartyTextLines(0.6f, WIN_W - 60.0f, foot) - 1) * 24.0f * 0.6f;
     for (p = 0; p < PLAYERS; p++) {
-        unsigned c = 0xB0B8D0FFu;
+        unsigned c = PORT_UI_HEAD;
         if (!(sJoined >> p & 1u)) {
             continue;
         }
         if (sState == S_ASK) {
             snprintf(line, sizeof(line), "P%d %d%s", p + 1, sScore[p], sPick[p] >= 0 ? " !" : "");
-            c = sPick[p] >= 0 ? 0xFFFFFFFFu : 0xB0B8D0FFu;
+            c = sPick[p] >= 0 ? PORT_UI_INK : PORT_UI_HEAD;
         } else {
             snprintf(line, sizeof(line), "P%d %s %+d", p + 1, sPick[p] >= 0 ? kTokens[sPick[p]] : "-", sGain[p]);
-            c = sGain[p] > 0 ? 0x90FF90FFu : 0xFF8080FFu;
+            c = sGain[p] > 0 ? PORT_UI_GOOD : PORT_UI_RED;
         }
-        portPartyText(WIN_X + 30.0f + p * 135.0f, WIN_Y - WIN_H + 64.0f, 0.65f, c, 0.0f, line);
+        portPartyText(WIN_X + 30.0f + p * 135.0f, footTop + 32.0f, 0.65f, c, 0.0f, line);
     }
-    portPartyTextAbove(WIN_X + 30.0f, WIN_Y - WIN_H + 34.0f, 0.5f, 0xB0B8D0FFu, WIN_W - 60.0f,
-                  portStateSyncPartyRole() == 2
-                      ? portTrGame("Answer with {A}, {B}, {X} or {Y}. {Z} leaves the quiz.")
-                      : portTrGame("Answer with {A}, {B}, {X} or {Y}. {Z} on the first controller ends the quiz."));
+    portPartyTextAbove(WIN_X + 30.0f, WIN_Y - WIN_H + 34.0f, 0.6f, PORT_UI_HEAD, WIN_W - 60.0f, foot);
     portRandSetState(seed);
 }
 
@@ -814,12 +839,13 @@ void portQuizFrame(void) {
         /* tests: a quiz party once a game runs (docs/TECHNICAL.md) */
         const char* why = "";
         sTestAsked = 1;
-        if (!portQuizStart(&why)) {
+        if (!classicStart(&why)) {
             printf("[quiz] test start refused: %s\n", why);
         }
     }
+    portQuizShowFrame(); /* the quiz party (online: a guest's copy of the host's show) */
     if (portStateSyncPartyRole() == 2) {
-        guestFrame(); /* (online: the host's quiz, shown here) */
+        guestFrame(); /* (online: an older host's quiz, shown here: its state's size tells them apart) */
         return;
     }
     readPresses();
@@ -845,6 +871,7 @@ void portQuizFrame(void) {
         statusWinForceClose(); /* the HUD out of the window's way */
         sOwnLevel = 1;
         sState = S_JOIN;
+        sHosted = portStateSyncPartyRole() == 1;
         psndSFXOn("SFX_QUIZ_START1");
         printf("[quiz] up\n");
         fflush(stdout);

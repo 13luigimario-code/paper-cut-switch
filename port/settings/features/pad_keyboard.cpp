@@ -218,7 +218,8 @@ void draw(const ImGuiInputTextState& field) {
   const float fs = ImGui::GetFontSize();
   const float key = std::min((display.x - 32.f) / (kCols + 0.8f), std::max(fs * 2.1f, display.y / 15.f));
   const float gap = key * 0.08f, pad = key * 0.4f;
-  const float w = key * kCols + pad * 2.f, h = key * (kRows + 1) + pad * 2.f + fs * 1.6f;
+  const float hint = std::max(fs, key * 0.4f); // (the hint's line under the keys)
+  const float w = key * kCols + pad * 2.f, h = key * (kRows + 1) + pad * 2.f + hint * 1.6f;
   // under the field's text cursor, else over it, else at the bottom
   const ImVec2 caret = g.PlatformImeData.InputPos;
   const float line = std::max(g.PlatformImeData.InputLineHeight, fs);
@@ -236,7 +237,9 @@ void draw(const ImGuiInputTextState& field) {
     dl->AddRectFilled(a, b, on ? IM_COL32(70, 120, 210, 255) : lit ? IM_COL32(222, 206, 170, 255) : IM_COL32(255, 252, 244, 255),
                       key * 0.18f);
     dl->AddRect(a, b, on ? IM_COL32(30, 60, 140, 255) : IM_COL32(160, 136, 100, 255), key * 0.18f, 0, on ? 3.f : 1.f);
-    const float size = std::min(fs * 1.25f, key * 0.5f);
+    // (a key's label half the key, as the in-game keyboard's: the font size here can be the page's small one, and
+    // r60 read ~6 px letters on 50 px keys)
+    const float size = key * 0.5f;
     ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.f, text);
     float s = size;
     if (ts.x > kw - gap * 4.f) { // (a long translation of Delete or Space: smaller)
@@ -265,11 +268,11 @@ void draw(const ImGuiInputTextState& field) {
                 buttonName(portMenuRoleButton(PORT_MENU_CONFIRM, 0)).c_str(),
                 buttonName(portMenuRoleButton(PORT_MENU_BACK, 0)).c_str(), buttonName(SDL_GAMEPAD_BUTTON_NORTH).c_str(),
                 buttonName(portMenuRoleButton(PORT_MENU_THIRD, 0)).c_str(), buttonName(SDL_GAMEPAD_BUTTON_START).c_str());
-  const float hs = fs * 0.9f;
+  const float hs = std::max(fs * 0.9f, key * 0.36f); // (the hint readable as the keys: r60 found it microscopic)
   ImVec2 ts = font->CalcTextSizeA(hs, FLT_MAX, 0.f, help);
   const float hsFit = ts.x > w - pad * 2.f ? hs * (w - pad * 2.f) / ts.x : hs;
   ts = font->CalcTextSizeA(hsFit, FLT_MAX, 0.f, help);
-  dl->AddText(font, hsFit, ImVec2(x + (w - ts.x) * 0.5f, y + h - pad * 0.5f - fs * 1.2f), IM_COL32(110, 90, 66, 255), help);
+  dl->AddText(font, hsFit, ImVec2(x + (w - ts.x) * 0.5f, y + h - pad * 0.5f - hint * 1.2f), IM_COL32(110, 90, 66, 255), help);
   (void)field;
 }
 

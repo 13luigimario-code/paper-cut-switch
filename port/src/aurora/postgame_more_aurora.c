@@ -12,6 +12,11 @@
  *     Glitzville and Twilight Town; a reward when they're all delivered.
  *   - Pianta tokens for coins ("pg_buy_tokens"): a Pianta in the Pianta
  *     Parlor sells tokens, 50 for 150 coins, or in bulk.
+ *   - Rawk Hawk in the locker room ("pg_rawk_hawk", Experimental; GitHub
+ *     #90): once chapter 3 is over (Mario the champion), the old champion
+ *     hangs about the major league's locker room (tou_08), training to win
+ *     the belt back, with lines of his own (after the ending, others). Not
+ *     at the ending's scene there, nor in the Glitz Pit career's or a mode's run.
  *
  * Every NPC here is one of the game's models (a Boo, a Toad, a Pianta) with
  * Paper Cut's own lines, set beside the game's own in their rooms. */
@@ -20,6 +25,8 @@
 #include "port/online.h"
 #include "port/replay.h"
 #include "port/settings.h"
+#include "port/glitz_career.h"
+#include "port/modes.h"
 #include "battle/battle_monosiri.h"
 #include "battle/battle_unit.h"
 #include "driver/npcdrv.h"
@@ -60,6 +67,59 @@ static void secondTattles(void) {
     if (now) {
         printf("[postgame] second-fight Tattles: Doopliss and the Shadow Queen's own\n");
         fflush(stdout);
+    }
+}
+
+/* --- Toadsworth at the inn after the ending ("pg_hide_toadsworth"; GitHub #85, #92) ---------------------------
+ * The GameCube game keeps Toadsworth in Rogueport's inn (gor_01, house 03) for good: he is in the room's NPC list
+ * with no story condition (rels/gor/src/gor_01.c npcEnt, kinoji_init empty) and has a line for after the ending
+ * (gor_01_019_08). With the setting on, once the story is past the ending (Mario back in Rogueport,
+ * STORY_STG9_02_RETURN_TO_ROGUEPORT and on: nothing in the game asks for him in gor_01 any more; his scenes there
+ * are the prologue's and chapter 8's) he is put out of sight: kept in the room so every script that names him
+ * (the inn's lights, house03_f2_fade's colour) still finds him, hidden and untouchable, and set below the floor
+ * as the game itself does with the plaza's people in chapter 8 (minnnanokoe_evt), so he can't be talked to.
+ * Off (the default) he stays, as in the GameCube game; off again in the room, back where he stood. */
+
+#define KINOJI "\x83\x4C\x83\x6D\x82\xB6\x82\xA2" /* "キノじい" in the game's Shift-JIS */
+#define KINOJI_FLAGS (NPC_FLAG_HIDDEN | NPC_FLAG_INTANGIBLE)
+
+static void toadsworthInn(void) {
+    static NpcEntry* sHid;  /* the one put away (this room's), NULL when none */
+    static Vec sStood;      /* where he stood */
+    static unsigned sAdded; /* the flags added (those he hadn't) */
+    static int sSaid = -1;
+    NpcEntry* npc;
+    int hide;
+    if (gp->inBattle) {
+        return;
+    }
+    if (strcmp(gp->currentMapName, "gor_01") != 0 || (npc = npcNameToPtr_NoAssert(KINOJI)) == NULL) {
+        sHid = NULL;
+        sSaid = -1;
+        return;
+    }
+    hide = on("pg_hide_toadsworth") && swByteGet(0) >= STORY_STG9_02_RETURN_TO_ROGUEPORT;
+    if (hide != sSaid) {
+        sSaid = hide;
+        printf("[postgame] Toadsworth %s the inn (gor_01, story %d)\n", hide ? "hidden from" : "stays at",
+               (int)swByteGet(0));
+        fflush(stdout);
+    }
+    if (hide) {
+        if (npc != sHid || npc->position.y > -500.0f) {
+            /* first time here, or the room made again (a load in the room): set down anew */
+            sHid = npc;
+            sStood = npc->position;
+            sAdded = KINOJI_FLAGS & ~npc->flags;
+            npc->position.y = -1000.0f;
+            printf("[postgame] Toadsworth put away (stood at %.0f %.0f %.0f)\n", sStood.x, sStood.y, sStood.z);
+            fflush(stdout);
+        }
+        npc->flags |= KINOJI_FLAGS; /* (kept so, whatever sets his flags again) */
+    } else if (sHid == npc) {
+        npc->position = sStood;
+        npc->flags &= ~sAdded;
+        sHid = NULL;
     }
 }
 
@@ -291,6 +351,19 @@ static EVT_BEGIN(seller_talk)
     RETURN
 EVT_END()
 
+/* --- Rawk Hawk in the locker room (GitHub #90) ------------------------------------- */
+
+#define HAWK "pg_rawk_hawk"
+
+static EVT_BEGIN(hawk_talk)
+    IF_INT_GREATER(GSW(GSW_STORY_PROGRESS), STORY_STG8_END_AFTER_THE_BATTLE)
+        CALL(evt_msg_print, 0, STRING("pc_pg_hawk_01"), 0, STRING(HAWK))
+    ELSE
+        CALL(evt_msg_print, 0, STRING("pc_pg_hawk_00"), 0, STRING(HAWK))
+    END_IF
+    RETURN
+EVT_END()
+
 /* --- the NPCs, set in their rooms ------------------------------------------------- */
 
 static NpcSetupInfo sQuizSetup[] = {
@@ -307,6 +380,10 @@ static NpcSetupInfo sReaderSetup[] = {
 };
 static NpcSetupInfo sSellerSetup[] = {
     {SELLER, NPC_FLAG_SHADOW_NO_COLLISION | NPC_FLAG_TALK_ANIM, 0, NULL, NULL, seller_talk},
+    {NULL},
+};
+static NpcSetupInfo sHawkSetup[] = {
+    {HAWK, NPC_FLAG_SHADOW_NO_COLLISION | NPC_FLAG_TALK_ANIM, 0, NULL, NULL, hawk_talk},
     {NULL},
 };
 
@@ -342,7 +419,17 @@ static const Spot kSpots[] = {
     {"tou_01", READER, "c_kinopio", "\x83\x4C\x83\x6D\x83\x73\x83\x49", -250, 0, 160, sReaderSetup, "KNP_S_1"},
     {"usu_00", READER, "c_kinopio", "\x83\x4C\x83\x6D\x83\x73\x83\x49", 60, 0, 120, sReaderSetup, "KNP_S_1"},
     /* the Pianta Parlor: a Pianta ("マフィア") */
-    {"gor_03", SELLER, "c_m_buka", "\x83\x7D\x83\x74\x83\x42\x83\x41", -150, 155, -80, sSellerSetup, "S_1"},
+    /* (in Don Pianta's office, floor y 156, x -305..-94, z -493..-43: by its east wall at the back, off the way from
+       the door (x -305, z -433) to the desk (x -255..-139, z -150..-94), clear of the Don (-198, -80), his henchmen
+       (-135, -260 and -210) and the story's visitors; at -150, -80 he stood beside the Don at his desk, their talk
+       reaches meeting: port/world_npc_clear.h, worldnpc_audit_gor_03) */
+    {"gor_03", SELLER, "c_m_buka", "\x83\x7D\x83\x74\x83\x42\x83\x41", -120, 155, -380, sSellerSetup, "S_1"},
+    /* the major league's locker room: Rawk Hawk ("ブレッドハート", tou_01's crowd scene's tribe), on the east side
+       toward the front, clear of the fighters (90 0 -50, 74 0 101: at 160 0 70 his talk reach met the Spiky), the
+       door Jolene and the story come in by (0 0 -180) and the bed against the back wall (a_b_H, x 144..214 at
+       z -97: at 190 0 -100 he stood on it, cliffordlonghead 11-26; rawk_hawk_locker_bed) */
+    {"tou_08", HAWK, "c_bred_h", "\x83\x75\x83\x8C\x83\x62\x83\x68\x83\x6E\x81\x5B\x83\x67", 200, 0, 45,
+     sHawkSetup, "S_1"},
 };
 #define SPOTS ((int)(sizeof(kSpots) / sizeof(kSpots[0])))
 
@@ -357,6 +444,14 @@ static int spotWanted(int i) {
         return on("pg_newsletter") && swGet(PORT_GSWF_PG_NEWS_TAKEN) && !swGet(PORT_GSWF_PG_NEWS_DONE) &&
                !swGet(PORT_GSWF_PG_NEWS_1 + (i - 2));
     case 5: return on("pg_buy_tokens") && story >= STORY_STG2_44_FINDING_DON_PIANTA;
+    case 6: {
+        /* after chapter 3, not at the ending's scene in the room (story 402 exactly), not in the career's or a mode's
+           run (the career's hub is its own copy of the room, but its people come and go through here too) */
+        const PortModeStatus* m = portModeStatus();
+        return on("pg_rawk_hawk") && story >= STORY_STG3_END_TO_STAGE_4 && story != STORY_STG8_END_AFTER_THE_BATTLE &&
+               !portGlitzCareerActive() && (m->mode == PORT_MODE_NONE || m->finished) && marioGetPtr() != NULL &&
+               marioGetPtr()->characterId == 0; /* (Mario's own: not Bowser's or Peach's turns) */
+    }
     default: return 0;
     }
 }
@@ -365,13 +460,14 @@ static char sMap[16];
 static int sAsked;
 static unsigned sAskedOn; /* the settings the room's spots were set by (a bit each, spotBit) */
 
-/* the setting a spot comes with, as a bit: the quiz, the newsletter's, the token seller */
+/* the setting a spot comes with, as a bit: the quiz, the newsletter's, the token seller, Rawk Hawk */
 static unsigned spotBit(int i) {
-    return i == 0 ? 1u : i <= 4 ? 2u : 4u;
+    return i == 0 ? 1u : i <= 4 ? 2u : i == 5 ? 4u : 8u;
 }
 
 static unsigned spotsOn(void) {
-    return (on("pg_boo_quiz") ? 1u : 0u) | (on("pg_newsletter") ? 2u : 0u) | (on("pg_buy_tokens") ? 4u : 0u);
+    return (on("pg_boo_quiz") ? 1u : 0u) | (on("pg_newsletter") ? 2u : 0u) | (on("pg_buy_tokens") ? 4u : 0u) |
+           (on("pg_rawk_hawk") ? 8u : 0u);
 }
 
 static void spots(void) {
@@ -513,6 +609,15 @@ static const PortPgText kTexts[] = {
     {"pc_pg_tokens_01", "Come back when you're feeling lucky.<k>", 1},
     {"pc_pg_tokens_02", "You don't have the coins, pal. No coins, no tokens.<k>", 1},
     {"pc_pg_tokens_03", "There you go. Good luck in there!<k>", 1},
+    /* Rawk Hawk in the locker room (#90) */
+    {"pc_pg_hawk_00",
+     "Well, well, if it ain't the new champ, baby!<p>Don't get comfy with that belt. The Hawk trains every day, "
+     "and one day I'm gonna RAWK my way right back to the top!<k>",
+     1},
+    {"pc_pg_hawk_01",
+     "Yo, champ! Heard you saved the whole world, baby!<p>Ain't nobody in the Pit gonna top that... except the "
+     "Hawk, someday! Now get outta here before I get all misty!<k>",
+     1},
 };
 
 void portPgMoreFrame(void) {
@@ -525,5 +630,6 @@ void portPgMoreFrame(void) {
         return;
     }
     secondTattles();
+    toadsworthInn();
     spots();
 }

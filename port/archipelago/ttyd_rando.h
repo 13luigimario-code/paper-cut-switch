@@ -117,4 +117,11 @@ std::string portRandoRunTextOf(const std::string& settingsText);
  * playback's come before the classic randomizer applies (replay.cpp's
  * portReplayEarly, at start-up). */
 void portRandoSettingsForRun(const std::string& text);
+/* Settings per save file (port/settings/features/save_files.cpp): settings text (portRandoRunText's) as its
+ * permalink, "" for none (off, or Paper Cut's open world, which is the file's own already). */
+std::string portRandoPermalinkOf(const std::string& settingsText);
+/* This start is for a save file with a randomizer of its own: the classic randomizer applies the permalink's game
+ * ("" or "-": none) instead of randomizer.json's, for this run only. randomizer.json, the Randomizer page and new
+ * files stay the player's. Before portApInit; false when it isn't a permalink (nothing changed). */
+bool portRandoFileRun(const std::string& permalink);
 #endif

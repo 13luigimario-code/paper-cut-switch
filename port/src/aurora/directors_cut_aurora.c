@@ -4,8 +4,8 @@
  * - Seven badges whose effects the battle code still has in full but which
  *   nothing in the game gives (src/data/item_data.c lists them hidden, named
  *   "in_unknown_item"): Mega Jump, Mega Smash, Mega Quake, Super Charge,
- *   Super Charge P, Triple Dip and Lucky Start P. Dazzle sells them for Star
- *   Pieces, with names and texts of ours (their own never shipped), sorted
+ *   Super Charge P, Triple Dip and Lucky Start P. The badge merchant in
+ *   Rogueport's plaza sells them for coins, with names and texts of ours (their own never shipped), sorted
  *   after the other badges.
  *   The Auto Command badge too (タツジーン, every action command done for
  *   you), which has no icon of its own: it borrows the Simplifier's.
@@ -32,7 +32,8 @@
  *   1360 and 1361, nothing else uses).
  *
  * The item table's fields are changed in place as the setting turns on and
- * put back as it turns off, at the next message the game looks up. */
+ * put back as it turns off, at the next message the game looks up; the
+ * badges' names and texts stay (one carried into a file with it off). */
 #include "port/directors_cut.h"
 #include "port/remake_maps.h"
 #include "port/online.h"
@@ -53,8 +54,10 @@
 #include "evt/evt_bero.h"
 #include "evt/evt_cmd.h"
 #include "manager/evtmgr.h"
+#include "manager/evtmgr_cmd.h"
 #include "mario/mariost.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct Badge {
@@ -64,39 +67,39 @@ typedef struct Badge {
     const char* name;  /* English */
     const char* text;  /* its description (the shop's and the badge list's) */
     const char* menu;  /* the short one under the menus */
-    u16 starPieces;
+    u16 coins;         /* the badge merchant's price (battlex_pc.c portMerchantStock) */
 } Badge;
 
 static const Badge kBadges[] = {
     {ITEM_MEGA_JUMP, 0, "mega_jump", "Mega Jump",
      "Wear this to use Mega Jump, a mighty stomp. It costs 6 FP. A move cut from the original game.",
-     "A mighty stomp. 6 FP.", 10},
+     "A mighty stomp. 6 FP.", 100},
     {ITEM_MEGA_SMASH, 0, "mega_smash", "Mega Smash",
      "Wear this to use Mega Smash, a heavy hammer blow. A move cut from the original game.",
-     "A heavy hammer blow.", 10},
+     "A heavy hammer blow.", 100},
     {ITEM_MEGA_QUAKE, 0, "mega_quake", "Mega Quake",
      "Wear this to use Mega Quake, which shakes every enemy on the ground. It costs 7 FP. A move cut from the "
      "original game.",
-     "Shakes every enemy on the ground. 7 FP.", 12},
+     "Shakes every enemy on the ground. 7 FP.", 150},
     {ITEM_SUPER_CHARGE, 0, "super_charge", "Super Charge",
      "Wear this to use Super Charge, which builds up more attack power than Charge. A move cut from the original "
      "game.",
-     "Charge up more than with Charge.", 6},
+     "Charge up more than with Charge.", 80},
     {ITEM_SUPER_CHARGE_P, 0, "super_charge_p", "Super Charge P",
      "Wear this to let your partner use Super Charge, which builds up more attack power than Charge. A move cut "
      "from the original game.",
-     "Your partner charges up more.", 6},
+     "Your partner charges up more.", 80},
     {ITEM_TRIPLE_DIP, 0, "triple_dip", "Triple Dip",
      "Wear this to use three items in one turn. It costs 8 FP. Cut from the original game, where only two Double "
      "Dips gave it.",
-     "Use three items in one turn. 8 FP.", 15},
+     "Use three items in one turn. 8 FP.", 200},
     {ITEM_LUCKY_START_P, 0, "lucky_start_p", "Lucky Start P",
      "Wear this to give your partner a lucky bonus at the start of each battle. Cut from the original game.",
-     "A lucky bonus for your partner at the start.", 8},
+     "A lucky bonus for your partner at the start.", 100},
     {ITEM_AUTO_COMMAND_BADGE, ITEM_SIMPLIFIER, "auto_command", "Auto Command",
      "Wear this and every Action Command, Mario's and your partner's, does itself, perfectly. Cut from the "
      "original game.",
-     "Every Action Command does itself.", 20},
+     "Every Action Command does itself.", 250},
 };
 #define BADGES ((int)(sizeof(kBadges) / sizeof(kBadges[0])))
 
@@ -128,21 +131,28 @@ static void sync(void) {
     for (i = 0; i < BADGES; i++) {
         ItemData* d = &itemDataTable[kBadges[i].id];
         if (!on) {
-            *d = sOriginal[i];
-            continue;
+            *d = sOriginal[i]; /* (not counted, not sold: the Journal's badge total as the game's) */
+        } else {
+            d->type_sort_order = (s16)(0x7000 + i); /* after the other badges */
+            d->buy_price = kBadges[i].coins;
+            d->discount_price = kBadges[i].coins;
+            d->sell_price = (u16)(kBadges[i].coins / 2);
         }
+        /* the names, texts and icon either way: a badge bought with the setting on and carried into a file with
+           it off (New Game+, a save played after a reinstall put the settings back) still works, so it keeps its
+           name, not the game's "Invalid Item" and its unused description's garbage (a player's report, 11-23) */
         snprintf(sKeys[i][0], sizeof(sKeys[i][0]), "pc_dc_in_%s", kBadges[i].key);
         snprintf(sKeys[i][1], sizeof(sKeys[i][1]), "pc_dc_msg_%s", kBadges[i].key);
         snprintf(sKeys[i][2], sizeof(sKeys[i][2]), "pc_dc_menu_%s", kBadges[i].key);
         d->name = sKeys[i][0];
         d->description = sKeys[i][1];
         d->menu_description = sKeys[i][2];
-        d->type_sort_order = (s16)(0x7000 + i); /* after the other badges */
-        d->star_piece_price = kBadges[i].starPieces;
         if (kBadges[i].iconFrom != 0) {
             d->icon_id = itemDataTable[kBadges[i].iconFrom].icon_id;
         }
     }
+    printf("[directors] the cut badges named (the setting %s)\n", on ? "on" : "off"); /* (the tests' proof) */
+    fflush(stdout);
 }
 
 /* a save state or rewind put back (savestate_aurora.c): the item table is in the state, the setting
@@ -155,11 +165,25 @@ void portDirectorsCutStateLoaded(void) {
 }
 
 int portDirectorsCutFlag(int gswf) {
-    return gswf == GSWF_WIN02_ALT_BATTLES && portDirectorsCut();
+    const int on = gswf == GSWF_WIN02_ALT_BATTLES && portDirectorsCut();
+    if (on) { /* (the tests' proof: a field enemy given the other set, as its map loads) */
+        printf("[directors] %s: a field enemy takes Boggly Woods' other enemy groups\n", gp->currentMapName);
+        fflush(stdout);
+    }
+    return on;
 }
 
 int portDirectorsCutLevelUpConfirm(void) {
     return portDirectorsCut();
+}
+
+int portEvtDirectorsCutOn(struct EventEntry* event, int isFirstCall) {
+    const int on = portDirectorsCut();
+    (void)isFirstCall;
+    evtSetValue(event, event->args[0], on);
+    printf("[directors] %s asks: %s\n", gp->currentMapName, on ? "on" : "off");
+    fflush(stdout);
+    return EVT_RETURN_DONE;
 }
 
 /* --- the areas' cut battles --- */
@@ -217,7 +241,22 @@ void* portDirectorsCutSelect(void* select) {
     const PortDirectorsCutSelect* s;
     for (s = rel != NULL ? rel->selects : NULL; s != NULL && s->select != NULL; s++) {
         if (s->select == select) {
-            return s->restored;
+            /* tests ($TTYD_DIRECTORS_CUT_ONLY=1, the review clips): the restored group itself, the list's last
+               (a list's own odds gave the cut one 1 time in 5: muj_02's clip fought two Fuzzies, nothing cut) */
+            static NpcBattleSelect sOnly[2];
+            const NpcBattleSelect* list = (const NpcBattleSelect*)s->restored;
+            int n = 0;
+            if (getenv("TTYD_DIRECTORS_CUT_ONLY") == NULL) {
+                return s->restored;
+            }
+            while (list[n + 1].weight != 0) {
+                n++;
+            }
+            sOnly[0] = list[n];
+            memset(&sOnly[1], 0, sizeof(sOnly[1]));
+            printf("[directors] battle: the restored group only (list entry %d)\n", n);
+            fflush(stdout);
+            return sOnly;
         }
     }
     return select;
@@ -318,8 +357,11 @@ void portDirectorsCutSetupDone(const char* map) {
     }
 }
 
+/* Dazzle's Star Piece list: none of ours any more. They cost Star Pieces there once, and his own 15 badges take
+   exactly the game's 100 Star Pieces, so "every badge" and the Gold Medal were out of reach with them on (the
+   reachability sweep, 11-20); a save from then has them in his stock: taken out. They're the badge merchant's now,
+   for coins (portDirectorsCutCoinStock) */
 int portDirectorsCutDazzle(void) {
-    const int on = portDirectorsCut();
     int i;
     sync();
     if (bdsw == NULL) {
@@ -328,18 +370,32 @@ int portDirectorsCutDazzle(void) {
     for (i = 0; i < BADGES; i++) {
         const s16 id = (s16)kBadges[i].id;
         const s32 stock = badgeShop_get(bdsw->starmaniac_table, id);
-        if (on && stock <= 0 && !pouchCheckItem((u32)id)) {
-            badgeShop_add(bdsw->starmaniac_table, id, 1 - stock);
-        } else if (!on && stock > 0) {
+        if (stock > 0) {
             badgeShop_add(bdsw->starmaniac_table, id, -stock);
         }
     }
-    return on ? BADGES : 0;
+    return 0;
 }
 
 int portDirectorsCutDazzleCount(void) {
     sync();
-    return portDirectorsCut() && bdsw != NULL ? BADGES : 0;
+    return 0;
+}
+
+/* the badge merchant in Rogueport's plaza (battlex_pc.c portMerchantStock): the cut badges not owned yet, for coins,
+   priced as the game's coin shops price badges of their kind (Charlieton's, the Rogueport badge shop's) */
+int portDirectorsCutCoinStock(int* out, int max) {
+    int i, n = 0;
+    sync();
+    if (!portDirectorsCut()) {
+        return 0;
+    }
+    for (i = 0; i < BADGES && n < max; i++) {
+        if (!pouchCheckItem((u32)kBadges[i].id)) {
+            out[n++] = kBadges[i].id;
+        }
+    }
+    return n;
 }
 
 int portDirectorsCutBadge(int item) {
@@ -404,18 +460,36 @@ static const char* tattle(int i) {
 const char* portDirectorsCutMsg(const char* tag) {
     int i;
     sync();
-    if (sApplied && tag != NULL && tag[0] == 'b' && strncmp(tag, "btl_hlp_crimson_", 16) == 0) {
+    if (sApplied && tag != NULL && tag[0] == 'b' && strncmp(tag, "btl_un_crimson_", 15) == 0 &&
+        portTrLanguage() == 0) {
+        /* the family's names in full in English (the US disc's are cut to fit: "R. S. Buzzy", "R. Parabuzzy", on
+           the Tattle cards and over the foes; another language keeps its disc's own) */
+        static const char* const kNames[][2] = {{"btl_un_crimson_togemet", "Red Spike Top"},
+                                                {"btl_un_crimson_met", "Red Buzzy"},
+                                                {"btl_un_crimson_patamet", "Red Parabuzzy"},
+                                                {"btl_un_crimson_patatogemet", "Red Spiky Parabuzzy"}};
+        for (i = 0; i < (int)(sizeof(kNames) / sizeof(kNames[0])); i++) {
+            if (strcmp(tag, kNames[i][0]) == 0) {
+                return dcText(kNames[i][1]);
+            }
+        }
+    }
+    /* (whatever the setting: the Journal's Tattle Log keeps a Red Buzzy seen with it on, and the disc's own is a
+       Japanese placeholder) */
+    if (tag != NULL && tag[0] == 'b' && strncmp(tag, "btl_hlp_crimson_", 16) == 0) {
         for (i = 0; i < TATTLES; i++) {
             if (strcmp(tag, kTattles[i].tag) == 0) {
                 return tattle(i);
             }
         }
     }
-    if (tag == NULL || tag[0] != 'p' || strncmp(tag, "pc_dc_", 6) != 0 || !sApplied) {
-        if (sApplied && tag != NULL && strcmp(tag, "btl_wn_mario_super_charge") == 0) {
+    /* (the badges' texts and Super Charge's move whatever the setting: a badge carried into a file with it off
+       still works, sync above) */
+    if (tag == NULL || tag[0] != 'p' || strncmp(tag, "pc_dc_", 6) != 0) {
+        if (tag != NULL && strcmp(tag, "btl_wn_mario_super_charge") == 0) {
             return dcText("Super Charge");
         }
-        if (sApplied && tag != NULL && strcmp(tag, "btl_hlp_cmd_operation_super_charge") == 0) {
+        if (tag != NULL && strcmp(tag, "btl_hlp_cmd_operation_super_charge") == 0) {
             return dcText("Builds up more attack power than Charge.");
         }
         return NULL;

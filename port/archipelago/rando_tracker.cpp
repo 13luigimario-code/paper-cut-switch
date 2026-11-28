@@ -32,6 +32,7 @@ bool sAvailable = false, sLogic = false;
 
 // The seed in play: this file's open world, else this run's
 bool seedInPlay(ttyd_rando::Options& o, std::vector<ttyd_rando::Placement>& placements) {
+  if (portOpenApFile()) return false; // (an Archipelago file: the server's seed, the Start menu's tracker)
   if (portOpenOn()) {
     portOpenFileOptions(o);
     const ttyd_rando::Result r = ttyd_rando::generate(o);

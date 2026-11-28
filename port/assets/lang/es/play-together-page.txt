@@ -28,6 +28,9 @@ Plazas libres: %s. Un mando se une con {PADSTART}.
 {B} Close
 {B} Cerrar
 
+Close
+Cerrar
+
 {B} Back
 {B} Atrás
 

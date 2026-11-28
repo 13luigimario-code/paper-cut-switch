@@ -178,6 +178,8 @@ def main():
     if old != text:
         with open(OUT, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
+    import ap_drift  # (the target scripts' fingerprints: testpass lint fails once one is edited after this)
+    ap_drift.write()
     print(f"{os.path.relpath(OUT, ROOT)}: {what}")
     return 0
 

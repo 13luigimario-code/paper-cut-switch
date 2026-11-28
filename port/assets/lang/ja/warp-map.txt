@@ -1,14 +1,5 @@
 # The warp map (port/src/aurora/warp_map_aurora.c, port/settings/features/practice_more.cpp)
 
-Warp map
-ワープマップ
-
-Every room on a map of the world: pick an area, a room and a way in.
-世界地図の上のすべての部屋。エリア、部屋、入り口の順に選びます。
-
-Room list
-部屋のリスト
-
 %d rooms
 部屋：%d
 

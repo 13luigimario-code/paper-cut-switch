@@ -45,8 +45,8 @@ La modalità dell'host: solo l'host può lasciarla.
 No mode is running.
 Nessuna modalità in corso.
 
-Press Start again to leave, or wait to play on.
-Di nuovo Start per lasciare, o aspetta per continuare.
+Press {START} again to leave, or wait to play on.
+Premi di nuovo {START} per lasciare, o aspetta per continuare.
 
 It begins once this page is closed.
 Inizia quando questa pagina viene chiusa.
@@ -56,3 +56,13 @@ Lascia %s e inizia %s
 
 It is left, and this one begins, once this page is closed.
 Quando questa pagina viene chiusa, viene lasciato e questo inizia.
+
+Click again to confirm.
+Fai di nuovo clic per confermare.
+
+Click again to leave it.
+Fai di nuovo clic per lasciarlo.
+
+Click here to leave, or wait to play on.
+Fai clic qui per lasciare, o aspetta per continuare.
+

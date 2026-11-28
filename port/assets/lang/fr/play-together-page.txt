@@ -28,6 +28,9 @@ Places libres : %s. Une manette rejoint avec {PADSTART}.
 {B} Close
 {B} Fermer
 
+Close
+Fermer
+
 {B} Back
 {B} Retour
 

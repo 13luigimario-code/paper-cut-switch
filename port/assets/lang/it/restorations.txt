@@ -6,9 +6,6 @@ Ripristini
 The Japanese release is already this way: these are for the US and European ones.
 La versione giapponese è già così: queste opzioni sono per le versioni americana ed europea.
 
-What the Japanese release had and the US and European releases changed, put back from your own discs. Text (Vivian's lines and the like) comes from fan text packs: see docs/DELOCALIZATION.md.
-Ciò che la versione giapponese aveva e le versioni americana ed europea hanno cambiato, rimesso dai tuoi dischi. Il testo (le battute di Vivian e simili) viene da pacchetti di testo dei fan: vedi docs/DELOCALIZATION.md.
-
 Chalk outline: in use, from your Japanese disc.
 Sagoma di gesso: attiva, dal tuo disco giapponese.
 

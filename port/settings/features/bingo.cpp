@@ -17,6 +17,7 @@
 #include "port/pause_forms.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "../settings_ui.h"
 #include "../relay_util.h"
 
@@ -328,7 +329,7 @@ void section(int inGame) {
     std::snprintf(sSeedInput, sizeof(sSeedInput), "%s", portBingoSeed());
     sMessage.clear();
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("No card##bingo"));
   if (ImGui::Button(portTrLabel("No card##bingo"))) {
     portBingoClear();
   }
@@ -352,7 +353,7 @@ void section(int inGame) {
     }
   }
 
-  ImGui::SeparatorText(portTr("Lockout room"));
+  portui::dottedHeading(portTr("Lockout room"));
   if (!sInRoom) {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
     ImGui::InputTextWithHint(portTrLabel("##bingoroom"), portTr("Room code"), sRoom, sizeof(sRoom),
@@ -360,7 +361,7 @@ void section(int inGame) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
     ImGui::InputTextWithHint(portTrLabel("##bingoname"), portTr("Your name"), sName, sizeof(sName));
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Join##bingoroom"));
     if (ImGui::Button(portTrLabel("Join##bingoroom"))) {
       joinRoom();
     }
@@ -369,7 +370,7 @@ void section(int inGame) {
   } else {
     std::lock_guard<std::mutex> lock(sLock);
     ImGui::Text(portTr("Room %s"), sRoom);
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Leave##bingoroom"));
     if (ImGui::Button(portTrLabel("Leave##bingoroom"))) {
       sInRoom = false;
     }
@@ -407,29 +408,36 @@ void frame(void*) {
     sSeenChanges = portBingoChanges();
     sFlashUntil = SDL_GetTicks() + 1500;
   }
-  const float cell = 9.0f, gap = 2.0f;
-  const float x0 = 8.0f, y0 = 480.0f - 8.0f - 5.0f * (cell + gap) - 16.0f;
-  portModHostDrawRect(x0 - 4.0f, y0 - 4.0f, 5.0f * (cell + gap) + 6.0f + 70.0f, 5.0f * (cell + gap) + 24.0f,
-                      0x00000090u);
+  // the game's window at the bottom left (port/ui_kit.h; 2D units, y up), the card's squares as tiles in it
+  const float cell = 12.0f, gap = 3.0f, pad = 10.0f, grid = 5.0f * cell + 4.0f * gap;
+  const char* head = portUiGameFormat("Bingo %d", portBingoLines());
+  const float textW = std::max(portUiMeasure(head, 0.7f), 60.0f);
+  const float w = pad + grid + pad + textW + pad, h = pad + grid + 6.0f + 16.0f + pad;
+  const float x0 = -portUiSafeHalfWidth() + 14.0f, top = portUiSafeBottom() + 14.0f + h;
+  portUiPostWindow("bingo", x0, top, w, h, PORT_UI_WHITE);
   const bool flash = SDL_GetTicks() < sFlashUntil && (SDL_GetTicks() / 150) % 2 == 0;
   for (int i = 0; i < PORT_BINGO_CELLS; i++) {
     const int owner = portBingoOwner(i);
-    unsigned rgba = 0x50506090u;
+    unsigned rgba = 0xF4EEDCFFu; // not yet: the card's paper
     if (owner == 2) {
-      rgba = 0xD04040E0u;
+      rgba = PORT_UI_RED; // the other side's (lockout)
     } else if (portBingoDone(i) && (!portBingoLockout() || owner == 1)) {
-      rgba = flash ? 0xFFFFFFFFu : 0x40D060F0u;
+      rgba = flash ? 0xF8C030FFu : PORT_UI_GOOD;
     } else if (portBingoDone(i)) {
-      rgba = 0xC0C040E0u;
+      rgba = 0xC8A830FFu;
     }
-    portModHostDrawRect(x0 + (i % 5) * (cell + gap), y0 + (i / 5) * (cell + gap), cell, cell, rgba);
+    // a square as the kit's meter: its dark trough the square's edge, the colour inside (flat grey squares on
+    // the see-through white read as an empty slab)
+    const float cx = x0 + pad + float(i % 5) * (cell + gap), cy = top - pad - float(i / 5) * (cell + gap);
+    portUiPostFlat("bingo", cx, cy, cell, cell, 0x403030FFu, 3.0f);
+    portUiPostFlat("bingo", cx + 1.0f, cy - 1.0f, cell - 2.0f, cell - 2.0f, rgba, 2.0f);
   }
-  char line[64];
-  std::snprintf(line, sizeof(line), portTr("Bingo %d"), portBingoLines());
-  portModHostDrawText(x0 + 5.0f * (cell + gap) + 6.0f, y0, 13.0f, 0xFFFFFFFFu, line);
-  std::snprintf(line, sizeof(line), "%d/25", portBingoCount());
-  portModHostDrawText(x0 + 5.0f * (cell + gap) + 6.0f, y0 + 16.0f, 12.0f, 0xC0C0C0FFu, line);
-  portModHostDrawText(x0, y0 + 5.0f * (cell + gap) + 2.0f, 11.0f, 0xC0C0C0FFu, portBingoSeed());
+  const float tx = x0 + pad + grid + pad;
+  portUiPostText("bingo", tx, top - pad + 2.0f, 0.7f, PORT_UI_INK, PORT_UI_LEFT, 0.0f, head);
+  portUiPostText("bingo", tx, top - pad - 20.0f, 0.6f, PORT_UI_INK, PORT_UI_LEFT, 0.0f,
+                 portUiGameFormat("%d/25", portBingoCount()));
+  portUiPostText("bingo", x0 + pad, top - pad - grid - 4.0f, 0.6f, PORT_UI_INK, PORT_UI_SQUEEZE, w - pad * 2.0f,
+                 portUiGameFormat("Seed: %s", portBingoSeed()));
 }
 
 // --- the Start menu: the card as lines ------------------------------------------

@@ -59,12 +59,24 @@ void portApAreaLinked(const char* area);
 void portApFrame(void);
 /* the settings page's state and actions */
 const char* portApStatus(void);
+/* the same in the game's encoding (portTrGame's), for a line its font draws: the Archipelago page's status row */
+const char* portApStatusGame(void);
 void portApConnect(const char* server, const char* slot, const char* password);
 void portApDisconnect(void);
 /* a seed for the next start (an .apttyd); its settings kept */
 void portApSetSeed(const char* path);
 const char* portApSeedPath(void); /* the next start's */
+/* the seed file this start loaded ("" none): a new save file's own (port/save_files.h) */
+const char* portApRunSeed(void);
 const char* portApSlotName(void); /* the loaded seed's player, or "" */
+/* the settings kept (archipelago.json): the server, the slot, the password; connected now */
+const char* portApServer(void);
+const char* portApSlot(void);
+const char* portApPassword(void);
+int portApConnected(void);
+/* DeathLink: -1 as the slot's options say, 0 off, 1 on (kept; the next connection's) */
+void portApSetDeathLink(int mode);
+int portApDeathLink(void);
 
 /* $TTYD_AP_VERIFY: every REL target checked against the disc's REL, each one
  * that differs logged; how many differ (ap_verify.cpp, every backend) */

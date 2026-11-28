@@ -12,7 +12,11 @@
  * Away, the Modes tab's Leave, a Game Over or the title), so nothing done in
  * the dojo (items used, the "every move" loadout) stays. No autosave meanwhile.
  * Offline only: not during online play or a replay. */
+#include "port/hud.h"
 #include "port/dojo.h"
+/* port/include/port/gameplus.h's (not included: its PORT_LOADOUT_COUNT and modes.h's clash) */
+int portGameplus(const char* key);
+void portAcAssistsDojoNotice(void); /* (no assist in its battles) */
 #include "port/hook_list.h"
 #include "port/mod_host.h"
 #include "port/moderun.h"
@@ -21,6 +25,7 @@
 #include "port/pm64.h"
 #include "port/raid.h"
 #include "port/replay.h"
+#include "port/results.h"
 #include "port/statesync.h"
 #include "port/companion.h"
 #include "battle/battle.h"
@@ -244,6 +249,7 @@ static void refuseFight(const char* why) {
     portCoopNotice("The fight couldn't be set up here: the dojo ended.");
     __atomic_store_n(&sStopAsked, 0, __ATOMIC_SEQ_CST);
     endDojo();
+    marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
     seqSetSeq(SEQ_MAP_CHANGE, sReturnMap[0] != '\0' ? sReturnMap : "gor_01", NULL);
 }
 
@@ -323,13 +329,16 @@ USER_FUNC(evt_dojo_battle) {
     printf("[dojo] fight: %s, attacks %d, partner %d, every move %d\n", kDummies[sSetup.dummy].tag, sSetup.attacks,
            sSetup.partner, sSetup.everyMove);
     fflush(stdout);
+    portAcAssistsDojoNotice();
     evtSetValue(event, args[1], 1);
     return EVT_RETURN_DONE;
 }
 
 static void endDojo(void) {
-    if (sState != DOJO_OFF) {
+    const int was = sState != DOJO_OFF;
+    if (was) {
         *pouchGetPtr() = sFilePouch;
+        portStatusWinSnap(); /* (the file's pouch shown as it is, never counted down from the mode's and blinked) */
         portPm64JoinHold(0);
         printf("[dojo] ended: Mario as he was\n");
         fflush(stdout);
@@ -337,6 +346,46 @@ static void endDojo(void) {
     sState = DOJO_OFF;
     portDojoSetRunning(0);
     portDojoSetDummyKind(NULL);
+    if (was) {
+        /* (the assists the player set, theirs again: the dojo's battles only read none, portGameplus) */
+        printf("[dojo] assists after it: attack %d, guard %d\n", portGameplus("ac_attack_assist"),
+               portGameplus("ac_guard_assist"));
+        fflush(stdout);
+    }
+}
+
+/* the session's end on the results screen (port/include/port/results.h): each kind of action command's hits of
+   its tries this session, and the session's battle numbers; Retry is the dojo again with the same set-up */
+static PortDojoSetup sRetrySetup;
+static int dojoResultsAct(unsigned action) {
+    const char* why = NULL;
+    if (action != PORT_RESULTS_RETRY) {
+        return 0;
+    }
+    if (!portDojoStart(&sRetrySetup, &why)) {
+        printf("[dojo] the results' retry refused: %s\n", why != NULL ? why : "?");
+        fflush(stdout);
+    }
+    return 1;
+}
+
+static void dojoResults(void) {
+    int type;
+    portResultsBegin("dojo", "Action-command dojo", PORT_RESULTS_LEFT, PORT_RESULTS_NO_RECORDS);
+    portResultsSubtitle(portDojoDummyName(sSetup.dummy));
+    for (type = 0; type < PORT_DOJO_TYPES; type++) {
+        PortDojoStats st;
+        char text[32];
+        portDojoGetStats(type, 1, &st);
+        if (st.attempts > 0) {
+            snprintf(text, sizeof(text), "%d/%d", st.hits, st.attempts);
+            portResultsStat(portDojoTypeName(type), text);
+        }
+    }
+    portResultsBattleStats(NULL);
+    sRetrySetup = sSetup;
+    portResultsActions(PORT_RESULTS_RETRY | PORT_RESULTS_MODES | PORT_RESULTS_LEAVE, dojoResultsAct);
+    portResultsShow(PORT_RESULTS_IN_FIELD);
 }
 
 /* in: the battle's result (1 won: the dummy fell after all, 3 lost, 4 ran away) */
@@ -348,11 +397,14 @@ USER_FUNC(evt_dojo_battle_end) {
     }
     if (result == 1 && !__atomic_load_n(&sStopAsked, __ATOMIC_SEQ_CST)) {
         sState = DOJO_GOING; /* (a one-hit KO, a Bob-omb's blast): the dummy is back */
+        marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
         seqSetSeq(SEQ_MAP_CHANGE, DOJO_MAP, NULL);
         return EVT_RETURN_DONE;
     }
     __atomic_store_n(&sStopAsked, 0, __ATOMIC_SEQ_CST);
+    dojoResults();
     endDojo();
+    marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
     seqSetSeq(SEQ_MAP_CHANGE, sReturnMap[0] != '\0' ? sReturnMap : "gor_01", NULL);
     return EVT_RETURN_DONE;
 }
@@ -415,6 +467,7 @@ static void startNow(void) {
     }
     snprintf(sReturnMap, sizeof(sReturnMap), "%s", gp->currentMapName);
     sFilePouch = *pouchGetPtr();
+    portRunStatsBegin(); /* the session's battle numbers, for its results screen */
     if (sSetup.everyMove) {
         portPm64JoinHold(1); /* (the lent partners aren't joins: no PM64 partner by them, Watt's mark stays) */
         lendEveryMove();
@@ -424,6 +477,7 @@ static void startNow(void) {
     sState = DOJO_GOING;
     printf("[dojo] started from %s\n", sReturnMap);
     fflush(stdout);
+    marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
     seqSetSeq(SEQ_MAP_CHANGE, DOJO_MAP, NULL);
 }
 
@@ -480,6 +534,7 @@ static void frameHook(void) {
         /* Leave asked for between fights: back now */
         __atomic_store_n(&sStopAsked, 0, __ATOMIC_SEQ_CST);
         endDojo();
+        marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
         seqSetSeq(SEQ_MAP_CHANGE, sReturnMap[0] != '\0' ? sReturnMap : "gor_01", NULL);
     }
 }

@@ -92,6 +92,8 @@ typedef struct PortStats {
 /* This file's (NULL: none being counted) and this device's. */
 const PortStats* portStatsFile(void);
 const PortStats* portStatsTotals(void);
+/* This file's counts are being counted now (a file played: not a replay, a puzzle or a guest's copy). */
+int portStatsCountsFile(void);
 /* The chapter story progress p is in (0 the prologue .. 9 the epilogue). */
 int portStatsChapter(int storyProgress);
 
@@ -128,6 +130,9 @@ const char* portStatsJournalMsg(const char* tag);
 
 /* the frame hook and the setting (portBattlexInit) */
 void portRecapInit(void);
+/* while the card is up: 1 and its window where it rests (the game's 2D units, top-left x, top, its w and h), for
+   the kit's other windows to stay clear of (turn_replay.cpp's offer); else 0 */
+int portRecapRect(float* x, float* top, float* w, float* h);
 
 #ifdef __cplusplus
 }

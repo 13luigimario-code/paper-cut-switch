@@ -201,7 +201,7 @@ void editor() {
     }
   }
   ImGui::EndDisabled();
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Cancel##mq"));
   if (ImGui::Button(portTrLabel("Cancel##mq"))) {
     sEditing = false;
   }
@@ -222,7 +222,7 @@ void editorSection(int) {
       }
       edit(text.c_str());
     }
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Start an empty set##mq"));
     if (ImGui::Button(portTrLabel("Start an empty set##mq"))) {
       edit((std::string("name ") + portTr("My Master Quest") + "\n").c_str());
     }
@@ -239,15 +239,15 @@ void editorSection(int) {
     if (ImGui::SmallButton(portTrLabel("Play this set##mq"))) {
       if (set != nullptr) {
         *set = static_cast<int>(h);
-        if (int* on = portSettingsFind("master_quest")) {
-          *on = 1;
+        if (int* fights = portSettingsFind("remix2_fights")) {
+          *fights = 3; // Remix: fights > Your Master Quest set (port/include/port/remix2.h)
         }
         portSettingsSave();
         portMasterQuestReload();
         sMessage = portTr("Master Quest is on with this set, from the next room.");
       }
     }
-    ImGui::SameLine();
+    portui::sameLineOrSmallButton(portTrLabel("Copy the code##mq"));
     if (ImGui::SmallButton(portTrLabel("Copy the code##mq"))) {
       if (char* code = portMasterQuestCode(text)) {
         SDL_SetClipboardText(code);
@@ -255,11 +255,11 @@ void editorSection(int) {
         sMessage = portTr("The code is copied: paste it anywhere to share it.");
       }
     }
-    ImGui::SameLine();
+    portui::sameLineOrSmallButton(portTrLabel("Edit##mq"));
     if (ImGui::SmallButton(portTrLabel("Edit##mq"))) {
       edit(text);
     }
-    ImGui::SameLine();
+    portui::sameLineOrSmallButton(portTrLabel("Remove##mq"));
     if (ImGui::SmallButton(portTrLabel("Remove##mq"))) {
       remove = i;
     }
@@ -276,7 +276,7 @@ void editorSection(int) {
   ImGui::Spacing();
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 18.f);
   ImGui::InputTextWithHint("##mqcode", "PCMQ1:...", sCode.data(), sCode.size());
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Paste##mq"));
   if (ImGui::Button(portTrLabel("Paste##mq"))) {
     if (char* clip = SDL_GetClipboardText()) {
       if (std::strlen(clip) < sCode.size()) {
@@ -287,7 +287,7 @@ void editorSection(int) {
       SDL_free(clip);
     }
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Add from the code##mq"));
   if (ImGui::Button(portTrLabel("Add from the code##mq"))) {
     char* text = portMasterQuestFromCode(sCode.data());
     char err[200] = {0};
@@ -310,10 +310,8 @@ void editorSection(int) {
 struct Register {
   Register() {
     portMasterQuestDeclare();
-    portSettingsAddToggle("Modes", "Master Quest",
-                          "The story's fights remixed: more enemies, mixed from each area's own, and attacks with the "
-                          "game's own statuses, harder chapter by chapter. Bosses stay as they are. From the next room.",
-                          PORT_SETTING_CHANGES_PLAY, "master_quest", "master quest remix harder enemies formations hard mode");
+    // (its switch is Remix's now: Remix > Master Quest, or Remix: fights > Your Master Quest set, which this set
+    // names: port/settings/features/remix2.cpp; master_quest itself is still read, port/include/port/remix2.h)
     portPauseAddForm(&kSetForm);
     portSettingsAddSection("Modes", "Master Quest set", nullptr, PORT_SETTING_CHANGES_PLAY, setSection,
                            "master quest set curated custom");

@@ -72,5 +72,5 @@ Ab dem nächsten Start gilt der Seed des eingebauten Modus.
 A new seed: from the next start.
 Ein neuer Seed: ab dem nächsten Start.
 
-An Archipelago seed is chosen on the Archipelago tab; it is used instead of this one.
-Auf dem Archipelago-Tab ist ein Archipelago-Seed gewählt; er wird statt diesem benutzt.
+An Archipelago seed is chosen on the Archipelago page; it is used instead of this one.
+Auf der Archipelago-Seite ist ein Archipelago-Seed gewählt; er wird statt diesem benutzt.

@@ -37,6 +37,9 @@ void portFlightFrame(float intervalMs, float workMs);
 void portFlightMark(const char* format, ...);
 /* Aurora's log (main_aurora.c's logCallback): its warnings and errors as events, the adapter and driver */
 void portFlightLog(int level, const char* message, unsigned int len);
+/* ending on purpose (port/include/port/quit.h): the record's end written now, synced ("a clean exit: why"),
+ * before a teardown that may fault or hang; nothing written after it */
+void portFlightQuit(const char* why);
 /* the last run stopped on screen with no clean exit and no crash report (its record says so) */
 int portFlightStoppedOnScreen(void);
 /* flight_record_last.txt's path, or NULL when there is none */

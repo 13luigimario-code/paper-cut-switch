@@ -6,12 +6,16 @@
  * Draw-only: it reads the counts, never the game's state, and keeps the game's random numbers as they were (the
  * font takes two a letter). Not there online or in a replay, as Photos aren't (the Journal's entries are the
  * same on both sides). */
+#include "port/ui_kit.h"
 #include "port/text_fit.h"
+#include "port/text_scale.h"
+#include "port/labs.h"
 #include "port/pause_settings.h"
 #include "port/platform.h"
 #include "port/replay.h"
 #include "port/battlex.h"
 #include "port/stats.h"
+#include "port/wrapped.h"
 #include "port/tr.h"
 #include "battle/battle_monosiri.h"
 #include "driver/msgdrv.h"
@@ -34,9 +38,13 @@
 static const float kPageX[2] = {20.0f, 250.0f};
 #define PAGE_W 186.0f
 #define ROW_TOP 22.0f
-#define ROW_H 19.0f
-#define ROWS 11       /* a page's rows, its heading's among them */
-#define ENEMY_ROWS 10 /* a page of the enemies: its heading and ten */
+/* (Large text and a phone's floor, port/include/port/text_scale.h: bigger letters, taller rows, fewer a page;
+   taken when the book is built) */
+static float sGrow = 1.0f;
+#define ROW_H (19.0f * sGrow)
+#define ROWS 11       /* a page's most rows, its heading's among them */
+#define PAGE_ROWS ((int)(11.0f / sGrow + 0.001f))
+#define ENEMY_ROWS ((int)(10.0f / sGrow + 0.001f)) /* a page of the enemies: its heading and ten */
 
 static int sAll;   /* every file's (1) or this file's (0) */
 static int sSpread; /* the spread shown */
@@ -55,7 +63,7 @@ typedef struct Page {
     int count;
 } Page;
 
-#define MAX_PAGES 64
+#define MAX_PAGES 100 /* (Large text: fewer rows a page, more pages) */
 static Page sPages[MAX_PAGES];
 static int sPageCount;
 
@@ -79,7 +87,7 @@ static Page* newPage(const char* heading) {
 
 static void row(Page* p, const char* label, const char* value) {
     Row* r;
-    if (p == NULL || p->count >= ROWS) {
+    if (p == NULL || p->count >= PAGE_ROWS) {
         return;
     }
     r = &p->rows[p->count++];
@@ -141,6 +149,7 @@ static void build(void) {
     int i, g, best = -1, last = 0;
     int kinds[PORT_STATS_KINDS], kindCount = 0;
     sPageCount = 0;
+    sGrow = portUiPageGrow();
 
     /* 1: the adventure, the battles */
     p = newPage(portTrGame("Adventure"));
@@ -280,7 +289,17 @@ int portStatsJournalMain(struct WindowWork* wp) {
         sOpen = 0;
         return -1;
     }
-    if (wp->buttonTrg & PAD_BUTTON_A) {
+    if ((wp->buttonTrg & (PAD_BUTTON_X | PAD_BUTTON_Y)) && portLabOn("curtain_call")) {
+        /* Your TTYD Wrapped (X) or the curtain call (Y): once the menu is closed (port/include/port/wrapped.h) */
+        const char* why = "";
+        const int ok = (wp->buttonTrg & PAD_BUTTON_X) ? portWrappedShow(&why) : portCurtainReplay(&why);
+        if (ok) {
+            psndSFXOn(SFX_NAME_WORD(0x20012));
+            sOpen = 0;
+            return -2;
+        }
+        psndSFXOn(SFX_NAME_WORD(0x20013)); /* (not now: the help box says what it can) */
+    } else if (wp->buttonTrg & PAD_BUTTON_A) {
         if (portStatsFile() != NULL) {
             sAll = !sAll;
             build();
@@ -300,10 +319,15 @@ int portStatsJournalMain(struct WindowWork* wp) {
             psndSFXOn(SFX_NAME_WORD(0x20035));
         }
     } else {
-        build(); /* (the counts as they are: a battle can't end here, but the time goes on) */
+        /* (the counts as they are: a battle can't end here, but the time goes on) twice a second, not every frame:
+           each build looks up and measures every enemy's name and every label again */
+        static unsigned sIdle;
+        if (++sIdle % 30u == 0) {
+            build();
+        }
     }
-    wp->helpTgtX = BOOK_DX - 128.0f; /* (the hand at the box beside the book) */
-    wp->helpTgtY = BOOK_DY - 172.0f;
+    wp->helpTgtX = BOOK_DX - 112.0f; /* (the hand at the box beside the book, on the picture at 4:3) */
+    wp->helpTgtY = BOOK_DY - 208.0f; /* (at the box's short count row: at the name its finger hid the first letter, u13_d) */
     help(wp);
     return 0;
 }
@@ -323,28 +347,45 @@ static void centredText(f32 cx, f32 y, f32 scale, f32 room, GXColor c, const cha
     textAt(cx - full * sx / 2.0f, y, scale, room, c, text);
 }
 
-static void pageDisp(const Page* p, f32 x, f32 y) {
+/* the names' one size for a spread: 0.62, or as much smaller as its longest name needs beside its value (both
+   ways, every name alike: narrowed one by one they read as three sizes, u13_d) */
+#define LABEL_S (0.62f * sGrow)
+#define VALUE_S (0.68f * sGrow)
+static f32 labelRoom(const Row* r) {
+    const f32 vw = r->value[0] != '\0' ? (f32)FontGetMessageWidth(r->value) * VALUE_S : 0.0f;
+    return PAGE_W - vw - 14.0f;
+}
+
+static f32 labelScale(const Page* p, f32 s) {
+    int i;
+    for (i = 0; i < p->count; i++) {
+        const Row* r = &p->rows[i];
+        const f32 full = (f32)FontGetMessageWidth(r->label);
+        if (!r->heading && full * s > labelRoom(r)) {
+            s = labelRoom(r) / full;
+        }
+    }
+    return s;
+}
+
+static void pageDisp(const Page* p, f32 x, f32 y, f32 ls) {
     const GXColor ink = {0x20, 0x18, 0x10, 0xFF};
     const GXColor head = {0x90, 0x28, 0x20, 0xFF};
-    const GXColor rule = {0xB0, 0xA0, 0x88, 0xFF};
     int i;
     for (i = 0; i < p->count; i++) {
         const Row* r = &p->rows[i];
         const f32 ry = y - ROW_TOP - ROW_H * (f32)i;
         if (r->heading) {
-            centredText(x + PAGE_W / 2.0f, ry + 6.0f, 0.8f, PAGE_W, head, r->label);
+            centredText(x + PAGE_W / 2.0f, ry + 6.0f, 0.8f * sGrow, PAGE_W, head, r->label);
             continue;
         }
-        {
-            const f32 vs = 0.68f;
-            const f32 vw = r->value[0] != '\0' ? (f32)FontGetMessageWidth(r->value) * vs : 0.0f;
-            textAt(x, ry, 0.62f, PAGE_W - vw - 10.0f, ink, r->label);
-            if (r->value[0] != '\0') {
-                textAt(x + PAGE_W - vw, ry, vs, PAGE_W, ink, r->value);
-            }
+        /* the values right-aligned at the page's edge, the names from the left at the spread's one size */
+        winFontInit();
+        winFontSet((Vec){x, ry, 0.0f}, (Vec){ls, ls, ls}, ink, "%s", r->label);
+        if (r->value[0] != '\0') {
+            textAt(x + PAGE_W - (f32)FontGetMessageWidth(r->value) * VALUE_S, ry, VALUE_S, PAGE_W, ink, r->value);
         }
     }
-    (void)rule;
 }
 
 void portStatsJournalDisp(struct WindowWork* wp, float x, float y) {
@@ -363,24 +404,32 @@ void portStatsJournalDisp(struct WindowWork* wp, float x, float y) {
                 sAll || portStatsFile() == NULL ? portTrGame("All files") : portTrGame("This file"));
     snprintf(buf, sizeof(buf), "%d/%d", sSpread + 1, n);
     centredText(bx - 60.0f, by - 202.0f, 0.65f, 88.0f, black, buf);
-    for (side = 0; side < 2; side++) {
-        const int at = sSpread * 2 + side;
-        if (at < sPageCount) {
-            pageDisp(&sPages[at], bx + kPageX[side], by);
+    {
+        f32 ls = LABEL_S;
+        for (side = 0; side < 2; side++) {
+            if (sSpread * 2 + side < sPageCount) {
+                ls = labelScale(&sPages[sSpread * 2 + side], ls);
+            }
+        }
+        for (side = 0; side < 2; side++) {
+            const int at = sSpread * 2 + side;
+            if (at < sPageCount) {
+                pageDisp(&sPages[at], bx + kPageX[side], by, ls);
+            }
         }
     }
     /* the page arrows and L and R, as the Tattle log's */
     if (sSpread > 0) {
         winTexInit(*wp->res->data);
-        winTexSet(0x17, (Vec){440.0f + bx, 18.0f + by, 0.0f}, (Vec){-1.0f, -1.0f, -1.0f}, white);
+        winTexSet(0x17, (Vec){portUiBookArrowsX(bx, by), 18.0f + by, 0.0f}, (Vec){-1.0f, -1.0f, -1.0f}, white);
         winIconInit();
-        winIconSet(ICON_07E, (Vec){440.0f + bx, by, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
+        winIconSet(ICON_07E, (Vec){portUiBookArrowsX(bx, by), by, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
     }
     if (sSpread < n - 1) {
         winTexInit(*wp->res->data);
-        winTexSet(0x17, (Vec){440.0f + bx, (by - 15.0f) - 240.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white);
+        winTexSet(0x17, (Vec){portUiBookArrowsX(bx, by), (by - 15.0f) - 240.0f, 0.0f}, (Vec){1.0f, 1.0f, 1.0f}, white);
         winIconInit();
-        winIconSet(ICON_080, (Vec){440.0f + bx, by - 240.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
+        winIconSet(ICON_080, (Vec){portUiBookArrowsX(bx, by), by - 240.0f, 0.0f}, (Vec){0.6f, 0.6f, 0.6f}, white);
     }
     portRandSetState(seed);
 }
@@ -397,10 +446,17 @@ const char* portStatsJournalMsg(const char* tag) {
                       sizeof(sHelp));
         return sHelp;
     }
-    if (portStatsFile() == NULL) {
-        portPauseWrap(portTrGame("L, R: turn the page."), sHelp, sizeof(sHelp));
-    } else {
-        portPauseWrap(portTrGame("L, R: turn the page. A: this file or all files."), sHelp, sizeof(sHelp));
+    {
+        /* (X: Your TTYD Wrapped; Y: the curtain call, once the file has seen the credits: wrapped.h) */
+        static const char* const kHelp[2][2] = {
+            {"{L}{R}: turn the page. {X}: your Wrapped.", "{L}{R}: turn the page. {X}: your Wrapped. {Y}: the curtain call."},
+            {"{L}{R}: turn the page. {A}: this file or all files. {X}: your Wrapped.",
+             "{L}{R}: turn the page. {A}: this file or all files. {X}: your Wrapped. {Y}: the curtain call."},
+        };
+        static const char* const kHelpPlain[2] = {"{L}{R}: turn the page.", "{L}{R}: turn the page. {A}: this file or all files."};
+        portPauseWrap(portTrGame(portLabOn("curtain_call") ? kHelp[portStatsFile() != NULL][portCurtainOpen() != 0]
+                                                          : kHelpPlain[portStatsFile() != NULL]),
+                      sHelp, sizeof(sHelp));
     }
     return sHelp;
 }
