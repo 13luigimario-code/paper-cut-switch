@@ -16,6 +16,8 @@
 #include "port/mod_host.h"
 #include "port/hook_list.h"
 #include "port/versus.h"
+#include "port/split_screen.h"
+#include "port/hud.h"
 #include "battle/battle.h"
 #include "battle/battle_unit.h"
 #include "driver/dispdrv.h"
@@ -23,6 +25,7 @@
 #include "mario/mariost.h"
 #include "statuswindow.h"
 #include "system.h"
+#include "port/stats.h" /* portRecapRect: the battle's recap card */
 
 #include <stdio.h>
 #include <string.h>
@@ -47,41 +50,82 @@ static BattleUnit* luigiUnit(BattleWork* wp) {
     return NULL;
 }
 
-/* Btl_UnitSetup: Luigi beside Mario, the partner a step further back */
+/* Btl_UnitSetup, before it: Luigi as the partner leaves the partner out of a battle that doesn't need it (the
+ * field's partner kind read as none: the battle enters no partner, as before the first one joins) */
+static int unitSetupPre(BOOL* r, BattleWork** wp) {
+    FieldBattleInfo* info = *wp != NULL ? (*wp)->fbatInfo : NULL;
+    (void)r;
+    portBrothersSetPartnerBattle(0);
+    if (info == NULL || info->setup == NULL || info->party == 0 || portVersusOn() ||
+        !portBrothersPartnerBattle(info->setup->battleFlags)) {
+        return 0;
+    }
+    printf("[brothers] Luigi fights in the partner's place (partner kind %d stays out)\n", (int)info->party);
+    fflush(stdout);
+    info->party = (BattleUnitType)0;
+    portBrothersSetPartnerBattle(1);
+    return 0;
+}
+
+/* With a partner too, three stand on the left: Mario a step forward, Luigi 36 behind him and the partner 20
+ * behind its place (Mario -100 -> -88, Luigi -124, the partner -140 -> -160), so the partner at the back stays
+ * inside the stage at 4:3, whose curtain hides x below about -175 (it was at -185: half past the edge) */
+#define BROS_MARIO_STEP 12.0f
+#define BROS_LUIGI_GAP 36.0f
+#define BROS_PARTY_BACK 20.0f
+
+/* Btl_UnitSetup: Luigi beside Mario, the partner a step further back; as the partner, where it stands */
 static void unitSetupPost(BOOL* r, BattleWork* wp) {
     BattleUnit* mario;
     BattleUnit* party;
     BattleUnit* luigi;
-    f32 x, y, z;
+    f32 x, y, z, lx, lz;
     int hp, fp;
+    const int asPartner = portBrothersLuigiPartner();
     (void)r;
     portBrothersSetLuigiUnit(-1);
     if (!portBrothersOn() || portVersusOn() || (mario = BattleGetMarioPtr(wp)) == NULL) {
         return;
     }
     BtlUnit_GetHomePos(mario, &x, &y, &z);
+    party = BattleGetPartyPtr(wp);
+    if (party != NULL) {
+        x += BROS_MARIO_STEP;
+        BtlUnit_SetHomePos(mario, x, y, z);
+        BtlUnit_SetPos(mario, x, y, z);
+    }
+    /* (as the partner, with no partner in the battle: the partner's own place, behind Mario and a little nearer
+       the camera, as Btl_UnitSetup puts it) */
+    lx = asPartner && party == NULL ? x - 40.0f : party != NULL ? x - BROS_LUIGI_GAP : x - 42.0f;
+    lz = asPartner && party == NULL ? z + 10.0f : z - 14.0f;
     sLuigiSetup = entryunit_mario;
-    sLuigiSetup.position.x = x - 42.0f;
+    sLuigiSetup.position.x = lx;
     sLuigiSetup.position.y = y;
-    sLuigiSetup.position.z = z - 14.0f;
+    sLuigiSetup.position.z = lz;
     luigi = BtlUnit_Entry(&sLuigiSetup);
     if (luigi == NULL) {
         return;
     }
-    BtlUnit_SetHomePos(luigi, x - 42.0f, y, z - 14.0f);
-    BtlUnit_SetPos(luigi, x - 42.0f, y, z - 14.0f);
-    BtlUnit_EquipItem(luigi, EQUIP_MARIO | EQUIP_RESET, ITEM_NULL);
+    BtlUnit_SetHomePos(luigi, lx, y, lz);
+    BtlUnit_SetPos(luigi, lx, y, lz);
+    /* (as the partner: the partners' badges, the P ones, as a partner wears them) */
+    BtlUnit_EquipItem(luigi, (asPartner ? EQUIP_PARTNER : EQUIP_MARIO) | EQUIP_RESET, ITEM_NULL);
     BtlUnit_SetParamFromPouch(luigi);
+    if (asPartner) {
+        /* a partner's HP (HP Plus P counted), and Mario's FP, as a partner spends it */
+        luigi->baseMaxHp = luigi->maxHp = (s16)portBrothersPartnerMaxHp();
+        luigi->baseMaxFp = mario->baseMaxFp;
+        luigi->maxFp = mario->maxFp;
+    }
     portBrothersGetStats(&hp, &fp);
     luigi->currentHp = (s16)(hp > 0 ? (hp < luigi->maxHp ? hp : luigi->maxHp) : 1);
-    luigi->currentFp = (s16)(fp < luigi->maxFp ? fp : luigi->maxFp);
+    luigi->currentFp = (s16)(asPartner ? mario->currentFp : fp < luigi->maxFp ? fp : luigi->maxFp);
     portBrothersSetLuigiUnit(luigi->unitId);
-    party = BattleGetPartyPtr(wp);
     if (party != NULL) {
         f32 px, py, pz;
         BtlUnit_GetHomePos(party, &px, &py, &pz);
-        BtlUnit_SetHomePos(party, px - 45.0f, py, pz);
-        BtlUnit_SetPos(party, px - 45.0f, py, pz);
+        BtlUnit_SetHomePos(party, px - BROS_PARTY_BACK, py, pz);
+        BtlUnit_SetPos(party, px - BROS_PARTY_BACK, py, pz);
     }
     printf("[brothers] Luigi in the battle (unit %d, HP %d/%d, FP %d/%d)\n", (int)luigi->unitId, luigi->currentHp,
            luigi->maxHp, luigi->currentFp, luigi->maxFp);
@@ -118,6 +162,16 @@ static void paramPost(BattleWork* wp) {
 
 /* Luigi's HUD, with his face */
 static void luigiHud(CameraId camId, void* param) {
+    if (portSplitScreenShown() && !gp->inBattle) {
+        return; /* (split screen: his own bar in his view, player 2's, statuswindow.c portStatusWinDispSplit) */
+    }
+    {
+        /* (online, his player's screen: the game's bar has him on top already, port/hud.h portCoopViewBar) */
+        PortHudSplitBar bar;
+        if (portCoopViewBar(&bar) && bar.rowFace != NULL) {
+            return;
+        }
+    }
     portLuigiFaceForce(1);
     portStatusWinDispOther(camId, param);
     portLuigiFaceForce(-1);
@@ -136,6 +190,18 @@ static void statusWinPost(void) {
     if (gp->inBattle) {
         if ((luigi = luigiUnit(_battleWorkPointer)) == NULL) {
             return;
+        }
+        {
+            /* his own turn, once as it begins (tests: the HUD line below says it only when a number changes, and
+               a turn that hurts no one changes none) */
+            static int sActs;
+            const int acts = portBrothersLuigiActs();
+            if (acts && !sActs) {
+                printf("[brothers] Luigi's turn: he acts (HP %d/%d, FP %d/%d)\n", luigi->currentHp, luigi->maxHp,
+                       luigi->currentFp, luigi->maxFp);
+                fflush(stdout);
+            }
+            sActs = acts;
         }
         v.hp = luigi->currentHp;
         v.maxHp = luigi->maxHp;
@@ -162,7 +228,7 @@ static void statusWinPost(void) {
         }
         portBrothersGetStats(&hp, &fp);
         v.hp = (s16)hp;
-        v.maxHp = (s16)pouchGetPtr()->maximumHP;
+        v.maxHp = (s16)(portBrothersLuigiPartner() ? portBrothersPartnerMaxHp() : pouchGetPtr()->maximumHP);
         v.fp = (s16)fp;
         v.maxFp = (s16)pouchGetPtr()->maximumFP;
     }
@@ -171,14 +237,26 @@ static void statusWinPost(void) {
        walkthrough: Luigi's ring over his own HP) */
     portStatusWinSetOther(&v, gp->inBattle ? -176.0f : 100.0f);
     portStatusWinSetOtherHpFpOnly();
+    {
+        /* (not under the battle's recap card: it rests over the bottom left, and his bar's "[L] 10/" stuck out
+           at its left edge, r55's luigi_partner clip) */
+        float rx, ry, rw, rh;
+        if (gp->inBattle && portRecapRect(&rx, &ry, &rw, &rh)) {
+            return;
+        }
+    }
     dispEntry(CAMERA_2D, 500.0f, 0, luigiHud, NULL);
 }
 
-/* (Bros. attacks: duo moves' Bros. Bounce, Bros. Hammer and Bros. Drop,
- * wired in brothers_pc.c's portBrothersDuoFrame) */
+/* battleMain: Luigi as the partner, the brothers' one FP */
+static void battleMainPost(void) {
+    portBrothersBattleFrame();
+}
 
 void portBrothersRegister(void) {
+    portModHostAddHook(0, kSlot_Btl_UnitSetup, (void*)unitSetupPre);
     portModHostAddHook(1, kSlot_Btl_UnitSetup, (void*)unitSetupPost);
+    portModHostAddHook(1, kSlot_battleMain, (void*)battleMainPost);
     portModHostAddHook(0, kSlot_BattleGetMarioPtr, (void*)marioPre);
     portModHostAddHook(1, kSlot_BattleSetMarioParamToFieldBattle, (void*)paramPost);
     portModHostAddHook(1, kSlot_statusWinMain, (void*)statusWinPost);

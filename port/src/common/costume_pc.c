@@ -9,11 +9,13 @@
 #include <stdio.h>
 #include <string.h>
 #include "port/costume.h"
+#include "port/labs.h"
 #include "port/lua_mods.h"
 #include "port/luigi.h"
 #include "port/pm64.h"
 #include "port/replay.h"
 #include "port/settings.h"
+#include "port/tr.h"
 #include "battle/battle_unit.h"
 #include "driver/animdrv.h"
 #include "driver/seqdrv.h"
@@ -193,6 +195,7 @@ static void loadPose(const char* model, const char* anim) {
 }
 
 static void costumeWant(void);
+static void costumeNews(void);
 
 void portLooksFrame(void) {
     int s, i;
@@ -204,6 +207,9 @@ void portLooksFrame(void) {
      * would load and let go of poses on other frames than the others of a session); with the
      * menu's since the last frame (the Wardrobe's stage) */
     costumeWant();
+    if (portLabOn("wardrobe_looks")) {
+        costumeNews(); /* (a costume just unlocked: said over the picture) */
+    }
     portStickersFrame(); /* (the room's enemy stickers) */
     if (gp == NULL || (seq != SEQ_GAME && seq != SEQ_BATTLE)) {
         sWants = 0;
@@ -276,16 +282,19 @@ static const struct Fit {
     unsigned char hidden;
     float size, x, y;
 } kFits[COSTUMES][PORT_PLAY_AS_COUNT] = {
-    /* Mario, Luigi, Peach, Bowser */
-    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.25f}, {1, 1.0f, 0.0f, 0.0f}}, /* Koopa shell (Bowser: his own) */
-    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.0f}, {0, 1.0f, 0.0f, 0.0f}}, /* Paratroopa wings */
-    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.15f}, {0, 1.0f, 0.0f, 0.0f}}, /* Spiky Goomba helmet */
-    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 0.85f, 0.0f, 0.0f}, {0, 1.0f, 0.0f, 0.0f}}, /* Paragoomba wings */
-    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.0f}, {0, 1.0f, 0.0f, 0.0f}}, /* Boo sheet */
-    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 0.85f, 0.0f, 0.3f}, {0, 1.0f, 0.0f, 0.0f}}, /* X-Naut hood */
-    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.2f}, {0, 1.0f, 0.0f, 0.0f}}, /* Bob-omb key */
-    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.25f}, {1, 1.0f, 0.0f, 0.0f}}, /* Buzzy Beetle shell (Bowser: his own) */
-    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.25f}, {1, 1.0f, 0.0f, 0.0f}}, /* Spiny shell (Bowser: his own) */
+    /* Mario, Luigi, Peach, Bowser, Goombella (small, and all head: her helmet and ponytail where a hood or a
+     * shell would go, so those stay off; the rest at her size, on her), Yoshi (a shell on his back, a helmet on
+     * his head, no hood over his snout), Vivian (her hat where a helmet or a hood would go and no feet under a
+     * shell, so those stay off) */
+    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.25f}, {1, 1.0f, 0.0f, 0.0f}, {1, 1.0f, 0.0f, 0.0f}, {0, 0.9f, 0.0f, 0.0f}, {1, 1.0f, 0.0f, 0.0f}}, /* Koopa shell (Bowser: his own) */
+    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.0f}, {0, 1.0f, 0.0f, 0.0f}, {0, 0.8f, 0.0f, 0.0f}, {0, 0.85f, 0.0f, 0.0f}, {0, 0.9f, 0.0f, 0.0f}}, /* Paratroopa wings */
+    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.15f}, {0, 1.0f, 0.0f, 0.0f}, {1, 1.0f, 0.0f, 0.0f}, {0, 0.85f, 0.0f, 0.0f}, {1, 1.0f, 0.0f, 0.0f}}, /* Spiky Goomba helmet */
+    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 0.85f, 0.0f, 0.0f}, {0, 1.0f, 0.0f, 0.0f}, {0, 0.8f, 0.0f, 0.0f}, {0, 0.85f, 0.0f, 0.0f}, {0, 0.9f, 0.0f, 0.0f}}, /* Paragoomba wings */
+    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.0f}, {0, 1.0f, 0.0f, 0.0f}, {0, 0.8f, 0.0f, 0.0f}, {0, 0.85f, 0.0f, 0.0f}, {0, 0.9f, 0.0f, 0.0f}}, /* Boo sheet */
+    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 0.85f, 0.0f, 0.3f}, {0, 1.0f, 0.0f, 0.0f}, {1, 1.0f, 0.0f, 0.0f}, {1, 1.0f, 0.0f, 0.0f}, {1, 1.0f, 0.0f, 0.0f}}, /* X-Naut hood */
+    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.2f}, {0, 1.0f, 0.0f, 0.0f}, {0, 0.8f, 0.0f, 0.0f}, {0, 0.85f, 0.0f, 0.0f}, {0, 0.9f, 0.0f, 0.0f}}, /* Bob-omb key */
+    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.25f}, {1, 1.0f, 0.0f, 0.0f}, {1, 1.0f, 0.0f, 0.0f}, {0, 0.9f, 0.0f, 0.0f}, {1, 1.0f, 0.0f, 0.0f}}, /* Buzzy Beetle shell (Bowser: his own) */
+    {{0, 1, 0, 0}, {0, 1, 0, 0}, {0, 1.0f, 0.0f, 0.25f}, {1, 1.0f, 0.0f, 0.0f}, {1, 1.0f, 0.0f, 0.0f}, {0, 0.9f, 0.0f, 0.0f}, {1, 1.0f, 0.0f, 0.0f}}, /* Spiny shell (Bowser: his own) */
 };
 
 static const struct Fit* fitFor(int i, int pick) {
@@ -352,6 +361,61 @@ static void costumeWant(void) {
     if (i >= 0 && i < COSTUMES && portCostumeUnlocked(i)) {
         portCosmeticPoseWant(kCostumes[i].model, kCostumes[i].anim);
     }
+}
+
+void portCostumeSet(int costume) {
+    int* on = costumeSetting();
+    if (on != NULL && costume >= 0 && costume <= COSTUMES) {
+        *on = costume;
+    }
+}
+
+int portCostumeUnlockedCount(void) {
+    int i, n = 0;
+    for (i = 0; i < COSTUMES; i++) {
+        n += portCostumeUnlocked(i) != 0;
+    }
+    return n;
+}
+
+/* A costume newly unlocked on the file being played (its enemy just Tattled): said over the picture
+ * once, "New costume in the Wardrobe: ...". What the file had when it came into play is only noted,
+ * never said; another file starts over. Each frame (portLooksFrame, the game's frame). */
+void portSaveStateNotice(const char* text); /* (savestate_aurora.c; gameplus_pc.c's weak stub) */
+static void costumeNews(void) {
+    static unsigned sHad;
+    static int sSlot = -2, sSettled;
+    const SequenceType seq = seqGetSeq();
+    unsigned now = 0;
+    int i;
+    if (gp == NULL || (seq != SEQ_GAME && seq != SEQ_BATTLE && seq != SEQ_MAP_CHANGE)) {
+        sSettled = 0; /* (the title, a load: the next file's costumes noted afresh) */
+        return;
+    }
+    if (seq != SEQ_GAME) {
+        return; /* (a Tattle in battle: said back in the field, after the room change too) */
+    }
+    for (i = 0; i < COSTUMES; i++) {
+        now |= (unsigned)(portCostumeUnlocked(i) != 0) << i;
+    }
+    if (!sSettled || sSlot != gp->saveSlot) {
+        sHad = now;
+        sSlot = gp->saveSlot;
+        sSettled = 1;
+        return;
+    }
+    for (i = 0; i < COSTUMES; i++) {
+        if ((now & ~sHad) & (1u << i)) {
+            char text[160];
+            snprintf(text, sizeof(text), "%s %s", portTr("New costume in the Wardrobe:"), portTr(kCostumes[i].name));
+            portSaveStateNotice(text);
+            printf("[costume] unlocked: %s\n", kCostumes[i].name);
+            fflush(stdout);
+            sHad |= 1u << i; /* (one a frame: the next one next frame) */
+            return;
+        }
+    }
+    sHad = now;
 }
 
 void portCostumeStep(int dir) {

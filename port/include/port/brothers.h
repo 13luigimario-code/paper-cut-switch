@@ -43,6 +43,33 @@ int portBrothersOn(void);
 /* The setting alone (Play as Luigi stays out of Brothers mode: luigi_pc.c). */
 int portBrothersSetting(void);
 
+/* --- Luigi as the partner ("brothers_luigi_partner", off by default; docs/BROTHERS.md) ---
+ * With Brothers mode on and the game not linked online, Luigi takes the partner's place: the partner
+ * walks unseen, Luigi behind Mario, and in battle Luigi stands where the partner would with a partner's
+ * strength (HP of his own, the P badges, Mario's FP, a jump and hammer set). The partner comes out
+ * whenever it is needed (its field move used, a scene that moves it, picked in the wheel or the Start
+ * menu) and goes back a few seconds after; the partner swap control sends it back at once. Story battles
+ * that can't be fled (bosses and scripted fights) keep the partner beside the brothers. */
+int portBrothersLuigiPartner(void);
+/* gameplus_pc.c's quick swap, its control pressed: 1 when the partner was out and went back (Luigi again;
+ * the press is taken), 0 else */
+int portBrothersPartnerBack(void);
+/* unit (a BattleUnit*) is Luigi standing in the partner's place this battle */
+int portBrothersPartnerUnit(const void* unit);
+/* battle_seq_command.c's Jump and Hammer lists: how many of badge (a jump or hammer badge) count for the
+ * acting unit: the pouch's worn count (n), or for Luigi as the partner his own moves' */
+int portBrothersWeaponBadge(const void* unit, int badge, int n);
+/* brothers_aurora.c, Btl_UnitSetup before it: this battle's partner left out for Luigi (1), or kept (0) */
+int portBrothersPartnerBattle(int battleFlags);
+/* Luigi's HP as the partner (10, and 5 more for each boots and hammer upgrade; HP Plus P's 5 more each) */
+int portBrothersPartnerMaxHp(void);
+/* this battle left the partner out for Luigi (brothers_aurora.c's) */
+void portBrothersSetPartnerBattle(int on);
+/* ... and whether it did (battle_seq_end.c: the field's partner is kept, not put away, after it) */
+int portBrothersPartnerLeftOut(void);
+/* brothers_aurora.c, each battle frame (battleMain): as a partner's, the brothers' FP is one (Mario's) */
+void portBrothersBattleFrame(void);
+
 /* --- the field (party.c, party_move.c, mario_cam.c) --- */
 
 /* partyMain, once a field frame before the partners move: Luigi made, put
@@ -79,6 +106,11 @@ void portBrothersResumeStats(int slot, int hp, int fp);
 
 /* unit (a BattleUnit*) is Luigi's unit in this battle */
 int portBrothersLuigiUnit(const void* unit);
+/* this battle's brothers: Mario's unit id and Luigi's (whoever acts); 1 when both are here, else 0 (-1s) */
+int portBrothersBattleIds(int* mario, int* luigi);
+/* a second player plays Luigi (the second controller is there): Bros. Attacks' beats each on their own
+ * controller's A; 0: one player, A Mario's and B Luigi's (bros_attacks_pc.c) */
+int portBrothersTwoPlayers(void);
 /* brothers_aurora.c: the unit made for Luigi in this battle (-1 none) */
 void portBrothersSetLuigiUnit(int unitId);
 /* Luigi has the turn now (choosing, aiming, his action commands) */

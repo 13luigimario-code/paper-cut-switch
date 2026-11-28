@@ -31,6 +31,12 @@ void portPlayAsVoiceUnit(const void* unit);
  * starts ("[voice] SFX_VOICE_... for SFX_VOICE_..." with the pick, pitch and cut), the scenarios' check. */
 void portPlayAsVoiceStarted(int asked, int id, const PortVoice* v);
 
+/* __psndSFXOn, past its "effects off" check: for the moment portPlayAsVoice just gave Luigi (id as it stands now,
+ * after the sound shuffle), his own Super Paper Mario clip from the linked disc (port/include/port/spm_sound.h;
+ * vol and pan the effect's, 0-127) plays instead: 1, and the TTYD effect is dropped (-1, as for a pick's moment
+ * with no clip). 0: nothing linked, no clip of his for it, or it didn't play; the pitched clip plays. */
+int portPlayAsVoiceSpm(int id, int vol, int pan);
+
 #ifdef __cplusplus
 }
 #endif

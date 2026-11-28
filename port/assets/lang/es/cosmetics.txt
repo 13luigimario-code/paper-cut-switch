@@ -69,8 +69,8 @@ Franja de Poder Estelar
 Looks and colour picker
 Atuendos y selector de color
 
-Mario as his brother or his rivals in one press, every colour at random or back to the game's own, and each part's Custom colour. Only how things look: each player sees their own.
-Mario como su hermano o sus rivales con un toque, todos los colores al azar o los del juego, y el color personalizado de cada parte. Solo el aspecto: cada jugador ve los suyos.
+Mario as his brother or his rivals in one press, every colour at random or back to the game's own, and each part's Custom colour. Only how things look. Online, the other players see the colours you picked on the characters you play.
+Mario como su hermano o sus rivales con un toque, todos los colores al azar o los del juego, y el color personalizado de cada parte. Solo el aspecto. En línea, los demás jugadores ven tus colores en los personajes que controlas.
 
 Fire Mario
 Mario de fuego

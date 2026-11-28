@@ -49,12 +49,15 @@
 #include "mario/mario_sbr.h"
 #include "pmario_sound.h"
 #include "port/luigi.h"
+#include "port/play_as_picks.h"
+#include "port/remake_fx.h"
 #include "port/versus.h"
 #ifdef TTYD_BACKEND_AURORA
 #include "port/tr.h"
 #endif
 #include "system.h"
 #include <math.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -72,12 +75,21 @@ int portFireBreathOn(void) {
  * (the dragons'), made for a breath held for seconds, so within the field's
  * swing or the battle move only two or three would show. `fast`: a third
  * faster (the field's short breath reaches its length in time). Draw only. */
+/* The remake look's flame (breathEntry) turned the way the GameCube's draws
+ * turn (eff_gonbaba_breath.c: yaw less the camera's about y, mirrored in z
+ * from 90 to 270 so it stays on the camera's side). Its set, KPA's field
+ * breath, blows toward -x as authored: yaw 0, to the left. */
+static void breathTurn(EffectEntry* e, f32 yaw) {
+    portRemakeFxSetTurn(e, yaw - camGetPtr(CAMERA_3D)->viewYaw, yaw > 90.0f && yaw < 270.0f);
+}
+
 static void aimBreath(EffectEntry* e, f32 yaw, int frames, int fast) {
     EffGonbabaBreathWork* w;
     int i;
     if (e == NULL) {
         return;
     }
+    breathTurn(e, yaw);
     w = (EffGonbabaBreathWork*)e->userdata;
     w->yaw = yaw;
     if (w->child != NULL) {
@@ -89,6 +101,36 @@ static void aimBreath(EffectEntry* e, f32 yaw, int frames, int fast) {
             w[i].velX *= 1.35f;
         }
     }
+}
+
+/* The breath itself. With the remake look on, every hammer rank's flame is
+ * the remake's own Bowser breath (his type 7 row, his field fire breath:
+ * the rows for 3 and 2 are Bonetail's ice and Gloomtail's Mega Breath, a
+ * screen-wide sheet on him), turned by aimBreath / ballMove (breathTurn); the
+ * GameCube's companion layer (its child effect) is dropped under it, as the
+ * set is the whole flame. r63_retarget2: unturned, the set blew back over his
+ * body. $TTYD_REMAKE_FX_PLAYAS_BREATH=0 keeps the GameCube flame instead. */
+static EffectEntry* breathEntry(s32 type, s32 life, f32 x, f32 y, f32 z, f32 size) {
+    static int remake = -1;
+    EffectEntry* e;
+    if (remake < 0) {
+        const char* v = getenv("TTYD_REMAKE_FX_PLAYAS_BREATH");
+        remake = !(v != NULL && v[0] == '0');
+    }
+    gPortRemakeFxKeepGc = !remake;
+    gPortRemakeFxTypeAs = remake ? 7 : -1;
+    e = effGonbabaBreathEntry(type, life, x, y, z, size);
+    gPortRemakeFxKeepGc = 0;
+    gPortRemakeFxTypeAs = -1;
+    if (e != NULL && remake && portRemakeFxHidden(e)) {
+        EffGonbabaBreathWork* w = (EffGonbabaBreathWork*)e->userdata;
+        if (w->child != NULL) {
+            portRemakeFxHideGc(w->child);
+        }
+        printf("[firebreath] remake flame (type %d as 7)\n", (int)type);
+        fflush(stdout);
+    }
+    return e;
 }
 
 /* The flame by the hammer's rank, as his own stages step his breath up
@@ -129,6 +171,73 @@ static int flameType(f32* size) {
 
 static s32 sFieldSfx = -1;
 
+/* his mouth's height against the built-in's: a character pack on Bowser may say where its own is (breath_up,
+ * docs/CHARACTER_PACKS.md: Super Paper Mario's Bowser is drawn taller) */
+static f32 mouthScale(void) {
+    const PortPick* p = portPick(portPlayAsLook());
+    return p != NULL && p->breathUp > 0.0f ? p->breathUp / FIELD_UP : 1.0f;
+}
+
+/* B held: the breath goes on, as his intermissions' does (koopa.c kpaFireAttack: after the lunge the flame comes
+ * out every frame while B is held, its sound looping). The swing holds on this frame (KPA_A_1C, the breath's loop;
+ * the hammer's head down, so its hit sphere stays live in front of him) and an endless flame of the same type is
+ * let out until B is let go, the stick is pushed (his walk, or the Super Hammer's spin: hold B and turn the stick)
+ * or the game takes the controls. A tap is the swing as before. */
+#define FIELD_HOLD_AT 14
+/* the flame's reach for enemies (as his stages test each flame puff, koopa.c kpaFireMain): points along it,
+ * ahead of his mouth, low enough for a Goomba */
+#define FLAME_POINTS 3
+#define FLAME_STEP 22.0f
+#define FLAME_UP 12.0f
+#define FLAME_RADIUS 14.0f
+/* how fast the flame's front leaves his mouth (units a frame): a point strikes only once the flame has reached it,
+ * so a tap's short jet reaches the first and a held breath all three */
+#define FLAME_SPEED 3.0f
+
+static struct {
+    int on;
+    int t;
+    EffectEntry* fx;
+} sHold;
+
+/* the flame's place at his mouth (and the way it faces) */
+static void flamePos(f32* x, f32* y, f32* z, int* right) {
+    MarioWork* mario = marioGetPtr();
+    const f32 off = mario->dispFlags & MARIO_DISP_FLAG_REAR_POSE ? -6.0f : 0.0f;
+    *right = mario->displayDirectionTarget >= 90.0f && mario->displayDirectionTarget <= 270.0f;
+    *x = mario->position.x;
+    *z = mario->position.z;
+    movePos(x, z, FIELD_AHEAD, toMovedir2(mario->displayDirectionTarget, off));
+    if (mario->hitobjHammerNew != NULL) {
+        /* breathing on a block, a switch or a wall right before him: his mouth is in it, and so was
+         * the flame (drawn inside the block, unseen); out in front of it, toward the camera */
+        const f32 yaw = camGetPtr(CAMERA_3D)->viewYaw * 0.017453292f;
+        *x -= FIELD_CLEAR * sinf(yaw);
+        *z += FIELD_CLEAR * cosf(yaw);
+    }
+    *y = mario->position.y + FIELD_UP * mouthScale();
+}
+
+/* the held flame is still the one we let out (the effect pool reuses its entries) */
+static int holdFxLive(void) {
+    EffectEntry* e = sHold.fx;
+    return e != NULL && (e->flags & EFFECT_FLAG_IN_USE) && e->type != NULL && !strcmp(e->type, "GonbabaBreath") &&
+           e->userdata != NULL && ((EffGonbabaBreathWork*)e->userdata)->life == 1000;
+}
+
+static void holdEnd(void) {
+    if (sHold.on) {
+        printf("[firebreath] field: held breath ends after %d frames\n", sHold.t);
+        fflush(stdout);
+    }
+    if (holdFxLive()) {
+        effSoftDelete(sHold.fx); /* (it fades over 32 frames, as his stages' does) */
+    }
+    sHold.fx = NULL;
+    sHold.on = 0;
+    sHold.t = 0;
+}
+
 void portFireBreathFieldStart(void) {
     portFireBreathFieldStop();
 }
@@ -139,21 +248,13 @@ void portFireBreathFieldFrame(int t) {
         return;
     }
     if (t == FIELD_FLAME_AT) {
-        const int right = mario->displayDirectionTarget >= 90.0f && mario->displayDirectionTarget <= 270.0f;
-        const f32 off = mario->dispFlags & MARIO_DISP_FLAG_REAR_POSE ? -6.0f : 0.0f;
-        f32 x = mario->position.x, z = mario->position.z;
+        int right;
+        f32 x, y, z;
         f32 size = FIELD_SIZE;
         const int type = flameType(&size);
         EffectEntry* e;
-        movePos(&x, &z, FIELD_AHEAD, toMovedir2(mario->displayDirectionTarget, off));
-        if (mario->hitobjHammerNew != NULL) {
-            /* breathing on a block, a switch or a wall right before him: his mouth is in it, and so was
-             * the flame (drawn inside the block, unseen); out in front of it, toward the camera */
-            const f32 yaw = camGetPtr(CAMERA_3D)->viewYaw * 0.017453292f;
-            x -= FIELD_CLEAR * sinf(yaw);
-            z += FIELD_CLEAR * cosf(yaw);
-        }
-        e = effGonbabaBreathEntry(type, FIELD_LIFE, x, mario->position.y + FIELD_UP, z, size);
+        flamePos(&x, &y, &z, &right);
+        e = breathEntry(type, FIELD_LIFE, x, y, z, size);
         aimBreath(e, right ? 180.0f : 0.0f, 16, 1);
         printf("[firebreath] field: flame %d (hammer %d)%s\n", type, (int)pouchGetHammerLv(),
                mario->hitobjHammerNew != NULL ? " in front of what it strikes" : "");
@@ -166,7 +267,70 @@ void portFireBreathFieldFrame(int t) {
     }
 }
 
+int portFireBreathFieldHold(int t) {
+    MarioWork* mario = marioGetPtr();
+    int keep;
+    if (!portFireBreathOn() || t != FIELD_HOLD_AT) {
+        return 0;
+    }
+    keep = (mario->buttonHold & PAD_BUTTON_B) && mario->controlStickSensitivity == 0 && marioKeyOffChk() == 0 &&
+           marioCtrlOffChk() == 0;
+    if (!keep) {
+        holdEnd();
+        return 0;
+    }
+    if (!sHold.on) {
+        int right;
+        f32 x, y, z;
+        f32 size = FIELD_SIZE;
+        const int type = flameType(&size);
+        flamePos(&x, &y, &z, &right);
+        sHold.fx = breathEntry(type, 0, x, y, z, size);
+        /* a puff every 8 frames from now (4 for the dragons' flames), as his stages' stream lets them out
+         * (init_breath: the delay is the puff's index times that, and each puff comes round again so): the
+         * tap's 16-frame bunching would come round as a thick burst and then a gap */
+        aimBreath(sHold.fx, right ? 180.0f : 0.0f, sHold.fx != NULL ? (type == 7 ? 8 : 4) * sHold.fx->count : 0, 1);
+        sHold.on = 1;
+        sHold.t = 0;
+        printf("[firebreath] field: held breath (flame %d, B held)\n", type);
+        fflush(stdout);
+    }
+    sHold.t++;
+    return 1;
+}
+
+int portFireBreathFlamePoint(int i, float* x, float* y, float* z, float* radius) {
+    MarioWork* mario = marioGetPtr();
+    int t;
+    if (i < 0 || i >= FLAME_POINTS || !portFireBreathOn() || mario == NULL ||
+        mario->currMotionId != MARIO_MOTION_HAMMER) {
+        return 0;
+    }
+    t = (int)mario->multiTimer;
+    /* the flame is out from its first frame until his mouth closes, and all the while it is held */
+    if (!sHold.on && (t < FIELD_FLAME_AT || t > 17)) {
+        return 0;
+    }
+    {
+        const int age = sHold.on ? FIELD_HOLD_AT - FIELD_FLAME_AT + sHold.t : t - FIELD_FLAME_AT;
+        if (FLAME_STEP * (f32)(i + 1) > FLAME_SPEED * (f32)age) {
+            return 0; /* (the flame isn't out that far yet) */
+        }
+    }
+    {
+        const f32 off = mario->dispFlags & MARIO_DISP_FLAG_REAR_POSE ? -6.0f : 0.0f;
+        f32 px = mario->position.x, pz = mario->position.z;
+        movePos(&px, &pz, FIELD_AHEAD + FLAME_STEP * (f32)(i + 1), toMovedir2(mario->displayDirectionTarget, off));
+        *x = px;
+        *y = mario->position.y + FLAME_UP;
+        *z = pz;
+        *radius = FLAME_RADIUS;
+    }
+    return 1;
+}
+
 void portFireBreathFieldStop(void) {
+    holdEnd();
     if (sFieldSfx != -1) {
         psndSFXOff(sFieldSfx);
         sFieldSfx = -1;
@@ -215,6 +379,11 @@ const char* portFireBreathPose(int where, const char* mario, float* frame) {
         if (mw == NULL || mw->currMotionId != MARIO_MOTION_HAMMER) {
             portFireBreathFieldStop(); /* (the swing was cut short: its sound with it) */
             return NULL;
+        }
+        if (sHold.on) {
+            /* the held breath: KPA_A_1C's 12-frame loop on from where the swing holds (frame 14: its 4th) */
+            *frame = (float)((FIELD_HOLD_AT - 10 + sHold.t) % 12);
+            return "KPA_A_1C";
         }
         return fieldPose((int)mw->multiTimer, frame);
     }
@@ -316,10 +485,12 @@ static USER_FUNC(fbPose) {
  * over `frames`; its type */
 static int battleFlame(BattleUnit* u, f32 mg, f32 dx, int life, int frames) {
     EffectEntry* e;
-    f32 dir, size = BATTLE_SIZE * mg;
+    f32 dir, up, size = BATTLE_SIZE * mg;
     const int type = flameType(&size); /* (the hammer's rank: the field's colours) */
     dir = u->faceDirection < 0 ? -1.0f : 1.0f;
-    e = effGonbabaBreathEntry(type, life, u->position.x + dx + dir * BATTLE_AHEAD * mg, u->position.y + BATTLE_UP * mg,
+    /* (the player's: a pack's mouth; a foe Bowser keeps his own) */
+    up = BATTLE_UP * mg * (u->currentKind == UNIT_MARIO ? mouthScale() : 1.0f);
+    e = breathEntry(type, life, u->position.x + dx + dir * BATTLE_AHEAD * mg, u->position.y + up,
                               u->position.z - 5.0f, size);
     aimBreath(e, dir > 0.0f ? 180.0f : 0.0f, frames, 0);
     return type;
@@ -616,6 +787,7 @@ static void ballMove(EffectEntry* e, f32 x, f32 y, f32 z, f32 yaw) {
     w->position.y = y;
     w->position.z = z;
     w->yaw = yaw;
+    breathTurn(e, yaw);
     for (i = 1; i < e->count; i++) {
         /* (a puff just made again: short-lived and slow, so the trail stays near the ball) */
         if (w[i].life > BALL_PUFF_LIFE) {
@@ -654,7 +826,7 @@ void portFireBreathThrown(int shown, f32 x, f32 y, f32 z) {
         EffGonbabaBreathWork* w;
         int i;
         sBall.type = flameType(&size);
-        sBall.e = effGonbabaBreathEntry(sBall.type, 0, x, y, z, size);
+        sBall.e = breathEntry(sBall.type, 0, x, y, z, size);
         if (sBall.e == NULL) {
             return;
         }

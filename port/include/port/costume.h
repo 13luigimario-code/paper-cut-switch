@@ -72,6 +72,11 @@ const char* portCostumeName(int i);
 int portCostumeUnlocked(int i);
 int portCostumeCurrent(void);
 void portCostumeStep(int dir);
+/* The costume setting put to costume (0 none, else 1 + its index; a saved look, port/wardrobe_looks.h),
+ * not saved (the caller saves); how many are unlocked on the file now. A costume newly unlocked on the
+ * file is said over the picture once (portLooksFrame). */
+void portCostumeSet(int costume);
+int portCostumeUnlockedCount(void);
 /* Costume i fits the Play as pick (docs/PLAY_AS.md: each is fitted to Mario,
  * Luigi, Peach and Bowser; one that can't sit sensibly on someone isn't worn
  * by them, and stepping skips it). */

@@ -22,8 +22,10 @@
 #include "battle/battle_ac.h"
 #include "battle/battle_unit.h"
 #include "battle/ac/ac_timing_a.h"
+#include "icon_ids.h"
 #include "mario/mariost.h"
 #include "port/ac_cue.h"
+#include "port/labs.h"
 #include "port/rules.h"
 #include "port/dojo.h"
 #include "port/gameplus.h"
@@ -44,6 +46,29 @@ unsigned gPortHapticsTriggersAt;
 int gPortAcCueToJudge = -1;
 int gPortAcCueWindow = 0;
 int gPortAcCueKind = 0; /* the judgement coming: 1 a timed A, 2 a guard (the dojo's bar) */
+int gPortAcZone = 0;
+unsigned gPortAcZoneAt;
+int gPortAcCueShape = 0;
+int gPortAcCueOnGameA = 0; /* the cue's ring drawn on the game's own A (a declared press, portAcCueTimedPress) */
+unsigned gPortAcCueBattle = 0;
+
+/* Shape cues (Accessibility): a gauge in its zone said for the cue's star (settings_ui.cpp) */
+static int shapeCues(void) {
+    static int* sOn;
+    if (sOn == NULL) {
+        sOn = portSettingsDeclare("shape_cues", 0, 0, 1);
+    }
+    return *sOn && portLabOn("shape_cues");
+}
+
+int portAcCueIcon(int which) {
+    return which == PORT_AC_ICON_SHIELD ? ICON_165 : ICON_1B2;
+}
+
+static void zoneSaid(int zone) {
+    gPortAcZone = zone;
+    gPortAcZoneAt = VIGetRetraceCount();
+}
 
 s32 battleAcTimingA_GetSuccessFrame(BattleWork* work);
 s32 battleAcResult_TimingA(BattleWork* work);
@@ -75,6 +100,8 @@ static int sTest = -1;
 static BattleUnit* sDoneUnit; /* judged last: its bounce away is no new attack */
 static u32 sDoneUntil;
 static BattleUnit* sGuarder;  /* a guard's: the unit landed on */
+static u32 sJudgeAt;          /* a declared timed press (portAcCueTimedPress): its judgement's retrace, 0 none */
+static int sForced;           /* that press's ring shown with the cue setting off (no landing to read it from) */
 static int sCued;             /* this judgement's haptic pulse given */
 static u32 sCuedAt;           /* its retrace, for the log */
 static int* sHaptics;         /* the setting (port/settings/features/haptics.cpp) */
@@ -155,6 +182,63 @@ static void hapticsFire(int kind, BattleUnit* presser, int toJudge) {
     }
 }
 
+int portPressCueButtons(unsigned* hold, unsigned* tap) {
+    /* (ac_power_gauge.c's and ac_gauge_timing.c's set-up: params[0] picks the buttons, as BattlePad bits, the
+       pad's own; the stick-held kinds are not these) */
+    const BattleWork* wp = _battleWorkPointer;
+    const BattleActions* ac = wp != NULL ? &wp->actionCommands : NULL;
+    *hold = *tap = 0;
+    if (ac == NULL || ac->maincb == NULL || ac->acUnit == NULL || ac->acUnit->alliance != 0 || ac->acState < 99 ||
+        ac->acState > 1002) {
+        return 0;
+    }
+    if (ac->maincb == battleAcMain_PowerGauge) {
+        switch (ac->params[0]) {
+            case 2: *hold = 0x100; break; /* Bobbery's Bomb: A */
+            case 3: *hold = 0x20; break;  /* Yoshi's Gulp: R */
+            case 0: *tap = 0x60; break;
+            default: *tap = 0x100; break; /* Ms. Mowz's Kiss Thief: A */
+        }
+    } else if (ac->maincb == battleAcMain_GaugeTiming && ac->params[0] != 2) {
+        *tap = ac->params[0] == 0 ? 0x20 : 0x100;
+    }
+    return *hold != 0 || *tap != 0;
+}
+
+unsigned portPressCueMash(void) {
+    /* (ac_air_gauge.c: Gale Force's gauge rises while A is held after a new press; the hands' held stick did
+       nothing for it, so the gust never blew a Bristle away: storyhands_46) */
+    const BattleWork* wp = _battleWorkPointer;
+    const BattleActions* ac = wp != NULL ? &wp->actionCommands : NULL;
+    if (ac == NULL || ac->maincb != battleAcMain_AirGauge || ac->acUnit == NULL || ac->acUnit->alliance != 0 ||
+        ac->acState < 99 || ac->acState > 1002) {
+        return 0;
+    }
+    return 0x100; /* (A, as BattlePad bits) */
+}
+
+int portPressCueStick(int* sx, int* sy) {
+    /* (ac_shot_target.c: the cursor (work 0x14) moves stickX / 10 a frame, plus its own drift, and the command is
+       a success when it ends within 28 of the hit point (work 0x8). The hands' held stick left took it off the
+       target every time: Body Slam never landed, storyhands_30's Yux was never hit) */
+    const BattleWork* wp = _battleWorkPointer;
+    const BattleActions* ac = wp != NULL ? &wp->actionCommands : NULL;
+    f32 dx, dy;
+    *sx = *sy = 0;
+    if (ac == NULL || ac->maincb != battleAcMain_ShotTarget || ac->acUnit == NULL || ac->acUnit->alliance != 0 ||
+        ac->acState < 99 || ac->acState > 1002) {
+        return 0;
+    }
+    dx = *(const f32*)((const u8*)ac->work + 0x8) - *(const f32*)((const u8*)ac->work + 0x14);
+    dy = *(const f32*)((const u8*)ac->work + 0xC) - *(const f32*)((const u8*)ac->work + 0x18);
+    /* (ten a unit, and past the pad's dead zone; nothing within 2 of it) */
+    *sx = dx > 2.0f ? (int)(dx * 10.0f) + 20 : dx < -2.0f ? (int)(dx * 10.0f) - 20 : 0;
+    *sy = dy > 2.0f ? (int)(dy * 10.0f) + 20 : dy < -2.0f ? (int)(dy * 10.0f) - 20 : 0;
+    *sx = *sx > 127 ? 127 : *sx < -127 ? -127 : *sx;
+    *sy = *sy > 127 ? 127 : *sy < -127 ? -127 : *sy;
+    return 1;
+}
+
 /* The triggers the running command holds (Koops's Shell Toss style gauges,
  * held with R, or L and R), for the DualSense's resistance on them */
 static void hapticsTriggers(BattleWork* wp) {
@@ -190,7 +274,7 @@ void portAcCueJump(void* unit) {
                u->moveTargetPos.x, u->moveTargetPos.y, u->moveTargetPos.z, (int)u->moveFrames);
         fflush(stdout);
     }
-    if (sKind == 1 && sJumpUnit != NULL && sJumpUnit != (BattleUnit*)unit) {
+    if (sKind == 1 && sJumpUnit != NULL && (sJumpUnit != (BattleUnit*)unit || sJudgeAt != 0)) {
         return; /* an attack being judged keeps the cue (the target's reaction hops) */
     }
     sJumpUnit = (BattleUnit*)unit;
@@ -260,7 +344,10 @@ static int levelOf(f32 g, const s32* t, int n) {
 /* zone: in the success zone now (a pulse on entering it); level: a new peak
  * is a tick, or a pulse at top (> 0) and above */
 static void acEvent(BattleActions* ac, int zone, int level, int top, const char* name) {
-    if (zone && portPressCueWanted()) {
+    zoneSaid(zone || (top > 0 && level >= top));
+    if ((zone || (top > 0 && level >= top)) && portPressCueWanted()) {
+        /* (a gauge's top too: the Hammer's last light, Gale Force's top level, where a held stick is let go;
+           a test's KEYS@acstart..zone held the Hammer's stick past it, and the swing failed) */
         const int port = localPort(portSecondPlayerPlayerFor(ac->acUnit, 0));
         portPressCue(port, PORT_PRESS_CUE_ZONE, 0); /* (a test's press timed to it: input_pc.c) */
     }
@@ -284,7 +371,8 @@ static void acEvent(BattleActions* ac, int zone, int level, int top, const char*
 
 static void acHaptics(BattleWork* wp) {
     BattleActions* ac = &wp->actionCommands;
-    if ((!hapticsOn() && !portPressCueWanted()) || ac->maincb == NULL || ac->acUnit == NULL ||
+    zoneSaid(0); /* (said again below while a command is in its zone) */
+    if ((!hapticsOn() && !portPressCueWanted() && !shapeCues()) || ac->maincb == NULL || ac->acUnit == NULL ||
         ac->acUnit->alliance != 0) {
         sAcMain = NULL;
         return;
@@ -323,6 +411,9 @@ static void acHaptics(BattleWork* wp) {
             const int in = AC_WORK_S8(ac, 0x38 + i) == 0 && d <= 6.0f && d >= -6.0f;
             if (in && !sAcTargetIn[i] && !sAcFresh) {
                 hapticsPulse(PORT_HAPTICS_ZONE, ac->acUnit, 0, "gauge: at a target");
+            }
+            if (in) {
+                zoneSaid(1);
             }
             sAcTargetIn[i] = (u8)in;
         }
@@ -390,6 +481,8 @@ static int liveUnit(const BattleWork* wp, const BattleUnit* u) {
 static void forgetUnits(void) {
     sJumpUnit = NULL;
     sKind = 0;
+    sJudgeAt = 0;
+    sForced = 0;
     sLanded = 0;
     sDoneUnit = NULL;
     sGuarder = NULL;
@@ -486,7 +579,7 @@ static void attackCue(void) {
 }
 
 void portAcCueJudged(int kind, int result) {
-    if (kind == sKind && sLanded != 0) {
+    if (kind == sKind && sLanded != 0 && sJudgeAt == 0) {
         /* learn when this kind is judged after a landing */
         const int lag = (int)(VIGetRetraceCount() - sLanded);
         if (lag >= 0 && lag < 30) {
@@ -520,6 +613,28 @@ void portAcCueJudged(int kind, int result) {
         sDoneUntil = VIGetRetraceCount() + 60;
         sJumpUnit = NULL;
         sKind = 0;
+        sJudgeAt = 0;
+        sForced = 0;
+    }
+}
+
+/* A timed press with no jump to read it from (port/include/port/ac_cue.h): the cue, its shape, haptics and a
+ * test's timed press follow it as a jump's landing, judged toJudge frames from now with a window of window. */
+void portAcCueTimedPress(void* unit, int toJudge, int window, int forced) {
+    if (unit == NULL || toJudge < 0) {
+        return;
+    }
+    sJumpUnit = (BattleUnit*)unit;
+    sKind = 1;
+    sWindow = window;
+    sLanded = VIGetRetraceCount();
+    sJudgeAt = VIGetRetraceCount() + (u32)toJudge;
+    sForced = forced;
+    sCued = 0;
+    if (testing() || hapticsLog()) {
+        printf("[accue] retrace %u: timed press of unit %d declared, judged in %d frames (window %d)%s\n",
+               (unsigned)VIGetRetraceCount(), (int)sJumpUnit->unitId, toJudge, window, forced ? ", ring shown" : "");
+        fflush(stdout);
     }
 }
 
@@ -532,12 +647,15 @@ void portAcCueUpdate(BattleWork* wp) {
     /* a new battle (or one after a gap: its units are new ones, maybe at the old ones' addresses) */
     if (wp != sBattle || (u32)(VIGetRetraceCount() - sSeenAt) > 120) {
         sBattle = wp;
+        gPortAcCueBattle++;
         forgetUnits();
     }
     sSeenAt = VIGetRetraceCount();
     if (sJumpUnit != NULL && !liveUnit(wp, sJumpUnit)) {
         sJumpUnit = NULL;
         sKind = 0;
+        sJudgeAt = 0;
+        sForced = 0;
     }
     if (sDoneUnit != NULL && !liveUnit(wp, sDoneUnit)) {
         sDoneUnit = NULL;
@@ -570,8 +688,12 @@ void portAcCueUpdate(BattleWork* wp) {
     }
     gPortAcCueToJudge = -1;
     gPortAcCueKind = 0;
-    if ((!gPortAcCue && !testing() && !hapticsOn() && !portDojoWanted() && !portPressCueWanted()) || j == NULL) {
+    if ((!gPortAcCue && !sForced && !testing() && !hapticsOn() && !portDojoWanted() && !portPressCueWanted() &&
+         !shapeCues()) ||
+        j == NULL) {
         gPortAcCueState = 0;
+        gPortAcCueShape = 0;
+        gPortAcCueOnGameA = 0;
         return;
     }
     if (sKind == 0 && sLanded == 0 && j->moveFrames > 0) {
@@ -592,7 +714,9 @@ void portAcCueUpdate(BattleWork* wp) {
          * window's middle, before it) */
         const int known = sLagOf[sKind][j->currentKind & 0xFF];
         const int lag = known > 0 ? known - 1 : sLag[sKind];
-        const int toJudge = sLanded == 0 ? j->moveFrames + lag : lag - (int)(VIGetRetraceCount() - sLanded);
+        const int toJudge = sJudgeAt != 0  ? (int)(sJudgeAt - VIGetRetraceCount())
+                            : sLanded == 0 ? j->moveFrames + lag
+                                           : lag - (int)(VIGetRetraceCount() - sLanded);
         lead = toJudge - sWindow / 2;
         if (lead <= LEAD_IN && toJudge >= 0) {
             state = sKind;
@@ -613,13 +737,17 @@ void portAcCueUpdate(BattleWork* wp) {
         if (toJudge < -10) {
             sJumpUnit = NULL; /* never judged (missed, cancelled) */
             sKind = 0;
+            sJudgeAt = 0;
+            sForced = 0;
         }
     }
     if (sLanded == 0 && j->moveFrames <= 0) {
         sLanded = VIGetRetraceCount();
     }
-    if (!gPortAcCue && !testing()) {
-        state = 0; /* haptics alone: no ring on screen */
+    /* shape cues draw their shield and star from it with the cue itself off */
+    gPortAcCueShape = shapeCues() ? state : 0;
+    if (!gPortAcCue && !sForced && !testing()) {
+        state = 0; /* haptics or shape cues alone: no ring on screen */
     }
     if (testing() && state != gPortAcCueState) {
         printf("[accue] retrace %u: cue %d (lead %d)\n", (unsigned)VIGetRetraceCount(), state, lead);
@@ -627,4 +755,5 @@ void portAcCueUpdate(BattleWork* wp) {
     }
     gPortAcCueState = state;
     gPortAcCueLead = lead;
+    gPortAcCueOnGameA = sJudgeAt != 0 && state == 1;
 }

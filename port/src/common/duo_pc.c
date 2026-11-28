@@ -24,10 +24,19 @@
  * command's display draws with the game's font: the random numbers are kept
  * as they were around it (second_player_pc.c's tagDisp says why). */
 #include "port/duo.h"
+#include "port/font_ext.h" /* portTextLead */
+#include "port/bros_attacks.h"
+#include "team_beats.h"
 #include "port/players.h"
+#include "port/text_scale.h"
+#include "port/ui_kit.h"
+#include "port/dojo.h"
+#include "port/labs.h"
+#include "port/toggles.h"
 
 #include "battle/battle.h"
 #include "battle/battle_ac.h"
+#include "battle/battle_audience.h"
 #include "battle/battle_camera.h"
 #include "battle/battle_damage.h"
 #include "battle/battle_disp.h"
@@ -41,6 +50,7 @@
 #include "driver/icondrv.h"
 #include "driver/msgdrv.h"
 #include "driver/npcdrv.h"
+#include "eff/eff_nice.h"
 #include "evt/evt_audience.h"
 #include "evt/evt_cmd.h"
 #include "evt/evt_eff.h"
@@ -97,58 +107,50 @@ int portCoopTwoPlayers(void);
 
 static const PortDuoMove kMoves[] = {
     /* Goombella: both stomp the same enemy, Goombella a beat after Mario */
-    {"twin_bonk", PORT_DUO_SECOND_PARTNER, UNIT_GOOMBELLA, 0, 3, PORT_DUO_AC_TIMED, 10, PORT_DUO_HERO_STOMP, PORT_DUO_PARTNER_LEAP,
+    {"twin_bonk", UNIT_GOOMBELLA, 0, 3, PORT_DUO_AC_TIMED, 10, PORT_DUO_HERO_STOMP, PORT_DUO_PARTNER_LEAP,
      {1, 2, 3}, {1, 2, 3}, 1, 1, 1, "PKR_A_2B", "PKR_J_1A", "PKR_J_1A", "SFX_BTL_KURI_ATTACK1", ELEMENT_NORMAL, 0, 30,
      0},
     /* Koops: his shell slams in as Mario lands on top, both at once */
-    {"shell_stomp", PORT_DUO_SECOND_PARTNER, UNIT_KOOPS, 0, 3, PORT_DUO_AC_TIMED, 0, PORT_DUO_HERO_STOMP, PORT_DUO_PARTNER_DASH, {1, 2, 3},
+    {"shell_stomp", UNIT_KOOPS, 0, 3, PORT_DUO_AC_TIMED, 0, PORT_DUO_HERO_STOMP, PORT_DUO_PARTNER_DASH, {1, 2, 3},
      {2, 3, 4}, 1, 1, 1, "PNK_K_1", "PNK_K_1", "PNK_K_1", "SFX_BTL_NOKO_ATTACK2", ELEMENT_NORMAL, 0, 14, 0},
     /* Yoshi: his ground pound first, Mario's stomp right after */
-    {"flutter_drop", PORT_DUO_SECOND_PARTNER, UNIT_YOSHI, 0, 3, PORT_DUO_AC_TIMED, -10, PORT_DUO_HERO_STOMP, PORT_DUO_PARTNER_LEAP, {1, 2, 3},
+    {"flutter_drop", UNIT_YOSHI, 0, 3, PORT_DUO_AC_TIMED, -10, PORT_DUO_HERO_STOMP, PORT_DUO_PARTNER_LEAP, {1, 2, 3},
      {1, 2, 3}, 1, 1, 1, "PYS_R_5", "PYS_J_1A", "PYS_A_1", "SFX_PARTY_BATTLE_LANDING1", ELEMENT_NORMAL, 0, 28, 0},
     /* Flurrie: both mash, then she and Mario drop onto it */
-    {"cloud_crush", PORT_DUO_SECOND_PARTNER, UNIT_FLURRIE, 0, 4, PORT_DUO_AC_MASH, 0, PORT_DUO_HERO_STOMP, PORT_DUO_PARTNER_LEAP, {1, 2, 3},
+    {"cloud_crush", UNIT_FLURRIE, 0, 4, PORT_DUO_AC_MASH, 0, PORT_DUO_HERO_STOMP, PORT_DUO_PARTNER_LEAP, {1, 2, 3},
      {2, 3, 4}, 1, 1, 1, NULL, "PWD_A1_1", "PWD_A1_2", "SFX_BTL_CLAUD_ATTACK1", ELEMENT_NORMAL, 0, 40, 1},
     /* Vivian: her Shade Fist and Mario's hammer; a good punch can burn */
-    {"shade_smash", PORT_DUO_SECOND_PARTNER, UNIT_VIVIAN, 0, 3, PORT_DUO_AC_TIMED, 8, PORT_DUO_HERO_HAMMER, PORT_DUO_PARTNER_DASH, {1, 2, 3},
+    {"shade_smash", UNIT_VIVIAN, 0, 3, PORT_DUO_AC_TIMED, 8, PORT_DUO_HERO_HAMMER, PORT_DUO_PARTNER_DASH, {1, 2, 3},
      {1, 2, 3}, 1, 1, 1, "PTR_A1_1", "PTR_A1_1", "PTR_A1_2", "SFX_BTL_VIVIAN_ATTACK4", ELEMENT_FIRE, 1, 12, 0},
     /* Bobbery: mash to light the fuse; he blows up as Mario lands */
-    {"blast_bounce", PORT_DUO_SECOND_PARTNER, UNIT_BOBBERY, 0, 4, PORT_DUO_AC_MASH, 0, PORT_DUO_HERO_STOMP, PORT_DUO_PARTNER_BLAST, {1, 2, 3},
+    {"blast_bounce", UNIT_BOBBERY, 0, 4, PORT_DUO_AC_MASH, 0, PORT_DUO_HERO_STOMP, PORT_DUO_PARTNER_BLAST, {1, 2, 3},
      {2, 3, 4}, 1, 1, 1, "A_3", "R_2", "A_3", "SFX_BTL_THUNDERS_BOMB1", ELEMENT_EXPLOSION, 0, 0, 0},
     /* Ms. Mowz: her slap first, Mario's hammer follows through */
-    {"slap_smash", PORT_DUO_SECOND_PARTNER, UNIT_MS_MOWZ, 0, 3, PORT_DUO_AC_TIMED, -8, PORT_DUO_HERO_HAMMER, PORT_DUO_PARTNER_DASH, {1, 2, 3},
+    {"slap_smash", UNIT_MS_MOWZ, 0, 3, PORT_DUO_AC_TIMED, -8, PORT_DUO_HERO_HAMMER, PORT_DUO_PARTNER_DASH, {1, 2, 3},
      {1, 2, 3}, 1, 1, 1, "PCH_A1_1", "PCH_A1_1", "PCH_A1_2", "SFX_BTL_CHUCHURINA_ATTACK1", ELEMENT_NORMAL, 0, 10, 0},
     /* Ultra rank: a stronger second move for each partner */
-    {"bonk_barrage", PORT_DUO_SECOND_PARTNER, UNIT_GOOMBELLA, 2, 6, PORT_DUO_AC_MASH, 0, PORT_DUO_HERO_STOMP,
+    {"bonk_barrage", UNIT_GOOMBELLA, 2, 6, PORT_DUO_AC_MASH, 0, PORT_DUO_HERO_STOMP,
      PORT_DUO_PARTNER_LEAP, {2, 3, 4}, {3, 4, 5}, 1, 1, 2, "PKR_A_2B", "PKR_J_1A", "PKR_J_1A", "SFX_BTL_KURI_ATTACK1",
      ELEMENT_NORMAL, 2, 30, 0},
-    {"shell_quake", PORT_DUO_SECOND_PARTNER, UNIT_KOOPS, 2, 6, PORT_DUO_AC_TIMED, 0, PORT_DUO_HERO_HAMMER,
+    {"shell_quake", UNIT_KOOPS, 2, 6, PORT_DUO_AC_TIMED, 0, PORT_DUO_HERO_HAMMER,
      PORT_DUO_PARTNER_DASH, {2, 3, 4}, {3, 4, 5}, 1, 1, 2, "PNK_K_1", "PNK_K_1", "PNK_K_1", "SFX_BTL_NOKO_ATTACK2",
      ELEMENT_NORMAL, 2, 14, 0},
-    {"yoshi_rush", PORT_DUO_SECOND_PARTNER, UNIT_YOSHI, 2, 6, PORT_DUO_AC_MASH, 0, PORT_DUO_HERO_STOMP,
+    {"yoshi_rush", UNIT_YOSHI, 2, 6, PORT_DUO_AC_MASH, 0, PORT_DUO_HERO_STOMP,
      PORT_DUO_PARTNER_LEAP, {2, 3, 4}, {3, 4, 5}, 1, 1, 2, "PYS_R_5", "PYS_J_1A", "PYS_A_1", "SFX_PARTY_BATTLE_LANDING1",
      ELEMENT_NORMAL, 0, 28, 0},
-    {"gale_crush", PORT_DUO_SECOND_PARTNER, UNIT_FLURRIE, 2, 6, PORT_DUO_AC_TIMED, 6, PORT_DUO_HERO_STOMP,
+    {"gale_crush", UNIT_FLURRIE, 2, 6, PORT_DUO_AC_TIMED, 6, PORT_DUO_HERO_STOMP,
      PORT_DUO_PARTNER_LEAP, {2, 3, 4}, {3, 4, 5}, 1, 1, 2, NULL, "PWD_A1_1", "PWD_A1_2", "SFX_BTL_CLAUD_ATTACK1",
      ELEMENT_NORMAL, 3, 40, 1},
-    {"inferno_smash", PORT_DUO_SECOND_PARTNER, UNIT_VIVIAN, 2, 6, PORT_DUO_AC_MASH, 0, PORT_DUO_HERO_HAMMER,
+    {"inferno_smash", UNIT_VIVIAN, 2, 6, PORT_DUO_AC_MASH, 0, PORT_DUO_HERO_HAMMER,
      PORT_DUO_PARTNER_DASH, {2, 3, 4}, {3, 4, 5}, 1, 1, 2, "PTR_A1_1", "PTR_A1_1", "PTR_A1_2", "SFX_BTL_VIVIAN_ATTACK4",
      ELEMENT_FIRE, 1, 12, 0},
-    {"mega_blast", PORT_DUO_SECOND_PARTNER, UNIT_BOBBERY, 2, 7, PORT_DUO_AC_TIMED, 0, PORT_DUO_HERO_STOMP,
+    {"mega_blast", UNIT_BOBBERY, 2, 7, PORT_DUO_AC_TIMED, 0, PORT_DUO_HERO_STOMP,
      PORT_DUO_PARTNER_BLAST, {2, 3, 4}, {4, 5, 6}, 1, 1, 2, "A_3", "R_2", "A_3", "SFX_BTL_THUNDERS_BOMB1",
      ELEMENT_EXPLOSION, 0, 0, 0},
-    {"dizzy_smash", PORT_DUO_SECOND_PARTNER, UNIT_MS_MOWZ, 2, 6, PORT_DUO_AC_TIMED, -8, PORT_DUO_HERO_HAMMER,
+    {"dizzy_smash", UNIT_MS_MOWZ, 2, 6, PORT_DUO_AC_TIMED, -8, PORT_DUO_HERO_HAMMER,
      PORT_DUO_PARTNER_DASH, {2, 3, 4}, {3, 4, 5}, 1, 1, 2, "PCH_A1_1", "PCH_A1_1", "PCH_A1_2",
      "SFX_BTL_CHUCHURINA_ATTACK1", ELEMENT_NORMAL, 2, 10, 0},
-    /* Brothers (a second hero, portDuoSetSecondHero): both stomp, the second a beat later */
-    {"bros_bounce", PORT_DUO_SECOND_HERO, 0, 0, 3, PORT_DUO_AC_TIMED, 10, PORT_DUO_HERO_STOMP, PORT_DUO_HERO_STOMP,
-     {1, 2, 3}, {1, 2, 3}, 1, 1, 1, NULL, NULL, NULL, NULL, ELEMENT_NORMAL, 0, 0, 0},
-    /* both hammers, side by side, one swing after the other */
-    {"bros_hammer", PORT_DUO_SECOND_HERO, 0, 0, 3, PORT_DUO_AC_TIMED, 8, PORT_DUO_HERO_HAMMER, PORT_DUO_HERO_HAMMER,
-     {1, 2, 3}, {1, 2, 3}, 1, 1, 1, NULL, NULL, NULL, NULL, ELEMENT_NORMAL, 0, 0, 0},
-    /* both mash, then one stomps as the other's hammer comes down */
-    {"bros_drop", PORT_DUO_SECOND_HERO, 0, 0, 5, PORT_DUO_AC_MASH, 0, PORT_DUO_HERO_STOMP, PORT_DUO_HERO_HAMMER,
-     {2, 3, 4}, {2, 3, 4}, 1, 1, 1, NULL, NULL, NULL, NULL, ELEMENT_NORMAL, 0, 0, 0},
+    /* (the brothers' team moves are Brothers mode's Bros. Attacks: port/include/port/bros_attacks.h) */
 };
 #define BUILTIN ((int)(sizeof(kMoves) / sizeof(kMoves[0])))
 
@@ -172,16 +174,100 @@ static const struct {
     {"inferno_smash", "Inferno Smash", "Mash together: Vivian's fire and\nMario's hammer. It burns."},
     {"mega_blast", "Mega Blast", "Bobbery's big blast as Mario\nlands. Press together!"},
     {"dizzy_smash", "Dizzy Smash", "Ms. Mowz's slap and Mario's hammer.\nIt can leave the enemy dizzy."},
-    {"bros_bounce", "Bros. Bounce", "Mario and Luigi stomp the same\nenemy, one right after the other."},
-    {"bros_hammer", "Bros. Hammer", "Two hammers side by side,\none swing after the other."},
-    {"bros_drop", "Bros. Drop", "Mash together, then one stomps as\nthe other's hammer comes down."},
 };
+
+/* Team attacks v2 (the Lab "team_attacks"): each partner's duo moves get a job in
+ * the battle system, added to the partner's half (both halves for reach and Defense): the same moves, names and
+ * commands, so co-op ownership, online state sync and the raid's duo bonus carry on as they were. */
+enum {
+    ROLE_PIERCE = 1 << 0,   /* Defense counts for nothing (Goombella finds the weak spot) */
+    ROLE_DEF_DOWN = 1 << 1, /* Defense -1 for 2 turns (Koops cracks the armour) */
+    ROLE_SURE = 1 << 2,     /* never misses: Dodgy, veils, luck (Yoshi) */
+    ROLE_GROUND = 1 << 3,   /* knocks winged foes down (Flurrie's gust) */
+    ROLE_FLIP = 1 << 4,     /* flips shells and bomb-flippable foes (Bobbery, Koops's Ultra) */
+    ROLE_COUNTER = 1 << 5,  /* safe from spikes in front, fire and explosive counters (the shell, the blast) */
+    ROLE_STYLISH = 1 << 6,  /* a good command is a Stylish: the crowd's Star Power (Ms. Mowz) */
+    ROLE_UNGUARD = 1 << 7,  /* can't be guarded (Vivian's Ultra) */
+    ROLE_ATK_DOWN = 1 << 8, /* Attack -1 for 2 turns (Yoshi's Ultra) */
+};
+static const struct {
+    const char* key;
+    int roles;
+    const char* desc; /* its help with its job (pc_duo_role_<key>), English */
+} kRoles[] = {
+    {"twin_bonk", ROLE_PIERCE, "Goombella finds the weak spot: her\nbonk after Mario's pierces Defense."},
+    {"bonk_barrage", ROLE_PIERCE, "Mash together, then both stomp. It\npierces Defense and can daze."},
+    {"shell_stomp", ROLE_DEF_DOWN | ROLE_COUNTER, "Koops's shell cracks the armour as\nMario lands: Defense -1."},
+    {"shell_quake", ROLE_DEF_DOWN | ROLE_FLIP, "Shell and hammer at once: flips\nshells, cracks Defense, can daze."},
+    {"flutter_drop", ROLE_SURE, "Yoshi pounds it first, then Mario.\nNever misses; reaches fliers."},
+    {"yoshi_rush", ROLE_SURE | ROLE_ATK_DOWN, "Mash, then pound it hard. Never\nmisses; lowers its Attack."},
+    {"cloud_crush", ROLE_GROUND, "Mash, then Flurrie's gust slams it\ndown: fliers fall to the ground."},
+    {"gale_crush", ROLE_GROUND, "Flurrie's slam knocks fliers down\nand can put the enemy to sleep."},
+    {"shade_smash", 0, "Vivian's Shade Fist and Mario's\nhammer: fire, for icy foes. Burns."},
+    {"inferno_smash", ROLE_UNGUARD, "Mash: Vivian's fire and Mario's\nhammer. Can't be guarded; burns."},
+    {"blast_bounce", ROLE_FLIP | ROLE_COUNTER, "Mash to light the fuse: the blast\nflips shells, safe from fiery foes."},
+    {"mega_blast", ROLE_FLIP | ROLE_COUNTER | ROLE_PIERCE, "Bobbery's big blast as Mario lands:\nflips shells, pierces Defense."},
+    {"slap_smash", ROLE_STYLISH, "Ms. Mowz's slap, Mario's hammer.\nA good one wins Star Power."},
+    {"dizzy_smash", ROLE_STYLISH, "Slap and hammer: wins Star Power\nand can leave the enemy dizzy."},
+};
+
+static int rolesOn(void) {
+    return portLabOn("team_attacks");
+}
+
+/* move key's role entry (-1 none) */
+static int roleOf(const char* key) {
+    int i;
+    for (i = 0; key != NULL && i < (int)(sizeof(kRoles) / sizeof(kRoles[0])); i++) {
+        if (strcmp(kRoles[i].key, key) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* a weapon given move i's jobs (half 0 the hero's, 1 the partner's, 2 the listed header) */
+static void addRoles(BattleWeapon* w, int r, int half) {
+    const int roles = kRoles[r].roles;
+    if (roles & ROLE_PIERCE) {
+        w->special |= SPECIAL_PIERCES_DEFENSE;
+    }
+    if (roles & ROLE_SURE) {
+        w->special |= SPECIAL_ALWAYS_HITS;
+        w->targetPropertyFlags &= ~(u32)(TARGET_PROP_NO_FLOATING | TARGET_PROP_NO_FLOATING_2);
+    }
+    if (roles & ROLE_GROUND) {
+        w->special |= SPECIAL_GROUNDS_WINGED;
+    }
+    if (half == 2) {
+        return; /* (the header: its reach only) */
+    }
+    if ((roles & ROLE_FLIP) && half == 1) {
+        w->special |= SPECIAL_FLIPS_SHELLED | SPECIAL_FLIPS_BOMB_FLIPPABLE;
+    }
+    if ((roles & ROLE_COUNTER) && half == 1) {
+        w->counterResistFlags |= COUNTER_RESIST_FRONT_SPIKY | COUNTER_RESIST_PREEMPTIVE_SPIKY |
+                                 COUNTER_RESIST_FIERY | COUNTER_RESIST_EXPLOSIVE;
+    }
+    if ((roles & ROLE_UNGUARD) && half == 1) {
+        w->special |= SPECIAL_UNGUARDABLE;
+    }
+    if ((roles & ROLE_DEF_DOWN) && half == 1) {
+        w->defChangeChance = 100;
+        w->defChangeTime = 2;
+        w->defChangeStrength = -1;
+    }
+    if ((roles & ROLE_ATK_DOWN) && half == 1) {
+        w->atkChangeChance = 100;
+        w->atkChangeTime = 2;
+        w->atkChangeStrength = -1;
+    }
+}
 
 static PortDuoMove sAdded[PORT_DUO_MAX_MOVES - BUILTIN] PORT_HOST_DATA; /* (registrations: kept over save states) */
 static int sAddedCount PORT_HOST_DATA;
 static const char* (*sResolver)(const char* tag) PORT_HOST_DATA;
 static int sPlayersOverride;
-static int (*sSecondHero)(void) PORT_HOST_DATA;
 static int (*sControllerOf)(const void* unit) PORT_HOST_DATA;
 static int* sSetting PORT_HOST_DATA;
 
@@ -225,24 +311,14 @@ void portDuoSetPlayers(int players) {
     sPlayersOverride = players;
 }
 
-void portDuoSetSecondHero(int (*otherHeroUnitId)(void)) {
-    sSecondHero = otherHeroUnitId;
-}
-
 void portDuoSetControllerFor(int (*controllerOf)(const void* unit)) {
     sControllerOf = controllerOf;
 }
 
-/* the second hero's unit this battle, or NULL */
-static BattleUnit* secondHero(BattleWork* wp) {
-    const int id = sSecondHero != NULL && wp != NULL ? sSecondHero() : -1;
-    BattleUnit* u = id >= 0 ? BattleGetUnitPtr(wp, id) : NULL;
-    return u != NULL && u->currentKind == UNIT_MARIO ? u : NULL;
-}
-
-/* the second half's unit: the partner, or the second hero */
+/* the second half's unit: the partner */
 static BattleUnit* secondUnit(BattleWork* wp, const PortDuoMove* m) {
-    return m->second == PORT_DUO_SECOND_HERO ? secondHero(wp) : BattleGetPartyPtr(wp);
+    (void)m;
+    return BattleGetPartyPtr(wp);
 }
 
 static int setting(void) {
@@ -307,17 +383,15 @@ static void build(int i) {
     const PortDuoMove* m = portDuoMoveAt(i);
     BattleWeapon* partnerSrc;
     BattleWeapon* heroSrc;
-    if (m == NULL || sBuilt[i]) {
+    if (m == NULL || sBuilt[i] == 1 + rolesOn()) {
         return;
     }
-    sBuilt[i] = 1;
+    sBuilt[i] = 1 + rolesOn(); /* (made again when the Lab team_attacks goes on or off: the moves' jobs) */
     snprintf(sTags[i][0], sizeof(sTags[i][0]), "pc_duo_name_%s", m->key);
     snprintf(sTags[i][1], sizeof(sTags[i][1]), "pc_duo_desc_%s", m->key);
     snprintf(sTags[i][2], sizeof(sTags[i][2]), "pc_duo_ac_%s", m->ac == PORT_DUO_AC_MASH ? "mash" : "timed");
     heroSrc = m->hero == PORT_DUO_HERO_HAMMER ? &marioDefaultWeapon_Hammer : &marioDefaultWeapon_Jump;
-    partnerSrc = m->second == PORT_DUO_SECOND_HERO
-                     ? (m->partner == PORT_DUO_HERO_HAMMER ? &marioDefaultWeapon_Hammer : &marioDefaultWeapon_Jump)
-                     : partnerTemplate(m->partnerKind);
+    partnerSrc = partnerTemplate(m->partnerKind);
 
     sHero[i] = *heroSrc;
     sHero[i].hpDamageFn = duoPower;
@@ -353,7 +427,7 @@ static void build(int i) {
     sHeader[i].name = sTags[i][0];
     sHeader[i].description = sTags[i][1];
     sHeader[i].acHelpMsg = sTags[i][2];
-    sHeader[i].icon = m->second == PORT_DUO_SECOND_HERO ? heroSrc->icon : partnerSrc->icon;
+    sHeader[i].icon = partnerSrc->icon;
     sHeader[i].baseFpCost = (s8)m->fp;
     sHeader[i].hpDamageFn = duoPower;
     sHeader[i].attackEvtScript = duo_attack_event;
@@ -363,6 +437,13 @@ static void build(int i) {
                                            TARGET_PROP_NO_SHELL_SHIELDED);
     sHeader[i].special &= ~SPECIAL_USABLE_IF_CONFUSED;
     clearStatuses(&sHeader[i]);
+    if (rolesOn() && roleOf(m->key) >= 0) {
+        const int r = roleOf(m->key);
+        addRoles(&sHero[i], r, 0);
+        addRoles(&sPartner[i], r, 1);
+        addRoles(&sHeader[i], r, 2);
+        snprintf(sTags[i][1], sizeof(sTags[i][1]), "pc_duo_role_%s", m->key);
+    }
 }
 
 /* which move's half a weapon is: 0 the hero's, 1 the partner's, 2 the header; -1 none */
@@ -430,19 +511,15 @@ static int listedFor(BattleWork* wp, BattleUnit* actor, int i, int* usable) {
     if (hero == NULL || second == NULL) {
         return 0;
     }
-    /* the hero's turn, or the partner's; a second hero picks the Bros. moves on his own turn, as the game's Mario */
-    if (actor != hero && (actor != second || m->second == PORT_DUO_SECOND_HERO)) {
+    /* the hero's turn, or the partner's */
+    if (actor != hero && actor != second) {
         return 0;
     }
-    if (m->second == PORT_DUO_SECOND_HERO) {
-        secondCan = heroCan(wp, second, m->partner);
-    } else {
-        if (second->currentKind != m->partnerKind ||
-            pouchGetPartyAttackLv((PartyId)BattleTransPartyId(second->currentKind)) < m->minRank) {
-            return 0;
-        }
-        secondCan = partnerCan(wp, second);
+    if (second->currentKind != m->partnerKind ||
+        pouchGetPartyAttackLv((PartyId)BattleTransPartyId(second->currentKind)) < m->minRank) {
+        return 0;
     }
+    secondCan = partnerCan(wp, second);
     other = actor == hero ? second : hero;
     *usable = actor->moveState == 0 && canAct(other) && other->movesRemaining > 0 && other->moveState != 10 &&
               heroCan(wp, hero, m->hero) && secondCan;
@@ -555,8 +632,7 @@ static const char* withIcons(const char* text) {
     int prev = ' ';
     while (*s != 0 && n + 32 < sizeof(out)) {
         const int next = s[1];
-#if VERSION == VERSION_JP
-        if ((*s >= 0x81 && *s <= 0x9F) || (*s >= 0xE0 && *s <= 0xFC)) {
+        if (portTextLead(*s)) { /* (a Shift-JIS letter, or one of Paper Cut's own: its 'A' or 'B' second byte) */
             out[n++] = (char)*s++;
             if (*s != 0) {
                 out[n++] = (char)*s++;
@@ -564,7 +640,6 @@ static const char* withIcons(const char* text) {
             prev = 0x80;
             continue;
         }
-#endif
         if ((*s == 'A' || *s == 'B') && !(prev < 0x80 && (isalnum(prev) || prev == '<')) &&
             !(next < 0x80 && isalnum(next))) {
             n += (size_t)snprintf(out + n, sizeof(out) - n, "<icon %s 0.6 1 2 6>", *s == 'A' ? "PAD_A" : "PAD_B");
@@ -588,6 +663,11 @@ const char* portDuoMsg(const char* tag) {
     if (strcmp(tag, "pc_duo_busy") == 0) {
         return tr("A duo move needs Mario and the\npartner both still to have their move.");
     }
+    if (strncmp(tag, "pc_duo_ac_", 10) == 0) {
+        /* (the choreography, duo_team_pc.c: a cue over each one at their moment, whatever the move's old command) */
+        return withIcons(tr(onePlayer() ? "Press {A} on Mario's cue and {B} on your partner's!"
+                                        : "Each player presses {A} on their own cue!"));
+    }
     if (strcmp(tag, "pc_duo_ac_timed") == 0) {
         return withIcons(tr(onePlayer() ? "Press {A} as Mario hits and {B} as your partner hits!"
                                         : "Each player presses {A} as their hero hits!"));
@@ -605,6 +685,9 @@ const char* portDuoMsg(const char* tag) {
         if (strncmp(tag + 7, "desc_", 5) == 0) {
             return tr(kText[i].desc);
         }
+    }
+    if (strncmp(tag, "pc_duo_role_", 12) == 0 && roleOf(tag + 12) >= 0) {
+        return tr(kRoles[roleOf(tag + 12)].desc); /* (the Lab team_attacks: the help says the move's job) */
     }
     return sResolver != NULL ? sResolver(tag) : NULL;
 }
@@ -642,7 +725,32 @@ static struct {
     /* the other one, whose turn the move took: it acts in the move too, so the game's dimming of a unit
        done for the turn (moveColorLv 0x60) waits for the act's end, with the actor's (portDuoActEnd) */
     int doneUnit; /* its unit id + 1 (0 none) */
+    int starHits, starUnit; /* portDuoStarNudge: damage stars so far, the first one's target */
 } sDuo;
+
+/* portDuoStarNudge (battle_damage.c adds it to x): the second half's star on the same foe goes 48 to the left,
+ * toward the heroes (the "7" and "2" on each other, dizzy_smash r62_ta2b4) */
+float portDuoStarNudge(int unitId) {
+    if (!sDuo.active || portConsoleAccurate()) {
+        return 0.0f;
+    }
+    if (sDuo.starHits++ > 0 && unitId == sDuo.starUnit) {
+        return -60.0f; /* (48 still touched, inferno_smash r62_ta2b5) */
+    }
+    sDuo.starUnit = unitId;
+    return 0.0f;
+}
+
+/* duoRating(half, level): that half's rating in its own slot at the top of the picture, Mario's in the middle, the
+ * partner's to the right, the stars below both (over the foe both sat on one spot, WONDERFUL and GOOD over each
+ * other with the "4" on them, mega_blast r62_ta2b4; a step apart, the second at mid height under the stars,
+ * r62_ta2b5) */
+static USER_FUNC(duoRating) {
+    const int p = (int)evtGetValue(event, event->args[0]) & 1;
+    (void)isFirstCall;
+    portTeamRating((int)evtGetValue(event, event->args[1]), p);
+    return EVT_RETURN_DONE;
+}
 
 static const PortDuoMove* current(void) {
     return portDuoMoveAt(sDuo.move);
@@ -664,6 +772,10 @@ int portDuoActive(void) {
 
 int portDuoCommandRunning(void) {
     return portDuoActive() && sDuo.running;
+}
+
+int portDuoOnePlayerNow(void) {
+    return sDuo.one;
 }
 
 static BattleUnit* halfUnit(int player) {
@@ -690,16 +802,6 @@ static s32 duoPower(BattleUnit* attacker, BattleWeapon* weapon, BattleUnit* targ
             power += attacker->badgesEquipped.Hammerman;
         }
         if (m->hero == PORT_DUO_HERO_STOMP && attacker->badgesEquipped.Jumpman) {
-            power += attacker->badgesEquipped.Jumpman;
-        }
-    } else if (m->second == PORT_DUO_SECOND_HERO) {
-        lv = m->partner == PORT_DUO_HERO_HAMMER ? pouchGetPtr()->hammerLevel : pouchGetPtr()->jumpLevel;
-        lv = lv < 1 ? 1 : lv > 3 ? 3 : lv;
-        power = m->partnerPower[lv - 1];
-        if (m->partner == PORT_DUO_HERO_HAMMER && attacker->badgesEquipped.Hammerman) {
-            power += attacker->badgesEquipped.Hammerman;
-        }
-        if (m->partner == PORT_DUO_HERO_STOMP && attacker->badgesEquipped.Jumpman) {
             power += attacker->badgesEquipped.Jumpman;
         }
     } else {
@@ -760,6 +862,9 @@ static USER_FUNC(duoBegin) {
     }
     evtSetValue(event, args[1], (EvtWord)&sHero[move]);
     evtSetValue(event, args[2], (EvtWord)&sPartner[move]);
+    if (rolesOn() && roleOf(current()->key) >= 0) {
+        printf("[duo] role %s: 0x%x\n", current()->key, (unsigned)kRoles[roleOf(current()->key)].roles);
+    }
     printf("[duo] %s (%s's turn, %s)\n", current()->key, actor->currentKind == UNIT_MARIO ? "Mario" : "the partner",
            sDuo.one ? "one player" : "two players");
     fflush(stdout);
@@ -781,20 +886,114 @@ void portDuoActEnd(BattleWork* wp, BattleUnit* actor, int phaseGoesOn) {
     }
 }
 
+static int sDuoEnded;
+
+int portDuoEnded(void) {
+    return sDuoEnded;
+}
+
 static USER_FUNC(duoEnd) {
     (void)event;
     (void)isFirstCall;
+    if (sDuo.active) {
+        sDuoEnded++;
+        portTeamStylishTick(1); /* (a "Stylish!" still up goes with the move, not stretching after it) */
+    }
     sDuo.active = 0;
     sDuo.running = 0;
     return EVT_RETURN_DONE;
 }
 
+/* --- The choreography (duo_team_pc.c, the Bros. Attacks' beat engine: team_beats.h) --- */
+
+/* the move from its header weapon starts: the other's move this turn goes with it, the halves' results cleared;
+ * its index, or -1 */
+int portDuoTeamStart(BattleWeapon* header, int actorId) {
+    BattleWork* wp = _battleWorkPointer;
+    BattleUnit* actor = wp != NULL ? BattleGetUnitPtr(wp, actorId) : NULL;
+    BattleUnit* other;
+    int move = -1;
+    memset(&sDuo, 0, sizeof(sDuo));
+    if (header == NULL || halfOf(header, &move) != 2 || actor == NULL) {
+        return -1;
+    }
+    sDuo.active = 1;
+    sDuo.actor = actor->unitId;
+    sDuo.move = move;
+    sDuo.one = onePlayer();
+    sDuo.pressedAt[0] = sDuo.pressedAt[1] = -1;
+    other = actor == BattleGetMarioPtr(wp) ? secondUnit(wp, current()) : BattleGetMarioPtr(wp);
+    if (other != NULL) {
+        if (BtlUnit_CheckStatusFlag(other, STATUS_FLAG_EXTRA_MOVE)) {
+            BtlUnit_OffStatusFlag(other, STATUS_FLAG_EXTRA_MOVE);
+        } else if (other->movesRemaining > 0) {
+            other->movesRemaining--;
+        }
+        if (other->movesRemaining <= 0) {
+            other->moveState = 10;
+            sDuo.doneUnit = other->unitId + 1; /* (not dimmed now: it acts too) */
+        }
+    }
+    if (rolesOn() && roleOf(current()->key) >= 0) {
+        printf("[duo] role %s: 0x%x\n", current()->key, (unsigned)kRoles[roleOf(current()->key)].roles);
+    }
+    printf("[duo] %s (%s's turn, %s)\n", current()->key, actor->currentKind == UNIT_MARIO ? "Mario" : "the partner",
+           sDuo.one ? "one player" : "two players");
+    fflush(stdout);
+    return move;
+}
+
+/* the running move's half's weapon (0 Mario's, 1 the partner's) */
+BattleWeapon* portDuoTeamWeapon(int half) {
+    return !sDuo.active ? NULL : half == 0 ? &sHero[sDuo.move] : &sPartner[sDuo.move];
+}
+
+/* a half's beat judged: its hit's power from it (duoPower: the move's bonuses, as before) */
+void portDuoTeamResult(int half, int result) {
+    if (sDuo.active && half >= 0 && half <= 1) {
+        BattleWork* wp = _battleWorkPointer;
+        int r;
+        sDuo.result[half] = result;
+        sDuo.judged[half] = 1;
+        /* (Ms. Mowz's job, as duoRoleCheer gives it: her good half is a Stylish, the crowd's Star Power; the
+         * choreography's own "Stylish!" shows it) */
+        if (half == 1 && result >= 1 && rolesOn() && wp != NULL && (r = roleOf(current()->key)) >= 0 &&
+            (kRoles[r].roles & ROLE_STYLISH)) {
+            wp->impendingBonuses.stylishCommandMultiplier = 2;
+            BattleAudience_Case_AcrobatGood();
+            printf("[duo] role %s: stylish\n", current()->key);
+            fflush(stdout);
+        }
+    }
+}
+
+/* one player plays both halves (A Mario's, B the partner's) */
+int portDuoTeamOne(void) {
+    return sDuo.one;
+}
+
+/* the running move's key ("" none) */
+const char* portDuoTeamKey(void) {
+    return sDuo.active && current() != NULL ? current()->key : "";
+}
+
+/* the move's end (the engine's baEnd, or a counter): the tests' count, the other one dimmed at the act's end */
+void portDuoTeamFinish(void) {
+    if (sDuo.active) {
+        sDuoEnded++;
+        printf("[duo] results: Mario %d, the partner %d\n", sDuo.result[0], sDuo.result[1]);
+        fflush(stdout);
+    }
+    sDuo.active = 0;
+    sDuo.running = 0;
+}
+
 /* duoSecondUnit(out): the second half's unit (BTL_UNIT_PARTNER, or the second hero's id) */
 static USER_FUNC(duoSecondUnit) {
     const PortDuoMove* m = current();
-    BattleUnit* u = m != NULL && m->second == PORT_DUO_SECOND_HERO ? secondHero(_battleWorkPointer) : NULL;
+    (void)m;
     (void)isFirstCall;
-    evtSetValue(event, event->args[0], u != NULL ? u->unitId : BTL_UNIT_PARTNER);
+    evtSetValue(event, event->args[0], BTL_UNIT_PARTNER);
     return EVT_RETURN_DONE;
 }
 
@@ -806,7 +1005,7 @@ static USER_FUNC(duoKind) {
     (void)isFirstCall;
     EvtWord v = 0;
     if (m != NULL) {
-        v = which == 0 ? m->hero : m->second == PORT_DUO_SECOND_HERO ? 10 + m->partner : m->partner;
+        v = which == 0 ? m->hero : m->partner;
     }
     evtSetValue(event, event->args[1], v);
     return EVT_RETURN_DONE;
@@ -878,6 +1077,9 @@ static USER_FUNC(duoWaitFlag) {
     if (i < 0 || i >= FLAG_COUNT || sDuo.flags[i] || !sDuo.active) {
         return EVT_RETURN_DONE;
     }
+    if (i == FLAG_HERO_DONE || i == FLAG_PARTNER_DONE) {
+        portTeamStylishTick(0); /* (the main script's wait, once a frame: the Stylish's exit) */
+    }
     return EVT_RETURN_BLOCK;
 }
 
@@ -940,6 +1142,33 @@ static USER_FUNC(duoPrize) {
         }
     }
     evtSetValue(event, event->args[1], lv);
+    return EVT_RETURN_DONE;
+}
+
+/* duoRoleCheer(player, unit): the Lab team_attacks: a crowd-pleaser's good partner half is a Stylish (the
+ * crowd's Star Power, as the game's Stylish moves: BattleAudience_Case_AcrobatGood) with "Stylish!" over it */
+static USER_FUNC(duoRoleCheer) {
+    BattleWork* wp = _battleWorkPointer;
+    const int p = (int)evtGetValue(event, event->args[0]) & 1;
+    BattleUnit* u = BattleGetUnitPtr(wp, BattleTransID(event, evtGetValue(event, event->args[1])));
+    const PortDuoMove* m = current();
+    int r;
+    (void)isFirstCall;
+    if (!rolesOn() || p != 1 || m == NULL || u == NULL || wp == NULL || sDuo.result[1] < 1 ||
+        (r = roleOf(m->key)) < 0 || !(kRoles[r].roles & ROLE_STYLISH)) {
+        return EVT_RETURN_DONE;
+    }
+    wp->impendingBonuses.stylishCommandMultiplier = 2;
+    BattleAudience_Case_AcrobatGood();
+    {
+        f32 x, y, z;
+        BtlUnit_GetPos(u, &x, &y, &z);
+        /* (popping in whole over the partner: the game's letters flew in one by one, scattered along the foes'
+         * row, dizzy_smash/slap_smash r62_ta2b5) */
+        portTeamStylish(x, y + BtlUnit_GetHeight(u) + 16.0f, z);
+    }
+    printf("[duo] role %s: stylish\n", m->key);
+    fflush(stdout);
     return EVT_RETURN_DONE;
 }
 
@@ -1010,9 +1239,8 @@ static void commandStart(void) {
     if (sDuo.online) {
         /* (the order the halves land in offline: by mark, a hammer's swing 7 frames after its mark,
            the hero's half on a tie; the same data on every game, so the same order) */
-        const int hammer1 = m != NULL && m->second == PORT_DUO_SECOND_HERO && m->partner == PORT_DUO_HERO_HAMMER;
         const int at0 = sDuo.target[0] + (m != NULL && m->hero == PORT_DUO_HERO_HAMMER ? 7 : 0);
-        const int at1 = sDuo.target[1] + (hammer1 ? 7 : 0);
+        const int at1 = sDuo.target[1];
         sDuo.first = at1 < at0 ? 1 : 0;
         printf("[duo] online: both halves judged before either hits; half %d hits first\n", sDuo.first);
         fflush(stdout);
@@ -1047,6 +1275,16 @@ static int judgeRemote(int p) {
 
 /* judged here: in a shared online battle the others take it */
 static void judgedHere(int p) {
+    if (!sDuo.automatic[p] && current() != NULL) {
+        /* (the dojo's Team attacks: a timed half in frames, a mash by its result) */
+        if (current()->ac == PORT_DUO_AC_MASH) {
+            portDojoTeamJudged(0, 0, 0, (char)(sDuo.one && p == 1 ? 'B' : 'A'), sDuo.result[p]);
+        } else {
+            portDojoTeamJudged(1, 2 * sDuo.window[p] + 1,
+                               sDuo.pressedAt[p] < 0 ? -99 : sDuo.pressedAt[p] - (sDuo.target[p] - sDuo.window[p]),
+                               (char)(sDuo.one && p == 1 ? 'B' : 'A'), sDuo.result[p]);
+        }
+    }
     if (sDuo.shared[p]) {
         portStateSyncBattleDuoPut(p, sDuo.result[p], sDuo.pressedAt[p], sDuo.count[p]);
     }
@@ -1072,7 +1310,9 @@ static void judgeTimed(int p) {
         return;
     }
     if (portPressCueWanted()) {
-        portPressCue(sDuo.one ? 0 : sDuo.pad[p], PORT_PRESS_CUE_AC, t - f); /* a test's timed press (input_pc.c) */
+        /* a test's timed press (input_pc.c); one player: the partner's half is B's own cue ("@acb"), or a row's A
+         * and B both fired at whichever half came first and Mario's A was early (r62_ta2b4) */
+        portPressCue(sDuo.one ? 0 : sDuo.pad[p], sDuo.one && p == 1 ? PORT_PRESS_CUE_AC_B : PORT_PRESS_CUE_AC, t - f);
     }
     if (f == t - sDuo.window[p] && gPortHapticsCue != NULL) {
         gPortHapticsCue(sDuo.one ? 0 : sDuo.pad[p], PORT_HAPTICS_ATTACK); /* the window opens (feel only) */
@@ -1100,10 +1340,21 @@ static void judgeMash(int p) {
         judgeRemote(p);
         return;
     }
+    if (!sDuo.automatic[p] && portPressCueWanted()) {
+        /* a test's mash (input_pc.c @acstart): the timed half reported its cue, the mash never did, so the test
+         * never pressed and the duo row timed out (r62_ta2b2) */
+        portPressCue(sDuo.one ? 0 : sDuo.pad[p], sDuo.one && p == 1 ? PORT_PRESS_CUE_START_B : PORT_PRESS_CUE_START, 0);
+    }
     if (sDuo.automatic[p]) {
         sDuo.count[p] = sDuo.mashPerfect[p];
     } else if (pressed(p, 0)) {
         sDuo.count[p]++;
+        if (!sDuo.online && sDuo.count[p] >= sDuo.mashPerfect[p] && sDuo.target[p] > sDuo.frame + 6) {
+            /* (a full meter ends this half's mash a beat later: it sat full ~1.2 s before anything happened,
+             * Blast Bounce r62_ta2b3; the result's the same, just right. Offline only: online, each game's
+             * marks stay the same on both) */
+            sDuo.target[p] = sDuo.frame + 6;
+        }
     }
     if (sDuo.frame >= sDuo.target[p]) {
         sDuo.judged[p] = 1;
@@ -1138,12 +1389,14 @@ static GXColor resultColor(int p) {
 static void rowDisp(int p, int mash, u8 alpha) {
     const f32 y = ROW_Y0 - ROW_DY * p;
     const f32 t = (f32)(sDuo.target[p] > 0 ? sDuo.target[p] : 1);
-    const GXColor back = {0x18, 0x18, 0x28, (u8)(0xC0 * alpha / 0xFF)};
     GXColor c = resultColor(p);
-    Vec pos = {TRACK_X0 - 22.0f, y + 2.0f, 0.0f};
+    /* (the button's picture centred on its own row: drawn from its foot, it stood half a row up, so the 1P tag
+       sat between the two A's) */
+    Vec pos = {TRACK_X0 - 22.0f, y - 14.0f, 0.0f};
     const s32 button = sDuo.one && p == 1 ? PAD_BUTTON_B : PAD_BUTTON_A;
     c.a = alpha;
-    quad(TRACK_X0 - 2.0f, y + 9.0f, TRACK_X0 + TRACK_W + 2.0f, y - 9.0f, back);
+    /* (the kit's meter trough, as every bar of the port's: it was a plain dark flat) */
+    portUiFlat(TRACK_X0 - 2.0f, y + 9.0f, TRACK_W + 4.0f, 18.0f, portUiFade(0x403030FFu, (float)alpha / 255.0f), 4.0f);
     if (mash) {
         const f32 full = (f32)(sDuo.mashPerfect[p] > 0 ? sDuo.mashPerfect[p] : 1);
         f32 r = (f32)sDuo.count[p] / full;
@@ -1172,12 +1425,13 @@ static void rowDisp(int p, int mash, u8 alpha) {
             const unsigned v = portPlayerColour(sDuo.pad[p] == 0 ? 0 : 1); /* (the players' colours, port/players.h) */
             FontDrawColor((GXColor){(u8)(v >> 24), (u8)(v >> 16), (u8)(v >> 8), alpha});
         }
-        FontDrawScale(0.7f);
-        FontDrawString(TRACK_X0 - 66.0f, y + 9.0f, tag);
+        FontDrawScale(0.7f * portUiGameScaleK(0.7f, 0.95f)); /* (Large text: text_scale.h) */
+        FontDrawString(TRACK_X0 - 36.0f - 30.0f * portUiGameScaleK(0.7f, 0.95f), y + 9.0f, tag);
     }
 }
 
 static void commandDisp(CameraId camId, void* param) {
+    portInterpHold(&sDuo, sizeof(sDuo)); /* frame rates above 60: the marks as the game frame shown has them */
     const u32 seed = portRandState();
     const PortDuoMove* m = current();
     int p, last = sDuo.target[0] > sDuo.target[1] ? sDuo.target[0] : sDuo.target[1];
@@ -1192,6 +1446,9 @@ static void commandDisp(CameraId camId, void* param) {
         const int left = last + LINGER - sDuo.frame;
         alpha = (u8)(left <= 0 ? 0 : 0xFF * left / 10);
     }
+    /* (both rows on one of the battle's own label windows, as the game's action commands sit on the stage) */
+    portUiWindowKind(PORT_UI_WIN_BATTLE, TRACK_X0 - (sDuo.one ? 44.0f : 90.0f), ROW_Y0 + 24.0f,
+                     TRACK_W + (sDuo.one ? 58.0f : 104.0f), ROW_DY + 48.0f, PORT_UI_WHITE, (float)alpha / 255.0f);
     for (p = 0; p < 2; p++) {
         rowDisp(p, m->ac == PORT_DUO_AC_MASH, alpha);
     }
@@ -1257,15 +1514,20 @@ static EVT_BEGIN(duo_strike)
     END_IF
     CALL(duoResult, LW(10), LW(6))
     IF_INT_EQUAL(LW(6), 0)
+        /* (a missed half reads as one: the miss sound and a puff off him; it hit like any other, r62_ta2b4) */
+        CALL(evt_snd_sfxon, STRING("SFX_BTL_ACROBAT_MISS1"), 0)
+        CALL(btlevtcmd_GetPos, LW(11), LW(0), LW(1), LW(2))
+        ADD(LW(1), 24)
+        CALL(evt_eff, 0, STRING("kemuri_test"), 4, LW(0), LW(1), LW(2), FLOAT(0.5f), 0, 0, 0, 0, 0, 0, 0)
         CALL(btlevtcmd_CheckDamage, LW(11), LW(3), LW(4), LW(13), DAMAGE_FLAG_LAST_HIT | DAMAGE_FLAG_NO_STATUS, LW(5))
         CALL(btlevtcmd_AudienceDeclareACResult, LW(13), -1)
         GOTO(90)
     END_IF
     CALL(btlevtcmd_CheckDamage, LW(11), LW(3), LW(4), LW(13), DAMAGE_FLAG_LAST_HIT | DAMAGE_FLAG_AC_SUCCESS, LW(5))
     CALL(duoPrize, LW(10), LW(6))
-    CALL(btlevtcmd_GetHitPos, LW(3), LW(4), LW(0), LW(1), LW(2))
-    CALL(btlevtcmd_ACSuccessEffect, LW(6), LW(0), LW(1), LW(2))
+    CALL(duoRating, LW(10), LW(6))
     CALL(btlevtcmd_AudienceDeclareACResult, LW(13), LW(6))
+    CALL(duoRoleCheer, LW(10), LW(11))
     LABEL(90)
     CALL(duoStruck, LW(10))
     RETURN
@@ -1531,7 +1793,17 @@ EVT_END()
 
 /* Every duo move: the target, the FP, the other's move; the two halves side
  * by side; the command once both are in place. */
+extern EvtWord duo_team_event[]; /* duo_team_pc.c */
+USER_FUNC(duoTeamUse);              /* (out) */
+
 EVT_BEGIN(duo_attack_event)
+    /* (the choreography, the Bros. Attacks' kind: every move offline; a shared online battle keeps this one, whose
+     * halves each player's own game judges, statesync_battle_pc.c) */
+    CALL(duoTeamUse, LW(0))
+    IF_INT_EQUAL(LW(0), 1)
+        CALL_CHILD(duo_team_event)
+        RETURN
+    END_IF
     CALL(btlevtcmd_GetSelectEnemy, LW(3), LW(4))
     IF_INT_EQUAL(LW(3), -1)
         GOTO(99)
@@ -1572,10 +1844,6 @@ EVT_BEGIN(duo_attack_event)
                 CALL_CHILD(duo_partner_dash)
             CASE_EQUAL(PORT_DUO_PARTNER_BLAST)
                 CALL_CHILD(duo_partner_blast)
-            CASE_EQUAL(10 + PORT_DUO_HERO_STOMP)
-                CALL_CHILD(duo_hero_stomp)
-            CASE_EQUAL(10 + PORT_DUO_HERO_HAMMER)
-                CALL_CHILD(duo_hero_hammer)
             CASE_DEFAULT
                 CALL_CHILD(duo_partner_leap)
         END_SWITCH

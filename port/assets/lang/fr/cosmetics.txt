@@ -69,8 +69,8 @@ Bandeau Energie Etoile
 Looks and colour picker
 Tenues et sélecteur de couleur
 
-Mario as his brother or his rivals in one press, every colour at random or back to the game's own, and each part's Custom colour. Only how things look: each player sees their own.
-Mario en son frère ou en ses rivaux d'une pression, toutes les couleurs au hasard ou celles du jeu, et la couleur personnalisée de chaque partie. Seulement l'apparence : chaque joueur voit les siennes.
+Mario as his brother or his rivals in one press, every colour at random or back to the game's own, and each part's Custom colour. Only how things look. Online, the other players see the colours you picked on the characters you play.
+Mario en son frère ou en ses rivaux d'une pression, toutes les couleurs au hasard ou celles du jeu, et la couleur personnalisée de chaque partie. Seulement l'apparence. En ligne, les autres joueurs voient vos couleurs sur les personnages que vous jouez.
 
 Fire Mario
 Mario de feu

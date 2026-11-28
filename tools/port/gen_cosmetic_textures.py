@@ -33,6 +33,8 @@ OWNERS = [
     ("kFlurrie", "c_windy"),
     ("kVivian", "c_vivian"),
     ("kMowz", "c_tyutyu"),
+    # (Yoshi: his colours' files, the same parts in the same places; his outline only)
+    ("kYoshi", ["c_babyyoshi", "c_babyyoshi2", "c_babyyoshi5", "c_babyyoshi6", "c_babyyoshi7"]),
 ]
 
 # GX texture formats: (block width, block height, bytes per block)
@@ -90,12 +92,13 @@ def table(iso):
     d = gcdisc.Disc(iso)
     seen = {}
     rows = []
-    for owner, (name, file) in enumerate(OWNERS):
-        for index, hv in enumerate(texture_hashes(d.read("a/" + file + "-"))):
-            if hv in seen:
-                continue  # (the same texture twice: the first is its place)
-            seen[hv] = (owner, index)
-            rows.append((hv, name, index))
+    for owner, (name, files) in enumerate(OWNERS):
+        for file in [files] if isinstance(files, str) else files:
+            for index, hv in enumerate(texture_hashes(d.read("a/" + file + "-"))):
+                if hv in seen:
+                    continue  # (the same texture twice: the first is its place)
+                seen[hv] = (owner, index)
+                rows.append((hv, name, index))
     rows.sort()
     return rows
 

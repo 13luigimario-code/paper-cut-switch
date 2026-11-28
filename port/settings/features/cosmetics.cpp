@@ -28,9 +28,21 @@
 #include <aurora/texture.hpp>
 
 #include "port/cosmetics.h"
+#include "../settings_ui.h"
+#include "port/glitz_career.h"
+#include "port/playbill.h"
+#include "port/hd_textures.h"
+#include "port/labs.h"
+#include "port/brothers.h"
 #include "port/luigi.h"
+#include "port/mem_guard.h"
+#include "port/menu3.h"       // portMenu3OpenWardrobe: the Start menu's row opens the Wardrobe's page
+#include "port/pause_forms.h" // ... as a form's row (the section's Start menu form)
+#include "port/player_menu.h"
+#include "port/playbill.h"
 #include "port/postgame_extra.h"
 #include "port/settings.h"
+#include "port/statesync.h"
 #include "port/tr.h"
 
 #include <SDL3/SDL.h>
@@ -41,6 +53,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <memory>
 #include <random>
 #include <string>
 #include <unordered_map>
@@ -113,8 +127,32 @@ enum SlotId {
   kBowserSkin,
   kBowserSpikes,
   kBowserBracelets,
+  // the outline: the ink line round every part of one character, one colour each (the outline pass below)
+  kMarioOutline,
+  kLuigiOutline,
+  kPeachOutline,
+  kBowserOutline,
+  kGoombellaOutline,
+  kKoopsOutline,
+  kFlurrieOutline,
+  kVivianOutline,
+  kBobberyOutline,
+  kMowzOutline,
+  kYoshiOutline,
+  kFlurrieJewelry, // her necklace, earrings and bracelets
   kSlots
 };
+// an outline's Auto (outlineSlot's only, its default): past the palette, so every other choice keeps its number
+constexpr int kAuto = kColours;
+static_assert(kAuto == PORT_COSMETIC_AUTO, "cosmetics.h's PORT_COSMETIC_AUTO");
+static_assert(int(kFlurrieJewelry) == int(PORT_COSMETIC_FLURRIE_JEWELRY), "cosmetics.h's slot order");
+
+bool outlineSlot(int s) { return s >= kMarioOutline && s <= kYoshiOutline; }
+// an outline's colour on Auto (slotColour, a look heard): this bit over the one colour of its main part's (autoOutline),
+// so the ink pass gives each stretch of the line the shade of the part it borders (autoInk); whatever shows one
+// colour for it (the Wardrobe's swatch, another player's older game) takes the low 24 bits
+constexpr int64_t kInkAuto = int64_t(1) << 24;
+static_assert(kInkAuto == PORT_COSMETIC_INK_AUTO, "cosmetics.h's PORT_COSMETIC_INK_AUTO");
 
 struct Slot {
   const char* key;
@@ -191,16 +229,53 @@ Slot sSlots[kSlots] = {
      "play as bowser horns spikes colour color yellow", 0xFFD633},
     {"cosmetic_bowser_bracelets", "cosmetic_bowser_bracelets_rgb", "Bowser's bracelets", nullptr,
      "play as bowser bracelets cuffs collar colour color grey gray", 0x808080},
+    {"cosmetic_mario_outline", "cosmetic_mario_outline_rgb", "Mario's outline",
+     "The ink line round every part of him. Auto: a darker shade of each part's colour.",
+     "mario outline ink line edge border colour color brown", 0x31240F},
+    {"cosmetic_luigi_outline", "cosmetic_luigi_outline_rgb", "Luigi's outline",
+     "The ink line round every part of him. Auto: a darker shade of each part's colour.",
+     "play as luigi outline ink line edge border colour color", 0x30300F},
+    {"cosmetic_peach_outline", "cosmetic_peach_outline_rgb", "Peach's outline",
+     "The ink line round every part of her. Auto: a darker shade of each part's colour.",
+     "play as peach outline ink line edge border colour color", 0x582838},
+    {"cosmetic_bowser_outline", "cosmetic_bowser_outline_rgb", "Bowser's outline",
+     "The ink line round every part of him. Auto: a darker shade of each part's colour.",
+     "play as bowser outline ink line edge border colour color", 0x501810},
+    {"cosmetic_goombella_outline", "cosmetic_goombella_outline_rgb", "Goombella's outline",
+     "The ink line round every part of her. Auto: a darker shade of each part's colour.",
+     "partner goombella outline ink line edge border colour color", 0x402810},
+    {"cosmetic_koops_outline", "cosmetic_koops_outline_rgb", "Koops's outline",
+     "The ink line round every part of him. Auto: a darker shade of each part's colour.",
+     "partner koops outline ink line edge border colour color", 0x383818},
+    {"cosmetic_flurrie_outline", "cosmetic_flurrie_outline_rgb", "Flurrie's outline",
+     "The ink line round every part of her. Auto: a darker shade of each part's colour.",
+     "partner flurrie outline ink line edge border colour color", 0x483868},
+    {"cosmetic_vivian_outline", "cosmetic_vivian_outline_rgb", "Vivian's outline",
+     "The ink line round every part of her. Auto: a darker shade of each part's colour.",
+     "partner vivian outline ink line edge border colour color", 0x401840},
+    {"cosmetic_bobbery_outline", "cosmetic_bobbery_outline_rgb", "Bobbery's outline",
+     "The ink line round every part of him. Auto: a darker shade of each part's colour.",
+     "partner bobbery outline ink line edge border colour color", 0x281808},
+    {"cosmetic_mowz_outline", "cosmetic_mowz_outline_rgb", "Ms. Mowz's outline",
+     "The ink line round every part of her. Auto: a darker shade of each part's colour.",
+     "partner ms mowz outline ink line edge border colour color", 0x482020},
+    {"cosmetic_yoshi_outline", "cosmetic_yoshi_outline_rgb", "Yoshi's outline",
+     "The ink line round every part of him. Auto: a darker shade of each part's colour.",
+     "partner yoshi outline ink line edge border colour color", 0x203010},
+    {"cosmetic_flurrie_jewelry", "cosmetic_flurrie_jewelry_rgb", "Flurrie's jewelry", nullptr,
+     "partner flurrie jewelry jewellery necklace beads earrings bracelets colour color gold green", 0xF0D21E},
 };
 
 // whose each slot is: the Play as pick it dresses (0 Mario .. 3 Bowser), or -1
 int slotPick(int s) {
   switch (s) {
-  case kCap: case kOveralls: return PORT_PLAY_AS_MARIO;
-  case kLuigiCap: case kLuigiOveralls: return PORT_PLAY_AS_LUIGI;
+  case kCap: case kOveralls: case kMarioOutline: return PORT_PLAY_AS_MARIO;
+  case kLuigiCap: case kLuigiOveralls: case kLuigiOutline: return PORT_PLAY_AS_LUIGI;
   case kPeachDress: case kPeachCrown: case kPeachHair: case kPeachGloves: case kPeachEarrings: case kPeachShoes:
+  case kPeachOutline:
     return PORT_PLAY_AS_PEACH;
   case kBowserShell: case kBowserHair: case kBowserSkin: case kBowserSpikes: case kBowserBracelets:
+  case kBowserOutline:
     return PORT_PLAY_AS_BOWSER;
   default: return -1;
   }
@@ -224,15 +299,26 @@ constexpr Theme kThemes[] = {
     {"Ocean", 0xE87896, 0xEAA24E, 0x40A8DC, 0x2A7EB8},
     {"Candy", 0xF070B0, 0xF5B041, 0xA27AE6, 0xD866A8},
     {"High contrast", 0xE01828, 0xF0A800, 0x1C64E0, 0x484848},
+    // the Glitz Pit's crimson, gold and purple: the Glitz Pit career's prize (the belt won once on this device,
+    // port/include/port/glitz_career.h); locked, it is skipped by the Wardrobe and draws as the game's own
+    {"Glitz Pit", 0xC8283C, 0xD8A020, 0x8A4AC8, 0xA02838},
 };
 constexpr int kThemeCount = int(sizeof(kThemes) / sizeof(kThemes[0]));
 const char* kThemeNames[kThemeCount];
 int* sTheme;
 
+constexpr int kThemeGlitz = kThemeCount - 1;
+
+// a theme can be worn (the Glitz Pit's once the belt is won: the career's record, or the Playbill's
+// look.glitz_theme, which the belt grants)
+bool themeOpen(int t) {
+  return t != kThemeGlitz || portGlitzCareerBeltEver() != 0 || portUnlockOwned("look.glitz_theme") != 0;
+}
+
 // the theme's colour for a slot, or -1 (none, or not one of the theme's)
 int64_t themeColour(int s) {
   const int t = sTheme != nullptr ? *sTheme : 0;
-  if (t <= 0 || t >= kThemeCount) {
+  if (t <= 0 || t >= kThemeCount || !themeOpen(t)) {
     return -1;
   }
   switch (s) {
@@ -266,12 +352,21 @@ int choiceOf(int s) {
   }
   settle();
   const int c = *sSlots[s].choice;
-  return c >= 0 && c < kColours ? c : 0;
+  return c >= 0 && c < kColours ? c : outlineSlot(s) && c == kAuto ? kAuto : 0;
 }
+
+// the choices a slot steps through: the palette, and an outline's Auto
+int choicesOf(int s) { return outlineSlot(s) ? kColours + 1 : kColours; }
+
+int64_t autoOutline(int s);
 
 // the colour a slot asks for now, or -1: the game's own
 int64_t slotColour(int s) {
   const int c = choiceOf(s);
+  if (c == kAuto) {
+    const int64_t a = autoOutline(s);
+    return a >= 0 ? a | kInkAuto : -1;
+  }
   if (c <= 0 || c >= kColours) {
     return themeColour(s);
   }
@@ -327,6 +422,79 @@ void toRgb(const Hsl& c, float* rgb) {
   rgb[0] = hueToRgb(p, q, h + 1.f / 3.f);
   rgb[1] = hueToRgb(p, q, h);
   rgb[2] = hueToRgb(p, q, h - 1.f / 3.f);
+}
+
+Hsl hslOf(uint32_t rgb) {
+  return toHsl(float((rgb >> 16) & 255) / 255.f, float((rgb >> 8) & 255) / 255.f, float(rgb & 255) / 255.f);
+}
+
+// An outline's Auto: each stretch of the line takes the shade of the part it borders (autoInk; the ink pass, kInkAuto),
+// the cap's line from the cap's colour, the overalls' from the overalls' (the tester's ask, 11-25); a line beside a
+// part in the game's own colour (or one with no Wardrobe colour: skin, shoes) keeps the game's ink. Its one colour
+// (autoOutline, what the Wardrobe's swatch shows): the shade of the character's main part, the first of its parts
+// recoloured in this order. While none of the parts is recoloured, the game's own line (-1). Yoshi has no part of the
+// Wardrobe's (his colour is the game's own, each with its own line already): his Auto is the game's line.
+//
+// The shade of a part's colour now, as the line round it: as much darker and greyer than the new colour as the game's
+// own line is than that part's own colour (each slot's defaultCustom is the game's colour, the outline's its ink):
+// Mario's red cap's dark brown line, a blue cap's dark navy. The new colour's hue, so the line reads as its shade,
+// never brown round blue. Never lighter than the palest line of the game's (0.32: Flurrie's), so a white part still
+// has a dark line.
+int64_t autoInk(int outline, int part, int64_t now) {
+  if (outline < 0 || outline >= kSlots || part < 0 || part >= kSlots || now < 0) {
+    return -1;
+  }
+  const Hsl fill = hslOf(sSlots[part].defaultCustom), ink = hslOf(sSlots[outline].defaultCustom);
+  const Hsl to = hslOf(uint32_t(now & 0xFFFFFF));
+  const float lRatio = fill.l > 0.01f ? ink.l / fill.l : 0.3f;
+  // (at least 0.7 of the new colour's saturation and 0.55 of its lightness: a line the deeper shade of the part,
+  // as its own dark rim is, never a near-black or a brown that hides the colour; the tester's ask, 11-23)
+  const float sRatio = fill.s > 0.01f ? std::clamp(ink.s / fill.s, 0.7f, 1.f) : 0.7f;
+  const Hsl out{to.h, std::clamp(to.s * sRatio, 0.f, 1.f), std::clamp(to.l * std::max(lRatio, 0.55f), 0.f, 0.32f)};
+  float rgb[3];
+  toRgb(out, rgb);
+  return int64_t(std::lround(rgb[0] * 255.f)) << 16 | int64_t(std::lround(rgb[1] * 255.f)) << 8 |
+         int64_t(std::lround(rgb[2] * 255.f));
+}
+
+int64_t autoOutline(int s) {
+  // (the main parts first, as before: the one colour stays what it was; then the rest of the character's parts, so a
+  // line round only Peach's shoes, recoloured alone, still follows them)
+  static const struct {
+    int outline;
+    int parts[6];
+  } kMain[] = {
+      {kMarioOutline, {kCap, kOveralls, -1}},
+      {kLuigiOutline, {kLuigiCap, kLuigiOveralls, -1}},
+      {kPeachOutline, {kPeachDress, kPeachHair, kPeachCrown, kPeachGloves, kPeachEarrings, kPeachShoes}},
+      {kBowserOutline, {kBowserSkin, kBowserShell, kBowserHair, kBowserSpikes, kBowserBracelets, -1}},
+      {kGoombellaOutline, {kPartner, kGoombellaHelmet, -1}},
+      {kKoopsOutline, {kKoopsShell, kKoopsHoodie, -1}},
+      {kFlurrieOutline, {kFlurrieDress, kFlurrieHair, kFlurrieJewelry, -1}},
+      {kVivianOutline, {kVivian, kVivianHat, kVivianHair, -1}},
+      {kBobberyOutline, {kBobberyBody, kBobberyFuse, -1}},
+      {kMowzOutline, {kMowzMask, kMowzCape, -1}},
+  };
+  for (const auto& m : kMain) {
+    if (m.outline != s) {
+      continue;
+    }
+    for (int part : m.parts) {
+      if (part < 0) {
+        break;
+      }
+      const int c = choiceOf(part);
+      if (c <= 0 || c >= kColours) {
+        continue; // (the game's own: the next part)
+      }
+      const int64_t now = slotColour(part);
+      if (now >= 0) {
+        return autoInk(s, part, now);
+      }
+    }
+    return -1;
+  }
+  return -1;
 }
 
 // a: the signed distance between two hues, -180..180
@@ -633,7 +801,7 @@ bool decode(const PortTexInfo& t, std::vector<uint8_t>& out) {
 // The partners, whose textures are known by their content wherever they're
 // loaded from (cosmetic_textures.inc, tools/port/gen_cosmetic_textures.py):
 // their own file, the Party page's, the menus' and the scenes'
-enum Owner { kGoombella, kKoops, kBobbery, kFlurrie, kVivianOwner, kMowz, kOwners };
+enum Owner { kGoombella, kKoops, kBobbery, kFlurrie, kVivianOwner, kMowz, kYoshi, kOwners };
 
 struct Known {
   uint64_t hash;
@@ -659,10 +827,28 @@ struct Set {
 
   struct Tex {
     std::vector<uint8_t> pixels;
+    int width = 0, height = 0; // the game's texture's, or its HD texture's (HD textures, Labs)
     aurora::texture::ReplacementRegistration reg;
+    const void* data = nullptr; // the game's texels it stands for (sRecoloured)
   };
   std::vector<Tex> applied;
   std::string key; // the colours and addresses applied ("": none)
+  std::vector<int64_t> wearing; // what it was recoloured with: each slot's colour (-1 none), for the remake's models
+
+  // the outline (the outline pass): the slot whose colour its ink takes (-1: none), how bright the ink
+  // is at most (its brightest channel: Mario's dark brown is under 92, Peach's and Flurrie's paler), and
+  // the textures and boxes with no outline to colour (eyes, which are ink-dark drawings of their own;
+  // dust, sweat, hammers)
+  int ink = -1;
+  int inkMax = 80;
+  int inkStep = 36; // (how far in colour the ink runs from where it started: Peach's dress has two inks)
+  int inkLast = -1; // (the last texture with any: after the disc's own come the hammers ours add)
+  std::vector<int> inkAll = {}; // (textures that are a line and nothing else: Ms. Mowz's tail)
+  std::vector<int> noInk = {};
+  std::vector<Area> noInkAreas = {};
+  // (boxes whose every opaque texel is the line: a dark piece drawn behind a part, a little larger, so its rim
+  // shows as the part's line: the dark copy of Bowser's cheek)
+  std::vector<Area> inkAreas = {};
 };
 
 constexpr Hsl kMarioRed{10.f, 0.87f, 0.50f};
@@ -712,6 +898,12 @@ void playAsSets(std::vector<Set>& sets) {
     sets.push_back(Set{disc ? "a/c_luigi-" : "a/c_luigi_pc-", -1, {luigiCap, luigiOveralls}, -1,
                        disc ? PORT_PLAY_AS_LUIGI : -1});
   }
+  // his plane's and boat's pictures: Play as Luigi wears the L Emblem's outfit (mario.c marioBadgeColor), whose paper
+  // forms are the green copies (p_hikohki_g, p_hune_g: not the boat's plain sheet, 0, or its star paper, 2); his
+  // colours only while he's the pick (else they are Mario's with the L Emblem, which stay as they are)
+  sets.push_back(Set{"a/p_hikohki_g-", -1, {luigiCap, luigiOveralls}, -1, PORT_PLAY_AS_LUIGI});
+  sets.push_back(Set{"a/p_hune_g-", -1, {without(luigiCap, {0, 2}), without(luigiOveralls, {0, 2})}, -1,
+                     PORT_PLAY_AS_LUIGI});
 
   const Region dress{kPeachDress, 326.f, 26.f, 8.f, 0.3f, 0.1f, Hsl{326.f, 0.9f, 0.75f}};
   const Region shoes{kPeachShoes, 330.f, 22.f, 8.f, 0.4f, 0.1f, Hsl{330.f, 0.8f, 0.7f}};
@@ -824,6 +1016,12 @@ std::vector<Set> makeSets() {
   // arms and cloud are lighter and greyer); its highlights more violet
   const Region flurrieHair{kFlurrieHair, 252.f, 6.f, 2.f, 0.42f, 0.45f, kFlurriePurple, 0.70f};
   const Region flurrieShine{kFlurrieHair, 255.f, 6.f, 2.f, 0.58f, 0.66f, kFlurriePurple, 0.76f};
+  // Flurrie's jewelry: the gold of her necklace's beads (the parts sheet, 8) and her bracelets (her hands, 36 to
+  // 43), with its dark brown rim, and her earring's green (8, its pale highlight too); no other part of her is of
+  // either hue. One colour for all of it, each moved from its own (the earring keeps its darker shade).
+  const Region flurrieGold{kFlurrieJewelry, 48.f, 10.f, 5.f, 0.35f, 0.12f, Hsl{50.f, 0.95f, 0.6f}, 1.f,
+                           span({{8}}, 36, 43)};
+  const Region flurrieGreen{kFlurrieJewelry, 148.f, 30.f, 8.f, 0.25f, 0.12f, Hsl{155.f, 0.6f, 0.42f}, 1.f, {{8}}};
   // Bobbery's body: the bomb's brown, in his face's texture and his body's
   // (4 and 32; the others' wheel and shoe soles are browns of its hue)
   const Region bobberyBody{kBobberyBody, 31.f, 7.f, 2.f, 0.3f, 0.06f, kBobberyBrown, 0.5f, whole({4, 32})};
@@ -833,11 +1031,11 @@ std::vector<Set> makeSets() {
   const Region goombellaHelmet{kGoombellaHelmet, 82.f, 24.f, 8.f, 0.08f, 0.3f, Hsl{70.f, 0.22f, 0.62f}, 1.f,
                                {{0}, {1}, {10, 0.f, 0.f, 1.f, 0.6f}, {10, 0.f, 0.6f, 0.55f, 1.f},
                                 {10, 0.72f, 0.75f, 1.f, 1.f}}};
-  // Flurrie's dress: her body's lavender, in the textures of her body (44)
-  // and her whole picture (0), not her face's, bust's, arms' and hands',
-  // the same lavender
+  // Flurrie's dress: her body's lavender, in the textures of her body (44), her whole picture (0) and her bust,
+  // the two balls at the bottom left of her parts sheet (8) under the necklace (her chest is her
+  // dress's colour), not her face's, arms' and hands', the same lavender
   const Region flurrieDress{kFlurrieDress, 243.f, 14.f, 6.f, 0.1f, 0.45f, Hsl{243.f, 0.45f, 0.8f}, 1.f,
-                            whole({0, 44})};
+                            {{0}, {44}, {8, 0.f, 0.68f, 0.42f, 1.f}}};
   // Bobbery's fuse: the rope's gold, its own texture (16) and where it is
   // in his whole picture (0), not the wheel's knob under it
   const Region bobberyFuse{kBobberyFuse, 45.f, 12.f, 5.f, 0.3f, 0.2f, Hsl{44.f, 0.7f, 0.5f}, 1.f,
@@ -873,6 +1071,12 @@ std::vector<Set> makeSets() {
   sets.push_back(Set{"a/a_mario-", -1, {without(cap, notMario), without(capLight, notMario), without(overalls, notMario)}});
   sets.push_back(Set{"a/a_mario_r-", -1,
                      {without(cap, notMarioBack), without(capLight, notMarioBack), without(overalls, notMarioBack)}});
+  // His paper forms drawn from pictures of their own, not from a capture of his model: the plane's fold and flight
+  // (p_hikohki, 0 to 5, each a picture of him on the sheet) and the boat's (p_hune: not its plain sheet, 0, or the
+  // star paper inside, 2, whose sky blue is the overalls' hue). The other forms (tube, side, spring, spin, pipe)
+  // draw a capture of his model, recoloured already. The emblems' copies (_g, _y, _v) stay, as a_mario_l's do.
+  sets.push_back(Set{"a/p_hikohki-", -1, {cap, capLight, overalls}});
+  sets.push_back(Set{"a/p_hune-", -1, {without(cap, {0, 2}), without(capLight, {0, 2}), without(overalls, {0, 2})}});
   // (her hair, not her Tattle book's label, 2 to 7 and 9, nor her lamp's glass in her face pictures, 0 and 1,
   // and her head's atlas, 10: their gold and peach are her hair's)
   sets.push_back(Set{nullptr, -1,
@@ -883,7 +1087,7 @@ std::vector<Set> makeSets() {
                      kGoombella});
   sets.push_back(Set{nullptr, -1, {vivian, vivianHat, vivianHair}, kVivianOwner});
   sets.push_back(Set{nullptr, -1, {koopsShell, koopsHoodie}, kKoops});
-  sets.push_back(Set{nullptr, -1, {flurrieHair, flurrieShine, flurrieDress}, kFlurrie});
+  sets.push_back(Set{nullptr, -1, {flurrieHair, flurrieShine, flurrieDress, flurrieGold, flurrieGreen}, kFlurrie});
   sets.push_back(Set{nullptr, -1, {bobberyBody, bobberyFuse}, kBobbery});
   sets.push_back(Set{nullptr, -1, {mowzMask, mowzCape}, kMowz});
   // the banners: all of their colour (the outline is grey)
@@ -909,19 +1113,142 @@ std::vector<Set> makeSets() {
   sets.push_back(Set{nullptr, 14, {vivian, in(vivianHair, {})}});
   sets.push_back(Set{nullptr, 15, {in(mowzMask, {})}});
   playAsSets(sets);
+  // The outlines (the outline pass): whose ink each model's textures take, how bright that ink is at most
+  // (measured at the silhouette of each file's textures: the ink's brightest channel, and room over it for
+  // its blends), and the textures and boxes with no outline to colour: eyes and mouths, which are drawings
+  // of their own on the face, and the things held or kicked up (hammers, the Tattle book, dust, sweat).
+  // Each list was read off a sheet of the file's textures with the outline in blue.
+  auto range = [](std::vector<int> v, int first, int last) {
+    for (int t = first; t <= last; t++) {
+      v.push_back(t);
+    }
+    return v;
+  };
+  // The status bar's faces, the menus' small pictures and the Play as faces keep the game's own line, every
+  // one of them: they are stickers a few texels across, with a white rim and a grey shadow of their own, and
+  // a line recoloured at that size read as a scribble on some (Bobbery's) and not at all on others.
+  sets.push_back(Set{nullptr, -1, {}, kYoshi}); // (no colours of the Wardrobe's: his outline only)
+  for (Set& s : sets) {
+    const std::string file = s.file != nullptr ? s.file : "";
+    const bool ours = file.find("_pc-") != std::string::npos;
+    if (file == "a/a_mario-") {
+      // (not the dust he kicks up, 15 to 18, the hammers alone, 19 to 30, the moon and the puff, 53 and
+      // 90, his sweat drops, 111 and 112, his eyes, 113 to 129, or his open mouths, 130 and 131; and in
+      // his whole picture, 0, the eyes, which touch the cap's brim's line)
+      s.ink = kMarioOutline;
+      s.inkMax = 92;
+      s.noInk = range(range({53, 90}, 15, 30), 111, 131);
+      s.noInkAreas = {{0, 0.35f, 0.38f, 0.51f, 0.50f}};
+    } else if (file == "a/a_mario_r-") {
+      // (his back: the puff, 51, the eyes, 54 to 62, the hammers, 84 to 95)
+      s.ink = kMarioOutline;
+      s.inkMax = 92;
+      s.noInk = range(range({51}, 54, 62), 84, 95);
+    } else if (file == "a/c_luigi-" || file == "a/c_luigi_pc-") {
+      // (not his mouth, 8, or his eyes, 9 and 10)
+      s.ink = kLuigiOutline;
+      s.inkMax = 80;
+      s.noInk = {8, 9, 10};
+      s.inkLast = ours ? 26 : -1;
+    } else if (file.rfind("a/c_peach_r", 0) == 0) {
+      s.ink = kPeachOutline;
+      s.inkMax = 176;
+      s.inkStep = 70;
+      s.noInk = {18};
+      s.inkLast = ours ? 30 : -1;
+    } else if (file.rfind("a/c_peach", 0) == 0) {
+      // (her dress's line is dark maroon at the silhouette and a lighter maroon along its folds and some
+      // of its edges: both, by the wider step; not her mouths, 52 and 64 to 69, or her eyes, 70 to 83)
+      s.ink = kPeachOutline;
+      s.inkMax = 176;
+      s.inkStep = 70;
+      s.noInk = range({52}, 64, 83);
+      s.inkLast = ours ? 101 : -1;
+    } else if (file.rfind("a/c_koopa", 0) == 0) {
+      // (not his eyes, 12 and 25 to 29, the Star Rod, 30, the inside of his mouth and his tongue in the
+      // sheet of his parts, 15, or the eye in his whole picture, 0)
+      s.ink = kBowserOutline;
+      s.inkMax = 96;
+      s.noInk = range({12}, 25, 30);
+      s.noInkAreas = {{15, 0.64f, 0.f, 1.f, 0.28f}, {0, 0.19f, 0.2f, 0.27f, 0.33f}};
+      // (the dark copy of his cheek in 15, drawn behind the cheek: its rim is the line round his cheek and jaw)
+      s.inkAreas = {{15, 0.38f, 0.f, 0.64f, 0.19f}};
+      s.inkLast = ours ? 40 : -1;
+    } else if (s.owner >= 0) {
+      static const struct {
+        int slot, inkMax;
+      } kOwnerInk[kOwners] = {{kGoombellaOutline, 120}, {kKoopsOutline, 88}, {kBobberyOutline, 72},
+                              {kFlurrieOutline, 128}, {kVivianOutline, 80}, {kMowzOutline, 84},
+                              {kYoshiOutline, 72}};
+      s.ink = kOwnerInk[s.owner].slot;
+      s.inkMax = kOwnerInk[s.owner].inkMax;
+      switch (s.owner) {
+      case kGoombella:
+        // (not her Tattle book, 2 to 9, her brows, eyes and mouths, 11 to 41, or the faces of her two whole
+        // pictures, 0 and 1)
+        s.noInk = range(range({}, 2, 9), 11, 41);
+        s.noInkAreas = {{0, 0.09f, 0.36f, 0.66f, 0.88f}, {1, 0.09f, 0.36f, 0.66f, 0.88f}};
+        break;
+      case kKoops: // (his blush, 3, mouth, 9, eyes, 10 to 17, and eyelids, 18 to 21: their line lies on his eyes)
+        s.noInk = range({3}, 9, 21);
+        break;
+      case kBobbery:
+        // (his body is nearly as dark as his line: the body keeps its colour, by its width, and only the
+        // line round it changes. Not the blasts, 1 to 3 and 10 to 15, his eyes, 23 to 31, or the eyes in
+        // his two whole pictures, 0 and 4, whose dark rims are slivers of his body, and the anchor badge on his
+        // cap, in 0 and in his caps, 17 to 19: his emblem)
+        s.noInk = range(range(range({}, 1, 3), 10, 15), 23, 31);
+        s.noInkAreas = {{0, 0.24f, 0.36f, 0.36f, 0.56f}, {4, 0.3f, 0.4f, 0.72f, 0.68f}, {0, 0.33f, 0.14f, 0.45f, 0.35f},
+                        {17, 0.19f, 0.21f, 0.35f, 0.54f}, {18, 0.2f, 0.19f, 0.37f, 0.52f}, {19, 0.19f, 0.29f, 0.35f, 0.55f}};
+        break;
+      case kFlurrie:
+        // (her navy line's blue runs to 127: at 112 the lines round her eyes' openings and one of her body's
+        // balls stayed navy. Not her lips, 1 to 7, eyes and eyelids, 9 to 16 and 19 to 24, or lashes, 25 to 30)
+        s.noInk = range(range(range({}, 1, 7), 9, 16), 19, 30);
+        // (and the rims of the two openings in her face piece, 8, that her eyes show through: they are her
+        // eyes' line, not her outline)
+        s.noInkAreas = {{8, 0.515f, 0.605f, 0.715f, 0.765f}};
+        break;
+      case kVivianOwner: // (her mouths, 34 to 45)
+        s.noInk = range({}, 34, 45);
+        break;
+      case kMowz: // (her eyes and mouths, 21 to 42, and her sparkles, 43 to 45; her tail, 3 to 5, is a line alone)
+        s.noInk = range({}, 21, 45);
+        s.inkAll = {3, 4, 5};
+        // (her nose is a dark dot at the tip of her snout, on the silhouette: not the line's)
+        s.noInkAreas = {{0, 0.f, 0.55f, 0.12f, 0.73f}, {1, 0.f, 0.55f, 0.12f, 0.73f}, {2, 0.655f, 0.43f, 0.76f, 0.6f}};
+        break;
+      case kYoshi: // (his mouth, 22, and eyes, 28 to 36)
+        s.noInk = range({22}, 28, 36);
+        break;
+      default:
+        break;
+      }
+    }
+  }
   return sets;
 }
 
 std::vector<Set> sSets;
+// the game's textures recoloured now, by address, and how many sets have each (portCosmeticsTexRecoloured: the
+// remake's models leave a recoloured character to the GameCube's)
+std::unordered_map<const void*, int> sRecoloured;
+// and the set that recoloured each (the last one: portCosmeticsTexColours)
+std::unordered_map<const void*, const Set*> sRecolouredBy;
 
 void clearSet(Set& s) {
   for (auto& t : s.applied) {
     if (t.reg.id != 0) {
       aurora::texture::unregister_replacement(t.reg);
     }
+    if (const auto it = sRecoloured.find(t.data); t.data != nullptr && it != sRecoloured.end() && --it->second <= 0) {
+      sRecoloured.erase(it);
+      sRecolouredBy.erase(t.data);
+    }
   }
   s.applied.clear();
   s.key.clear();
+  s.wearing.clear();
 }
 
 // TTYD_COSMETIC_PROBE=owner:index,index...: those textures of that partner
@@ -1052,15 +1379,646 @@ std::string setName(const Set& s) {
   return n;
 }
 
+// ------------------------------------------------------------ the outline
+//
+// The ink line round each part, in a colour of the player's choosing (one for each character). The game
+// draws every part with a dark line round it, in an ink of the part's own (Mario's head and shoes dark
+// brown, his sleeves dark red, his overalls navy, his gloves dark grey), and his moustache, eyes and the
+// shadow under his cap's brim nearly as dark. The outline is told from those by shape:
+//  1. ink starts at the silhouette: the opaque texels beside a transparent one that are darker than the
+//     set's inkMax (their brightest channel), and runs from there over the dark texels near the colour it
+//     started as (kInkStep): round the part and along the lines inside that join it (the cap's brim, the
+//     hairline, a glove's fingers). A dark drawing it doesn't touch (an eye in the middle of the face, the
+//     ear's line) or of another dark colour (a black eye beside the brown line) is never reached;
+//  2. a stroke is thin: ink wider than twice kInkRim is a dark part (the moustache, a shadow), which keeps
+//     its colour but for a band of kInkBand along the silhouette, where the line round it runs;
+//  3. every other line, wherever it is: a valley darker than the texels on both sides of it (kLineContrast),
+//     a line inside a piece that the silhouette's ink doesn't run to, in an ink of its own (Bowser's belly
+//     plates, hair and claws, a glove's fingers); but a little dot or ring on its own (kDetail: an eye, a
+//     button, a bolt) is the game's own drawing;
+//  4. an island that is mostly ink is a dark thing with no line round it (an eye's own texture, a hole).
+// The ink takes the new colour whole; the texels between it and the part beside it (their blend, which
+// keeps the line's edge smooth) take as much of it as they had of the ink, so no fringe of the old line is
+// left. Nothing else changes: with the game's own outline (the slot at 0) this pass isn't run at all.
+//
+// A line in a colour near the parts it bounds would vanish (white round Mario's gloves, Ms. Mowz or Yoshi's
+// belly; red round Mario's cap), and with it the fingers, the arm over the body, the eye's rim. So where the
+// colour is near the parts beside a line (kInkNear, in CIE L*a*b*, three in four of them), only the line's
+// outer half at the silhouette takes it, and the rest of it keeps the game's ink: the edge of the character
+// is always in the colour, and nothing drawn inside is lost. A line with a far part on one side takes the
+// colour. (inkKeep)
+constexpr int kInkRim = 3, kInkBand = 3, kInkSpeck = 14;
+constexpr float kInkSolid = 0.85f;
+// (ink runs on over texels this much brighter than inkMax, if they are still its colour: Flurrie's navy
+// line's blue is at 96 to 127, on both sides of her 112, and the line came out in dashes; never past
+// kInkSoftTop, where the pale grey lines of white things begin: Peach's petticoat's lace took the colour)
+constexpr int kInkSoft = 24, kInkSoftTop = 160;
+constexpr int kInkReach = 4;     // (how far from a line's texel the part beside it is looked for)
+// (a colour this near a part, as L*a*b* distance, doesn't show as its line; nor one up to kInkNearHue away whose
+// lightness is within kInkNearL of the part's, a hue alone: white on Bowser's cream belly is 31 away, 0.7 in L*,
+// blue on Flurrie's purple hair 43, 16 in L*, and shows)
+constexpr float kInkNear = 30.f, kInkNearHue = 40.f, kInkNearL = 10.f;
+// (a line inside: darker, as L*, by kLineContrast than the brightest texel within kLineReach on either side)
+constexpr int kLineReach = 4;
+constexpr float kLineContrast = 25.f;
+// (a closed little drawing inside a part, no wider or taller than kDetail: a button, a bolt, an eye)
+constexpr int kDetail = 14;
+int sInkStats; // (the dump's: texels given the outline's colour, whole or in part)
+// (and on Auto, the line's texels each part's shade took, by part and colour: "auto ink" in the dump's log, the
+// cosmetic_outline_auto_* rows)
+std::map<std::pair<int, int64_t>, int> sAutoInkStats;
+void toLab(const float rgb[3], float lab[3]);
+
+// (fn(m) for each of texel at's neighbours in the texture)
+template <typename Fn>
+void around(size_t at, int w, int h, Fn&& fn) {
+  const int x = int(at % size_t(w)), y = int(at / size_t(w));
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      const int nx = x + dx, ny = y + dy;
+      if ((dx != 0 || dy != 0) && nx >= 0 && ny >= 0 && nx < w && ny < h) {
+        fn(size_t(ny) * size_t(w) + size_t(nx));
+      }
+    }
+  }
+}
+
+// m grown by n texels; past the texture's edge counts as edge
+void growMask(std::vector<uint8_t>& m, int w, int h, int n, bool edge) {
+  std::vector<uint8_t> g(m.size());
+  for (int k = 0; k < n; k++) {
+    for (int y = 0; y < h; y++) {
+      for (int x = 0; x < w; x++) {
+        bool on = m[size_t(y) * size_t(w) + size_t(x)] != 0;
+        for (int dy = -1; dy <= 1 && !on; dy++) {
+          for (int dx = -1; dx <= 1 && !on; dx++) {
+            const int nx = x + dx, ny = y + dy;
+            on = (nx < 0 || ny < 0 || nx >= w || ny >= h) ? edge : m[size_t(ny) * size_t(w) + size_t(nx)] != 0;
+          }
+        }
+        g[size_t(y) * size_t(w) + size_t(x)] = on;
+      }
+    }
+    m.swap(g);
+  }
+}
+
+// the outline's texels of px (w by h, RGBA), or false: it has none
+bool inkMask(const std::vector<uint8_t>& px, int w, int h, const Set& s, bool all, std::vector<uint8_t>& ink) {
+  const int inkMax = s.inkMax, inkStep = s.inkStep;
+  const int softMax = std::max(inkMax, std::min(inkMax + kInkSoft, kInkSoftTop));
+  const size_t n = size_t(w) * size_t(h);
+  std::vector<uint8_t> op(n), dark(n), soft(n);
+  std::vector<uint32_t> queue;
+  for (size_t i = 0; i < n; i++) {
+    op[i] = px[i * 4 + 3] >= 128;
+  }
+  for (size_t i = 0; i < n; i++) {
+    const uint8_t* p = &px[i * 4];
+    const int hi = std::max(p[0], std::max(p[1], p[2]));
+    dark[i] = op[i] && hi < inkMax;
+    soft[i] = op[i] && hi < softMax;
+  }
+  ink.assign(n, 0);
+  std::vector<int16_t> origin(n * 3);
+  for (size_t i = 0; i < n; i++) {
+    if (!dark[i]) {
+      continue;
+    }
+    bool edge = false;
+    int sum[3] = {px[i * 4], px[i * 4 + 1], px[i * 4 + 2]}, count = 1;
+    around(i, w, h, [&](size_t m) {
+      if (!op[m]) {
+        edge = true;
+      } else if (dark[m]) {
+        for (int k = 0; k < 3; k++) {
+          sum[k] += px[m * 4 + k];
+        }
+        count++;
+      }
+    });
+    if (edge) {
+      ink[i] = 1;
+      for (int k = 0; k < 3; k++) {
+        origin[i * 3 + k] = int16_t(sum[k] / count); // (the ink there, its texels' noise evened out)
+      }
+      queue.push_back(uint32_t(i));
+    }
+  }
+  if (queue.empty()) {
+    return false;
+  }
+  for (size_t q = 0; q < queue.size(); q++) {
+    const size_t at = queue[q];
+    around(at, w, h, [&](size_t m) {
+      if (!soft[m] || ink[m]) {
+        return;
+      }
+      for (int k = 0; k < 3; k++) {
+        if (std::abs(int(px[m * 4 + k]) - int(origin[at * 3 + k])) > inkStep) {
+          return;
+        }
+      }
+      ink[m] = 1;
+      for (int k = 0; k < 3; k++) {
+        origin[m * 3 + k] = origin[at * 3 + k];
+      }
+      queue.push_back(uint32_t(m));
+    });
+  }
+  if (all) {
+    return true; // (a line alone: all of it)
+  }
+  // 3. every other line (found here, joined after the opening, which it would widen past a stroke): a texel
+  // darker than the part round it by kLineContrast (L*) and no brighter than the line's top: the lines inside
+  // a paper piece that the silhouette's ink doesn't run to, in an ink of their own (Bowser's belly plates and
+  // hair, a glove's fingers)
+  std::vector<uint8_t> line(n, 0);
+  {
+    const int lineTop = std::max(inkMax, kInkSoftTop);
+    std::vector<float> lum(n, 0.f);
+    for (size_t i = 0; i < n; i++) {
+      if (op[i]) {
+        const float rgb[3] = {float(px[i * 4]), float(px[i * 4 + 1]), float(px[i * 4 + 2])};
+        float lab[3];
+        toLab(rgb, lab);
+        lum[i] = lab[0];
+      }
+    }
+    for (size_t i = 0; i < n; i++) {
+      const uint8_t* p = &px[i * 4];
+      if (!op[i] || ink[i] || std::max(p[0], std::max(p[1], p[2])) >= lineTop) {
+        continue;
+      }
+      // (a valley: brighter by kLineContrast on both sides of it along one of the four directions, so the
+      // darker side of two parts that meet, or a part's shading, isn't taken for a line)
+      const int x = int(i % size_t(w)), y = int(i / size_t(w));
+      static const int kDir[4][2] = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
+      for (const auto& d : kDir) {
+        float side[2] = {0.f, 0.f};
+        for (int e = 0; e < 2; e++) {
+          const int sx = e == 0 ? d[0] : -d[0], sy = e == 0 ? d[1] : -d[1];
+          for (int k = 1; k <= kLineReach; k++) {
+            const int nx = x + sx * k, ny = y + sy * k;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
+              break;
+            }
+            side[e] = std::max(side[e], lum[size_t(ny) * size_t(w) + size_t(nx)]);
+          }
+        }
+        if (std::min(side[0], side[1]) - lum[i] >= kLineContrast) {
+          line[i] = 1;
+          break;
+        }
+      }
+    }
+  }
+  // 2. the dark parts: the ink opened by a square of 2 * kInkRim + 1
+  const std::vector<uint8_t> whole = ink;
+  std::vector<uint8_t> part(n), silhouette(n);
+  for (size_t i = 0; i < n; i++) {
+    part[i] = !ink[i];
+    silhouette[i] = !op[i];
+  }
+  growMask(part, w, h, kInkRim, true);
+  for (size_t i = 0; i < n; i++) {
+    part[i] = !part[i];
+  }
+  growMask(part, w, h, kInkRim, false);
+  growMask(silhouette, w, h, kInkBand, false);
+  for (size_t i = 0; i < n; i++) {
+    part[i] = part[i] && whole[i];
+    if (part[i] && !silhouette[i]) {
+      ink[i] = 0;
+    }
+  }
+  // (bits of a dark part's ragged edge the opening left: the part's, not strokes)
+  std::vector<uint8_t> seen(n, 0);
+  for (size_t start = 0; start < n; start++) {
+    if (!ink[start] || seen[start]) {
+      continue;
+    }
+    queue.clear();
+    queue.push_back(uint32_t(start));
+    seen[start] = 1;
+    bool atEdge = false, byPart = false;
+    for (size_t q = 0; q < queue.size(); q++) {
+      const size_t at = queue[q];
+      atEdge |= silhouette[at] != 0;
+      around(at, w, h, [&](size_t m) {
+        byPart |= part[m] && !silhouette[m];
+        if (ink[m] && !seen[m]) {
+          seen[m] = 1;
+          queue.push_back(uint32_t(m));
+        }
+      });
+    }
+    if (int(queue.size()) < kInkSpeck && !atEdge && byPart) {
+      for (uint32_t m : queue) {
+        ink[m] = 0;
+      }
+    }
+  }
+  // (the lines inside join now: after the opening, which they would have widened past a stroke)
+  for (size_t i = 0; i < n; i++) {
+    if (line[i] && !part[i]) {
+      ink[i] = 1;
+    }
+  }
+  // (a little drawing on its own inside a part, no wider or taller than kDetail, that is a dot (half or
+  // more of its box ink: an eye, a nostril) or a ring round something (a button, a bolt, an eye's rim):
+  // the game's own, not a line)
+  std::fill(seen.begin(), seen.end(), uint8_t(0));
+  for (size_t start = 0; start < n; start++) {
+    if (!ink[start] || seen[start]) {
+      continue;
+    }
+    queue.clear();
+    queue.push_back(uint32_t(start));
+    seen[start] = 1;
+    bool atEdge = false;
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (size_t q = 0; q < queue.size(); q++) {
+      const size_t at = queue[q];
+      atEdge |= silhouette[at] != 0;
+      const int x = int(at % size_t(w)), y = int(at / size_t(w));
+      x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+      around(at, w, h, [&](size_t m) {
+        if (ink[m] && !seen[m]) {
+          seen[m] = 1;
+          queue.push_back(uint32_t(m));
+        }
+      });
+    }
+    const int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (atEdge || bw > kDetail || bh > kDetail) {
+      continue;
+    }
+    bool detail = 2 * queue.size() >= size_t(bw * bh);
+    if (!detail) {
+      // (a ring: texels inside its box that aren't ink and can't reach the box's border round the ink)
+      const int fw = bw + 2, fh = bh + 2;
+      std::vector<uint8_t> reached(size_t(fw * fh), 0);
+      std::vector<int> fq;
+      auto inkAt = [&](int fx, int fy) {
+        const int x = x0 + fx - 1, y = y0 + fy - 1;
+        return x >= x0 && y >= y0 && x <= x1 && y <= y1 && ink[size_t(y) * size_t(w) + size_t(x)] != 0;
+      };
+      reached[0] = 1;
+      fq.push_back(0);
+      for (size_t q = 0; q < fq.size(); q++) {
+        const int fx = fq[q] % fw, fy = fq[q] / fw;
+        static const int kStep[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (const auto& d : kStep) {
+          const int nx = fx + d[0], ny = fy + d[1];
+          if (nx >= 0 && ny >= 0 && nx < fw && ny < fh && !reached[size_t(ny * fw + nx)] && !inkAt(nx, ny)) {
+            reached[size_t(ny * fw + nx)] = 1;
+            fq.push_back(ny * fw + nx);
+          }
+        }
+      }
+      for (int fy = 1; fy <= bh && !detail; fy++) {
+        for (int fx = 1; fx <= bw && !detail; fx++) {
+          detail = !reached[size_t(fy * fw + fx)] && !inkAt(fx, fy);
+        }
+      }
+    }
+    if (detail) {
+      for (uint32_t m : queue) {
+        ink[m] = 0;
+      }
+    }
+  }
+  // 4. islands mostly ink
+  std::fill(seen.begin(), seen.end(), uint8_t(0));
+  bool any = false;
+  for (size_t start = 0; start < n; start++) {
+    if (!op[start] || seen[start]) {
+      continue;
+    }
+    queue.clear();
+    queue.push_back(uint32_t(start));
+    seen[start] = 1;
+    size_t inked = 0;
+    for (size_t q = 0; q < queue.size(); q++) {
+      const size_t at = queue[q];
+      inked += whole[at];
+      around(at, w, h, [&](size_t m) {
+        if (op[m] && !seen[m]) {
+          seen[m] = 1;
+          queue.push_back(uint32_t(m));
+        }
+      });
+    }
+    const bool solid = float(inked) > kInkSolid * float(queue.size());
+    for (uint32_t m : queue) {
+      if (solid) {
+        ink[m] = 0;
+      }
+      any |= ink[m] != 0;
+    }
+  }
+  return any;
+}
+
+// (sRGB to CIE L*a*b*, D65)
+void toLab(const float rgb[3], float lab[3]) {
+  float c[3];
+  for (int k = 0; k < 3; k++) {
+    const float v = rgb[k] / 255.f;
+    c[k] = v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+  }
+  const float xyz[3] = {(0.4124f * c[0] + 0.3576f * c[1] + 0.1805f * c[2]) / 0.9505f,
+                        0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2],
+                        (0.0193f * c[0] + 0.1192f * c[1] + 0.9505f * c[2]) / 1.089f};
+  float f[3];
+  for (int k = 0; k < 3; k++) {
+    f[k] = xyz[k] > 0.008856f ? std::cbrt(xyz[k]) : 7.787f * xyz[k] + 16.f / 116.f;
+  }
+  lab[0] = 116.f * f[1] - 16.f;
+  lab[1] = 500.f * (f[0] - f[1]);
+  lab[2] = 200.f * (f[1] - f[2]);
+}
+
+// each texel's distance from mask m, in texels, up to far (255: further)
+std::vector<uint8_t> inkDistance(std::vector<uint8_t> m, int w, int h, int far) {
+  std::vector<uint8_t> d(m.size(), 255);
+  for (size_t i = 0; i < m.size(); i++) {
+    if (m[i]) {
+      d[i] = 0;
+    }
+  }
+  for (int k = 1; k <= far; k++) {
+    growMask(m, w, h, 1, false);
+    for (size_t i = 0; i < m.size(); i++) {
+      if (m[i] && d[i] == 255) {
+        d[i] = uint8_t(k);
+      }
+    }
+  }
+  return d;
+}
+
+// The ink that keeps the game's colour when the outline is each ink texel's colour to (0xRRGGBB, -1 none): the
+// lines whose colour would be near the part beside them (parts: the texture with its parts recoloured), but for the
+// outer half of the line at the silhouette, which always takes it.
+std::vector<uint8_t> inkKeep(const std::vector<uint8_t>& ink, const std::vector<uint8_t>& was,
+                             const std::vector<uint8_t>& parts, int w, int h, const std::vector<int64_t>& to) {
+  const size_t n = size_t(w) * size_t(h);
+  std::vector<uint8_t> keep(n, 0), outside(n), fill(n);
+  float toLab3[3] = {0.f, 0.f, 0.f};
+  int64_t labOf = -1;
+  for (size_t i = 0; i < n; i++) {
+    outside[i] = was[i * 4 + 3] < 128;
+    fill[i] = !outside[i] && !ink[i];
+  }
+  // (the part beside a line's texel: the texels round it that aren't ink or its blend; near, if three in
+  // four of them are: a line between a near part and a far one still shows against the far one, so it takes
+  // the colour (Bowser in white: the line between his face and his shell))
+  std::vector<uint8_t> near(n, 0);
+  bool any = false;
+  for (size_t i = 0; i < n; i++) {
+    if (!ink[i] || to[i] < 0) {
+      continue;
+    }
+    if (to[i] != labOf) {
+      labOf = to[i];
+      const float rgb3[3] = {float((labOf >> 16) & 255), float((labOf >> 8) & 255), float(labOf & 255)};
+      toLab(rgb3, toLab3);
+    }
+    const int x = int(i % size_t(w)), y = int(i / size_t(w));
+    int total = 0, close = 0;
+    for (int ny = std::max(y - kInkReach, 0); ny <= std::min(y + kInkReach, h - 1); ny++) {
+      for (int nx = std::max(x - kInkReach, 0); nx <= std::min(x + kInkReach, w - 1); nx++) {
+        const size_t m = size_t(ny) * size_t(w) + size_t(nx);
+        if (!fill[m]) {
+          continue;
+        }
+        float d = 0.f, rgb[3], lab[3];
+        for (int k = 0; k < 3; k++) {
+          d += (float(was[m * 4 + k]) - float(was[i * 4 + k])) * (float(was[m * 4 + k]) - float(was[i * 4 + k]));
+          rgb[k] = float(parts[m * 4 + k]);
+        }
+        if (d <= 40.f * 40.f) {
+          continue;
+        }
+        toLab(rgb, lab);
+        const float e = (lab[0] - toLab3[0]) * (lab[0] - toLab3[0]) + (lab[1] - toLab3[1]) * (lab[1] - toLab3[1]) +
+                        (lab[2] - toLab3[2]) * (lab[2] - toLab3[2]);
+        total++;
+        close += e < kInkNear * kInkNear ||
+                 (e < kInkNearHue * kInkNearHue && std::abs(lab[0] - toLab3[0]) < kInkNearL);
+      }
+    }
+    near[i] = total > 0 && close * 4 >= total * 3;
+    any |= near[i] != 0;
+  }
+  if (!any) {
+    return keep;
+  }
+  // (along a line the part's shading wavers in and out of near: the same answer for two texels on, so the
+  // line isn't left in dashes)
+  growMask(near, w, h, 2, false);
+  const std::vector<uint8_t> out = inkDistance(outside, w, h, kInkBand), in = inkDistance(fill, w, h, kInkBand + 1);
+  for (size_t i = 0; i < n; i++) {
+    const bool edge = out[i] <= kInkBand && out[i] < in[i];
+    keep[i] = ink[i] && near[i] && !edge;
+  }
+  return keep;
+}
+
+// The outline of was (the texture as the game has it) in colour rgb, written onto px (the same texture
+// with its parts recoloured); false: it has none. A texel between the ink and a part is their blend: as
+// far from the part's colour beside it toward the ink as it was, now toward the new colour from that
+// part's colour as it is now. On Auto (rgb has kInkAuto; who: each texel's region as recolour gave it, -1 none;
+// regionInk: each region's shade, autoInk) each texel of the line takes the shade of the part nearest it, within
+// kAutoReach: the cap's line the cap's, the overalls' the overalls'; one nearest a part in no colour of the
+// Wardrobe's (skin, shoes, a part left the game's own) keeps the game's ink, and one with no part near (a texture
+// that is a line alone) takes rgb's one colour.
+constexpr int kAutoReach = 7;
+bool inkPass(const Set& s, int index, const std::vector<uint8_t>& was, std::vector<uint8_t>& px, int w, int h,
+             int64_t rgb, const std::vector<int8_t>* who = nullptr, const std::vector<int64_t>* regionInk = nullptr) {
+  std::vector<uint8_t> ink;
+  if (!inkMask(was, w, h, s, std::find(s.inkAll.begin(), s.inkAll.end(), index) != s.inkAll.end(), ink)) {
+    return false;
+  }
+  const size_t n = size_t(w) * size_t(h);
+  bool any = false;
+  for (size_t i = 0; i < n && (!s.noInkAreas.empty() || !s.inkAreas.empty()); i++) {
+    const float u = (float(i % size_t(w)) + 0.5f) / float(w), v = (float(i / size_t(w)) + 0.5f) / float(h);
+    for (const Area& a : s.inkAreas) {
+      if (a.tex == index && u >= a.x0 && u < a.x1 && v >= a.y0 && v < a.y1 && was[i * 4 + 3] >= 128) {
+        ink[i] = 1;
+      }
+    }
+    for (const Area& a : s.noInkAreas) {
+      if (a.tex == index && u >= a.x0 && u < a.x1 && v >= a.y0 && v < a.y1) {
+        ink[i] = 0;
+      }
+    }
+  }
+  // each ink texel's colour (-1: the game's ink kept there)
+  std::vector<int64_t> inkRgb(n, -1);
+  std::vector<int16_t> inkSlot(n, -1); // (on Auto, the part whose shade it took: the dump's stats)
+  const bool perPart = (rgb & kInkAuto) != 0 && who != nullptr && regionInk != nullptr;
+  std::vector<int> nearest;
+  if (perPart) {
+    // (the part nearest each texel of the line: grown in from the parts' texels over the line, a ring at a time, the
+    // parts in a colour of the Wardrobe's first, so at the same distance theirs wins and a line between two parts
+    // isn't left half the game's; -1 a part in none, -2 none within kAutoReach)
+    std::vector<int> region(n, -2);
+    std::vector<uint8_t> depth(n, 0);
+    std::vector<uint32_t> queue;
+    for (int pass = 0; pass < 2; pass++) {
+      for (size_t i = 0; i < n; i++) {
+        if (ink[i] || was[i * 4 + 3] < 128) {
+          continue; // (a part's texel: opaque, not the line)
+        }
+        const int r = (*who)[i] >= 0 && (*regionInk)[size_t((*who)[i])] >= 0 ? (*who)[i] : -1;
+        if ((r >= 0) == (pass == 0)) {
+          region[i] = r;
+          queue.push_back(uint32_t(i));
+        }
+      }
+    }
+    for (size_t q = 0; q < queue.size(); q++) {
+      const uint32_t at = queue[q];
+      if (depth[at] >= kAutoReach) {
+        continue;
+      }
+      around(at, w, h, [&](size_t m) {
+        if (ink[m] && region[m] == -2) {
+          region[m] = region[at];
+          depth[m] = uint8_t(depth[at] + 1);
+          queue.push_back(uint32_t(m));
+        }
+      });
+    }
+    nearest.swap(region);
+  }
+  for (size_t i = 0; i < n; i++) {
+    if (!ink[i]) {
+      continue;
+    }
+    if (!perPart || nearest[i] == -2) {
+      inkRgb[i] = rgb & 0xFFFFFF; // (or on Auto, no part near: a texture that is a line alone)
+    } else if (nearest[i] >= 0) {
+      inkRgb[i] = (*regionInk)[size_t(nearest[i])];
+      inkSlot[i] = int16_t(s.regions[size_t(nearest[i])].slot);
+    }
+  }
+  const std::vector<uint8_t> parts = px; // (the parts as recoloured, before any blend is written)
+  std::vector<uint8_t> keep = inkKeep(ink, was, parts, w, h, inkRgb);
+  for (size_t i = 0; i < n; i++) {
+    if (ink[i] && inkRgb[i] < 0) {
+      keep[i] = 1;
+    }
+    if (keep[i]) {
+      ink[i] = 0; // (the game's ink there: neither the colour nor a part to blend from)
+    }
+  }
+  for (size_t i = 0; i < n; i++) {
+    if (ink[i]) {
+      const int64_t c = inkRgb[i];
+      px[i * 4 + 0] = uint8_t((c >> 16) & 255);
+      px[i * 4 + 1] = uint8_t((c >> 8) & 255);
+      px[i * 4 + 2] = uint8_t(c & 255);
+      sInkStats++;
+      if (perPart && dumping()) {
+        sAutoInkStats[{inkSlot[i], c}]++;
+      }
+      any = true;
+      continue;
+    }
+    if (was[i * 4 + 3] < 128 || keep[i]) {
+      continue;
+    }
+    // the ink beside it (and the colour it takes now), and the texel beside it furthest from that ink in colour:
+    // the part
+    float ink3[3] = {0.f, 0.f, 0.f}, to[3] = {0.f, 0.f, 0.f};
+    int inks = 0;
+    around(i, w, h, [&](size_t m) {
+      if (ink[m]) {
+        for (int k = 0; k < 3; k++) {
+          ink3[k] += float(was[m * 4 + k]);
+          to[k] += float((inkRgb[m] >> (16 - 8 * k)) & 255);
+        }
+        inks++;
+      }
+    });
+    if (inks == 0) {
+      continue;
+    }
+    for (int k = 0; k < 3; k++) {
+      ink3[k] /= float(inks);
+      to[k] /= float(inks);
+    }
+    size_t best = n;
+    float furthest = 40.f * 40.f;
+    around(i, w, h, [&](size_t m) {
+      if (ink[m] || keep[m] || was[m * 4 + 3] < 128) {
+        return;
+      }
+      float d = 0.f;
+      for (int k = 0; k < 3; k++) {
+        d += (float(was[m * 4 + k]) - ink3[k]) * (float(was[m * 4 + k]) - ink3[k]);
+      }
+      if (d > furthest) {
+        furthest = d;
+        best = m;
+      }
+    });
+    if (best == n) {
+      continue;
+    }
+    float t = 0.f, off = 0.f;
+    for (int k = 0; k < 3; k++) {
+      const float ab = ink3[k] - float(was[best * 4 + k]);
+      t += (float(was[i * 4 + k]) - float(was[best * 4 + k])) * ab;
+    }
+    t /= furthest;
+    for (int k = 0; k < 3; k++) {
+      const float p = float(was[best * 4 + k]);
+      const float e = float(was[i * 4 + k]) - (p + t * (ink3[k] - p));
+      off += e * e;
+    }
+    if (t < 0.15f || off > 36.f * 36.f) {
+      continue; // (the part's own colour, or another's)
+    }
+    t = std::min(t, 1.f);
+    for (int k = 0; k < 3; k++) {
+      const float p = float(parts[best * 4 + k]);
+      px[i * 4 + k] = uint8_t(std::lround(std::clamp(p + t * (to[k] - p), 0.f, 255.f)));
+    }
+    sInkStats++;
+    any = true;
+  }
+  return any;
+}
+
+// the outline colour a set's texture index takes now, or -1
+int64_t inkColour(const Set& s, int index, const int64_t* colours) {
+  if (s.ink < 0 || colours[s.ink] < 0 || (s.inkLast >= 0 && index > s.inkLast) ||
+      std::find(s.noInk.begin(), s.noInk.end(), index) != s.noInk.end()) {
+    return -1;
+  }
+  return colours[s.ink];
+}
+
 // one texture recoloured by the set's regions, or false: nothing of it changes
 bool recolour(const Set& s, int index, const PortTexInfo& t, const int64_t* colours, std::vector<uint8_t>& px) {
   const int probed = probeIndex(s, index);
-  bool in = probed >= 0;
+  const int64_t outline = inkColour(s, index, colours);
+  bool in = probed >= 0 || outline >= 0;
   for (const Region& r : s.regions) {
     in |= regionColour(r, colours) >= 0 && inTexture(r, index);
   }
   if (!in || !decode(t, px)) {
     return false;
+  }
+  std::vector<uint8_t> was;
+  if (outline >= 0 && probed < 0) {
+    was = px;
   }
   if (probed >= 0) {
     const float hue = float(probed) * 360.f / float(probe().tex.size());
@@ -1412,6 +2370,20 @@ bool recolour(const Set& s, int index, const PortTexInfo& t, const int64_t* colo
     }
     any = true;
   }
+  if (outline >= 0) {
+    std::vector<int64_t> regionInk(n, -1); // (on Auto: each region's shade, the line beside it)
+    if (outline & kInkAuto) {
+      for (size_t i = 0; i < n; i++) {
+        regionInk[i] = autoInk(s.ink, s.regions[i].slot, regionColour(s.regions[i], colours));
+      }
+    }
+    for (size_t texel = 0; texel < texels; texel++) {
+      if (who[texel] >= 0 && wt[texel] <= 0.f) {
+        who[texel] = -1; // (taken by no part in the end)
+      }
+    }
+    any |= inkPass(s, index, was, px, w, h, outline, &who, &regionInk);
+  }
   return any;
 }
 
@@ -1514,34 +2486,81 @@ void scanOwners() {
   }
 }
 
-void updateSet(Set& s, const int64_t* colours) {
-  bool wanted = probe().owner >= 0 && probe().owner == s.owner;
+// a set's colours, as its key's start: each region's ("-1," the game's own)
+std::string coloursKey(const Set& s, const int64_t* colours, bool* any = nullptr) {
   std::string key;
   for (const Region& r : s.regions) {
     const int64_t c = regionColour(r, colours);
-    wanted |= c >= 0;
+    if (any != nullptr) {
+      *any |= c >= 0;
+    }
     key += std::to_string(c) + ",";
   }
-  // the textures, each with its place (in the partner's own file, for theirs)
+  if (s.ink >= 0) { // (the outline's colour)
+    if (any != nullptr) {
+      *any |= colours[s.ink] >= 0;
+    }
+    key += "o" + std::to_string(colours[s.ink]) + ",";
+  }
+  return key;
+}
+
+// a set's textures as loaded now, each with its place (in the partner's own file, for theirs)
+void gather(const Set& s, std::vector<Found>& list) {
+  list.clear();
+  if (s.owner >= 0) {
+    list = sFound[s.owner];
+    return;
+  }
+  int n = s.face >= 0       ? portPlayAsFaceTextures(s.face, sInfo, kMaxTextures)
+          : s.file != nullptr ? portAnimTextures(s.file, sInfo, kMaxTextures)
+                              : portHudIconTextures(s.hudPart, sInfo, kMaxTextures);
+  if (n == 0 && s.file != nullptr) {
+    n = portAnimTextures((std::string("/") + s.file).c_str(), sInfo, kMaxTextures); // (ours, made as /a/...)
+  }
+  for (int i = 0; i < n; i++) {
+    list.push_back(Found{sInfo[i], i});
+  }
+}
+
+// the addresses are part of a set's key: the file loaded again, or moved
+std::string addressKey(const std::vector<Found>& list) {
+  uint64_t h = kFnvOffset;
+  for (const Found& f : list) {
+    h = (h ^ uint64_t(reinterpret_cast<uintptr_t>(f.info.data))) * kFnvPrime;
+  }
+  return std::to_string(list.size()) + "@" + std::to_string(h);
+}
+
+int worldPick(); // (below: the hero of the world on screen, the host's while playing together)
+
+// the colours a set's textures wear with colours: each of its regions' slots (a region with no colour of its own
+// takes its fallback's: Ms. Mowz's cape the mask's) and its outline's; -1 the rest (the remake's models,
+// portCosmeticsTexColours)
+std::vector<int64_t> wearingOf(const Set& s, const int64_t* colours) {
+  std::vector<int64_t> w(kSlots, -1);
+  for (const Region& r : s.regions) {
+    const int64_t c = regionColour(r, colours);
+    if (c >= 0) {
+      w[size_t(r.slot)] = c;
+    }
+  }
+  if (s.ink >= 0 && colours[s.ink] >= 0) {
+    w[size_t(s.ink)] = colours[s.ink];
+  }
+  return w;
+}
+
+void updateSet(Set& s, const int64_t* colours) {
+  bool wanted = probe().owner >= 0 && probe().owner == s.owner;
+  std::string key = coloursKey(s, colours, &wanted);
   static std::vector<Found> sList;
   sList.clear();
-  if (s.pick >= 0 && portPlayAs() != s.pick) {
+  if (s.pick >= 0 && worldPick() != s.pick) {
     wanted = false; // (the disc's model of someone not picked: an NPC's)
   }
   if (wanted) {
-    if (s.owner >= 0) {
-      sList = sFound[s.owner];
-    } else {
-      int n = s.face >= 0       ? portPlayAsFaceTextures(s.face, sInfo, kMaxTextures)
-              : s.file != nullptr ? portAnimTextures(s.file, sInfo, kMaxTextures)
-                                  : portHudIconTextures(s.hudPart, sInfo, kMaxTextures);
-      if (n == 0 && s.file != nullptr) {
-        n = portAnimTextures((std::string("/") + s.file).c_str(), sInfo, kMaxTextures); // (ours, made as /a/...)
-      }
-      for (int i = 0; i < n; i++) {
-        sList.push_back(Found{sInfo[i], i});
-      }
-    }
+    gather(s, sList);
   }
   if (sList.empty()) {
     if (!s.key.empty()) {
@@ -1549,12 +2568,7 @@ void updateSet(Set& s, const int64_t* colours) {
     }
     return;
   }
-  // the addresses are part of it: the file loaded again, or moved
-  uint64_t h = kFnvOffset;
-  for (const Found& f : sList) {
-    h = (h ^ uint64_t(reinterpret_cast<uintptr_t>(f.info.data))) * kFnvPrime;
-  }
-  key += std::to_string(sList.size()) + "@" + std::to_string(h);
+  key += addressKey(sList);
   if (key == s.key) {
     return;
   }
@@ -1563,6 +2577,8 @@ void updateSet(Set& s, const int64_t* colours) {
   for (const Found& f : sList) {
     Set::Tex tex;
     sDumpStats[0] = sDumpStats[1] = sDumpStats[2] = 0;
+    sInkStats = 0;
+    sAutoInkStats.clear();
     if (!recolour(s, f.index, f.info, colours, tex.pixels)) {
       continue;
     }
@@ -1573,18 +2589,45 @@ void updateSet(Set& s, const int64_t* colours) {
         dumpPng(base + "_was.png", was, f.info.width, f.info.height);
       }
       dumpPng(base + "_now.png", tex.pixels, f.info.width, f.info.height);
-      std::printf("[cosmetics] dump %s #%d: %d texels whole, %d in part, %d spots\n", setName(s).c_str(), f.index,
-                  sDumpStats[0], sDumpStats[1], sDumpStats[2]);
+      std::printf("[cosmetics] dump %s #%d: %d texels whole, %d in part, %d spots, %d outline\n", setName(s).c_str(),
+                  f.index, sDumpStats[0], sDumpStats[1], sDumpStats[2], sInkStats);
+      for (const auto& [part, count] : sAutoInkStats) { // (the line on Auto: each part's shade, part -1 none)
+        std::printf("[cosmetics] dump %s #%d: auto ink part %d %06X %d texels\n", setName(s).c_str(), f.index,
+                    part.first, unsigned(part.second), count);
+      }
+      for (const Area& b : s.noInkAreas) {
+        if (b.tex == f.index) { // (the boxes kept out of the outline, for tools/port/outline_check.py)
+          std::printf("[cosmetics] dump %s #%d: no outline in %.3f %.3f %.3f %.3f\n", setName(s).c_str(), f.index,
+                      double(b.x0), double(b.y0), double(b.x1), double(b.y1));
+        }
+      }
       std::fflush(stdout);
     }
+    tex.width = f.info.width;
+    tex.height = f.info.height;
+    {
+      // with HD textures prepared, the recolour goes onto the HD texture (else this, by the texels' address, would
+      // hide it: a pointer replacement wins over a texture pack's)
+      std::vector<uint8_t> was, hd;
+      int hdW = 0, hdH = 0;
+      if (decode(f.info, was) && portHdRecolour(f.info.data, f.info.width, f.info.height, f.info.format,
+                                                texelBytes(f.info), was, tex.pixels, hd, hdW, hdH)) {
+        tex.pixels.swap(hd);
+        tex.width = hdW;
+        tex.height = hdH;
+      }
+    }
+    tex.data = f.info.data;
+    sRecoloured[f.info.data]++;
+    sRecolouredBy[f.info.data] = &s;
     s.applied.push_back(std::move(tex));
     Set::Tex& a = s.applied.back();
     a.reg = aurora::texture::register_replacement(
         aurora::texture::TexturePointerKey{f.info.data},
         aurora::texture::RawTextureReplacement{
             .bytes = a.pixels,
-            .width = static_cast<uint32_t>(f.info.width),
-            .height = static_cast<uint32_t>(f.info.height),
+            .width = static_cast<uint32_t>(a.width),
+            .height = static_cast<uint32_t>(a.height),
             .mipCount = 1,
             .gxFormat = GX_TF_RGBA8_PC,
             .label = "Cosmetics",
@@ -1592,6 +2635,339 @@ void updateSet(Set& s, const int64_t* colours) {
         aurora::texture::ReplacementOptions{.priority = -1});
   }
   s.key = key;
+  s.wearing = wearingOf(s, colours);
+}
+
+// ------------------------------------------- other players' colours (0.6.0)
+//
+// A look: a player's colour for every slot that isn't the game's own, heard
+// from their game (port/include/port/cosmetics.h; online play's M_LOOK). Two
+// ways it reaches the picture (docs/ONLINE_COLOURS.md):
+// - playing together (co-op, or watching one): every character on screen is a
+//   different one, so each slot takes the colour of the player who plays its
+//   character (ownedColours), recoloured by address as this player's own are;
+// - a ghost of another player beside this player's own character (each in
+//   their own game): its draw wears copies of the textures recoloured for
+//   that player (the variants, below).
+
+constexpr int kPlayers = 4;
+constexpr Uint64 kLookEveryMs = 500; // a player's new look is taken at most this often (the newest wins)
+
+bool hudSlot(int s) { return s == kHudHp || s == kHudFp || s == kHudSp || s == kHudMenu; }
+
+struct Look {
+  bool known = false;
+  int64_t colours[kSlots];
+  bool waiting = false; // one heard, not taken yet
+  int64_t next[kSlots];
+  Uint64 takenAt = 0;
+  int heard = 0; // how many different looks of this player's came (a test's wait: wait_peer look=P,N)
+};
+Look sLooks[kPlayers + 1];
+int* sOthers; // cosmetic_others: other players' colours shown
+
+// the colour player wears in slot s on this screen (-1 the game's own: the setting off, nothing heard)
+int64_t othersColour(int player, int s) {
+  if (sOthers == nullptr || *sOthers == 0 || player < 1 || player > kPlayers || !sLooks[player].known) {
+    return -1;
+  }
+  return sLooks[player].colours[s];
+}
+
+void takeLooks() {
+  const Uint64 now = SDL_GetTicks();
+  for (Look& l : sLooks) {
+    if (l.waiting && (!l.known || now - l.takenAt >= kLookEveryMs)) {
+      std::memcpy(l.colours, l.next, sizeof(l.colours));
+      l.known = true;
+      l.waiting = false;
+      l.takenAt = now;
+    }
+  }
+}
+
+// this screen shows one world with a player for each character (the host's, a co-op guest's, a watcher's)
+// The host: a guest who holds a seat counts while linked (portStateSyncCoopSeatTaken), not only while heard from in
+// the last 2 s (portStateSyncCoopHost's present()): both games load a shared battle at once and the guest says
+// nothing for longer than that, so the host's world stopped being shared and the guest's Goombella took the host's
+// own pink in the battle (r62_tint1b remaketint_online_battle: "player 2 is here" again only at f1241, after the
+// battle's first draw at f1238). docs/ONLINE_COLOURS.md: a character wears its player's colours in battles too.
+bool sharedWorld() {
+  return portStateSyncLinked() && (portStateSyncCoopHost() || portStateSyncCoopSeatTaken(0) ||
+                                   portStateSyncCoopGuest() || portStateSyncWatcher());
+}
+
+// the hero of the world on screen: this game's Play as pick, the host's while this game follows its world
+int worldPick() {
+  if (portStateSyncLinked() && (portStateSyncCoopGuest() || portStateSyncWatcher())) {
+    const int p = portStateSyncHostPick();
+    if (p >= 0) {
+      return p;
+    }
+  }
+  return portPlayAs();
+}
+
+// the party member a partner's slot dresses (PARTY_MEMBER_*: 1 Goombella, 2 Koops, 3 Bobbery, 4 Yoshi,
+// 5 Flurrie, 6 Vivian, 7 Ms. Mowz), its outline included, 0 for a slot that isn't a partner's
+int slotMember(int s) {
+  switch (s) {
+  case kPartner: case kGoombellaHelmet: case kGoombellaOutline: return 1;
+  case kKoopsShell: case kKoopsHoodie: case kKoopsOutline: return 2;
+  case kBobberyBody: case kBobberyFuse: case kBobberyOutline: return 3;
+  case kYoshiOutline: return 4;
+  case kFlurrieHair: case kFlurrieDress: case kFlurrieOutline: case kFlurrieJewelry: return 5;
+  case kVivian: case kVivianHat: case kVivianHair: case kVivianOutline: return 6;
+  case kMowzMask: case kMowzCape: case kMowzOutline: return 7;
+  default: return 0;
+  }
+}
+
+// the player (1-4) whose look slot s shows in a shared world: the one who plays its character
+int slotOwner(int s) {
+  int first = portStateSyncSeatPlayer(1);
+  first = first >= 1 && first <= kPlayers ? first : 1;
+  auto seated = [first](int seat) {
+    const int p = portStateSyncSeatPlayer(seat);
+    return p >= 1 && p <= kPlayers ? p : first;
+  };
+  const int hero = worldPick();
+  const int pick = slotPick(s);
+  if (pick >= 0) {
+    // the hero's, or (Brothers mode) the other brother's, player 2's
+    const int brother = hero == PORT_PLAY_AS_LUIGI ? PORT_PLAY_AS_MARIO : PORT_PLAY_AS_LUIGI;
+    return pick != hero && pick == brother && portBrothersOn() ? seated(2) : first;
+  }
+  const int member = slotMember(s);
+  if (member == 0) {
+    return first;
+  }
+  // (the hero in a partner's part, Play as Goombella or Vivian: Mario's player's)
+  if ((hero == PORT_PLAY_AS_GOOMBELLA && member == 1) || (hero == PORT_PLAY_AS_VIVIAN && member == 6)) {
+    return first;
+  }
+  for (int seat = 2; seat <= 4; seat++) {
+    const int c = portStateSyncCoopGuest() || portStateSyncWatcher() ? portStateSyncWorldSeatCharacter(seat)
+                                                                      : portCoopCharacterOf(seat - 1);
+    if (c == member) {
+      return seated(seat);
+    }
+  }
+  return first;
+}
+
+// this frame's colours: this player's own, and in a shared world each character's player's
+void ownedColours(int64_t* colours) {
+  for (int i = 0; i < kSlots; i++) {
+    colours[i] = slotColour(i);
+  }
+  if (!sharedWorld()) {
+    return;
+  }
+  const int me = portStateSyncMe();
+  for (int i = 0; i < kSlots; i++) {
+    if (hudSlot(i)) {
+      continue;
+    }
+    const int owner = slotOwner(i);
+    if (owner != me) {
+      colours[i] = othersColour(owner, i);
+    }
+  }
+}
+
+// --- the variants: a set's textures copied and recoloured for another player
+
+constexpr uint64_t kVariantIdleFrames = 120; // unused this long: freed
+constexpr size_t kVariantBudget = 48u << 20; // all the variants' bytes at most
+struct Variant {
+  int set;
+  std::string key; // the colours and the addresses
+  struct Tex {
+    std::vector<uint8_t> raw;    // the game's texels, copied: the address the copy is drawn by
+    std::vector<uint8_t> pixels; // recoloured (empty: the game's own picture)
+    aurora::texture::ReplacementRegistration reg;
+  };
+  std::vector<std::unique_ptr<Tex>> tex;
+  std::unordered_map<const void*, const void*> alias; // the game's texels -> the copy's
+  uint64_t used = 0;
+  size_t bytes = 0;
+};
+std::vector<std::unique_ptr<Variant>> sVariants;
+size_t sVariantBytes;
+uint64_t sFrame = 1, sScanned;
+// what a wearer may draw from: a set whose colours for them aren't this screen's, its textures as loaded now,
+// and its variant once one of them is drawn (made then: a file loaded but never drawn costs nothing)
+struct Worn {
+  int set;
+  std::string key;
+  std::vector<Found> list;
+  Variant* made = nullptr;
+};
+struct Wearer {
+  uint64_t checked = 0;
+  int player = 0;
+  int64_t colours[kSlots];
+  std::vector<Worn> worn;
+};
+Wearer sWearers[kPlayers + 1];
+Wearer* sWearing;
+
+void freeVariant(Variant& v) {
+  for (auto& t : v.tex) {
+    if (t->reg.id != 0) {
+      aurora::texture::unregister_replacement(t->reg);
+    }
+  }
+  sVariantBytes -= std::min(sVariantBytes, v.bytes);
+}
+
+std::unique_ptr<Variant> makeVariant(int set, const std::string& key, const std::vector<Found>& list,
+                                     const int64_t* colours) {
+  const Set& s = sSets[set];
+  auto v = std::make_unique<Variant>();
+  v->set = set;
+  v->key = key;
+  for (const Found& f : list) {
+    const size_t bytes = texelBytes(f.info);
+    if (f.info.data == nullptr || bytes == 0 || f.info.mipmap) {
+      continue; // (drawn from the game's own texels: more levels than the copy would hold)
+    }
+    auto t = std::make_unique<Variant::Tex>();
+    const uint8_t* src = static_cast<const uint8_t*>(f.info.data);
+    t->raw.assign(src, src + bytes);
+    int w = f.info.width, h = f.info.height;
+    if (recolour(s, f.index, f.info, colours, t->pixels)) {
+      std::vector<uint8_t> was, hd;
+      int hdW = 0, hdH = 0;
+      if (decode(f.info, was) && portHdRecolour(f.info.data, f.info.width, f.info.height, f.info.format, bytes, was,
+                                                t->pixels, hd, hdW, hdH)) {
+        t->pixels.swap(hd);
+        w = hdW;
+        h = hdH;
+      }
+      t->reg = aurora::texture::register_replacement(
+          aurora::texture::TexturePointerKey{t->raw.data()},
+          aurora::texture::RawTextureReplacement{
+              .bytes = t->pixels,
+              .width = static_cast<uint32_t>(w),
+              .height = static_cast<uint32_t>(h),
+              .mipCount = 1,
+              .gxFormat = GX_TF_RGBA8_PC,
+              .label = "Cosmetics (another player's)",
+          },
+          aurora::texture::ReplacementOptions{.priority = -1});
+    } else {
+      t->pixels.clear();
+    }
+    v->bytes += t->raw.size() + t->pixels.size();
+    v->alias[f.info.data] = t->raw.data();
+    v->tex.push_back(std::move(t));
+  }
+  sVariantBytes += v->bytes;
+  return v;
+}
+
+// what player wears now (pick: their Play as pick): a variant for each set whose colours for them aren't the
+// ones this screen has on it; none when memory is short (they're drawn from the textures already loaded)
+void refreshWearer(int player, int pick) {
+  Wearer& w = sWearers[player];
+  w.checked = sFrame;
+  w.worn.clear();
+  static bool sShort;
+  if (portMemGuardLow()) {
+    if (!sShort) {
+      sShort = true;
+      std::printf("[cosmetics] others: memory is short, other players' colours not made (the guard)\n");
+      std::fflush(stdout);
+    }
+    return;
+  }
+  int64_t none[kSlots];
+  int64_t* colours = w.colours;
+  w.player = player;
+  for (int i = 0; i < kSlots; i++) {
+    colours[i] = hudSlot(i) ? -1 : othersColour(player, i);
+    none[i] = -1;
+  }
+  static std::vector<Found> sList;
+  for (size_t i = 0; i < sSets.size(); i++) {
+    const Set& s = sSets[i];
+    if ((s.file == nullptr && s.owner < 0) || (s.pick >= 0 && s.pick != pick)) {
+      continue; // (the status bar's and menus' pictures are this player's; a pick's own model only on its player)
+    }
+    const std::string theirs = coloursKey(s, colours);
+    // (what this screen has on the set: its key's start, or nothing applied, the game's own)
+    if ((s.key.empty() ? coloursKey(s, none) : s.key.substr(0, theirs.size())) == theirs) {
+      continue;
+    }
+    if (s.owner >= 0 && sScanned != sFrame) {
+      scanOwners();
+      sScanned = sFrame;
+    }
+    gather(s, sList);
+    if (sList.empty()) {
+      continue;
+    }
+    Worn worn{int(i), theirs + addressKey(sList), sList};
+    for (auto& v : sVariants) {
+      if (v->set == worn.set && v->key == worn.key) {
+        worn.made = v.get();
+        break;
+      }
+    }
+    w.worn.push_back(std::move(worn));
+  }
+}
+
+// a wearer's set's variant, made at the first texture of it drawn (nullptr: memory is short)
+Variant* wornVariant(Wearer& w, Worn& worn) {
+  if (worn.made != nullptr) {
+    return worn.made;
+  }
+  if (sVariantBytes >= kVariantBudget) {
+    static bool sFull;
+    if (!sFull) {
+      sFull = true;
+      std::printf("[cosmetics] others: memory is short, other players' colours not made (%zu MB of copies)\n",
+                  sVariantBytes >> 20);
+      std::fflush(stdout);
+    }
+    return nullptr;
+  }
+  sVariants.push_back(makeVariant(worn.set, worn.key, worn.list, w.colours));
+  worn.made = sVariants.back().get();
+  std::printf("[cosmetics] others: player %d's %s: %zu textures in their colours (%zu KB)\n", w.player,
+              setName(sSets[worn.set]).c_str(), worn.made->tex.size(), worn.made->bytes >> 10);
+  std::fflush(stdout);
+  return worn.made;
+}
+
+// each frame: the variants nobody wore lately let go (a player gone, another room, another colour)
+void sweepVariants() {
+  bool any = false;
+  for (auto& v : sVariants) {
+    any |= sFrame - v->used > kVariantIdleFrames;
+  }
+  if (!any) {
+    return;
+  }
+  for (Wearer& w : sWearers) {
+    w.checked = 0;
+    w.worn.clear();
+  }
+  sWearing = nullptr;
+  for (size_t i = 0; i < sVariants.size();) {
+    if (sFrame - sVariants[i]->used > kVariantIdleFrames) {
+      std::printf("[cosmetics] others: %s's copies (%zu KB) let go\n", setName(sSets[sVariants[i]->set]).c_str(),
+                  sVariants[i]->bytes >> 10);
+      std::fflush(stdout);
+      freeVariant(*sVariants[i]);
+      sVariants.erase(sVariants.begin() + long(i));
+    } else {
+      i++;
+    }
+  }
 }
 
 // each frame: the textures can move or load again at any room change; a
@@ -1600,10 +2976,11 @@ void tick(int) {
   if (sSets.empty()) {
     sSets = makeSets();
   }
+  sFrame++;
+  takeLooks();
+  sweepVariants();
   int64_t colours[kSlots];
-  for (int i = 0; i < kSlots; i++) {
-    colours[i] = slotColour(i);
-  }
+  ownedColours(colours);
   static int64_t sLastColours[kSlots];
   static Uint64 sLastRecolour;
   const Uint64 now = SDL_GetTicks();
@@ -1621,13 +2998,16 @@ void tick(int) {
     for (const Region& r : s.regions) {
       owners |= s.owner >= 0 && regionColour(r, colours) >= 0;
     }
+    owners |= s.owner >= 0 && s.ink >= 0 && colours[s.ink] >= 0;
   }
   if (owners) {
     scanOwners();
+    sScanned = sFrame;
   } else {
     for (auto& f : sFound) {
       f.clear();
     }
+    sScanned = 0;
   }
   for (Set& s : sSets) {
     updateSet(s, colours);
@@ -1639,7 +3019,7 @@ void tick(int) {
 void setAll(const int* choices) {
   for (int i = 0; i < kSlots; i++) {
     if (sSlots[i].choice != nullptr) {
-      *sSlots[i].choice = choices[i] >= 0 && choices[i] < kColours ? choices[i] : 0;
+      *sSlots[i].choice = choices[i] >= 0 && choices[i] < choicesOf(i) ? choices[i] : 0;
     }
   }
   portSettingsSave();
@@ -1660,6 +3040,9 @@ struct Preset {
   const char* label;
   const char* cap;
   const char* overalls;
+  // a colour of its own for the overalls, none of the palette's (0: none): worn as the slot's Custom one
+  // (a new palette colour would move Custom's saved number)
+  uint32_t overallsRgb = 0;
 };
 constexpr Preset kPresets[] = {{"Original", "Original", "Original"},
                                {"Luigi", "Luigi green", "Navy"},
@@ -1690,13 +3073,16 @@ void section(int) {
     std::uniform_int_distribution<int> pick(1, kCustom - 1);
     int c[kSlots];
     for (int i = 0; i < kSlots; i++) {
-      c[i] = pick(sRng);
+      c[i] = outlineSlot(i) ? kAuto : pick(sRng); // (the lines follow the random parts)
     }
     setAll(c);
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Reset all"));
   if (ImGui::Button(portTrLabel("Reset all"))) {
-    const int c[kSlots] = {};
+    int c[kSlots] = {};
+    for (int i = 0; i < kSlots; i++) {
+      c[i] = outlineSlot(i) ? kAuto : 0; // (the outlines' default)
+    }
     *sTheme = 0;
     setAll(c);
   }
@@ -1719,15 +3105,46 @@ void section(int) {
   }
 }
 
+// --- The Start menu's "Looks and colour picker": one row; {A} opens the Wardrobe's page over the Settings page
+// (port/include/port/menu3.h: the same page the Mario and Party tabs open, {B} comes back). The full settings page
+// keeps its own section above.
+
+int looksRows(PortPauseRow* out, int max) {
+  if (max < 1) {
+    return 0;
+  }
+  out[0] = portPauseRow("Looks and colour picker",
+                        "Mario's, the partners' and the status bar's colours, shown on them as you pick. {A}: open "
+                        "the Wardrobe.",
+                        nullptr, 0);
+  return 1;
+}
+
+const char* looksAct(int, int dir) {
+  if (dir == 0) {
+    portMenu3OpenWardrobe(nullptr);
+  }
+  return nullptr;
+}
+
+const PortPauseForm kLooksForm = {"Cosmetics", "Looks and colour picker", looksRows, looksAct, 0};
+
 const bool sAdded = [] {
+  portPauseAddForm(&kLooksForm);
   for (int i = 0; i < kColours; i++) {
     kChoiceNames[i] = kPalette[i].name;
   }
   for (Slot& s : sSlots) {
     const bool unset = &s == &sSlots[kVivian]; // (settle)
-    s.choice = portSettingsDeclare(s.key, unset ? -1 : 0, unset ? -1 : 0, kColours - 1);
+    const int i = int(&s - sSlots);
+    // (an outline starts on Auto: the game's own line until its character's main part is recoloured)
+    s.choice = portSettingsDeclare(s.key, unset ? -1 : outlineSlot(i) ? kAuto : 0, unset ? -1 : 0, choicesOf(i) - 1);
     s.rgb = portSettingsDeclare(s.rgbKey, unset ? -1 : int(s.defaultCustom), unset ? -1 : 0, 0xFFFFFF);
-    portSettingsAddChoice("Cosmetics", s.label, s.note, 0, s.key, kChoiceNames, kColours, s.keywords);
+    // (an outline's colour is picked in the Wardrobe beside that character's other colours, or as a Custom one in
+    // Looks and colour picker: no row of its own on the page, settings merge 4; the setting stays as saved)
+    if (std::strstr(s.key, "_outline") == nullptr) {
+      portSettingsAddChoice("Cosmetics", s.label, s.note, 0, s.key, kChoiceNames, kColours, s.keywords);
+    }
   }
   // Not settled here: settings.txt isn't read yet, and Vivian would take the
   // partner's default instead of the colour a player picked before her slot
@@ -1748,8 +3165,17 @@ const bool sAdded = [] {
                         "hud theme status bar menu banner skin colour color night forest ocean candy contrast");
   portSettingsAddSection("Cosmetics", "Looks and colour picker",
                          "Mario as his brother or his rivals in one press, every colour at random or back to the "
-                         "game's own, and each part's Custom colour. Only how things look: each player sees their own.",
+                         "game's own, and each part's Custom colour. Only how things look. Online, the other players "
+                         "see the colours you picked on the characters you play.",
                          0, section, "cosmetics skin outfit palette random reset luigi wario waluigi fire colour color");
+  // other players' colours (online: docs/ONLINE_COLOURS.md); "cosmetic": each player's own choice
+  // (port/include/port/online_local.h)
+  sOthers = portSettingsDeclare("cosmetic_others", 1, 0, 1);
+  portSettingsAddToggle("Multiplayer", "Show other players' colours",
+                        "Online, the characters other players play wear the Wardrobe colours those players picked. "
+                        "Off: they are drawn in the game's own colours on this screen. Yours are not affected.",
+                        0, "cosmetic_others",
+                        "wardrobe colours colors online co-op coop other players cosmetics streamer hide");
   portSettingsAddOverlay(tick, nullptr);
   return true;
 }();
@@ -1758,6 +3184,208 @@ const bool sAdded = [] {
 
 // the achievements' icons (achievements.cpp): a game texture as RGBA8 rows, false for a format not read here
 bool portCosmeticsDecode(const PortTexInfo& t, std::vector<uint8_t>& out) { return decode(t, out); }
+
+// --- Other players' colours (port/include/port/cosmetics.h)
+
+// (an entry of slot kLookAutoEntry: the outlines on Auto, a bit for each from kMarioOutline, so the other games draw
+// each stretch of the line in its part's shade as this one does; an older game skips it as a slot of a later
+// version and draws the outline's one colour, sent as its own entry)
+constexpr int kLookAutoEntry = 0xFE;
+static_assert(kSlots < kLookAutoEntry && kYoshiOutline - kMarioOutline < 24, "the Auto entry's slot and bits");
+
+extern "C" int portCosmeticsLookWrite(unsigned char* out, int cap) {
+  int n = 0;
+  int64_t autoBits = 0;
+  for (int i = 0; i < kSlots && i < 256 && n / 4 < PORT_COSMETIC_LOOK_MAX && n + 4 <= cap; i++) {
+    const int64_t c = hudSlot(i) ? -1 : slotColour(i);
+    if (c < 0) {
+      continue;
+    }
+    if (outlineSlot(i) && (c & kInkAuto) != 0) {
+      autoBits |= int64_t(1) << (i - kMarioOutline);
+    }
+    out[n++] = static_cast<unsigned char>(i);
+    out[n++] = static_cast<unsigned char>((c >> 16) & 0xFF);
+    out[n++] = static_cast<unsigned char>((c >> 8) & 0xFF);
+    out[n++] = static_cast<unsigned char>(c & 0xFF);
+  }
+  if (autoBits != 0 && n / 4 < PORT_COSMETIC_LOOK_MAX && n + 4 <= cap) {
+    out[n++] = static_cast<unsigned char>(kLookAutoEntry);
+    out[n++] = static_cast<unsigned char>((autoBits >> 16) & 0xFF);
+    out[n++] = static_cast<unsigned char>((autoBits >> 8) & 0xFF);
+    out[n++] = static_cast<unsigned char>(autoBits & 0xFF);
+  }
+  return n;
+}
+
+extern "C" void portCosmeticsLookHeard(int player, const unsigned char* p, int n) {
+  if (player < 1 || player > kPlayers) {
+    return;
+  }
+  Look& l = sLooks[player];
+  if (n < 0 || p == nullptr) {
+    if (l.known || l.waiting) {
+      std::printf("[cosmetics] others: player %d's look forgotten\n", player);
+      std::fflush(stdout);
+    }
+    l.known = l.waiting = false;
+    l.takenAt = 0;
+    return;
+  }
+  if (n % 4 != 0 || n / 4 > PORT_COSMETIC_LOOK_MAX) {
+    return; // (the message's reader lets none of these through: statesync_modes_pc.inc)
+  }
+  int64_t next[kSlots];
+  int count = 0;
+  for (int i = 0; i < kSlots; i++) {
+    next[i] = -1;
+  }
+  int64_t autoBits = 0;
+  for (int at = 0; at + 4 <= n; at += 4) {
+    const int slot = p[at];
+    if (slot == kLookAutoEntry) {
+      autoBits = int64_t(p[at + 1]) << 16 | int64_t(p[at + 2]) << 8 | int64_t(p[at + 3]);
+      continue;
+    }
+    if (slot >= kSlots || hudSlot(slot)) {
+      continue; // (a slot of a later version, or the status bar's: never another player's)
+    }
+    count += next[slot] < 0;
+    next[slot] = int64_t(p[at + 1]) << 16 | int64_t(p[at + 2]) << 8 | int64_t(p[at + 3]);
+  }
+  for (int s = kMarioOutline; s <= kYoshiOutline; s++) {
+    if ((autoBits >> (s - kMarioOutline)) & 1 && next[s] >= 0) {
+      next[s] |= kInkAuto; // (their outline on Auto: each stretch in its part's shade)
+    }
+  }
+  if ((l.known || l.waiting) && std::memcmp(l.waiting ? l.next : l.colours, next, sizeof(next)) == 0) {
+    return; // (said again, the same)
+  }
+  std::memcpy(l.next, next, sizeof(next));
+  l.waiting = true;
+  l.heard++;
+  std::printf("[cosmetics] others: player %d's look heard: %d colours\n", player, count);
+  std::fflush(stdout);
+}
+
+extern "C" int portCosmeticsLookTaken(int player) {
+  // (one that came and isn't on the picture yet doesn't count: two within half a second are taken as one)
+  return player >= 1 && player <= kPlayers ? sLooks[player].heard - (sLooks[player].waiting ? 1 : 0) : 0;
+}
+
+extern "C" int portCosmeticsSlotPlayer(int s) {
+  if (s < 0 || s >= kSlots || hudSlot(s) || !sharedWorld()) {
+    return 0;
+  }
+  const int owner = slotOwner(s);
+  return owner != portStateSyncMe() ? owner : 0;
+}
+
+extern "C" int portCosmeticsOthersShown(void) { return sOthers != nullptr && *sOthers != 0; }
+
+extern "C" void portCosmeticsWearBegin(int player, int pick) {
+  sWearing = nullptr;
+  if (player < 1 || player > kPlayers || sSets.empty() || sharedWorld()) {
+    return; // (in a shared world each character has one player: recoloured where it is, ownedColours)
+  }
+  Wearer& w = sWearers[player];
+  if (w.checked != sFrame) {
+    refreshWearer(player, pick);
+  }
+  if (!w.worn.empty()) {
+    sWearing = &w;
+  }
+}
+
+extern "C" void portCosmeticsWearEnd(void) { sWearing = nullptr; }
+
+extern "C" const void* portCosmeticsWornTex(const void* data) {
+  if (sWearing == nullptr) {
+    return data;
+  }
+  for (Worn& worn : sWearing->worn) {
+    if (worn.made == nullptr &&
+        std::none_of(worn.list.begin(), worn.list.end(), [data](const Found& f) { return f.info.data == data; })) {
+      continue;
+    }
+    Variant* v = wornVariant(*sWearing, worn);
+    if (v == nullptr) {
+      return data;
+    }
+    const auto it = v->alias.find(data);
+    if (it != v->alias.end()) {
+      v->used = sFrame;
+      return it->second;
+    }
+  }
+  return data;
+}
+
+extern "C" int portCosmeticsAnyRecoloured(void) { return !sRecoloured.empty() || sWearing != nullptr ? 1 : 0; }
+
+extern "C" int portCosmeticsTexRecoloured(const void* data) {
+  if (data == nullptr) {
+    return 0;
+  }
+  if (sRecoloured.count(data) != 0) {
+    return 1;
+  }
+  return sWearing != nullptr && portCosmeticsWornTex(data) != data ? 1 : 0;
+}
+
+// the GameCube part a slot recolours, as its region (the remake's generic tint, remake_tint.cpp): the first region
+// of the slot in a model's set (not the status bar's or the menus' pictures)
+extern "C" int portCosmeticsSlotPart(int slot, float* v) {
+  static const std::vector<Set> sets = makeSets();
+  if (v == nullptr) {
+    return 0;
+  }
+  for (int pass = 0; pass < 2; pass++) {
+    for (const Set& set : sets) {
+      if (pass == 0 && (set.hudPart >= 0 || set.face >= 0)) {
+        continue;
+      }
+      for (const Region& r : set.regions) {
+        if (r.slot != slot) {
+          continue;
+        }
+        const float out[PORT_COSMETIC_PART_N] = {r.hue,    r.half,   r.soft,    r.satMin, r.lMin,           r.lMax,
+                                                 r.ref.h,  r.ref.s,  r.ref.l,   r.satMax, r.grey ? 1.f : 0.f};
+        std::memcpy(v, out, sizeof(out));
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+extern "C" int portCosmeticsTexColours(const void* data, int* rgb, int n) {
+  if (data == nullptr || rgb == nullptr) {
+    return 0;
+  }
+  auto put = [rgb, n](const std::vector<int64_t>& w) {
+    for (int i = 0; i < n && i < int(w.size()); i++) {
+      if (w[size_t(i)] >= 0) {
+        rgb[i] = int(w[size_t(i)]);
+      }
+    }
+  };
+  // a ghost's worn copy: the colours its wearer's set has for them
+  if (sWearing != nullptr && portCosmeticsWornTex(data) != data) {
+    for (const Worn& worn : sWearing->worn) {
+      if (std::any_of(worn.list.begin(), worn.list.end(), [data](const Found& f) { return f.info.data == data; })) {
+        put(wearingOf(sSets[size_t(worn.set)], sWearing->colours));
+        return 1;
+      }
+    }
+  }
+  const auto it = sRecolouredBy.find(data);
+  if (it == sRecolouredBy.end() || it->second == nullptr) {
+    return 0;
+  }
+  put(it->second->wearing);
+  return 1;
+}
 
 // --- The Start menu's Wardrobe (port/include/port/cosmetics.h)
 
@@ -1771,12 +3399,16 @@ extern "C" void portCosmeticsStep(int s, int dir) {
   if (s < 0 || s >= kSlots || sSlots[s].choice == nullptr) {
     return;
   }
-  *sSlots[s].choice = ((choiceOf(s) + dir) % kColours + kColours) % kColours;
+  // (an outline's Auto comes first: Auto, Original, the named ones, Custom, round again)
+  const int n = choicesOf(s), c = choiceOf(s);
+  const int at = outlineSlot(s) ? (c == kAuto ? 0 : c + 1) : c;
+  const int next = ((at + dir) % n + n) % n;
+  *sSlots[s].choice = outlineSlot(s) ? (next == 0 ? kAuto : next - 1) : next;
   portSettingsSave();
 }
 
 extern "C" const char* portCosmeticsColourName(int c) {
-  return c == kCustom ? "Custom" : c >= 0 && c < kColours ? kPalette[c].name : "?";
+  return c == kAuto ? "Auto" : c == kCustom ? "Custom" : c >= 0 && c < kColours ? kPalette[c].name : "?";
 }
 
 extern "C" unsigned portCosmeticsSlotRgb(int s) {
@@ -1784,7 +3416,14 @@ extern "C" unsigned portCosmeticsSlotRgb(int s) {
     return 0;
   }
   const int64_t c = slotColour(s);
-  return c >= 0 ? unsigned(c) : sSlots[s].defaultCustom; // (the custom colour starts as the game's own)
+  // (an outline on Auto: its one colour, the main part's shade)
+  return c >= 0 ? unsigned(c & 0xFFFFFF) : sSlots[s].defaultCustom; // (the custom colour starts as the game's own)
+}
+
+extern "C" int portCosmeticsAutoInk(int outline, int part, int rgb) {
+  return outline >= kMarioOutline && outline <= kYoshiOutline && rgb >= 0
+             ? int(autoInk(outline, part, int64_t(rgb & 0xFFFFFF)))
+             : -1;
 }
 
 extern "C" void portCosmeticsSetRgb(int s, unsigned rgb) {
@@ -1797,60 +3436,123 @@ extern "C" void portCosmeticsSetRgb(int s, unsigned rgb) {
 }
 
 // The Wardrobe's looks are the Play as pick's: Mario's above, or Luigi's (his
-// own, then as his brother, the rivals and Fire Luigi); Peach and Bowser have
-// none (their parts are their own rows)
+// own, then as his brother, the rivals, Fire Luigi and Mr. L); Peach and
+// Bowser have none (their parts are their own rows). Mr. L (Super Paper
+// Mario's) is a colour scheme on Luigi's own model, as the others are: the
+// black of his cap and shirt (the cap's L, its own texture of the cap's green,
+// goes dark with it, on the white of the cap's circle) and dark teal overalls,
+// a colour of its own (worn as the overalls' Custom one). His mask and
+// neckerchief are left out: Luigi's eyes are cards of their own with nothing
+// round them to colour, and no part of him is a neckerchief.
+constexpr uint32_t kMrLTeal = 0x1C5A50;
 constexpr Preset kLuigiPresets[] = {{"Original", "Original", "Original"},
                                     {"Mario", "Red", "Blue"},
                                     {"Wario", "Wario yellow", "Waluigi purple"},
                                     {"Waluigi", "Waluigi purple", "Black"},
                                     {"Fire Luigi", "White", "Luigi green"},
+                                    {"Mr. L", "Black", "Custom (the colour picker)", kMrLTeal},
+                                    // (the last, as Mario's: only with the Gold Medal)
                                     {"Gold Luigi", "Gold", "Gold"}};
+// the same without Mr. L, while his Lab is off (port/include/port/labs.h)
+constexpr Preset kLuigiPresetsNoMrL[] = {{"Original", "Original", "Original"},
+                                         {"Mario", "Red", "Blue"},
+                                         {"Wario", "Wario yellow", "Waluigi purple"},
+                                         {"Waluigi", "Waluigi purple", "Black"},
+                                         {"Fire Luigi", "White", "Luigi green"},
+                                         {"Gold Luigi", "Gold", "Gold"}};
 struct Looks {
   const Preset* presets;
   int count;
   int cap, overalls;
 };
 
-Looks looksNow() {
-  switch (portPlayAs()) {
+static Looks looksOf(int who) {
+  switch (who) {
   // (the last, the gold look, only with the Gold Medal: every Tattle, badge and recipe)
   case PORT_PLAY_AS_MARIO: return Looks{kPresets, kPresetCount - (portGoldMedal() ? 0 : 1), kCap, kOveralls};
   case PORT_PLAY_AS_LUIGI:
+    if (!portLabOn("mr_l")) {
+      return Looks{kLuigiPresetsNoMrL,
+                   int(sizeof(kLuigiPresetsNoMrL) / sizeof(kLuigiPresetsNoMrL[0])) - (portGoldMedal() ? 0 : 1),
+                   kLuigiCap, kLuigiOveralls};
+    }
     return Looks{kLuigiPresets, int(sizeof(kLuigiPresets) / sizeof(kLuigiPresets[0])) - (portGoldMedal() ? 0 : 1),
                  kLuigiCap, kLuigiOveralls};
   default: return Looks{nullptr, 0, kCap, kOveralls};
   }
 }
 
-extern "C" int portCosmeticsLookCount(void) { return looksNow().count; }
-extern "C" const char* portCosmeticsLookName(int i) {
-  const Looks l = looksNow();
+// whether the overalls wear the preset's colour (a palette one, or its own as the slot's Custom)
+static bool overallsWorn(const Looks& l, const Preset& p) {
+  if (p.overallsRgb != 0) {
+    return portCosmeticsChoice(l.overalls) == kCustom && sSlots[l.overalls].rgb != nullptr &&
+           uint32_t(*sSlots[l.overalls].rgb & 0xFFFFFF) == p.overallsRgb;
+  }
+  return portCosmeticsChoice(l.overalls) == paletteIndex(p.overalls);
+}
+
+extern "C" int portCosmeticsLookCountOf(int who) { return looksOf(who).count; }
+extern "C" const char* portCosmeticsLookNameOf(int who, int i) {
+  const Looks l = looksOf(who);
   return i >= 0 && i < l.count ? l.presets[i].label : "?";
 }
 
-extern "C" int portCosmeticsLook(void) {
-  const Looks l = looksNow();
+extern "C" int portCosmeticsLookOf(int who) {
+  const Looks l = looksOf(who);
   for (int i = 0; i < l.count; i++) {
-    if (portCosmeticsChoice(l.cap) == paletteIndex(l.presets[i].cap) &&
-        portCosmeticsChoice(l.overalls) == paletteIndex(l.presets[i].overalls)) {
+    if (portCosmeticsChoice(l.cap) == paletteIndex(l.presets[i].cap) && overallsWorn(l, l.presets[i])) {
       return i;
     }
   }
   return -1;
 }
 
-extern "C" void portCosmeticsSetLook(int i) {
-  const Looks l = looksNow();
+extern "C" void portCosmeticsSetLookOf(int who, int i) {
+  const Looks l = looksOf(who);
   if (i < 0 || i >= l.count || sSlots[l.cap].choice == nullptr || sSlots[l.overalls].choice == nullptr) {
     return;
   }
   *sSlots[l.cap].choice = paletteIndex(l.presets[i].cap);
-  *sSlots[l.overalls].choice = paletteIndex(l.presets[i].overalls);
+  if (l.presets[i].overallsRgb != 0 && sSlots[l.overalls].rgb != nullptr) {
+    *sSlots[l.overalls].rgb = int(l.presets[i].overallsRgb);
+    *sSlots[l.overalls].choice = kCustom;
+  } else {
+    *sSlots[l.overalls].choice = paletteIndex(l.presets[i].overalls);
+  }
   // (the tests' record: whose slots the look wrote)
   std::printf("[cosmetics] look %s: %s %s, %s %s\n", l.presets[i].label, sSlots[l.cap].label,
               kPalette[choiceOf(l.cap)].name, sSlots[l.overalls].label, kPalette[choiceOf(l.overalls)].name);
   std::fflush(stdout);
   portSettingsSave();
+}
+
+extern "C" int portCosmeticsLookCount(void) { return portCosmeticsLookCountOf(portPlayAs()); }
+extern "C" const char* portCosmeticsLookName(int i) { return portCosmeticsLookNameOf(portPlayAs(), i); }
+extern "C" int portCosmeticsLook(void) { return portCosmeticsLookOf(portPlayAs()); }
+extern "C" void portCosmeticsSetLook(int i) { portCosmeticsSetLookOf(portPlayAs(), i); }
+
+// The Wardrobe's saved looks (port/include/port/wardrobe_looks.h): a slot's choice and its own colour
+// as kept, and both put back at once (saved once, by the caller)
+extern "C" int portCosmeticsSlotOwnRgb(int s) {
+  settle();
+  return s >= 0 && s < kSlots && sSlots[s].rgb != nullptr ? *sSlots[s].rgb : -1;
+}
+
+extern "C" void portCosmeticsSetSlot(int s, int choice, int rgb) {
+  if (s < 0 || s >= kSlots || sSlots[s].choice == nullptr || choice < 0 || choice >= choicesOf(s)) {
+    return;
+  }
+  settle();
+  *sSlots[s].choice = choice;
+  if (rgb >= 0 && sSlots[s].rgb != nullptr) {
+    *sSlots[s].rgb = rgb & 0xFFFFFF;
+  }
+}
+
+extern "C" void portCosmeticsSetTheme(int t) {
+  if (sTheme != nullptr && t >= 0 && t < kThemeCount) {
+    *sTheme = t;
+  }
 }
 
 extern "C" int portCosmeticsThemeCount(void) { return kThemeCount; }
@@ -1863,7 +3565,11 @@ extern "C" void portCosmeticsStepTheme(int dir) {
   if (sTheme == nullptr) {
     return;
   }
-  *sTheme = ((portCosmeticsTheme() + dir) % kThemeCount + kThemeCount) % kThemeCount;
+  int t = portCosmeticsTheme();
+  do {
+    t = ((t + dir) % kThemeCount + kThemeCount) % kThemeCount;
+  } while (!themeOpen(t) && t != 0);
+  *sTheme = t;
   portSettingsSave();
 }
 

@@ -69,8 +69,8 @@ Sternen-Energie-Leiste
 Looks and colour picker
 Looks und Farbauswahl
 
-Mario as his brother or his rivals in one press, every colour at random or back to the game's own, and each part's Custom colour. Only how things look: each player sees their own.
-Mario mit einem Druck als sein Bruder oder seine Rivalen, alle Farben zufällig oder zurück zu denen des Spiels, und die eigene Farbe jedes Teils. Nur das Aussehen: jeder Spieler sieht seine eigenen.
+Mario as his brother or his rivals in one press, every colour at random or back to the game's own, and each part's Custom colour. Only how things look. Online, the other players see the colours you picked on the characters you play.
+Mario mit einem Druck als sein Bruder oder seine Rivalen, alle Farben zufällig oder zurück zu denen des Spiels, und die eigene Farbe jedes Teils. Nur das Aussehen. Online sehen die anderen Spieler deine Farben an den Figuren, die du spielst.
 
 Fire Mario
 Feuer-Mario

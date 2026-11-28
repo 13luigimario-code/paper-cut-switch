@@ -10,17 +10,24 @@
  *
  * Also the built-in art: port/assets/luigi/art's recipes and PNGs, built into
  * the executable by CMakeLists.txt (generated/luigi_art.c). */
+#include "port/badge_builder.h"
 #include "port/art_recipe.h"
 #include "port/cosmetics.h"
 #include "port/luigi.h"
+#include "port/play_as_picks.h"
+#include "port/char_pack.h"
 #include "port/mods.h"
 #include "icon_ids.h"
+#include "mario/mario_pouch.h"
 #include <dolphin/gx.h>
 #include <SDL3/SDL.h>
 #include "port/pm64_media.h"
 #include "port/button_markup.h"
 #include "port/pm64.h"
+#include "port/spm.h"
 #include "port/toggles.h"
+#include "port/ap_native.h"
+#include "port/remake_icons.h" /* portRemakeIconPickTex */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,7 +75,7 @@ const char* portArtBuiltInIn(const char* folder, int index) {
 
 /* --- PNGs to GX textures --- */
 
-#define TEXTURES 16
+#define TEXTURES 64 /* (the picks' faces, character packs' too, and Cool Mode's glasses) */
 
 static struct {
     char key[96];
@@ -150,10 +157,26 @@ static int texture(const char* path) {
     if (sTexCount == TEXTURES || failedBefore(path)) {
         return -1;
     }
-    if ((png = portArtAssetData(path, &size)) == NULL) {
+    if (strncmp(path, "charpack:", 9) == 0) {
+        /* a character pack's face ("charpack:<n>/faces/hud.png", char_pack.h): its PNG, up to 1 MB and 256 a side */
+        void* own;
+        size_t got = 0;
+        const char* slash = strchr(path, '/');
+        if (slash == NULL || (own = portCharPackRead(atoi(path + 9), slash + 1, 1u << 20, &got)) == NULL) {
+            return failed(path);
+        }
+        s = SDL_LoadPNG_IO(SDL_IOFromConstMem(own, got), true);
+        free(own);
+        if (s != NULL && (s->w > 256 || s->h > 256)) {
+            SDL_Log("charpack: %s is over 256 pixels a side", path);
+            SDL_DestroySurface(s);
+            return failed(path);
+        }
+    } else if ((png = portArtAssetData(path, &size)) == NULL) {
         return failed(path);
+    } else {
+        s = SDL_LoadPNG_IO(SDL_IOFromConstMem(png, size), true);
     }
-    s = SDL_LoadPNG_IO(SDL_IOFromConstMem(png, size), true);
     if (s == NULL) {
         SDL_Log("luigi: %s: not a PNG (%s)", path, SDL_GetError());
         return failed(path);
@@ -177,29 +200,28 @@ static int texture(const char* path) {
 
 /* --- the faces --- */
 
-/* Mario's own faces, Luigi's while the option is on */
-static const struct {
-    u16 icon;
-    const char* path;
-} kLuigiFaces[PORT_PLAY_AS_COUNT][3] = {
-    {{0, NULL}, {0, NULL}, {0, NULL}},
-    {
-        {ICON_1A3, "art/icons/luigi/luigi_hud.png"},    /* the HP face: the status bar, field and battle; Sweet Treat */
-        {ICON_19E, "art/icons/luigi/luigi_head.png"},   /* the pause menu's Mario page, the item menu's "use on" */
-        {ICON_1A1, "art/icons/luigi/luigi_emblem.png"}, /* the Mario page's level row, the status tables */
-    },
-    /* Play as Peach or Bowser: their heads from their own models (peach_icons.recipe, bowser_icons.recipe) */
-    {
-        {ICON_1A3, "art/icons/peach/peach_hud.png"},
-        {ICON_19E, "art/icons/peach/peach_head.png"},
-        {ICON_1A1, "art/icons/peach/peach_emblem.png"},
-    },
-    {
-        {ICON_1A3, "art/icons/bowser/bowser_hud.png"},
-        {ICON_19E, "art/icons/bowser/bowser_head.png"},
-        {ICON_1A1, "art/icons/bowser/bowser_emblem.png"},
-    },
-};
+/* Mario's own faces, the pick's while it is one (the picks' table, play_as_picks.h: Luigi's, Peach's and
+ * Bowser's heads from their own models, luigi_icons.recipe and the like; a character pack's own, else its
+ * base's): the HP face (the status bar, field and battle; Sweet Treat), the head (the pause menu's Mario
+ * page, the item menu's "use on"), the emblem (the Mario page's level row, the status tables) */
+static const u16 kFaceIcons[PORT_PICK_FACES] = {ICON_1A3, ICON_19E, ICON_1A1};
+
+/* the pick's face k (NULL: none, Mario's) */
+static const char* facePath(int chr, int k) {
+    const PortPick* p = portPick(chr);
+    if (p != NULL && k >= 0 && k < PORT_PICK_FACES && p->pack < 0 && p->base == PORT_PLAY_AS_YOSHI) {
+        /* Yoshi's in the colour he hatched with (yoshi_icons.recipe: yoshi_*, yoshi2_* .. yoshi7_*) */
+        static const char* const kKind[PORT_PICK_FACES] = {"hud", "head", "emblem"};
+        static char sPath[PORT_PICK_FACES][48];
+        const int colour = pouchGetPartyColor(PARTNER_YOSHI);
+        if (colour <= 0 || colour > 6) {
+            return p->faces[k];
+        }
+        snprintf(sPath[k], sizeof(sPath[k]), "art/icons/yoshi/yoshi%d_%s.png", colour + 1, kKind[k]);
+        return sPath[k];
+    }
+    return p != NULL && k >= 0 && k < PORT_PICK_FACES ? p->faces[k] : NULL;
+}
 
 static int sFaceForce = -1;
 
@@ -227,6 +249,26 @@ int portIconTexOverride(unsigned int iconId, void* out) {
         return 1; /* players 2-4's own button icons (button_prompts.cpp) */
     }
     {
+        /* Remake icons: an item's own remake icon where the game shares one picture (port/include/port/remake_icons.h) */
+        int w, h;
+        const void* pick = portRemakeIconPickTex(iconId, &w, &h);
+        if (pick != NULL) {
+            GXInitTexObj((GXTexObj*)out, (void*)pick, (u16)w, (u16)h, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+            GXInitTexObjLOD((GXTexObj*)out, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+            return 1;
+        }
+    }
+    {
+        /* the badge builder's combined badges: both badges' pictures (port/include/port/badge_builder.h) */
+        int w, h;
+        const void* combo = portBadgeComboIcon(iconId, &w, &h);
+        if (combo != NULL) {
+            GXInitTexObj((GXTexObj*)out, (void*)combo, (u16)w, (u16)h, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+            GXInitTexObjLOD((GXTexObj*)out, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+            return 1;
+        }
+    }
+    {
         /* Paper Mario 64's badges: their icons from the linked ROM (port/include/port/pm64_media.h) */
         int w, h;
         const void* pm64 = portPm64BadgeIcon((int)iconId, &w, &h);
@@ -235,21 +277,69 @@ int portIconTexOverride(unsigned int iconId, void* out) {
                                    GXGetTexObjWidth((GXTexObj*)out), GXGetTexObjHeight((GXTexObj*)out), &w,
                                    &h); /* (and the HUD's face of a Paper Mario 64 partner out) */
         }
+        if (pm64 == NULL) {
+            pm64 = portSpmPixlIcon(iconId, &w, &h); /* (a Super Paper Mario Pixl's own: port/include/port/spm.h) */
+        }
         if (pm64 != NULL) {
             GXInitTexObj((GXTexObj*)out, (void*)pm64, (u16)w, (u16)h, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
             GXInitTexObjLOD((GXTexObj*)out, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
             return 1;
         }
     }
+    if (portApNativeRemoteIcon(iconId)) {
+        /* Archipelago: another world's item (the game's unused item 0x71) as an "AP item"
+           (art/recipes/archipelago.recipe); the game's own picture if it can't be made */
+        const int i = texture("art/icons/archipelago/ap_item.png");
+        if (i >= 0) {
+            GXInitTexObj((GXTexObj*)out, sTex[i].data, (u16)sTex[i].w, (u16)sTex[i].h, GX_TF_RGBA8, GX_CLAMP,
+                         GX_CLAMP, GX_FALSE);
+            GXInitTexObjLOD((GXTexObj*)out, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
+            return 1;
+        }
+    }
     /* (forced: a versus battle's Luigi side; otherwise whoever the text names,
      * portPlayAsText: Mario in versus and with Brothers mode on) */
-    const int chr = sFaceForce > 0 ? PORT_PLAY_AS_LUIGI : sFaceForce == 0 ? PORT_PLAY_AS_MARIO : portPlayAsText();
+    /* (a forced pick: a versus side, or another player's seat online, player_menu_pc.c) */
+    const int chr = sFaceForce >= 0 && sFaceForce < portPickCount() ? sFaceForce : portPlayAsText();
     if (chr == PORT_PLAY_AS_MARIO) {
         return 0;
     }
-    for (k = 0; k < 3; k++) {
-        if (iconId == kLuigiFaces[chr][k].icon) {
-            const int i = texture(kLuigiFaces[chr][k].path);
+    {
+        /* a partner as the pick (Goombella, Yoshi, Vivian): Mario takes her partner slot (luigi.h
+           portPlayAsPartnerSlot; luigi_pc.c npcSwap draws her as him), so every picture of that partner is
+           Mario's own: the status bar's partner face (statuswindow.c party_icon; Yoshi's in each of his
+           colours) is Mario's status bar face, and her picture in the partner lists (the Party page's,
+           the battle's partner menus, the item menu's list, the partner wheel: ICON_155 ..) is Mario's
+           head from the item menu's list (ICON_19E, which those lists show beside them for Mario) */
+        const int base = portPickBase(chr);
+        const int party = base == PORT_PLAY_AS_GOOMBELLA ? 1 : base == PORT_PLAY_AS_YOSHI ? 4
+                          : base == PORT_PLAY_AS_VIVIAN  ? 6
+                                                         : 0;
+        int face = 0, picture = 0;
+        switch (party) {
+        case 1:
+            face = iconId == ICON_1A4;
+            picture = iconId == ICON_155;
+            break;
+        case 4:
+            face = iconId >= ICON_1A7 && iconId <= ICON_1AD;
+            picture = iconId >= ICON_158 && iconId <= ICON_15E;
+            break;
+        case 6:
+            face = iconId == ICON_1AF;
+            picture = iconId == ICON_160;
+            break;
+        }
+        if ((face && portIconGameTex(kFaceIcons[0], out)) || (picture && portIconGameTex(kFaceIcons[1], out))) {
+            return 1;
+        }
+    }
+    for (k = 0; k < PORT_PICK_FACES; k++) {
+        if (iconId == kFaceIcons[k] && facePath(chr, k) != NULL) {
+            int i = texture(facePath(chr, k));
+            if (i < 0 && portPick(chr) != NULL && portPick(chr)->pack >= 0) {
+                i = texture(facePath(portPickBase(chr), k)); /* (a pack's face that can't be read: its base's) */
+            }
             if (i < 0) {
                 return 0;
             }
@@ -266,11 +356,11 @@ int portIconTexOverride(unsigned int iconId, void* out) {
  * their texels' address, as it does the game's icons) */
 int portPlayAsFaceTextures(int chr, PortTexInfo* out, int max) {
     int k, n = 0;
-    if (chr <= PORT_PLAY_AS_MARIO || chr >= PORT_PLAY_AS_COUNT) {
+    if (chr <= PORT_PLAY_AS_MARIO || chr >= portPickCount()) {
         return 0;
     }
-    for (k = 0; k < 3 && n < max; k++) {
-        const int i = texture(kLuigiFaces[chr][k].path);
+    for (k = 0; k < PORT_PICK_FACES && n < max; k++) {
+        const int i = facePath(chr, k) != NULL ? texture(facePath(chr, k)) : -1;
         if (i < 0) {
             continue;
         }
@@ -309,6 +399,29 @@ void portLuigiFacesInit(void) {
     mapTextures("*#peach", "art/icons/peach/ui_jp/");
     mapTextures("*#bowser", "art/icons/bowser/ui/");
     mapTextures("*#bowser", "art/icons/bowser/ui_jp/");
+    /* the partner picks' pause tab (goombella_tabs.recipe, yoshi_tabs.recipe, vivian_tabs.recipe; US and EU):
+     * without them their tab read "Mario", r62_fix89 companion_playas_87 */
+    mapTextures("*#goombella", "art/icons/goombella/ui/");
+    mapTextures("*#yoshi", "art/icons/yoshi/ui/");
+    mapTextures("*#vivian", "art/icons/vivian/ui/");
+    /* a character pack's lettering (its tabs/, Dolphin's names), "#cpk<n>" (docs/CHARACTER_PACKS.md) */
+    portCharPacksInit();
+    {
+        int p, k;
+        for (p = 0; p < portCharPackCount(); p++) {
+            const char* rel;
+            char pattern[24];
+            snprintf(pattern, sizeof(pattern), "*#cpk%d", p);
+            for (k = 0; (rel = portCharPackListed(p, "tabs/", k)) != NULL; k++) {
+                size_t size = 0;
+                void* data;
+                if (strstr(rel, "tex1_") == NULL || (data = portCharPackRead(p, rel, 4u << 20, &size)) == NULL) {
+                    continue;
+                }
+                portModsAddMapTexture(pattern, rel, data, size); /* (kept: the set reads it as it loads) */
+            }
+        }
+    }
 }
 
 /* Peach's parasol (art/recipes/peach_parasol.recipe, docs/PLAY_AS.md): the cards the recipe made from

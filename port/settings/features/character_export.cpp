@@ -307,7 +307,7 @@ void portCharacterExportSection(int inGame) {
   }
   ImGui::EndDisabled();
 #ifdef CHARACTERS_OPEN_FOLDER
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Open the exports folder"));
   if (ImGui::Button(portTrLabel("Open the exports folder"))) {
     SDL_CreateDirectory(exportsDir().c_str());
     if (!portOpenFolder(exportsDir().c_str())) {
@@ -321,4 +321,32 @@ void portCharacterExportSection(int inGame) {
   }
   hint("Mario is a_mario (field; _r his back), e_mario (story scenes) and b_mario (battle), with variants; "
        "a partner or NPC is usually c_<name>. Filter \"mario\" and export them all for the whole set.");
+}
+
+// tests: $TTYD_EXPORT_CHARACTER=<name>[,<name>...]: each exported once, on the game's first frame, as the
+// section's Export button does it, its line in the log ("[export] ..."). Each frame from makeKey (src/system.c).
+extern "C" void portCharacterExportTestFrame(void) {
+  static bool sDone;
+  if (sDone) {
+    return;
+  }
+  sDone = true;
+  const char* want = SDL_getenv("TTYD_EXPORT_CHARACTER");
+  if (want == nullptr || want[0] == '\0') {
+    return;
+  }
+  const std::string list(want);
+  size_t at = 0;
+  for (;;) {
+    const size_t comma = list.find(',', at);
+    const std::string name = list.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+    if (!name.empty()) {
+      std::printf("[export] %s\n", exportModel(name).c_str());
+      std::fflush(stdout);
+    }
+    if (comma == std::string::npos) {
+      break;
+    }
+    at = comma + 1;
+  }
 }

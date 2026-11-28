@@ -69,8 +69,8 @@ Fascia Energia Stella
 Looks and colour picker
 Look e selettore di colore
 
-Mario as his brother or his rivals in one press, every colour at random or back to the game's own, and each part's Custom colour. Only how things look: each player sees their own.
-Mario come suo fratello o i suoi rivali con un tocco, tutti i colori a caso o quelli del gioco, e il colore personalizzato di ogni parte. Solo l'aspetto: ogni giocatore vede i propri.
+Mario as his brother or his rivals in one press, every colour at random or back to the game's own, and each part's Custom colour. Only how things look. Online, the other players see the colours you picked on the characters you play.
+Mario come suo fratello o i suoi rivali con un tocco, tutti i colori a caso o quelli del gioco, e il colore personalizzato di ogni parte. Solo l'aspetto. Online, gli altri giocatori vedono i tuoi colori sui personaggi che usi.
 
 Fire Mario
 Mario di fuoco

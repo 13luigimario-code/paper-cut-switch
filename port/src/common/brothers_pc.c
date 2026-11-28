@@ -21,7 +21,10 @@
  * so both games of an online session do the same. The state is in the
  * save-state section (CMakeLists.txt). */
 #include "port/brothers.h"
+#include "port/labs.h"
+#include "port/bros_attacks.h"
 #include "port/coop_camera.h"
+#include "port/coop_mobj_hit.h"
 #include "port/duo.h"
 #include "port/gameplus.h"
 #include "port/luigi.h"
@@ -141,8 +144,16 @@ static struct {
     int spinLocked;  /* this set PARTY_DISP_FLAG_DIR_LOCK (his paper the spin's to turn) */
     void* spinRibbon; /* the badges' ribbons round him (pm64_spin.h), and their work */
     void* spinRibbonWork;
+    int spinSounding;     /* his spin's sound started (portSpinDashStopFx(1) as it ends) */
     PortSpinShape spinShape;
-} sB = {.hp = -1, .fp = -1, .lastHp = -1, .lastFp = -1, .lastMaxHp = -1, .lastMaxFp = -1, .luigiUnit = -1};
+    /* Luigi as the partner (portBrothersLuigiPartner) */
+    int partnerOut;     /* frames the real partner stays out (0: Luigi is the partner) */
+    int partnerMember;  /* the partner (PartyMembers) out last frame, 0 none: another is a pick */
+    int partnerHidFlags; /* the display flags hidden here on the partner's entry (PARTY_DISP_FLAG_*) */
+    int partnerBattle;  /* this battle left the partner out for Luigi */
+    int fpSeen;         /* the brothers' shared FP last frame of a battle (-1 none yet) */
+} sB = {.hp = -1, .fp = -1, .lastHp = -1, .lastFp = -1, .lastMaxHp = -1, .lastMaxFp = -1, .luigiUnit = -1,
+        .fpSeen = -1};
 
 /* an online co-op guest's Luigi's field actions (statesync_coop_pc.inc "the guest's field actions"; not in the save
    state: an online session's): the guest's game, its swing played here (its hits the host's) and its talk's pose
@@ -156,6 +167,8 @@ static struct {
     int guestSpin;  /* the host's: frames left of a guest's Luigi's spin, from its game's action */
 } sG;
 
+static int* sPartnerSetting;
+
 static int settingOn(void) {
     if (sOn == NULL) {
         sOn = portSettingsDeclare("brothers_mode", 0, 0, 1);
@@ -165,6 +178,30 @@ static int settingOn(void) {
 
 int portBrothersSetting(void) {
     return settingOn();
+}
+
+/* Luigi as the partner: the setting, the mode on, and no online link (state sync knows nothing of a
+ * partner hidden here: off online) */
+int portBrothersLuigiPartner(void) {
+    if (sPartnerSetting == NULL) {
+        sPartnerSetting = portSettingsDeclare("brothers_luigi_partner", 0, 0, 1);
+    }
+    return sPartnerSetting != NULL && *sPartnerSetting && portLabOn("luigi_partner") && portBrothersOn() &&
+           !portStateSyncCoopOn();
+}
+
+/* Luigi's HP as the partner: a partner's (10 at first, 5 more for each upgrade of the boots and the hammer:
+ * up to 30, as a partner's ranks take theirs from 10 to 20-40), and HP Plus P's 5 more each */
+int portBrothersPartnerMaxHp(void) {
+    const PouchData* pouch = pouchGetPtr();
+    const int boots = pouch->jumpLevel > 1 ? pouch->jumpLevel - 1 : 0;
+    const int hammer = pouch->hammerLevel > 1 ? pouch->hammerLevel - 1 : 0;
+    return 10 + 5 * (boots > 2 ? 2 : boots) + 5 * (hammer > 2 ? 2 : hammer) + 5 * pouchEquipCheckBadge(ITEM_HP_PLUS_P);
+}
+
+/* the most HP Luigi has now: the partner's, or as high as Mario's */
+static int luigiMaxHp(void) {
+    return portBrothersLuigiPartner() ? portBrothersPartnerMaxHp() : pouchGetPtr()->maximumHP;
 }
 
 int portBrothersOn(void) {
@@ -205,8 +242,12 @@ int portBrothersInField(void) {
 
 void portBrothersGetStats(int* hp, int* fp) {
     const PouchData* pouch = pouchGetPtr();
-    *hp = sB.hp < 0 || sB.hp > pouch->maximumHP ? pouch->maximumHP : sB.hp;
+    const int maxHp = luigiMaxHp();
+    *hp = sB.hp < 0 || sB.hp > maxHp ? maxHp : sB.hp;
     *fp = sB.fp < 0 || sB.fp > pouch->maximumFP ? pouch->maximumFP : sB.fp;
+    if (portBrothersLuigiPartner()) {
+        *fp = pouch->currentFP; /* (as a partner: Mario's FP) */
+    }
 }
 
 /* Mario's numbers as they are now, taken in: the next healFrame doesn't give Luigi a heal twice */
@@ -275,22 +316,23 @@ void portBrothersHealMario(int hp, int fp) {
  * what Mario gets back he gets, and he is full when Mario is. */
 static void healFrame(void) {
     const PouchData* pouch = pouchGetPtr();
+    const int maxHp = luigiMaxHp();
     int hp, fp;
     portBrothersGetStats(&hp, &fp);
     if (sB.lastHp >= 0 && pouch->currentHP > sB.lastHp) {
-        hp = pouch->currentHP >= pouch->maximumHP ? pouch->maximumHP : hp + (pouch->currentHP - sB.lastHp);
+        hp = pouch->currentHP >= pouch->maximumHP ? maxHp : hp + (pouch->currentHP - sB.lastHp);
     }
     if (sB.lastFp >= 0 && pouch->currentFP > sB.lastFp) {
         fp = pouch->currentFP >= pouch->maximumFP ? pouch->maximumFP : fp + (pouch->currentFP - sB.lastFp);
     }
     /* a level-up's new maximum: as full as Mario's gets */
     if (sB.lastMaxHp >= 0 && pouch->maximumHP > sB.lastMaxHp && pouch->currentHP >= pouch->maximumHP) {
-        hp = pouch->maximumHP;
+        hp = maxHp;
     }
     if (sB.lastMaxFp >= 0 && pouch->maximumFP > sB.lastMaxFp && pouch->currentFP >= pouch->maximumFP) {
         fp = pouch->maximumFP;
     }
-    sB.hp = hp > pouch->maximumHP ? pouch->maximumHP : hp;
+    sB.hp = hp > maxHp ? maxHp : hp;
     sB.fp = fp > pouch->maximumFP ? pouch->maximumFP : fp;
     sB.lastHp = pouch->currentHP;
     sB.lastFp = pouch->currentFP;
@@ -739,6 +781,7 @@ void portBrothersReset(void) {
     sB.spotOn = 0;
     sB.camX = sB.camZ = 0.0f;
     sB.luigiUnit = -1;
+    sB.partnerOut = sB.partnerMember = sB.partnerHidFlags = 0; /* (a new or loaded file: its partner made anew) */
 }
 
 /* a scene has Mario: his keys or control off (an event, a talk) */
@@ -752,6 +795,9 @@ static int marioTucks(void) {
     MarioWork* mario = marioGetPtr();
     if ((mario->flags & (MARIO_FLAG_IS_8_BIT | MARIO_FLAG_BG_MODE)) || yoshiGetStatus() != 0) {
         return 1;
+    }
+    if (sB.partnerOut > 0 && portBrothersLuigiPartner()) {
+        return 1; /* (Luigi as the partner: the real partner is out, in his place) */
     }
     /* a scene hides Mario a while (not a hurt Mario's blinking), holds him where there is no floor (out of the
        room) or carries him up or down (a lift, which Luigi isn't on) */
@@ -808,7 +854,7 @@ void portBrothersDrivenSet(int driven) {
 }
 
 /* the host: a co-op guest's own Luigi hit this block from below in its game: worked here */
-static void work(MapObjectEntry* m);
+static void work(MapObjectEntry* m, int kind);
 void portBrothersHitByName(const char* name) {
     MapObjectEntry* m = name != NULL && name[0] != '\0' ? mobjNameToPtrNoAssert(name) : NULL;
     if (m == NULL) {
@@ -817,7 +863,7 @@ void portBrothersHitByName(const char* name) {
         printf("[brothers] a co-op guest's Luigi hit '%s': found here, nothing a hit runs\n", m->name);
     }
     fflush(stdout);
-    work(m); /* (as his own hit: "Luigi hits ...") */
+    work(m, PORT_COOP_HIT_BELOW); /* (as his own hit: "Luigi hits ...") */
 }
 
 int portBrothersBusy(void) {
@@ -1132,6 +1178,77 @@ void portBrothersFbatHitPost(NpcEntry** r, u32 flags, void* result) {
     *r = hit;
 }
 
+/* --- Luigi as the partner, in the field --- */
+
+#define PARTNER_PICK_FRAMES 240  /* a partner picked (the wheel, the Start menu, the quick swap): out this long */
+#define PARTNER_LINGER_FRAMES 150 /* after its field move or a scene that moved it: out this long more */
+#define PARTNER_HIDE (PARTY_DISP_FLAG_HIDDEN | PARTY_DISP_FLAG_NO_SHADOW)
+
+static PartyEntry* partnerEntry(void) {
+    const int slot = marioGetPartyId();
+    return slot >= 0 ? partyGetPtr(slot) : NULL;
+}
+
+/* the partner's entry shown again (only the flags hidden here: a pipe's or a ride's own stay) */
+static void partnerShow(PartyEntry* party) {
+    if (party != NULL && sB.partnerHidFlags) {
+        party->flags2 &= ~(u32)sB.partnerHidFlags;
+    }
+    sB.partnerHidFlags = 0;
+}
+
+/* Each field frame with Luigi there: the real partner walks unseen while Luigi is the partner; it comes out
+ * while its field move runs, a scene moves it (the game's own marks: PARTY_FLAG_IS_BEING_USED, _IS_EVT_USE),
+ * or it was just picked, and stays a little after; Luigi steps out of sight meanwhile (mustTuck). */
+static void partnerFrame(void) {
+    PartyEntry* party = partnerEntry();
+    int busy;
+    if (!portBrothersLuigiPartner() || party == NULL) {
+        partnerShow(party);
+        sB.partnerOut = 0;
+        sB.partnerMember = party != NULL ? party->currentMemberId : -1;
+        return;
+    }
+    if (sB.partnerMember > 0 && party->currentMemberId != sB.partnerMember) {
+        sB.partnerHidFlags = 0; /* (another entry: nothing hidden on it yet) */
+        sB.partnerOut = PARTNER_PICK_FRAMES;
+        printf("[brothers] partner %d picked: out in Luigi's place for a while\n", (int)party->currentMemberId);
+        fflush(stdout);
+    }
+    sB.partnerMember = party->currentMemberId;
+    busy = (party->flags & (PARTY_FLAG_IS_BEING_USED | PARTY_FLAG_IS_EVT_USE)) != 0;
+    if (busy) {
+        if (sB.partnerOut == 0) {
+            printf("[brothers] partner %d needed: out in Luigi's place\n", (int)party->currentMemberId);
+            fflush(stdout);
+        }
+        if (sB.partnerOut < PARTNER_LINGER_FRAMES) {
+            sB.partnerOut = PARTNER_LINGER_FRAMES;
+        }
+    } else if (sB.partnerOut > 0 && fieldControl() && --sB.partnerOut == 0) {
+        printf("[brothers] Luigi is the partner again\n");
+        fflush(stdout);
+    }
+    if (sB.partnerOut > 0) {
+        partnerShow(party);
+    } else if ((party->flags2 & PARTNER_HIDE) != PARTNER_HIDE) {
+        sB.partnerHidFlags |= (int)(PARTNER_HIDE & ~party->flags2);
+        party->flags2 |= PARTNER_HIDE;
+    }
+}
+
+int portBrothersPartnerBack(void) {
+    PartyEntry* party = partnerEntry();
+    if (!portBrothersLuigiPartner() || party == NULL || sB.partnerOut == 0 ||
+        (party->flags & (PARTY_FLAG_IS_BEING_USED | PARTY_FLAG_IS_EVT_USE))) {
+        return 0;
+    }
+    sB.partnerOut = 0;
+    printf("[brothers] the partner goes back: Luigi is the partner again\n");
+    fflush(stdout);
+    return 1;
+}
+
 /* --- where he is, traced (TTYD_BROS_TRACE=1: the test pass's brothers_place_* scenarios) ---
  * Each arrival in a room (once Mario's keys are back, or 90 frames in), each scene's end (Mario's keys or control
  * off a while: an event, a talk) and every 120 frames of a scene: Luigi's place against Mario, the others in the
@@ -1352,6 +1469,9 @@ void portBrothersFieldFrame(void) {
         if (p != NULL && (!portBrothersOn() || seqGetSeq() != SEQ_GAME)) {
             destroy();
         }
+        if (!gp->inBattle && seqGetSeq() == SEQ_GAME) {
+            partnerFrame(); /* (the mode off: a partner hidden for Luigi shown again) */
+        }
         if (!portBrothersOn()) {
             /* (what Mario gains meanwhile, a Peach interlude, an inn, a level-up, isn't Luigi's: the mode
                coming back takes Mario's numbers then as where it starts from) */
@@ -1376,6 +1496,7 @@ void portBrothersFieldFrame(void) {
         p->flags2 = 0;
         placeAtMario(p);
         sB.camX = sB.camZ = 0.0f;
+        sB.partnerHidFlags = 0; /* (the partner's entry in the new room: nothing hidden on it yet) */
         sB.tucked = 0;
         sB.arrive = 1; /* (out of sight until Mario's entrance is done: not left in the doorway, the pipe, the
                           edge he walked in from) */
@@ -1412,6 +1533,7 @@ void portBrothersFieldFrame(void) {
         Vec at;
         sB.noPlace = !pickSpot(p, &at); /* (somewhere to stand now: placed there as he comes back) */
     }
+    partnerFrame();
     if (mustTuck()) {
         if (!sB.tucked) {
             sB.tucked = 1;
@@ -1484,13 +1606,13 @@ static void startJump(PartyEntry* p, float speed) {
     psndSFXOn_3D("SFX_FLD_NPC_LUIGI_JUMP1", &p->position);
 }
 
-/* a map object (a block, a switch) worked as Mario's hammer or a hit from
- * below works it */
-static void work(MapObjectEntry* m) {
+/* a map object (a block, a switch) with a script, worked as Mario's hammer or a hit from below works it: through
+ * its own main function, its checks with it (port/coop_mobj_hit.h; a timer switch's pair is never his alone) */
+static void work(MapObjectEntry* m, int kind) {
     if (m != NULL && (m->flags & 1) && m->event != 0) {
         printf("[brothers] Luigi hits '%s'\n", m->name);
         fflush(stdout);
-        mobjRunEvent(m, (EvtWord*)m->event);
+        portCoopMobjHit(m, kind, "Luigi");
     }
 }
 
@@ -1530,7 +1652,7 @@ static void hammerFrame(PartyEntry* p) {
                 sG.told = 1;
                 portStateSyncCoopActResult(2, best->name); /* (a guest's swing: what it hit, told back) */
             }
-            work(best);
+            work(best, PORT_COOP_HIT_HAMMER);
         }
     }
     if (++sB.swing > HAMMER_FRAMES) {
@@ -1753,6 +1875,7 @@ static void spotWalk(PartyEntry* p, int scene, float* dir, float* spd) {
 static void spinRibbonEnd(void) {
     portSpinDashRibbonEnd(sB.spinRibbon, sB.spinRibbonWork);
     sB.spinRibbon = sB.spinRibbonWork = NULL;
+    portSpinDashStopFx(1); /* and his spin's sound */
 }
 
 static void walkPose(PartyEntry* p, int grounded) {
@@ -1784,8 +1907,9 @@ int portBrothersWalk(PartyEntry* p) {
     }
     mario = marioGetPtr();
     p->playerPtr = mario;
-    if (sB.spin == 0 && sB.spinRibbon != NULL) {
-        spinRibbonEnd(); /* (his spin ended last frame, however it ended) */
+    if (sB.spin == 0 && (sB.spinRibbon != NULL || sB.spinSounding)) {
+        sB.spinSounding = 0;
+        spinRibbonEnd(); /* (his spin ended last frame, however it ended: its ribbons and sound) */
     }
     {
         static int was; /* (his spin's end, however it ended, for the log: as Mario's) */
@@ -1885,7 +2009,8 @@ int portBrothersWalk(PartyEntry* p) {
             sB.spin = 1;
             sB.spinHeld = 0;
             sB.spinEnding = 0;
-            portSpinDashStartFx(p->position.x, p->position.y, p->position.z);
+            portSpinDashStartFx(1, p->position.x, p->position.y, p->position.z);
+            sB.spinSounding = 1;
             sB.spinRibbon = portSpinDashRibbonStart(NULL, sB.spinSign);
             sB.spinRibbonWork = portSpinDashRibbonWork(sB.spinRibbon);
             printf("[brothers] Luigi spins at (%.0f, %.0f, %.0f) toward %.0f: %d frames%s%s\n", p->position.x,
@@ -2109,7 +2234,7 @@ int portBrothersWalk(PartyEntry* p) {
                     portStateSyncCoopLuigiHit(m->name);
                 }
             } else {
-                work(m);
+                work(m, PORT_COOP_HIT_BELOW);
             }
         }
         p->flags &= ~PARTY_FLAG_IS_JUMPING;
@@ -2201,6 +2326,120 @@ int portBrothersLuigiUnit(const void* unit) {
            u->unitId == sB.luigiUnit && u->currentKind == UNIT_MARIO && u->alliance == 0;
 }
 
+/* --- Luigi as the partner, in battle --- */
+
+int portBrothersPartnerUnit(const void* unit) {
+    return portBrothersLuigiPartner() && portBrothersLuigiUnit(unit);
+}
+
+int portBrothersPartnerBattle(int battleFlags) {
+    /* (a battle that can't be fled, can't change partners, may be lost or has no entries of its own is a
+       boss's or the story's: its script may want the partner, who fights beside the brothers then) */
+    return portBrothersLuigiPartner() && !(battleFlags & (NPC_BATTLE_NO_ESCAPE | NPC_BATTLE_NO_PARTY_CHANGE |
+                                                          NPC_BATTLE_LOSS_OK | NPC_BATTLE_NO_PLAYER_ENTRY));
+}
+
+void portBrothersSetPartnerBattle(int on) {
+    sB.partnerBattle = on != 0;
+    sB.fpSeen = -1;
+}
+
+int portBrothersPartnerLeftOut(void) {
+    return sB.partnerBattle;
+}
+
+int portBrothersWeaponBadge(const void* unit, int badge, int n) {
+    const PouchData* pouch = pouchGetPtr();
+    if (!portBrothersPartnerUnit(unit)) {
+        return n;
+    }
+    /* his own set, as a partner's moves come with its ranks (never Mario's worn badges): a jump that bounces
+       on every enemy and a hammer that shakes the ground for all of them from the start, as Goombella's
+       Multibonk and Koops' Power Shell; Power Bounce with the Ultra Boots, Piercing Blow with the Ultra
+       Hammer (Mario's Spin and Spring Jumps, Super and Ultra Hammers with the boots and hammer, as his) */
+    switch (badge) {
+        case ITEM_MULTIBOUNCE:
+            return 1;
+        case ITEM_QUAKE_HAMMER:
+            return pouch->hammerLevel >= 1;
+        case ITEM_POWER_BOUNCE:
+            return pouch->jumpLevel >= 3;
+        case ITEM_PIERCING_BLOW:
+            return pouch->hammerLevel >= 3;
+        /* Mario's other jump and hammer badges: none of them his */
+        case ITEM_POWER_JUMP:
+        case ITEM_SHRINK_STOMP:
+        case ITEM_SLEEPY_STOMP:
+        case ITEM_SOFT_STOMP:
+        case ITEM_TORNADO_JUMP:
+        case ITEM_MEGA_JUMP:
+        case ITEM_POWER_SMASH:
+        case ITEM_HAMMER_THROW:
+        case ITEM_HEAD_RATTLE:
+        case ITEM_ICE_SMASH:
+        case ITEM_FIRE_DRIVE:
+        case ITEM_MEGA_SMASH:
+        case ITEM_MEGA_QUAKE:
+            return 0;
+    }
+    return n; /* (any other badge, a P one he wears as a partner: as the pouch has it) */
+}
+
+/* the battle's Mario (never Luigi's unit, whoever acts) */
+static BattleUnit* battleMario(BattleWork* wp) {
+    int i;
+    for (i = 0; i < BATTLE_UNIT_MAX; i++) {
+        BattleUnit* u = BattleGetUnitPtr(wp, i);
+        if (u != NULL && u->currentKind == UNIT_MARIO && u->alliance == 0 && !portBrothersLuigiUnit(u)) {
+            return u;
+        }
+    }
+    return NULL;
+}
+
+int portBrothersBattleIds(int* mario, int* luigi) {
+    BattleWork* wp = _battleWorkPointer;
+    BattleUnit* m;
+    BattleUnit* l;
+    *mario = *luigi = -1;
+    if (!portBrothersOn() || gp == NULL || !gp->inBattle || wp == NULL || sB.luigiUnit < 0 ||
+        !portBrothersLuigiUnit(l = BattleGetUnitPtr(wp, sB.luigiUnit)) || (m = battleMario(wp)) == NULL) {
+        return 0;
+    }
+    *mario = m->unitId;
+    *luigi = l->unitId;
+    return 1;
+}
+
+static int sTwoPlayers; /* (portBrothersDuoFrame's, each frame) */
+
+int portBrothersTwoPlayers(void) {
+    return sTwoPlayers;
+}
+
+void portBrothersBattleFrame(void) {
+    BattleWork* wp = _battleWorkPointer;
+    BattleUnit* l = NULL;
+    BattleUnit* m = NULL;
+    int fp;
+    if (!portBrothersLuigiPartner() || wp == NULL || sB.luigiUnit < 0 ||
+        !portBrothersLuigiUnit(l = BattleGetUnitPtr(wp, sB.luigiUnit)) || (m = battleMario(wp)) == NULL) {
+        sB.fpSeen = -1;
+        return;
+    }
+    /* as a partner's: one FP for both brothers, Mario's; what either spent or got back since the last frame
+       is the other's too */
+    if (sB.fpSeen < 0) {
+        sB.fpSeen = m->currentFp;
+    }
+    fp = sB.fpSeen + (l->currentFp - sB.fpSeen) + (m->currentFp - sB.fpSeen);
+    fp = fp < 0 ? 0 : fp > m->maxFp ? m->maxFp : fp;
+    l->maxFp = m->maxFp;
+    l->baseMaxFp = m->baseMaxFp;
+    l->currentFp = m->currentFp = (s16)fp;
+    sB.fpSeen = fp;
+}
+
 int portBrothersLuigiActs(void) {
     BattleWork* wp = _battleWorkPointer;
     if (sB.luigiUnit < 0 || gp == NULL || !gp->inBattle || wp == NULL || wp->activeUnitId != sB.luigiUnit) {
@@ -2248,27 +2487,6 @@ void portBrothersLevelUp(void) {
 
 /* --- duo moves' Bros. moves (port/include/port/duo.h) --- */
 
-/* the hero other than the one the game calls Mario now: Luigi's unit, or
- * Mario's while Luigi acts (brothers_aurora.c's BattleGetMarioPtr); -1 none */
-static int duoOtherHero(void) {
-    BattleWork* wp = _battleWorkPointer;
-    int i;
-    if (!portBrothersOn() || wp == NULL || sB.luigiUnit < 0 ||
-        !portBrothersLuigiUnit(BattleGetUnitPtr(wp, sB.luigiUnit))) {
-        return -1;
-    }
-    if (!portBrothersLuigiActs()) {
-        return sB.luigiUnit;
-    }
-    for (i = 0; i < BATTLE_UNIT_MAX; i++) {
-        const BattleUnit* u = BattleGetUnitPtr(wp, i);
-        if (u != NULL && u->currentKind == UNIT_MARIO && u->alliance == 0 && !portBrothersLuigiUnit(u)) {
-            return u->unitId;
-        }
-    }
-    return -1;
-}
-
 /* with two players, a half's controller: Luigi's player 2's, Mario's player
  * 1's, whichever of them picked the move (the partner's: duo's default, 2) */
 static int duoControllerOf(const void* unit) {
@@ -2286,10 +2504,10 @@ void portBrothersDuoFrame(int secondPad) {
                                          : PORT_DUO_PLAYERS_ONE;
     if (!sRegistered) {
         sRegistered = 1;
-        portDuoSetSecondHero(duoOtherHero);
         portDuoSetControllerFor(duoControllerOf);
     }
     portDuoSetPlayers(players); /* (every frame: nothing of it to go stale over a save state) */
+    sTwoPlayers = players == PORT_DUO_PLAYERS_TWO; /* (Bros. Attacks' players, bros_attacks_pc.c) */
 }
 
 /* each frame of a talk Luigi started: the second player's A, B and directions on port 0 too (the text, the
@@ -2323,8 +2541,9 @@ int portBrothersRoute(int secondPad) {
     if (!portBrothersOn() || !portBrothersLuigiActs()) {
         return 0; /* (co-op's routing then: players 3 and 4's partners' turns, second_player_pc.c) */
     }
-    if (portDuoActive()) {
-        return 1; /* a duo move: each player's controller plays their own half (duo_pc.c) */
+    if (portDuoActive() || portBrosAttacksActive()) {
+        return 1; /* a duo move or a Bros. Attack: each player's controller plays their own part (duo_pc.c,
+                     bros_attacks_pc.c) */
     }
     if (secondPad) {
         gp->button[0] = gp->button[1];

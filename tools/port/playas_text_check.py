@@ -1,25 +1,31 @@
 #!/usr/bin/env python3
 """Play as's text, checked: every message of every disc's languages (US English; JP Japanese; the European
 disc's English, German, French, Spanish and Italian) and Paper Cut's own texts (port/assets/lang), swapped for
-Luigi, Peach and Bowser by the game's own code (luigi_pc.c, $TTYD_PLAY_AS_TEXT_DUMP), then searched for what the
+Luigi, Peach, Bowser, Goombella, Yoshi and Vivian by the game's own code (luigi_pc.c, $TTYD_PLAY_AS_TEXT_DUMP), then searched for what the
 swap left wrong (docs/PLAY_AS.md, Text: the rules). Each finding is a class, a pick, a text and where:
 
   name       Mario's name left where it is the player's, or the pick's left where it was the NPC's (by count:
              the output names Mario as often as the input named the pick, and the pick as often as it named Mario;
-             titles that keep the name, "Paper Mario", "Mario Bros.", マリオストーリー, "Luigi's Mansion", aside)
-  pronoun    with Peach: a sentence that names her (where it named Mario) still says he/him/his, er/ihn/sein, il,
+             titles that keep the name, "Paper Mario", "Mario Bros.", マリオストーリー, "Luigi's Mansion", aside;
+             with Yoshi, his name is his kind's too and stays: no Mario, a Yoshi for every Mario and Yoshi)
+  pronoun    with Peach, Goombella and Vivian (she): a sentence that names her (where it named Mario) still says he/him/his, er/ihn/sein, il,
              él, lui, 彼 after her name
-  title      with Peach: a man's title or word just before her name ("Mr.", "Herr", "monsieur", "señor",
+  title      with Peach, Goombella and Vivian: a man's title or word just before her name ("Mr.", "Herr", "monsieur", "señor",
              "Signor", "Caro", "ce", "quel", ...) or くん after it
-  agreement  with Peach: her name, a verb "to be" or "to become" and a man's adjective or participle ("Peach est
+  agreement  with Peach, Goombella and Vivian: her name, a verb "to be" or "to become" and a man's adjective or participle ("Peach est
              devenu", "Peach è arrivato", "Peach es atacado")
-  nickname   with Peach or Bowser: a nickname for Mario's mustache ("Mr. Mustache", "Captain 'Stache",
+  nickname   with Peach, Bowser, Goombella, Yoshi or Vivian: a nickname for Mario's mustache ("Mr. Mustache", "Captain 'Stache",
              "Mister Moustache", "Capitan Baffo", "Mister Schnauzer", "bigotudo", ヒゲ), or "plumber"
   brother    with Luigi: Mario (the NPC Luigi, named Mario) calling the player "big brother", or the player called
-             Luigi's "little brother"
+             Luigi's "little brother"; with the others: Luigi calling the player "Bro", "big brother", "Brother",
+             Grand frère, fratellone, にいさん in his own lines (GitHub #96)
+  elision    Italian: an article left whole before a vowel's name ("la Ombretta", "al Ombretta": l'Ombretta,
+             all'Ombretta), il before Yoshino (lo Yoshino), or an elided one left before Mario's ("un'Mario")
+             (pronoun also: with Peach, Goombella and Vivian, English's "he's"/"is he"/"isn't he that" just before
+             her name)
 
 The allowlist (tools/port/playas_text_allow.txt) holds the findings that are meant: one per line,
-"class pick source key  # why" (pick luigi|peach|bowser|* and source US|JP|EU-en|EU-de|EU-fr|EU-es|EU-it|PC-xx,
+"class pick source key  # why" (pick luigi|peach|bowser|goombella|yoshi|vivian|* and source US|JP|EU-en|EU-de|EU-fr|EU-es|EU-it|PC-xx,
 each a comma list; source and key file-name patterns, * and ?; key the message's file/tag or Paper Cut's English).
 An allowed line that no longer finds anything is reported too (stale), so the list stays exact.
 
@@ -46,9 +52,22 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 ALLOW = os.path.join(HERE, "playas_text_allow.txt")
-PICKS = ["luigi", "peach", "bowser"]
-NAME = {"luigi": "Luigi", "peach": "Peach", "bowser": "Bowser"}
-JP_NAME = {"mario": "マリオ", "luigi": "ルイージ", "peach": "ピーチ", "bowser": "クッパ"}
+PICKS = ["luigi", "peach", "bowser", "goombella", "yoshi", "vivian"]
+NAME = {"luigi": "Luigi", "peach": "Peach", "bowser": "Bowser", "goombella": "Goombella", "yoshi": "Yoshi",
+        "vivian": "Vivian"}
+# (a pick's own name in the European languages, where it has one: the discs' name_party0)
+NAME_IN = {("goombella", "de"): "Gumbrina", ("goombella", "fr"): "Goomélie", ("goombella", "es"): "Goomarina",
+           ("yoshi", "de"): "Mini-Yoshi", ("yoshi", "fr"): "PtiYoshi", ("yoshi", "es"): "Yoshito",
+           ("yoshi", "it"): "Yoshino", ("vivian", "de"): "Barbara", ("vivian", "fr"): "Viviane",
+           ("vivian", "es"): "Bibiana", ("vivian", "it"): "Ombretta"}
+JP_NAME = {"mario": "マリオ", "luigi": "ルイージ", "peach": "ピーチ", "bowser": "クッパ", "goombella": "クリスチーヌ",
+           "yoshi": "チビヨッシー", "vivian": "ビビアン"}
+# the picks who are "she": Peach's grammar (the pronouns, the titles, the agreement after the name)
+HERS = ("peach", "goombella", "vivian")
+
+
+def name_of(pick, lang):
+    return NAME_IN.get((pick, lang), NAME[pick])
 # (source, disc, folder, language)
 DISCS = [("US", "G8ME01", "msg/US", "en"), ("JP", "G8MJ01", "msg", "ja"), ("EU-en", "G8MP01", "msg/US", "en"),
          ("EU-de", "G8MP01", "msg/DE", "de"), ("EU-fr", "G8MP01", "msg/FR", "fr"), ("EU-es", "G8MP01", "msg/SP", "es"),
@@ -190,7 +209,7 @@ def untitled(text, titles=None):
     return text
 
 
-def names(text, who, titles=None):
+def names(text, who, titles=None, lang=None):
     """how often text names who (mario or a pick) as a name, titles aside: Mario's at a word's start (the end of
     a word may run on: "Marioink", "Mariole" count, so a pun the swap misses shows); the pick's as a word (or
     with German's genitive s: "Peachy", the fruit's, is no name)"""
@@ -198,7 +217,8 @@ def names(text, who, titles=None):
     if who == "mario":
         latin, jp = r"(?<![%s])(?:Mario|MARIO)" % L, JP_NAME["mario"]
     else:
-        n, last = NAME[who], NAME[who][-1]
+        n = name_of(who, lang)
+        last = n[-1]
         latin = r"(?<![%s])(?:%s%s*|%s%s*)(?:s|S)?(?![%s])" % (L, n, last, n.upper(), last.upper(), L)
         jp = JP_NAME[who]
     return len(re.findall(latin, t)) + t.count(jp)
@@ -210,7 +230,12 @@ HE = {"en": r"\b(?:he|him|his|himself|He|Him|His|Himself|HE|HIM|HIS)\b",
             r"\b[Ss]ein(?= [A-ZÄÖÜ])",
       "fr": r"\b(?:il|Il|lui-même)\b(?! (?:y |faut|fallait|faudra))",
       "es": r"(?<![%s])(?:él|Él)(?![%s])" % (L, L),
-      "it": r"\b(?:lui|Lui)\b", "ja": r"(?<![ァ-ヶー])カレ(?![ーら])"}
+      "it": r"\b(?:lui|Lui|se stesso)\b", "ja": r"(?<![ァ-ヶー])カレ(?![ーら])"}
+# Italian's article before a name: elided before a vowel (l'Ombretta, un'Ombretta), lo before Y (lo Yoshino), and
+# never elided before Mario's (un'Mario: the disc's un'Ombretta made his)
+IT_ARTICLE = r"(?:il|Il|lo|Lo|la|La|al|Al|allo|alla|del|dello|della|dal|dallo|dalla|nel|nello|nella|sul|sullo|" \
+             r"sulla|un|uno|una|quel|Quel|quello|quella|Quella|questo|Questo|questa|Questa)"
+IT_LO = r"(?:lo|Lo|allo|dello|dallo|nello|sullo|uno|quello|Quello|questo|Questo)"
 # a man's title or word before a name, and after it in Japanese
 TITLE_BEFORE = {
     "en": r"(?:Mr\.|Mister|Master|Sir|sir|Mr|Monsieur|mister|master)",
@@ -227,8 +252,10 @@ TITLE_AFTER_JA = r"(?:おにいさん|にいさん|兄さん|あんちゃん|の
 BE = {"fr": r"(?:est|était|sera|serait|soit|semble|devient|reste|est devenu|a été|s'est)",
       "es": r"(?:es|está|era|estaba|será|sea|esté|parece|queda|ha sido|fue)",
       "it": r"(?:è|era|sarà|sia|sembra|diventa|resta|rimane|si è|è stato|fu|è diventato|si è fatto)"}
-MASC = {"fr": r"[%s'-]*(?:é|u|is|it|eux|if|ien|ier|el|eur|ant)" % L, "es": r"[%s]*(?:o|os|ón|or)" % L,
-        "it": r"[%s]*(?:o|i|tore)" % L}
+MASC = {"fr": r"(?!maintenant(?![%s]))[%s'-]*(?:é|u|is|it|eux|if|ien|ier|el|eur|ant)" % (L, L),
+        "es": r"[%s]*(?:o|os|ón|or)" % L,
+        "it": r"(?!di(?![%s]))[%s]*(?:o|i|tore)" % (L, L)}
+# (not French's maintenant, an adverb: "est maintenant la championne"; nor Italian's di: "è di nuovo se stessa")
 NICK = {
     "en": r"(?:Mustache|'Stache|Stache|MUSTACHE|mustached|Mustached|plumber|Plumber|PLUMBER|plumbers)",
     "de": r"(?:Schnauzer|Schnauzbart|Schnurrbart|Schnurrbärtige[rn]?|Klempner)",
@@ -249,6 +276,17 @@ BROTHER = {
 
 # Luigi's own lines to Mario (his talks, his calls, his books) and the brothers' scenes
 LUIGI_TALK = re.compile(r"gor_luigi|luigi_book|stg3_tel_|irai_27_|aaa_00/(?:pro|ep)_")
+# Luigi calling a player who isn't Luigi his brother (GitHub #96: "Hey, Bro!" to Peach), in his lines (not his
+# books: they tell of the brother he has) and the finale's cheer
+BRO = {
+    "en": r"\b(?:Bro|BRO|[Bb]ig brother|Brother)\b(?![sS])",
+    "fr": r"(?:[Gg]rand frère|[Ff]rangin|[Ff]rérot)",
+    "it": r"(?:[Ff]ratell(?:one|o))",
+    "ja": r"(?:にいさん|兄さん|アニキ|おにいちゃん|兄貴)",
+}
+LUIGI_CALLS = re.compile(r"gor_luigi|stg3_tel_10|irai_27_|aaa_00/(?:pro|ep)_|stg8_las_148_74_08")
+# a he just before her name ("Professor, he's Peach!", "Isn't he that Peach guy?")
+HE_BEFORE = {"en": r"\b(?:[Hh]e's|HE'S|[Hh]e is|[Ii]s he|[Ii]sn't he)[ \n]+(?:that[ \n]+)?%s\b"}
 
 
 _PHRASES = None
@@ -263,7 +301,7 @@ def mario_phrases(pick, lang, key):
     out = []
     for kind, picks, l, t, frm, to, n in _PHRASES:
         if pick in picks and l == lang and (t is None or tag == t or (t.endswith("*") and tag.startswith(t[:-1]))):
-            if re.match(r"(?:Mario|MARIO|マリ)", frm) and not re.match(r"(?:%s|%s)(?![%s])" % (NAME[pick], JP_NAME[pick], L), to):
+            if re.match(r"(?:Mario|MARIO|マリ)", frm) and not re.match(r"(?:%s|%s)(?![%s])" % (name_of(pick, lang), JP_NAME[pick], L), to):
                 out.append(frm)
     return sorted(out, key=len, reverse=True)
 
@@ -292,14 +330,17 @@ def find(kind, lang, src, key, text, outs):
         p_named = p_in
         for frm in mario_phrases(pick, lang, key):
             p_named = p_named.replace(frm, " ")
-        m_in, k_in = names(p_named, "mario"), names(p_in, pick)
-        m_out, k_out = names(p_out, "mario", titles), names(p_out, pick, titles)
-        if m_out != k_in or k_out != m_in:
+        m_in, k_in = names(p_named, "mario"), names(p_in, pick, None, lang)
+        m_out, k_out = names(p_out, "mario", titles), names(p_out, pick, titles, lang)
+        # ("Yoshi" is his kind as well as his name, "a herd of Yoshis", the credits' Yoshito: it stays, luigi_pc.c's
+        # nameAt, and only Mario's turns into his)
+        want_m, want_k = (0, m_in + k_in) if pick == "yoshi" else (k_in, m_in)
+        if m_out != want_m or k_out != want_k:
             m = re.search(r"(?<![%s])(?:Mario|MARIO)[%s]*|マリオ.?" % (L, L), untitled(p_out, titles))
             found.append(("name", pick, "Mario x%d (want %d), %s x%d (want %d)%s" % (
-                m_out, k_in, NAME[pick], k_out, m_in, (": " + ctx(p_out, m)) if m else "")))
-        pick_name = JP_NAME[pick] if lang == "ja" else NAME[pick]
-        if pick == "peach" and lang in HE:
+                m_out, want_m, name_of(pick, lang), k_out, want_k, (": " + ctx(p_out, m)) if m else "")))
+        pick_name = JP_NAME[pick] if lang == "ja" else name_of(pick, lang)
+        if pick in HERS and lang in HE:
             si, so = sentences(p_in), sentences(p_out)
             if len(si) == len(so):
                 for a, b in zip(si, so):
@@ -309,7 +350,13 @@ def find(kind, lang, src, key, text, outs):
                     m = re.search(HE[lang], b[at:]) if at >= 0 else None
                     if m:
                         found.append(("pronoun", pick, ctx(b, None, at, at + m.end())))
-        if pick == "peach":
+        if pick in HERS and lang in HE_BEFORE:
+            for m in re.finditer(HE_BEFORE[lang] % re.escape(pick_name), p_out):
+                found.append(("pronoun", pick, ctx(p_out, m)))
+        if pick != "luigi" and lang in BRO and LUIGI_CALLS.search(key):
+            for m in re.finditer(BRO[lang], p_out):
+                found.append(("brother", pick, ctx(p_out, m)))
+        if pick in HERS:
             if lang in TITLE_BEFORE:
                 for m in re.finditer(r"(?<![%s])%s[ \n]+%s(?![%s])" % (L, TITLE_BEFORE[lang], pick_name, L), p_out):
                     found.append(("title", pick, ctx(p_out, m)))
@@ -318,15 +365,23 @@ def find(kind, lang, src, key, text, outs):
                     found.append(("title", pick, ctx(p_out, m)))
             if lang in BE:
                 for m in re.finditer(r"%s[ \n]+%s[ \n]+(?:(?:un|une|le|el|il|uno|mi|notre|nostro|vero|tout|todo|"
-                                     r"proprio|ormai|davvero|très|muy|molto|bien|assez|si|più|plus|más)[ \n]+)*"
+                                     r"proprio|ormai|davvero|maintenant|très|muy|molto|bien|assez|si|più|plus|más)[ \n]+)*"
                                      r"%s(?![%s])" % (pick_name, BE[lang], MASC[lang], L), p_out):
                     found.append(("agreement", pick, ctx(p_out, m)))
-        if pick in ("peach", "bowser") and lang in NICK:
+        if pick != "luigi" and lang in NICK:
             kept = p_out  # (what the tables keep as it is on purpose: Keelhaul Key's rocks, the shop's Mastro Baffo)
             for frm in kept_phrases(pick, lang):
                 kept = re.sub(re.escape(frm).replace(r"\ ", r"\s+"), " ", kept)
             for m in re.finditer(r"(?<![%s])%s(?![%s])" % (L, NICK[lang], L) if lang != "ja" else NICK[lang], kept):
                 found.append(("nickname", pick, ctx(p_out, m)))
+        if lang == "it":
+            for m in re.finditer(r"(?<![%s'])(%s)[ \n]+%s(?![%s])" % (L, IT_ARTICLE, pick_name, L), p_out):
+                if pick_name[0] in "AEIOU" or (pick_name[0] == "Y" and not re.fullmatch(IT_LO, m.group(1))):
+                    found.append(("elision", pick, ctx(p_out, m)))
+            rev = r"[%s]'(?:Mario|MARIO)(?![%s])" % (L, L)
+            if len(re.findall(rev, p_out)) > len(re.findall(rev, p_in)):
+                for m in re.finditer(rev, p_out):
+                    found.append(("elision", pick, ctx(p_out, m)))
         if pick == "luigi" and lang in BROTHER and (names(p_in, "luigi") or LUIGI_TALK.search(key)):
             for m in re.finditer(BROTHER[lang], p_out):
                 found.append(("brother", pick, ctx(p_out, m)))
@@ -388,8 +443,8 @@ def results(path, flt):
         lang, key = lang.decode(), key.decode("utf-8", "replace")
         text = decode(kind, lang, raw)
         o = [decode(kind, lang, unesc(x)) for x in oline.split(b"\t")]
-        if len(o) != 3:
-            sys.exit("playas_text_check: a line of %s.out without three swaps" % path)
+        if len(o) != len(PICKS):
+            sys.exit("playas_text_check: a line of %s.out without %d swaps" % (path, len(PICKS)))
         for cls, pick, snip in find(kind, lang, src, key, text, o):
             if flt.cls and cls != flt.cls or flt.pick and pick != flt.pick or flt.source and src != flt.source:
                 continue
@@ -401,11 +456,11 @@ def results(path, flt):
 def summary(found):
     rows = {}
     for cls, pick, src, key, snip, ok in found:
-        r = rows.setdefault((cls, src), {"luigi": [0, 0], "peach": [0, 0], "bowser": [0, 0]})
+        r = rows.setdefault((cls, src), {p: [0, 0] for p in PICKS})
         r[pick][1 if ok else 0] += 1
-    print("%-10s %-11s %18s %18s %18s" % ("class", "source", "luigi (allowed)", "peach (allowed)", "bowser (allowed)"))
+    print(("%-10s %-11s" + " %18s" * len(PICKS)) % ("class", "source", *["%s (allowed)" % p for p in PICKS]))
     for (cls, src), r in sorted(rows.items()):
-        print("%-10s %-11s %18s %18s %18s" % (cls, src, *["%d (%d)" % tuple(r[p]) for p in PICKS]))
+        print(("%-10s %-11s" + " %18s" * len(PICKS)) % (cls, src, *["%d (%d)" % tuple(r[p]) for p in PICKS]))
 
 
 # --- the tables (port/assets/play_as_text.txt -> port/src/common/play_as_text_tables.inc) ---
@@ -413,7 +468,7 @@ def summary(found):
 TABLES_SRC = os.path.join(REPO, "port", "assets", "play_as_text.txt")
 TABLES_OUT = os.path.join(REPO, "port", "src", "common", "play_as_text_tables.inc")
 LANG_C = {"en": "LANG_EN", "de": "LANG_DE", "fr": "LANG_FR", "es": "LANG_ES", "it": "LANG_IT", "ja": "LANG_JA"}
-PICK_C = {"luigi": "PK_L", "peach": "PK_P", "bowser": "PK_B"}
+PICK_C = {"luigi": "PK_L", "peach": "PK_P", "bowser": "PK_B", "goombella": "PK_G", "yoshi": "PK_Y", "vivian": "PK_V"}
 
 
 def c_str(b):
@@ -574,8 +629,8 @@ def main():
         for r in stale:
             print("playas_text_allow.txt:%d: no longer found: %s %s %s %s" % (r["line"], r["cls"], r["pick"], r["src"],
                                                                             r["key"]))
-    verdict = "%d findings, %d allowed, %d stale allowlist lines, in %d texts x 3 picks\n" % (
-        len(bad), len(found) - len(bad), len(stale), n)
+    verdict = "%d findings, %d allowed, %d stale allowlist lines, in %d texts x %d picks\n" % (
+        len(bad), len(found) - len(bad), len(stale), n, len(PICKS))
     print(verdict, end="")
     if a.verdict:
         open(a.verdict, "w", encoding="utf-8").write(verdict)

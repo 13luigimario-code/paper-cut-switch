@@ -69,24 +69,6 @@ Mash {A} for Mario and {B} for your partner!
 Both players mash {A}!
 2人とも{A}を連打！
 
-Bros. Bounce
-ブラザーズバウンド
-
-Bros. Hammer
-ブラザーズハンマー
-
-Bros. Drop
-ブラザーズドロップ
-
-Mario and Luigi stomp the same\nenemy, one right after the other.
-マリオとルイージが\n続けて同じ敵をふむ。
-
-Two hammers side by side,\none swing after the other.
-2本のハンマーを並べて\n1回ずつふりおろす。
-
-Mash together, then one stomps as\nthe other's hammer comes down.
-いっしょに連打！そのあと片方がふみ\nもう片方のハンマーが落ちる。
-
 Bonk Barrage
 ずつきラッシュ
 
@@ -128,3 +110,10 @@ Dizzy Smash
 
 Ms. Mowz's slap and Mario's hammer.\nIt can leave the enemy dizzy.
 チュチュリーナのビンタとハンマー。\n敵をクラクラにすることも。
+
+# 0.6.0: the duo moves played as the Bros. Attacks are (a cue over each one, duo_pc.c)
+Press {A} on Mario's cue and {B} on your partner's!
+マリオの合図で{A}、仲間の合図で{B}！
+
+Each player presses {A} on their own cue!
+それぞれ自分の合図で{A}！

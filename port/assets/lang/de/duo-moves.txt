@@ -69,24 +69,6 @@ Hämmere {A} für Mario und {B} für deinen Partner!
 Both players mash {A}!
 Beide hämmern auf {A}!
 
-Bros. Bounce
-Bros.-Sprung
-
-Bros. Hammer
-Bros.-Hammer
-
-Bros. Drop
-Bros.-Sturz
-
-Mario and Luigi stomp the same\nenemy, one right after the other.
-Mario und Luigi springen nacheinander\nauf denselben Gegner.
-
-Two hammers side by side,\none swing after the other.
-Zwei Hammer nebeneinander,\nein Schlag nach dem anderen.
-
-Mash together, then one stomps as\nthe other's hammer comes down.
-Hämmert gemeinsam, dann springt einer,\nwährend der Hammer des anderen fällt.
-
 Bonk Barrage
 Kopfnuss-Hagel
 
@@ -128,3 +110,10 @@ Schwindelschlag
 
 Ms. Mowz's slap and Mario's hammer.\nIt can leave the enemy dizzy.
 Ohrfeige und Marios Hammer.\nKann den Gegner verwirren.
+
+# 0.6.0: the duo moves played as the Bros. Attacks are (a cue over each one, duo_pc.c)
+Press {A} on Mario's cue and {B} on your partner's!
+Drücke {A} bei Marios Zeichen und {B} bei dem deines Partners!
+
+Each player presses {A} on their own cue!
+Jeder drückt {A} bei seinem eigenen Zeichen!

@@ -30,12 +30,20 @@ extern "C" {
 #define PORT_PLAY_AS_LUIGI 1
 #define PORT_PLAY_AS_PEACH 2
 #define PORT_PLAY_AS_BOWSER 3
-#define PORT_PLAY_AS_COUNT 4
+#define PORT_PLAY_AS_GOOMBELLA 4 /* (Mario takes her part: her NPC and partner are drawn as him) */
+#define PORT_PLAY_AS_YOSHI 5     /* (the Yoshi kid, in the colour he hatched with; Mario takes his part) */
+#define PORT_PLAY_AS_VIVIAN 6    /* (Mario takes her part, as Goombella's) */
+#define PORT_PLAY_AS_COUNT 7
 /* the pick; Mario (none) while Brothers mode is on: Mario and Luigi as themselves */
 int portPlayAs(void);
+/* 1: pick may be played (Goombella, Yoshi and Vivian only while their Labs are on; stashed in 0.6.0, labs.h) */
+int portPlayAsPickOffered(int pick);
 /* a character's model with our animations (back: its back-facing one, Peach's
  * c_peach_r_pc) was made at startup (else the disc's) */
 void portPlayAsSetModelReady(int chr, int back, int ready);
+/* Yoshi's model in colour 0..6 (pouchGetPartyColor): ours made at startup (NULL: not made), or with disc the
+ * disc's (c_babyyoshi, c_babyyoshi2 .. 7) (luigi_model_pc.c) */
+const char* portPlayAsYoshiModel(int colour, int disc);
 
 /* "Sync what matters" online (statesync_ghost_pc.c): the other player's pick chr
  * drawn as their ghost, for Mario's animation mario: the model to load (NULL:
@@ -44,6 +52,13 @@ void portPlayAsSetModelReady(int chr, int back, int ready);
 const char* portPlayAsGhostModel(int chr, const char* mario);
 const char* portPlayAsGhostAnim(int chr, const char* mario, int pose);
 float portPlayAsScale(int chr);
+/* A partner as the pick (Goombella, Yoshi, Vivian, or a pack on one): Mario takes that partner's slot, so
+ * wherever the game shows that partner (the field and battle model, the status bar's partner face, the
+ * partner pictures of the Party page, the battle menus, the item menu's list and the partner wheel, her
+ * name) it shows Mario. That partner's id (1 Goombella, 4 Yoshi, 6 Vivian), 0 none. */
+int portPlayAsPartnerSlot(void);
+/* Mario's own name in the game's text (Shift-JIS on the Japanese release), never swapped for the pick's */
+const char* portPlayAsMarioGameName(void);
 
 /* Luigi is the pick. */
 int portLuigiOn(void);
@@ -76,6 +91,18 @@ struct AnimationPose* portLuigiPaperPose(struct AnimationPose* pose);
 /* animPoseRelease for a pose Luigi may stand in for (the menus): his
  * stand-in for it goes with it. */
 void portLuigiRelease(int poseId);
+/* every pose freed (animPoseRelease, also the map change's and mario.c's own releases, which don't go through
+ * portLuigiRelease): the NPC stand-in records that name it are dropped, so the id's next user (the player's own
+ * pose after an interlude as Peach or Bowser) is never drawn as the old NPC's stand-in. */
+void portLuigiPoseGone(int poseId);
+/* The second screen's Start menu (companion_menu_aurora.c) draws the menus' stand-ins in a pose pool of its
+ * own, and this file's state is put back after each of its frames (the save states' section): it keeps the
+ * menu and journal slots of its own in own (portLuigiCompanionSlotsSize bytes), swapped in around its frames.
+ * in: 1 own's slots in, 0 the slots back into own, -1 own made empty (once, before its first frame).
+ * portLuigiCompanionSlotsFree: those slots' poses released (its menu closed or opened again). GitHub #87. */
+unsigned long portLuigiCompanionSlotsSize(void);
+void portLuigiCompanionSlots(void* own, int in);
+void portLuigiCompanionSlotsFree(void);
 
 /* msgSearch: the message as the game shows it, with the brothers' names
  * swapped while the option is on (every language: Mario <-> Luigi, MARIO <->
@@ -126,8 +153,11 @@ int portLuigiSfx(int id);
  * option is on, the game's three icons of Mario's head are Luigi's: 1, or 0
  * for the game's own. */
 int portIconTexOverride(unsigned int iconId, void* texObj);
-/* Draws after this have Luigi's faces (1), Mario's (0) or as the option is
- * (-1, the default): a versus battle's Luigi side (versus_aurora.c). */
+/* icondrv.c: the game's own picture of an icon, no override (0 before the icons are loaded) */
+int portIconGameTex(unsigned iconId, void* out);
+/* Draws after this have that pick's faces (PORT_PLAY_AS_* or a pack's pick: Luigi's 1, Mario's 0) or as the
+ * option is (-1, the default): a versus battle's Luigi side (versus_aurora.c); another player's Mario seat
+ * online, as that player plays it (player_menu_pc.c). */
 void portLuigiFaceForce(int luigi);
 /* At startup, after portArtPrepare, before the mods apply: level-up's BP
  * panel as Luigi's, in the "*#luigi" texture set (mod_game_aurora.c flags

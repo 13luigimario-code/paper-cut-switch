@@ -5,9 +5,9 @@
  * Multiplayer > Duo moves, port/settings/features/duo_moves.cpp): Mario and
  * the partner spend both their moves of the turn on one team attack, built
  * from the game's own animations, with both players' action commands at
- * once. One per partner, from the start; with a second hero (Brothers mode's
- * Luigi, portDuoSetSecondHero) the Bros. moves, both halves Mario's own
- * animations. Their FP comes from the shared pool, as every move's.
+ * once. One per partner from the start, and a second at Ultra rank (Brothers
+ * mode's Luigi has the brothers' own Bros. Attacks instead:
+ * port/include/port/bros_attacks.h). Their FP comes from the shared pool, as every move's.
  *
  * Where they are: a duo move whose Mario half is a jump is at the end of
  * Mario's Jump list, one whose half is a hammer swing at the end of his
@@ -58,13 +58,6 @@ enum {
     PORT_DUO_PARTNER_BLAST = 2, /* walks up to it, glows and blows up (Bobbery) */
 };
 
-/* who the second half is (PortDuoMove.second) */
-enum {
-    PORT_DUO_SECOND_PARTNER = 0, /* the active partner (partnerKind says which) */
-    PORT_DUO_SECOND_HERO = 1,    /* a second Mario-kind unit on the same side: Luigi in Brothers mode
-                                    (portDuoSetSecondHero); its half is a PORT_DUO_HERO_* in .partner */
-};
-
 /* who plays the second half (portDuoSetPlayers) */
 enum {
     PORT_DUO_PLAYERS_AUTO = 0, /* from the setting, co-op, online and versus (the default) */
@@ -81,16 +74,15 @@ enum {
  * unit_party_*.c scripts'); NULL leaves that step's pose as it is. */
 typedef struct PortDuoMove {
     const char* key;       /* its message tags: pc_duo_name_<key>, pc_duo_desc_<key> */
-    int second;            /* PORT_DUO_SECOND_*: the partner or a second hero */
-    int partnerKind;       /* BattleUnitType (UNIT_GOOMBELLA .. UNIT_MS_MOWZ); a second hero: unused */
+    int partnerKind;       /* BattleUnitType (UNIT_GOOMBELLA .. UNIT_MS_MOWZ) */
     int minRank;           /* the partner's rank it needs: 0 Normal, 1 Super, 2 Ultra */
     int fp;                /* its FP, from the shared pool */
     int ac;                /* PORT_DUO_AC_* */
     int partnerOffset;     /* timed: frames from the hero's mark to the partner's (- first) */
     int hero;              /* PORT_DUO_HERO_* */
-    int partner;           /* PORT_DUO_PARTNER_*; a second hero: its PORT_DUO_HERO_* */
+    int partner;           /* PORT_DUO_PARTNER_* */
     int heroPower[3];      /* the hero's hit by boots or hammer level (1..3) */
-    int partnerPower[3];   /* the partner's hit by its rank; a second hero's by its boots or hammer level */
+    int partnerPower[3];   /* the partner's hit by its rank */
     int goodBonus;         /* + to a half whose command was good */
     int perfectBonus;      /* + more when it was just on time */
     int duoBonus;          /* + to the partner's hit when both were good */
@@ -114,13 +106,6 @@ int portDuoRegister(const PortDuoMove* move);
 void portDuoSetMsgResolver(const char* (*resolve)(const char* tag));
 /* Who plays the halves from now on (PORT_DUO_PLAYERS_*). */
 void portDuoSetPlayers(int players);
-/* A mode with a second hero on the hero's side (Brothers mode: Luigi): the
- * battle unit id of the other hero than the one the game calls Mario now
- * (BattleGetMarioPtr; Luigi's id while Mario's is the game's Mario, Mario's
- * while Luigi acts), or -1 when there is none this battle. NULL: no second
- * hero (the built-in Bros. moves, PORT_DUO_SECOND_HERO, are not listed). The
- * second hero's half is played by player 2 with two players (on A), or by B. */
-void portDuoSetSecondHero(int (*otherHeroUnitId)(void));
 /* With two players: the controller (0 or 1) a half's unit (a BattleUnit*) is
  * played from, or -1 for the default (the hero's half 0, the second half 1).
  * Brothers mode: Luigi 1 and Mario 0 whichever of them picked the move. A
@@ -155,7 +140,13 @@ const char* portDuoMsg(const char* tag);
  * routing leaves controller 1 as player 1's while it does
  * (second_player_pc.c), faster battles stay at 1x (battle_speed_pc.c). */
 int portDuoActive(void);
+/* duo moves whose script reached its end this run (tests: wait_duo, a clip cut at the move's end) */
+int portDuoEnded(void);
+/* a duo move's damage star x offset (battle_damage.c): its second half's on the same foe beside the first */
+float portDuoStarNudge(int unitId);
 int portDuoCommandRunning(void);
+/* the running duo move is one player's (A the hero's half, B the second's) */
+int portDuoOnePlayerNow(void);
 
 #ifdef __cplusplus
 }

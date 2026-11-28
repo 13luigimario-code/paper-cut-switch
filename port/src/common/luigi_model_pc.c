@@ -12,10 +12,17 @@
  * Peach's parasol cards take the hammer drawings' places later
  * (portPlayAsHammerCards). Byte for byte what tools/port/luigi_pack.py's
  * merge() makes (before the cards). On every backend: headless serves the
- * files from port/src/headless/sdk/dvd_pc.c. */
+ * files from port/src/headless/sdk/dvd_pc.c.
+ *
+ * A pick whose animations bend by its own vertex morphs (Goombella's c_pkr_pc) has no pack: its animations are
+ * made from its disc animations by a recipe of ours (anim_recipe.h, play_as_recipes.inc), byte for byte what
+ * tools/port/anim_recipe.py's make_pick makes; its textures stay the disc's. */
 #include "port/file_pc.h"
+#include "port/anim_check.h"
+#include "port/anim_recipe.h"
 #include "port/art_recipe.h"
 #include "port/luigi.h"
+#include "port/char_pack.h"
 #include "port/mods.h"
 
 #include <dolphin/dvd.h>
@@ -407,6 +414,100 @@ static const struct {
      sizeof(kBowserBackArt) / sizeof(kBowserBackArt[0])},
 };
 
+/* the picks a recipe makes (play_as_recipes.inc): the disc's model, ours, whose */
+#include "play_as_recipes.inc"
+static const struct {
+    const char *base, *name;
+    const PortRecipe* recipe;
+    int chr;
+    int colour; /* Yoshi's: the colour he hatched with (pouchGetPartyColor) whose model it is made from */
+} kRecipes[] = {
+    {"c_pkr", "c_pkr_pc", &kGoombellaRecipe, PORT_PLAY_AS_GOOMBELLA, 0},
+    /* (Yoshi's seven colours: the same groups and animations, each its own colours) */
+    {"c_babyyoshi", "c_babyyoshi_pc", &kYoshiRecipe, PORT_PLAY_AS_YOSHI, 0},
+    {"c_babyyoshi2", "c_babyyoshi2_pc", &kYoshiRecipe, PORT_PLAY_AS_YOSHI, 1},
+    {"c_babyyoshi3", "c_babyyoshi3_pc", &kYoshiRecipe, PORT_PLAY_AS_YOSHI, 2},
+    {"c_babyyoshi4", "c_babyyoshi4_pc", &kYoshiRecipe, PORT_PLAY_AS_YOSHI, 3},
+    {"c_babyyoshi5", "c_babyyoshi5_pc", &kYoshiRecipe, PORT_PLAY_AS_YOSHI, 4},
+    {"c_babyyoshi6", "c_babyyoshi6_pc", &kYoshiRecipe, PORT_PLAY_AS_YOSHI, 5},
+    {"c_babyyoshi7", "c_babyyoshi7_pc", &kYoshiRecipe, PORT_PLAY_AS_YOSHI, 6},
+    {"c_vivian", "c_vivian_pc", &kVivianRecipe, PORT_PLAY_AS_VIVIAN, 0},
+};
+#define RECIPES (sizeof(kRecipes) / sizeof(kRecipes[0]))
+static unsigned char sRecipeMade[RECIPES];
+
+const char* portPlayAsYoshiModel(int colour, int disc) {
+    size_t k;
+    for (k = 0; k < RECIPES; k++) {
+        if (kRecipes[k].chr == PORT_PLAY_AS_YOSHI && kRecipes[k].colour == colour) {
+            return disc ? kRecipes[k].base : sRecipeMade[k] ? kRecipes[k].name : NULL;
+        }
+    }
+    return NULL;
+}
+
+static int recipeAnim(const char* name, void* user) {
+    return portAnimRecipeHas((const PortRecipe*)user, name);
+}
+
+/* recipe k's model made from the disc and served as a disc file: 1, or 0 (logged; the disc's model stays) */
+static int makeRecipeModel(size_t k) {
+    uint32_t size = 0, outSize = 0;
+    uint8_t* disc;
+    uint8_t* made = NULL;
+    char path[96], why[200];
+    int ok = 0;
+    snprintf(path, sizeof(path), "a/%s", kRecipes[k].base);
+    if ((disc = readDisc(path, &size)) == NULL) {
+        LOG("play as: the disc's %s is missing; it stays the disc's", kRecipes[k].base);
+        return 0;
+    }
+    if (!portAnimRecipeMake(disc, size, kRecipes[k].recipe, kRecipes[k].name, &made, &outSize, why, sizeof(why))) {
+        LOG("play as: couldn't make %s from this disc (%s); the disc's model stays", kRecipes[k].name, why);
+    } else if (!portAnimCheckModel(made, outSize, recipeAnim, (void*)kRecipes[k].recipe, why, sizeof(why))) {
+        LOG("play as: %s fails its check (%s); the disc's model stays", kRecipes[k].name, why);
+    } else {
+        snprintf(path, sizeof(path), "/a/%s", kRecipes[k].name);
+        portModsSetHostFile(path, made, outSize);
+        if (kRecipes[k].colour == 0) {
+            portPlayAsSetModelReady(kRecipes[k].chr, 0, 1);
+        }
+        sRecipeMade[k] = 1;
+        ok = 1;
+        if (getenv("TTYD_PLAY_AS_DUMP") != NULL) { /* (the check against anim_recipe.py make_pick) */
+            char out[512];
+            Out o = {made, outSize, outSize};
+            snprintf(out, sizeof(out), "%s/%s", getenv("TTYD_PLAY_AS_DUMP"), kRecipes[k].name);
+            dump(out, &o);
+        }
+    }
+    free(made);
+    free(disc);
+    return ok;
+}
+
+/* an animation of the pack's (ours, so checked strictly: anim_check.h) */
+static int packAnim(const char* name, void* user) {
+    const uint8_t* pk = user;
+    uint32_t j, n = be32(pk + 0xE0);
+    for (j = 0; j < n; j++) {
+        if (strncmp((const char*)pk + be32(pk + 0xE4) + 0x48 * j, name, 60) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* the model made: every table and animation inside it (anim_check.h); logged if not */
+static int modelChecked(size_t k, const Out* model) {
+    char why[160];
+    if (portAnimCheckModel(model->p, (uint32_t)model->n, packAnim, (void*)kPacks[k].pack, why, sizeof(why))) {
+        return 1;
+    }
+    LOG("play as: %s fails its check (%s)", kPacks[k].name, why);
+    return 0;
+}
+
 static uint8_t* readArt(void* user, const char* path, uint32_t* size) {
     (void)user;
     return readDisc(path, size);
@@ -449,13 +550,17 @@ static int makeArt(size_t k, PortArtImage* art) {
 void portLuigiModelInit(void) {
     uint32_t mtSize = 0;
     uint8_t* mt;
-    size_t k;
+    size_t k, made = 0;
 
     for (k = 0; k < sizeof(kPacks) / sizeof(kPacks[0]); k++) {
         portPlayAsSetModelReady(kPacks[k].chr, kPacks[k].back, 0);
     }
+    for (k = 0; k < RECIPES; k++) {
+        portPlayAsSetModelReady(kRecipes[k].chr, 0, 0);
+    }
     /* $TTYD_LUIGI_DISC: the disc's models as they are (side-by-side checks) */
     if (getenv("TTYD_LUIGI_DISC") != NULL) {
+        portCharPacksInit();
         return;
     }
     mt = readDisc("a/a_mario-", &mtSize);
@@ -481,6 +586,7 @@ void portLuigiModelInit(void) {
         } else if (luSize != be32(pk + 8) || crc32(lu, luSize) != be32(pk + 12)) {
             LOG("play as: %s isn't the model the animation pack fits; the disc's model stays", kPacks[k].base);
         } else if (!makeArt(k, art) || !mergeModel(lu, luSize, pk, kPacks[k].name, &model) ||
+                   !modelChecked(k, &model) ||
                    !mergeTpl(lt, ltSize, mt, mtSize, pk, NULL, 0, art, kPacks[k].nArt, &tex)) {
             LOG("play as: couldn't make %s; the disc's model stays", kPacks[k].name);
         } else {
@@ -489,6 +595,7 @@ void portLuigiModelInit(void) {
             snprintf(path, sizeof(path), "/a/%s-", kPacks[k].name);
             portModsSetHostFile(path, tex.p, tex.n);
             portPlayAsSetModelReady(kPacks[k].chr, kPacks[k].back, 1);
+            made++;
             /* the checks against luigi_pack.py merge: $TTYD_LUIGI_DUMP (Luigi's
              * model, a file), $TTYD_PLAY_AS_DUMP (every one, a folder) */
             if (kPacks[k].chr == PORT_PLAY_AS_LUIGI && getenv("TTYD_LUIGI_DUMP") != NULL) {
@@ -511,6 +618,13 @@ void portLuigiModelInit(void) {
         free(lt);
     }
     free(mt);
+    for (k = 0; k < RECIPES; k++) {
+        made += (size_t)makeRecipeModel(k);
+    }
+    LOG("play as: %u of %u models made from the disc, every animation checked", (unsigned)made,
+        (unsigned)(sizeof(kPacks) / sizeof(kPacks[0]) + RECIPES));
+    /* the player's character packs, after the built-in picks (docs/CHARACTER_PACKS.md) */
+    portCharPacksInit();
 }
 
 /* Peach's parasol (art/recipes/peach_parasol.recipe, docs/PLAY_AS.md): her two models' textures made

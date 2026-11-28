@@ -10,6 +10,9 @@
 #include "icon_ids.h"
 #include "libc_decls.h"
 #include "version.h"
+#ifdef TTYD_BACKEND_AURORA
+#include "port/remake_peachfuki.h"
+#endif
 
 static void effPeachFukidashiDisp(CameraId cameraId, EffectEntry* effect);
 static void effPeachFukidashiMain(EffectEntry* effect);
@@ -65,6 +68,7 @@ EffectEntry* effPeachFukidashiEntry(s32 type, NpcEntry* npc, s32 duration, f32 x
     EffPeachFukidashiWork* work;
 
     effect = effEntry();
+    PORT_REMAKE_FX(type, x, y, z, 1.0f, effect);
     effect->type = "PeachFukidashi";
     effect->count = 1;
     work = __memAlloc(HEAP_EFFECT, sizeof(EffPeachFukidashiWork) * effect->count);
@@ -107,6 +111,23 @@ static void effPeachFukidashiDisp(CameraId cameraId, EffectEntry* effect) {
 
     camGetPtr(cameraId);
 
+#ifdef TTYD_BACKEND_AURORA
+    /* the remake's dance button bubble where the game's button stands (port/remake_peachfuki.h); the game's bubble
+     * and icon otherwise. The red cross below is drawn either way */
+    if (portRemakePeachBubbleOn()) {
+        _setPosition(work, 40.0f);
+        PSMTXTrans(mtx, work->position.x,
+                   7.25f + ((work->position.y - 14.0f) + fabsf(1.5f * work->angle / 90.0f)),
+                   work->position.z);
+        PSMTXRotRad(rot, 'y', MTXDegToRad(-camGetPtr(cameraId)->viewYaw));
+        PSMTXConcat(mtx, rot, mtx2);
+        PSMTXTrans(mtx, 0.0f, 0.0f, 1.0f);
+        PSMTXConcat(mtx2, mtx, mtx2);
+        PSMTXScale(scale, 0.4f, 0.4f, 0.4f);
+        PSMTXConcat(mtx2, scale, mtx2);
+        portRemakePeachBubbleDisp(cameraId, mtx2, work->flags & 3, (work->flags & PEACH_FUKI_FLAG_CROSS) != 0);
+    } else {
+#endif
     // bubble
     _setPosition(work, 16.0f);
     PSMTXTrans(mtx, work->position.x, work->position.y, work->position.z);
@@ -141,6 +162,9 @@ static void effPeachFukidashiDisp(CameraId cameraId, EffectEntry* effect) {
             iconDispGx2(mtx2, 0, ICON_1F4);
             break;
     }
+#ifdef TTYD_BACKEND_AURORA
+    }
+#endif
 
     // red cross over the icon
     if (work->flags & PEACH_FUKI_FLAG_CROSS) {
@@ -170,3 +194,22 @@ static void effPeachFukidashiDisp(CameraId cameraId, EffectEntry* effect) {
 void effSetPeachFukiBatu(const char* name) {
     ((EffPeachFukidashiWork*)effNameToPtr(name)->userdata)->flags |= PEACH_FUKI_FLAG_CROSS;
 }
+
+/* gen_eff_layouts.py: begin */
+#ifdef TARGET_PC
+/* The f32 words of this file's effect data: the only words the in-between frames above 60 Hz blend
+ * (port/src/aurora/interp_regions_aurora.c). Written by tools/port/gen_eff_layouts.py from the structs. */
+#include "port/eff_layout.h"
+static const PortEffRun sEffRuns_EffPeachFukidashiWork[] = {
+    {offsetof(EffPeachFukidashiWork, position), PORT_EFF_WORDS(EffPeachFukidashiWork, position), 1, 0},
+    {offsetof(EffPeachFukidashiWork, angle), PORT_EFF_WORDS(EffPeachFukidashiWork, angle), 1, 0},
+    {offsetof(EffPeachFukidashiWork, size), PORT_EFF_WORDS(EffPeachFukidashiWork, size), 1, 0},
+    {offsetof(EffPeachFukidashiWork, rot), PORT_EFF_WORDS(EffPeachFukidashiWork, rot), 1, 0},
+    {0, 0, 0, 0},
+};
+static const PortEffLayout sEffLayouts[] = {
+    {effPeachFukidashiMain, sizeof(EffPeachFukidashiWork), PORT_EFF_ELEMS_COUNT, sEffRuns_EffPeachFukidashiWork},
+};
+PORT_EFF_LAYOUTS(sEffLayouts)
+#endif
+/* gen_eff_layouts.py: end */

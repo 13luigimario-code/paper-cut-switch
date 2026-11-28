@@ -20,7 +20,7 @@ image art/launcher/presets/remake.png
   load icon ICON_102
 end
 
-# Enhanced: an Ultra Shroom
+# Brothers: an Ultra Shroom, Luigi's green (the file keeps Enhanced's name: that preset is in Story now)
 image art/launcher/presets/enhanced.png
   load icon ICON_178
 end
@@ -68,4 +68,9 @@ end
 # Speedrun: a Stopwatch
 image art/launcher/presets/speedrun.png
   load icon ICON_186
+end
+
+# Super Paper Mario (linked): a Heart, its Pure Hearts
+image art/launcher/presets/spm.png
+  load icon ICON_189
 end

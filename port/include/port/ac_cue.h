@@ -16,6 +16,10 @@ void portAcCueJump(void* unit);
 /* an attack is declared (btlevtcmd_AttackDeclare): attacker, target, and the
  * declaring script's place, which tells the attacks apart */
 void portAcCueAttack(void* attacker, void* target, const void* where);
+/* a timed A press with no jump to read it from (a Pixl's move, pixl_battle_pc.c's pixlBtlAcPress): judged toJudge
+ * frames from now, its window window frames; forced shows the ring with the cue setting off (it is the press's
+ * prompt then), and the shape cues, haptics and a test's timed press follow it as a landing */
+void portAcCueTimedPress(void* unit, int toJudge, int window, int forced);
 /* a save state or rewind put back: the units the cue followed forgotten */
 void portAcCueStateLoaded(void);
 
@@ -37,6 +41,19 @@ extern unsigned gPortHapticsTriggersAt; /* the retrace they were last set (stale
 /* tests: frames from this frame to the judgement (-1 none), and its window */
 extern int gPortAcCueToJudge;
 extern int gPortAcCueWindow;
+/* Shape cues (Accessibility, "shape_cues"): a gauge or stick command of the players' is where it succeeds now
+ * (1; 0 not, or none running), and the retrace that was said at (stale: no command) */
+extern int gPortAcZone;
+extern unsigned gPortAcZoneAt;
+/* Shape cues: the cue's state as gPortAcCueState (1 attack, 2 guard), set with the cue itself off too (the
+ * shield and star drawn alone), 0 with shape cues off; and a count of battles (a new one: the cue's
+ * once-a-battle log lines again) */
+extern int gPortAcCueShape;
+extern unsigned gPortAcCueBattle;
+/* the game's icons the shape cues are drawn with (the release's icon ids) */
+#define PORT_AC_ICON_STAR 0   /* the Star Power sparkle (battle_audience.c's; the status bar's star) */
+#define PORT_AC_ICON_SHIELD 1 /* the battle menu's Defend (battle_seq_command.c) */
+int portAcCueIcon(int which);
 /* second_player_pc.c: the player (0 or 1) who presses for unit's attack
  * (guard 0) or its guard (guard 1) */
 int portSecondPlayerPlayerFor(void* unit, int guard);
@@ -49,11 +66,24 @@ enum {
     PORT_PRESS_CUE_AC = 0,    /* a timed press is coming (toIdeal counts down to it) */
     PORT_PRESS_CUE_START = 1, /* a gauge, stick or mash command is running for this port */
     PORT_PRESS_CUE_ZONE = 2,  /* that command's gauge or marker is where it succeeds */
-    PORT_PRESS_CUE_KINDS = 3
+    PORT_PRESS_CUE_AC_B = 3,  /* a timed press for the B button: one player's duo move, the partner's half ("@acb";
+                               * on "@ac" both keys fired at whichever half came first, Mario's A early, r62_ta2b4) */
+    PORT_PRESS_CUE_START_B = 4, /* a mash for the B button running: one player's duo move, the partner's half
+                                 * ("@acbstart"), each half's keys on its own command */
+    PORT_PRESS_CUE_KINDS = 5
 };
 void portPressCue(int port, int kind, int toIdeal);
 /* a $TTYD_Pn_PRESS waits on these: the commands report them even with haptics and the cue off */
 int portPressCueWanted(void);
+/* the running command's own buttons where a held stick won't do (TTYD_HANDS' KEYS@acstart..zone): *hold, held
+ * from its start to its zone (Bobbery's Bomb: A; Yoshi's Gulp: R), or *tap, pressed alone at its zone (Kiss
+ * Thief's A, a gauge stopped by R or A); 0 for both (the stick's kinds: the Hammer, Shell Toss) */
+int portPressCueButtons(unsigned* hold, unsigned* tap);
+/* the running command steered by the stick to a point (Flurrie's Body Slam: its cursor onto the target): the
+ * stick that takes it there now (1), or 0 for any other command (input_pc.c's held stick to the zone) */
+int portPressCueStick(int* sx, int* sy);
+/* the button the running command wants pressed again and again (Gale Force's A), or 0 */
+unsigned portPressCueMash(void);
 
 #ifdef __cplusplus
 }

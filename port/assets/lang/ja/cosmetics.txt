@@ -69,8 +69,8 @@ Star Power banner
 Looks and colour picker
 みためとカラーピッカー
 
-Mario as his brother or his rivals in one press, every colour at random or back to the game's own, and each part's Custom colour. Only how things look: each player sees their own.
-ワンタッチでマリオを弟やライバルの姿に、すべての色をランダムに、またはゲームの色にもどせます。各パーツのカスタム色もここで。みためだけです：プレイヤーごとに自分の色が見えます。
+Mario as his brother or his rivals in one press, every colour at random or back to the game's own, and each part's Custom colour. Only how things look. Online, the other players see the colours you picked on the characters you play.
+ワンタッチでマリオを弟やライバルの姿に、すべての色をランダムに、またはゲームの色にもどせます。各パーツのカスタム色もここで。みためだけです。オンラインでは、あなたがえらんだ色が、ほかのプレイヤーにもあなたのキャラクターに見えます。
 
 Luigi
 ルイージ

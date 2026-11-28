@@ -69,24 +69,6 @@ Mash {A} for Mario and {B} for your partner!
 Both players mash {A}!
 ¡Machacad {A} los dos!
 
-Bros. Bounce
-Rebote Bros.
-
-Bros. Hammer
-Martillo Bros.
-
-Bros. Drop
-Caída Bros.
-
-Mario and Luigi stomp the same\nenemy, one right after the other.
-Mario y Luigi saltan sobre el mismo\nenemigo, uno tras otro.
-
-Two hammers side by side,\none swing after the other.
-Dos martillos lado a lado,\nun golpe tras otro.
-
-Mash together, then one stomps as\nthe other's hammer comes down.
-Machacad juntos y luego uno salta\ncuando cae el martillo del otro.
-
 Bonk Barrage
 Lluvia de cabezazos
 
@@ -128,3 +110,10 @@ Golpe mareante
 
 Ms. Mowz's slap and Mario's hammer.\nIt can leave the enemy dizzy.
 Una bofetada y el martillo de Mario.\nPuede marear al enemigo.
+
+# 0.6.0: the duo moves played as the Bros. Attacks are (a cue over each one, duo_pc.c)
+Press {A} on Mario's cue and {B} on your partner's!
+¡{A} con la señal de Mario y {B} con la de tu compañero!
+
+Each player presses {A} on their own cue!
+¡Cada jugador pulsa {A} con su propia señal!

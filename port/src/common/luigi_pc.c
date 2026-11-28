@@ -8,8 +8,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include "port/luigi.h"
+#include "port/labs.h"
+#include "port/platform.h"
+#include "port/play_as_picks.h"
+#include "port/char_pack.h"
 #include "port/brothers.h"
 #include "port/costume.h"
+#include "port/spm.h"
 #include "port/fire_breath.h"
 #include "port/gameplus.h"
 #include "port/paper.h"
@@ -22,6 +27,7 @@
 #include "port/versus.h"
 #include "version.h"
 #include "driver/animdrv.h"
+#include "port/anim_pc.h"
 #include "driver/msgdrv.h"
 #include "driver/npcdrv.h"
 #include "mario/mario.h"
@@ -35,102 +41,35 @@
 #define PORT_SNAPHEAP_REDIRECT
 #include "port/snapheap.h"
 #endif
+#include "port/translations.h"
 
 /* Who stands in for Mario (Enhancements "Play as", the setting playable_luigi:
- * 0 Mario, 1 Luigi, 2 Peach, 3 Bowser; docs/PLAY_AS.md). Each is drawn from
- * their own field model, Mario's pose running underneath as before. */
+ * 0 Mario, 1 Luigi, 2 Peach, 3 Bowser; docs/PLAY_AS.md), and the character
+ * pack shown over it (docs/CHARACTER_PACKS.md): the picks' table,
+ * port/include/port/play_as_picks.h. Each is drawn from their own field model,
+ * Mario's pose running underneath as before. */
 
-/* Mario's animations a character has a disc version of; back: from the
- * character's back-facing model (Peach's c_peach_r) */
-typedef struct {
-    const char* mario;
-    const char* to;
-    int back;
-} AnimMap;
-
-static const AnimMap kLuigiMap[] = {
-    {"M_S_1", "S_1", 0},     {"M_Z_1", "Z_1", 0},     {"M_W_1", "W_1", 0},     {"M_R_1", "R_1", 0},
-    {"M_J_1A", "J_1A", 0},   {"M_J_1B", "J_1B", 0},   {"M_J_1C", "J_1B", 0},   {"M_I_2", "T_1", 0},
-    {"M_I_3", "T_1", 0},     {"M_S_1R", "S_1R", 0},   {"M_Z_1R", "Z_1R", 0},   {"M_W_1R", "W_1R", 0},
-    {"M_R_1R", "R_1R", 0},   {"M_J_1BR", "J_1BR", 0}, {"M_J_1CR", "J_1BR", 0}, {"M_I_2R", "T_1R", 0},
-    {"M_I_3R", "T_1R", 0},
-};
-
-/* Peach (c_peach, c_peach_r): her interlude set. She never jumps there: a hop
- * is her arms-out flourish until her own jump (the pack) is there. */
-static const AnimMap kPeachMap[] = {
-    {"M_S_1", "P_S_1", 0},    {"M_Z_1", "P_Z_1", 0},    {"M_W_1", "P_W_1", 0},    {"M_R_1", "P_R_1", 0},
-    {"M_I_2", "P_T_1", 0},    {"M_I_3", "P_T_1", 0},    {"M_J_1A", "P_A_1", 0},   {"M_J_1B", "P_A_2", 0},
-    {"M_J_1C", "P_A_2", 0},   {"M_I_1", "P_I_1", 0},    {"M_I_S", "P_S_4", 0},    {"M_D_6", "P_S_4", 0},
-    {"M_V_1", "P_S_5", 0},    {"M_V_2", "P_S_5", 0},    {"M_N_8", "P_S_5", 0},    {"M_X_1", "P_S_5", 0},
-    {"M_S_1R", "P_S_1R", 1},  {"M_Z_1R", "P_Z_1R", 1},  {"M_W_1R", "P_W_1R", 1},  {"M_R_1R", "P_R_1R", 1},
-    {"M_I_2R", "P_T_1R", 1},  {"M_I_3R", "P_T_1R", 1},  {"M_J_1BR", "P_A_1R", 1}, {"M_J_1CR", "P_A_1R", 1},
-};
-
-/* Bowser (c_koopa, his 3D interlude set). Where our pack (c_koopa_pc) has
- * one of these names it wins; the rest are his disc poses that fit (getting
- * up, keeling over, lying dazed, asleep). The disc has no back view of him:
- * ours, c_koopa_r_pc, is his own parts as seen from behind, made over
- * c_koopa (tools/port/bowser_back.py), so his disc moves play on it too. */
-static const AnimMap kBowserMap[] = {
-    {"M_S_1", "KPA_S_1", 0},   {"M_Z_1", "KPA_Z_1", 0},   {"M_W_1", "KPA_W_1", 0},   {"M_R_1", "KPA_R_1", 0},
-    {"M_J_1A", "KPA_J_1A", 0}, {"M_J_1B", "KPA_J_1B", 0}, {"M_J_1C", "KPA_J_1B", 0}, {"M_I_2", "KPA_T_1", 0},
-    {"M_I_3", "KPA_T_1", 0},   {"M_D_1", "KPA_D_1", 0},   {"M_D_2", "KPA_D_2", 0},   {"M_D_6", "KPA_D_1", 0},
-    {"M_H_1", "KPA_A_1B", 0},  {"M_H_4", "KPA_A_1B", 0},  {"M_H_7", "KPA_A_1B", 0},  {"M_V_1", "KPA_I_1", 0},
-    {"M_V_2", "KPA_X_1", 0},   {"M_X_1", "KPA_X_1", 0},   {"M_U_3", "KPA_U_1", 0},   {"M_D_8", "KPA_D_2", 0},
-    {"M_D_7", "KPA_D_4", 0},   {"M_Z_10", "KPA_Q_1", 0},  {"M_Z_11", "KPA_N_2", 0},  {"M_I_6", "KPA_N_2", 0},
-    {"M_H_16", "KPA_U_1", 0},  {"M_S_1R", "KPA_S_1", 1}, {"M_Z_1R", "KPA_Z_1", 1},  {"M_W_1R", "KPA_W_1", 1},
-    {"M_R_1R", "KPA_R_1", 1},  {"M_J_1BR", "KPA_J_1B", 1}, {"M_J_1CR", "KPA_J_1B", 1}, {"M_I_2R", "KPA_T_1", 1},
-    {"M_I_3R", "KPA_T_1", 1},
-};
-
-/* What a character does where neither its model nor the map has Mario's
- * animation: the nearest of its plain moves, by the kind of Mario's */
-typedef struct {
-    const char *idle, *stand, *walk, *run, *talk, *up, *down, *hurt, *attack;
-} PlainMoves;
-
-typedef struct {
-    const char* model;   /* the disc's */
-    const char* pcModel; /* ours, made at startup with our animations (NULL: none yet) */
-    const char* back;    /* the back-facing model (NULL: the front's R names, or the front) */
-    const char* pcBack;  /* ours of it, made at startup with our animations (NULL: none; with no
-                          * back of the disc's, the back view is ours alone: Bowser's) */
-    const AnimMap* map;
-    int mapCount;
-    float scale;       /* drawn at this size in Mario's place */
-    float menuScale;   /* and in the menus' figures (the pause menu, the journal map): about his height */
-    int always;        /* never falls back to Mario's model */
-    PlainMoves front, rear;
-} PlayChar;
+typedef PortPickPlain PlainMoves;
+typedef PortPick PlayChar;
 
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
-static int sModelReady[PORT_PLAY_AS_COUNT][2];
+static int sModelReady[PORT_PICKS_MAX][2];
 
-static const PlayChar kChars[PORT_PLAY_AS_COUNT] = {
-    {NULL},
-    {"c_luigi", "c_luigi_pc", NULL, NULL, kLuigiMap, COUNT(kLuigiMap), 1.0f, 1.0f, 0,
-     {"Z_1", "S_1", "W_1", "R_1", "T_1", "J_1A", "J_1B", "S_1", "S_1"},
-     {"Z_1R", "S_1R", "W_1R", "R_1R", "T_1R", "J_1AR", "J_1BR", "S_1R", "S_1R"}},
-    {"c_peach", "c_peach_pc", "c_peach_r", "c_peach_r_pc", kPeachMap, COUNT(kPeachMap), 1.0f, 1.0f, 1,
-     {"P_Z_1", "P_S_1", "P_W_1", "P_R_1", "P_T_1", "P_A_1", "P_A_2", "P_S_4", "P_A_1"},
-     {"P_Z_1R", "P_S_1R", "P_W_1R", "P_R_1R", "P_T_1R", "P_A_1R", "P_A_1R", "P_S_1R", "P_A_1R"}},
-    {"c_koopa", "c_koopa_pc", NULL, "c_koopa_r_pc", kBowserMap, COUNT(kBowserMap), 0.7f, 0.5f, 1,
-     {"KPA_Z_1", "KPA_S_1", "KPA_W_1", "KPA_R_1", "KPA_T_1", "KPA_J_1A", "KPA_J_1B", "KPA_D_1", "KPA_A_1B"},
-     {"KPA_Z_1", "KPA_S_1", "KPA_W_1", "KPA_R_1", "KPA_T_1", "KPA_J_1A", "KPA_J_1B", "KPA_D_1", "KPA_A_1B"}},
-};
+/* the pick's row (Mario's for one not in the table) */
+static const PlayChar* pickOf(int chr) {
+    const PlayChar* c = portPick(chr);
+    return c != NULL ? c : portPick(PORT_PLAY_AS_MARIO);
+}
 
-/* Bowser is never shown from behind: his back view walking away looked wrong, so Mario's back-facing
- * animations (M_W_1R, M_R_1R, M_S_1R, ...) play as his front ones (M_W_1, ...), in the field, co-op and
- * online ghosts alike (c_koopa_r_pc is still made: the character export has it) */
+/* Bowser is never shown from behind (play_as_picks_pc.c); a pack may say so too */
 static int frontOnly(int chr) {
-    return chr == PORT_PLAY_AS_BOWSER;
+    return pickOf(chr)->frontOnly;
 }
 
 /* the character has a back view: the disc's, or ours made at startup */
 static int hasBack(int chr) {
-    const PlayChar* c = &kChars[chr];
+    const PlayChar* c = pickOf(chr);
     if (frontOnly(chr)) {
         return 0;
     }
@@ -139,25 +78,36 @@ static int hasBack(int chr) {
 
 /* the front model (0) or the back one (1) a character's stand-in loads */
 static const char* charModel(int chr, int back) {
-    const PlayChar* c = &kChars[chr];
+    const PlayChar* c = pickOf(chr);
     if (back && hasBack(chr)) {
         return sModelReady[chr][1] && c->pcBack != NULL ? c->pcBack : c->back;
+    }
+    if (c->key != NULL && !strcmp(c->key, "yoshi")) {
+        /* Yoshi in the colour he hatched with: ours of that colour's model, else the disc's */
+        const int colour = pouchGetPartyColor(PARTNER_YOSHI);
+        const int k = colour >= 0 && colour < 7 ? colour : 0;
+        const char* made = portPlayAsYoshiModel(k, 0);
+        return made != NULL ? made : portPlayAsYoshiModel(k, 1);
     }
     return sModelReady[chr][0] && c->pcModel != NULL ? c->pcModel : c->model;
 }
 
 /* per place (field, battle, the menus' two figures, versus): the Mario pose
  * stood in for (-1: none), whose stand-in it is, its poses (front, back; -1:
- * not loaded), the one drawn and the animation it plays */
+ * not loaded), the one drawn and the animation it plays. Then the same again
+ * for a character pack's base, standing in where the pack has nothing (slot
+ * place + SLOTS: docs/CHARACTER_PACKS.md, Fallbacks). */
 #define SLOTS 5
+#define ALL_SLOTS (2 * SLOTS)
+#define SLOT_INIT {-1, 0, {-1, -1}, 0, ""}
 static struct {
     int source;
     int chr;
     int pose[2];
     int cur;
     char anim[60];
-} sStandIn[SLOTS] = {{-1, 0, {-1, -1}, 0, ""}, {-1, 0, {-1, -1}, 0, ""}, {-1, 0, {-1, -1}, 0, ""},
-                     {-1, 0, {-1, -1}, 0, ""}, {-1, 0, {-1, -1}, 0, ""}};
+} sStandIn[ALL_SLOTS] = {SLOT_INIT, SLOT_INIT, SLOT_INIT, SLOT_INIT, SLOT_INIT,
+                         SLOT_INIT, SLOT_INIT, SLOT_INIT, SLOT_INIT, SLOT_INIT};
 
 int portPlayAs(void) {
     int v = portGameplus("playable_luigi");
@@ -165,7 +115,22 @@ int portPlayAs(void) {
     if (portBrothersSetting()) {
         return PORT_PLAY_AS_MARIO;
     }
+    if (!portPlayAsPickOffered(v)) {
+        return PORT_PLAY_AS_MARIO; /* (a Lab switched off or stashed, port/include/port/labs.h: a saved pick is Mario) */
+    }
     return v > 0 && v < PORT_PLAY_AS_COUNT ? v : 0;
+}
+
+int portPlayAsPickOffered(int pick) {
+    return pick == PORT_PLAY_AS_GOOMBELLA ? portLabOn("goombella")
+           : pick == PORT_PLAY_AS_YOSHI   ? portLabOn("yoshi_pick")
+           : pick == PORT_PLAY_AS_VIVIAN  ? portLabOn("vivian_pick")
+                                          : 1;
+}
+
+/* the pick drawn instead of Mario now: the pack shown over portPlayAs, or itself */
+static int lookPick(void) {
+    return portPlayAsLook();
 }
 
 int portLuigiOn(void) {
@@ -181,7 +146,7 @@ int portLuigiModelReady(void) {
 }
 
 void portPlayAsSetModelReady(int chr, int back, int ready) {
-    if (chr > 0 && chr < PORT_PLAY_AS_COUNT) {
+    if (chr > 0 && chr < PORT_PICKS_MAX) {
         sModelReady[chr][back != 0] = ready;
     }
 }
@@ -199,6 +164,17 @@ static const char* const kSameInBattle[] = {
     "M_D_1", "M_D_2", "M_I_1", "M_I_2", "M_X_1", "M_U_2", "M_C_2", "M_B_3", "M_V_2",
     "M_N_7", /* (b_mario and e_mario) */
 };
+
+/* Mario's animation's battle version is the field one (kSameInBattle; char_pack_pc.c counts with it) */
+int portPlayAsSameInBattle(const char* mario) {
+    int i;
+    for (i = 0; mario != NULL && i < COUNT(kSameInBattle); i++) {
+        if (!strcmp(kSameInBattle[i], mario)) {
+            return 1;
+        }
+    }
+    return 0;
+}
 
 /* $TTYD_LUIGI_TRACE (docs/LUIGI_ANIMS.md): the stand-ins and sounds in the log */
 static int trace(void) {
@@ -245,7 +221,7 @@ static const char* plainMove(const PlainMoves* m, const char* mario) {
 }
 
 static const char* charAnim(int chr, int where, int pose, int backPose, const char* mario, int* back) {
-    const PlayChar* c = &kChars[chr];
+    const PlayChar* c = pickOf(chr);
     AnimationPoseData* d;
     const char* found;
     char battle[64];
@@ -303,6 +279,7 @@ static const char* charAnim(int chr, int where, int pose, int backPose, const ch
  * (shared, kept across maps), battle ones freed at the battle's end, the
  * menus' as the menus' own figures (field) */
 static int poolType(int where) {
+    where %= SLOTS; /* (a pack's base slot as its place's) */
     return where == PORT_LUIGI_BATTLE || where == PORT_LUIGI_VERSUS ? 1 : where == PORT_LUIGI_FIELD ? 2 : 0;
 }
 
@@ -340,7 +317,7 @@ static void slotFree(int where) {
 static const char* haveAnim(int chr, int where, int back, const char* mario, const char* anim) {
     static char logged[32][40];
     static int nLogged;
-    const PlayChar* c = &kChars[chr];
+    const PlayChar* c = pickOf(chr);
     const int pose = sStandIn[where].pose[back];
     AnimationPoseData* d;
     const char* alt;
@@ -429,32 +406,24 @@ static void standInClock(int pose, int src, const char* anim) {
     d->localTime = ms - (OSTime)(f * (1000.0f / 60.0f));
 }
 
-void portLuigiUpdate(int where, int poseId, int allowed) {
+/* one slot's stand-in (slot: its place, or its place + SLOTS for a pack's base) for chr: 1 if it has one
+ * this frame */
+static int standIn(int slot, int chr, int poseId, int allowed) {
     AnimationPose* src;
     AnimationPose* dst;
     const char* anim = NULL;
     int back = 0, b, pose;
     float ownFrame = -1.0f;
     int own = 0; /* Bowser's breath (port/include/port/fire_breath.h): his pose, on its own clock */
-    /* (versus: Luigi's side's unit is always Luigi) */
-    int chr = where == PORT_LUIGI_VERSUS ? PORT_PLAY_AS_LUIGI : portPlayAs();
+    const int where = slot % SLOTS;
 
-    /* the menus' figures: Mario's own model only (not 8-bit Mario's d_mario,
-     * whose animations have names of Luigi's); not versus's battle unit
-     * (b_mario), whose slot comes after the menus' */
-    if ((where == PORT_LUIGI_MENU || where == PORT_LUIGI_LOG) && poseId >= 0 &&
-        strncmp(animPoseGetAnimBaseDataPtr(poseId)->fileName, "a_mario", 7) != 0) {
-        allowed = 0;
-    }
-    /* his costume follows this pose (whoever stands in for him wears it: costume_pc.c fits it to them) */
-    portCostumeNoteMario(where, allowed && where != PORT_LUIGI_VERSUS ? poseId : -1);
-    if (sStandIn[where].chr != chr) {
-        slotFree(where);
-        sStandIn[where].chr = chr;
+    if (sStandIn[slot].chr != chr) {
+        slotFree(slot);
+        sStandIn[slot].chr = chr;
     }
     for (b = 0; b < 2; b++) {
-        if (!poseValid(where, chr, b, sStandIn[where].pose[b])) {
-            sStandIn[where].pose[b] = -1;
+        if (!poseValid(slot, chr, b, sStandIn[slot].pose[b])) {
+            sStandIn[slot].pose[b] = -1;
         }
     }
     src = NULL;
@@ -462,25 +431,25 @@ void portLuigiUpdate(int where, int poseId, int allowed) {
         src = animPoseGetAnimPosePtr(poseId);
         /* (a paper form, plane, boat, spin, ..., is drawn from a capture of
          * the pose: the stand-in's while there is one, animPaperPoseDispSub) */
-        if (sStandIn[where].pose[0] < 0) {
-            sStandIn[where].pose[0] = animPoseEntry(charModel(chr, 0), poolType(where));
-            sStandIn[where].anim[0] = '\0';
-            if (sStandIn[where].pose[0] < 0) {
-                sStandIn[where].pose[0] = -1;
+        if (sStandIn[slot].pose[0] < 0) {
+            sStandIn[slot].pose[0] = animPoseEntry(charModel(chr, 0), poolType(slot));
+            sStandIn[slot].anim[0] = '\0';
+            if (sStandIn[slot].pose[0] < 0) {
+                sStandIn[slot].pose[0] = -1;
             }
         }
         {
             const char* mario = animPoseGetCurrentAnim(poseId)->name;
             /* (the back model, loaded once a back-facing animation wants it) */
-            if (mario != NULL && isBack(mario) && hasBack(chr) && sStandIn[where].pose[1] < 0) {
-                sStandIn[where].pose[1] = animPoseEntry(charModel(chr, 1), poolType(where));
-                sStandIn[where].anim[0] = '\0';
-                if (sStandIn[where].pose[1] < 0) {
-                    sStandIn[where].pose[1] = -1;
+            if (mario != NULL && isBack(mario) && hasBack(chr) && sStandIn[slot].pose[1] < 0) {
+                sStandIn[slot].pose[1] = animPoseEntry(charModel(chr, 1), poolType(slot));
+                sStandIn[slot].anim[0] = '\0';
+                if (sStandIn[slot].pose[1] < 0) {
+                    sStandIn[slot].pose[1] = -1;
                 }
             }
-            anim = charAnim(chr, where, sStandIn[where].pose[0], sStandIn[where].pose[1], mario, &back);
-            if (chr == PORT_PLAY_AS_BOWSER && where != PORT_LUIGI_VERSUS) {
+            anim = charAnim(chr, where, sStandIn[slot].pose[0], sStandIn[slot].pose[1], mario, &back);
+            if (portPickBase(chr) == PORT_PLAY_AS_BOWSER && where != PORT_LUIGI_VERSUS) {
                 const char* breath = portFireBreathPose(where, mario, &ownFrame);
                 if (breath != NULL) {
                     /* always his front view, in profile, also when Mario swings facing away (M_H_1R): from
@@ -491,51 +460,51 @@ void portLuigiUpdate(int where, int poseId, int allowed) {
                 }
             }
         }
-        if (anim != NULL && back && sStandIn[where].pose[1] < 0) {
-            sStandIn[where].pose[1] = animPoseEntry(charModel(chr, 1), poolType(where));
-            sStandIn[where].anim[0] = '\0';
-            if (sStandIn[where].pose[1] < 0) {
-                sStandIn[where].pose[1] = -1;
+        if (anim != NULL && back && sStandIn[slot].pose[1] < 0) {
+            sStandIn[slot].pose[1] = animPoseEntry(charModel(chr, 1), poolType(slot));
+            sStandIn[slot].anim[0] = '\0';
+            if (sStandIn[slot].pose[1] < 0) {
+                sStandIn[slot].pose[1] = -1;
             }
         }
-        anim = haveAnim(chr, where, back, animPoseGetCurrentAnim(poseId)->name, anim);
-        if (anim != NULL && chr == PORT_PLAY_AS_PEACH) {
+        anim = haveAnim(chr, slot, back, animPoseGetCurrentAnim(poseId)->name, anim);
+        if (anim != NULL && portPickBase(chr) == PORT_PLAY_AS_PEACH) {
             /* Peach floating: both hands on her open parasol (peach_parasol_pc.c), where her model has it */
             const char* fl = portParasolAnim(where, back);
-            if (fl != NULL && sStandIn[where].pose[back] >= 0 &&
-                portCosmeticFindAnim(animPoseGetAnimBaseDataPtr(sStandIn[where].pose[back]), fl) != NULL) {
+            if (fl != NULL && sStandIn[slot].pose[back] >= 0 &&
+                portCosmeticFindAnim(animPoseGetAnimBaseDataPtr(sStandIn[slot].pose[back]), fl) != NULL) {
                 anim = fl;
             }
         }
         if (trace()) {
             static const char* const kWhere[SLOTS] = {"field", "battle", "menu", "journal", "versus"};
-            static char last[SLOTS][80];
+            static char last[ALL_SLOTS][80];
             char now[80];
             snprintf(now, sizeof(now), "%s %d %s%s", animPoseGetCurrentAnim(poseId)->name, chr,
                      anim != NULL ? anim : (src->paperId != -1 ? "(paper)" : "-"), back ? " (back)" : "");
-            if (strcmp(now, last[where]) != 0) {
+            if (strcmp(now, last[slot]) != 0) {
                 printf("[play-as] %s: Mario %s\n", kWhere[where], now);
                 fflush(stdout);
-                strcpy(last[where], now);
+                strcpy(last[slot], now);
             }
         }
     }
-    pose = anim != NULL ? sStandIn[where].pose[back] : -1;
+    pose = anim != NULL ? sStandIn[slot].pose[back] : -1;
     if (pose < 0) {
-        sStandIn[where].source = -1;
+        sStandIn[slot].source = -1;
         if (chr <= 0) {
-            slotFree(where);
+            slotFree(slot);
         }
-        return;
+        return 0;
     }
     dst = animPoseGetAnimPosePtr(pose);
-    if (sStandIn[where].source != poseId || sStandIn[where].cur != back || strcmp(sStandIn[where].anim, anim) != 0) {
+    if (sStandIn[slot].source != poseId || sStandIn[slot].cur != back || strcmp(sStandIn[slot].anim, anim) != 0) {
         animPoseSetAnim(pose, anim, TRUE);
-        strncpy(sStandIn[where].anim, anim, sizeof(sStandIn[where].anim) - 1);
-        sStandIn[where].anim[sizeof(sStandIn[where].anim) - 1] = '\0';
+        strncpy(sStandIn[slot].anim, anim, sizeof(sStandIn[slot].anim) - 1);
+        sStandIn[slot].anim[sizeof(sStandIn[slot].anim) - 1] = '\0';
     }
-    sStandIn[where].source = poseId;
-    sStandIn[where].cur = back;
+    sStandIn[slot].source = poseId;
+    sStandIn[slot].cur = back;
     if (own) {
         /* the breath's frame (the field's swing), or on from its start at Mario's rate (battle) */
         dst->localTimeRate = ownFrame >= 0.0f ? 1.0f : src->localTimeRate;
@@ -554,6 +523,32 @@ void portLuigiUpdate(int where, int poseId, int allowed) {
     dst->rotationY = src->rotationY;
     dst->peraTargetRotY = src->peraTargetRotY;
     dst->scaleZFlip = src->scaleZFlip;
+    return 1;
+}
+
+void portLuigiUpdate(int where, int poseId, int allowed) {
+    /* (versus: Luigi's side's unit is always Luigi) */
+    const int chr = where == PORT_LUIGI_VERSUS ? PORT_PLAY_AS_LUIGI : lookPick();
+    const int base = portPickBase(chr);
+
+    /* the menus' figures: Mario's own model only (not 8-bit Mario's d_mario,
+     * whose animations have names of Luigi's); not versus's battle unit
+     * (b_mario), whose slot comes after the menus' */
+    if ((where == PORT_LUIGI_MENU || where == PORT_LUIGI_LOG) && poseId >= 0 &&
+        strncmp(animPoseGetAnimBaseDataPtr(poseId)->fileName, "a_mario", 7) != 0) {
+        allowed = 0;
+    }
+    /* his costume follows this pose (whoever stands in for him wears it: costume_pc.c fits it to them) */
+    portCostumeNoteMario(where, allowed && where != PORT_LUIGI_VERSUS ? poseId : -1);
+    /* a character pack: its own where it has one, else its base's (docs/CHARACTER_PACKS.md, Fallbacks) */
+    if (standIn(where, chr, poseId, allowed) || base == chr) {
+        sStandIn[where + SLOTS].source = -1;
+        if (base == chr && sStandIn[where + SLOTS].chr != PORT_PLAY_AS_MARIO) {
+            standIn(where + SLOTS, PORT_PLAY_AS_MARIO, -1, 0); /* (no pack now: its base's poses go) */
+        }
+        return;
+    }
+    standIn(where + SLOTS, base, poseId, allowed);
 }
 
 /* the slot's stand-in pose drawn now (-1: none) */
@@ -651,7 +646,7 @@ void portPlayAsThrownBattleStart(void) {
     sThrown.pose = -1;
     sThrown.group = -1;
     /* (the battle stand-ins' poses went with the same pool: forgotten too, not released) */
-    for (where = 0; where < SLOTS; where++) {
+    for (where = 0; where < ALL_SLOTS; where++) {
         if (poolType(where) != poolType(PORT_LUIGI_BATTLE)) {
             continue;
         }
@@ -666,7 +661,7 @@ void portPlayAsThrownBattleStart(void) {
 /* pose is one of the stand-ins' (not the thrown parasol's own) */
 static int thrownIsStandIn(int pose) {
     int where, b;
-    for (where = 0; where < SLOTS; where++) {
+    for (where = 0; where < ALL_SLOTS; where++) {
         for (b = 0; b < 2; b++) {
             if (sStandIn[where].pose[b] == pose) {
                 return 1;
@@ -687,7 +682,7 @@ static void thrownGroupMtx(void* user, s32 groupId, Mtx* m) {
 /* Peach's closed parasol in the thrown hammer's place: her model drawing only its Hammer_pc plane, that
  * plane put on the hammer's spin (1: drawn) */
 static int thrownParasol(int poseId, Mtx mtx, int xluMode) {
-    const PlayChar* pc = &kChars[PORT_PLAY_AS_PEACH];
+    const PlayChar* pc = pickOf(PORT_PLAY_AS_PEACH);
     AnimationPoseData* d;
     AnimationPose* p;
     int pose = sThrown.pose, g, tier, back = 0;
@@ -815,6 +810,69 @@ static float bobberyLift(int poseId, int xluMode) {
     return sBobberyLift;
 }
 
+/* A small pick reaching a block (a partner pick drawn at her own size: Goombella 15 units tall, Mario 22):
+ * Mario's collision, height and jump are his, so his head hits the block while hers, drawn in his place, is
+ * short of it. Draw-only: while his jump's head is on a ceiling (a ? block, a brick, any ceiling), she is drawn
+ * that much higher, so her head meets it; then she eases back down onto his place over a few frames, as a hop
+ * that bumps it. The gap: Mario's 22 less her height at her size. Once a frame (the draw comes twice). */
+#define MARIO_DRAWN_HEIGHT 22.0f
+static float sReach;
+static u32 sReachFrame = 0xFFFFFFFFu;
+static u32 sHeadFrame = 0xFFFFFFFFu; /* the frame his head search last found a ceiling (mario_hit.c) */
+
+void portPlayAsHeadHit(void) {
+    if (gp != NULL) {
+        sHeadFrame = gp->retraceCount;
+    }
+}
+
+static float reachLift(int chr) {
+    const MarioWork* mario = marioGetPtr();
+    const PlayChar* pc = pickOf(chr);
+    float height, gap;
+    switch (portPickBase(chr)) {
+    case PORT_PLAY_AS_GOOMBELLA:
+        height = 15.0f;
+        break;
+    case PORT_PLAY_AS_YOSHI:
+        height = 16.0f;
+        break;
+    case PORT_PLAY_AS_VIVIAN:
+        height = 20.0f;
+        break;
+    default:
+        return 0.0f; /* (Luigi, Peach and Bowser are Mario's height or over) */
+    }
+    gap = MARIO_DRAWN_HEIGHT - height * pc->scale;
+    if (gp == NULL || mario == NULL || gap <= 0.0f) {
+        return 0.0f;
+    }
+    if (gp->retraceCount != sReachFrame) {
+        sReachFrame = gp->retraceCount;
+        /* (airborne, rising or falling: a block's hit turns his jump into the fall in the same frame
+           (marioChkHeadBlock), so by the draw the jumping flag is already gone; r67_playasfix3 never lifted) */
+        const int airborne = (mario->flags & (MARIO_FLAG_IS_JUMPING | MARIO_FLAG_IS_FALLING)) != 0;
+        /* (and the block's own hit clears hitobjHead (mario.c, by its name) before the draw, so the head search's
+           own frame counts too: r72_playasfix4 still never lifted on the flags alone) */
+        const int head = mario->hitobjHead != NULL ||
+                         (sHeadFrame != 0xFFFFFFFFu && (u32)(gp->retraceCount - sHeadFrame) <= 1u);
+        if (trace() && airborne && head) {
+            printf("[play-as] reach trace: frame %u, flags %08x, head on a ceiling\n", (unsigned)gp->retraceCount,
+                   (unsigned)mario->flags);
+        }
+        if (airborne && head) {
+            if (sReach < gap) {
+                printf("[play-as] reach: head on a ceiling at frame %u, drawn %.1f higher\n",
+                       (unsigned)gp->retraceCount, gap);
+            }
+            sReach = gap; /* (his head on it: hers too) */
+        } else {
+            sReach = sReach * 0.7f < 0.1f ? 0.0f : sReach * 0.7f; /* (back down, about 8 frames) */
+        }
+    }
+    return sReach;
+}
+
 static void luigiDrawMtx(int poseId, Mtx mtx, int xluMode, float rotY, float scale) {
     AnimationPose* src;
     int where, pose, npc;
@@ -845,12 +903,20 @@ static void luigiDrawMtx(int poseId, Mtx mtx, int xluMode, float rotY, float sca
         turnBack(animPoseGetAnimPosePtr(poseId), animPoseGetAnimPosePtr(npc));
         return;
     }
-    for (where = 0; where < SLOTS; where++) {
+    for (where = 0; where < ALL_SLOTS; where++) {
         /* (a battle's stand-in stays recorded after the battle freed it) */
         if (poseId >= 0 && sStandIn[where].source == poseId && (pose = slotPose(where)) >= 0 &&
             animPoseGetAnimPosePtr(poseId)->paperId == -1) {
-            const PlayChar* pc = &kChars[sStandIn[where].chr];
-            float k = where == PORT_LUIGI_MENU || where == PORT_LUIGI_LOG ? pc->menuScale : pc->scale;
+            const PlayChar* pc = pickOf(sStandIn[where].chr);
+            float k = where % SLOTS == PORT_LUIGI_MENU || where % SLOTS == PORT_LUIGI_LOG ? pc->menuScale : pc->scale;
+            Mtx reached;
+            const float reach = where % SLOTS == PORT_LUIGI_FIELD ? reachLift(sStandIn[where].chr) : 0.0f;
+            if (reach != 0.0f) {
+                Mtx t;
+                PSMTXTrans(t, 0.0f, reach, 0.0f);
+                PSMTXConcat(t, mtx, reached);
+                mtx = reached;
+            }
             src = animPoseGetAnimPosePtr(poseId);
             copyMaterial(animPoseGetAnimPosePtr(pose), src); /* Mario's, as the game set it for this draw */
             if (k != 1.0f) {
@@ -868,14 +934,80 @@ static void luigiDrawMtx(int poseId, Mtx mtx, int xluMode, float rotY, float sca
             return;
         }
     }
-    { /* a partner's skin (port/include/port/costume.h) */
-        float s = 1.0f;
-        const int skin = portSkinStandIn(poseId, &s);
+    { /* a partner's skin (port/include/port/costume.h), or a Super Paper Mario Pixl in its place (in battle, and
+         in the field for the Pixl party: port/include/port/spm.h, before a skin) */
+        float s = 1.0f, lift = 0.0f, move[3] = {0.0f, 0.0f, 0.0f};
+        int field = 0;
+        int skin = portSpmPixlPartyStandIn(poseId, &s, &lift, move, &field);
+        if (skin == PORT_SPM_PIXL_HIDDEN) {
+            return; /* (its Pixl is made at the next frame's start: never a frame of the partner in its place) */
+        }
+        if (skin < 0) {
+            skin = portSkinStandIn(poseId, &s);
+        }
         if (skin >= 0) {
             AnimationPose* own = animPoseGetAnimPosePtr(poseId);
             AnimationPose* in = animPoseGetAnimPosePtr(skin);
+            Mtx placed;
+            int sideTurn = 0;
             copyMaterial(in, own);
-            animPoseDrawMtx(skin, mtx, xluMode, rotY, scale * s);
+            if (move[0] != 0.0f || move[1] != 0.0f || move[2] != 0.0f) {
+                /* (a Pixl's own move in the world: Tippi over to the one tattled) */
+                Mtx t;
+                PSMTXTrans(t, move[0], move[1], move[2]);
+                PSMTXConcat(t, mtx, placed);
+                mtx = placed;
+            }
+            {
+                /* (Tippi and Tiptron: their wings to the camera, whatever the place's turns: spm_pixl_party_pc.c) */
+                Mtx turn;
+                if (portSpmPixlPartyTurn(poseId, mtx, rotY, turn)) {
+                    static Mtx sTurned;
+                    PSMTXConcat(mtx, turn, sTurned);
+                    mtx = sTurned;
+                    sideTurn = 1;
+                }
+            }
+            {
+                /* (Pixls v2: the Pixl's own procedural motion on top, in its own space: port/include/port/pixl.h) */
+                Mtx fx;
+                if (portSpmPixlPartyFx(poseId, fx)) {
+                    static Mtx sMoved;
+                    fx[0][3] *= scale;
+                    fx[1][3] *= scale;
+                    fx[2][3] *= scale;
+                    PSMTXConcat(mtx, fx, sMoved);
+                    mtx = sMoved;
+                }
+            }
+            if (lift != 0.0f) {
+                /* (a Pixl floats: up the unit's own axis, so it follows the partner's turns and flips) */
+                Mtx t;
+                static Mtx sLifted;
+                PSMTXTrans(t, 0.0f, lift * scale, 0.0f);
+                PSMTXConcat(mtx, t, sLifted);
+                mtx = sLifted;
+            }
+            if (sideTurn) {
+                /* its turn is all in mtx: drawn with no paper turn of its own, the turn stepped once a frame as the
+                   draw would (the game waits on it) */
+                const unsigned pera = in->flags & ANIM_POSE_FLAG_PERA;
+                float flip;
+                if (xluMode == 1) {
+                    portAnimPoseStepTurn(skin, rotY, &flip);
+                }
+                in->flags &= ~ANIM_POSE_FLAG_PERA;
+                animPoseDrawMtx(skin, mtx, xluMode, 0.0f, scale * s);
+                if (field && xluMode == 1) {
+                    animPoseDrawMtx(skin, mtx, 3, 0.0f, scale * s);
+                }
+                in->flags |= pera;
+            } else {
+                animPoseDrawMtx(skin, mtx, xluMode, rotY, scale * s);
+                if (field && xluMode == 1) {
+                    animPoseDrawMtx(skin, mtx, 3, rotY, scale * s); /* (the field's third stage: npcdrv.c's) */
+                }
+            }
             /* the paper turn the draw made, as the partner's own draw would
              * have (the game waits on it: animPoseGetPeraEnd) */
             own->rotationY = in->rotationY;
@@ -890,7 +1022,7 @@ static void luigiDrawMtx(int poseId, Mtx mtx, int xluMode, float rotY, float sca
 
 struct AnimationPose* portLuigiPaperPose(struct AnimationPose* pose) {
     int where, p;
-    for (where = 0; where < SLOTS; where++) {
+    for (where = 0; where < ALL_SLOTS; where++) {
         if (sStandIn[where].source >= 0 && animPoseGetAnimPosePtr(sStandIn[where].source) == pose &&
             (p = slotPose(where)) >= 0) {
             AnimationPose* dst = animPoseGetAnimPosePtr(p);
@@ -912,8 +1044,52 @@ void portLuigiRelease(int poseId) {
         if (poseId >= 0 && sStandIn[where].source == poseId) {
             slotFree(where);
         }
+        if (poseId >= 0 && sStandIn[where + SLOTS].source == poseId) {
+            slotFree(where + SLOTS); /* (a pack's base, standing in) */
+        }
     }
     animPoseRelease(poseId);
+}
+
+/* The second screen's menu's own menu and journal slots (port/include/port/luigi.h, GitHub #87). This file's
+ * state is in the save states' section, which the second screen's menu puts back after each of its frames:
+ * without slots of its own, every one of its frames that drew a pick other than Mario (its Mario page, the
+ * Wardrobe, the journal) found the game's slots, loaded the pick's model again into its 64-pose pool and
+ * forgot it; the pool was full within a second (0.5.1: a write through NULL in animPoseEntry; 0.6.0: its
+ * models gone and the menu kept shut). Its pages' exits free them as the game's do (portLuigiRelease). */
+#define COMPANION_SLOTS 4
+static const int kCompanionSlot[COMPANION_SLOTS] = {PORT_LUIGI_MENU, PORT_LUIGI_LOG, PORT_LUIGI_MENU + SLOTS,
+                                                    PORT_LUIGI_LOG + SLOTS};
+
+unsigned long portLuigiCompanionSlotsSize(void) {
+    return (unsigned long)(sizeof(sStandIn[0]) * COMPANION_SLOTS);
+}
+
+void portLuigiCompanionSlots(void* own, int in) {
+    static const __typeof__(sStandIn[0]) kEmpty = SLOT_INIT;
+    unsigned char* o = (unsigned char*)own;
+    int i;
+    if (o == NULL) {
+        return;
+    }
+    for (i = 0; i < COMPANION_SLOTS; i++) {
+        void* mine = o + i * sizeof(sStandIn[0]);
+        if (in > 0) {
+            memcpy(&sStandIn[kCompanionSlot[i]], mine, sizeof(sStandIn[0]));
+        } else if (in == 0) {
+            memcpy(mine, &sStandIn[kCompanionSlot[i]], sizeof(sStandIn[0]));
+        } else {
+            memcpy(mine, &kEmpty, sizeof(sStandIn[0]));
+        }
+    }
+}
+
+void portLuigiCompanionSlotsFree(void) {
+    int i;
+    for (i = 0; i < COMPANION_SLOTS; i++) {
+        slotFree(kCompanionSlot[i]);
+        sStandIn[kCompanionSlot[i]].chr = 0;
+    }
 }
 
 /* ------------------------------------------------------------------ text */
@@ -925,26 +1101,10 @@ void portLuigiRelease(int poseId) {
  * (the port's settings page). Mario and Peach trade places (so "Princess
  * Peach" is "Princess Mario": he is the one held captive), as do Mario and
  * Bowser. */
-typedef struct {
-    const char* name;
-    char stretch;
-} PlayName;
+/* (the names themselves: the picks' table, play_as_picks.h; a character pack's per language) */
 #define NAMES 6
 #define JP_MARIO_SJIS "\x83\x7D\x83\x8A\x83\x49" /* マリオ */
 #define JP_MARIO_UTF8 "\xE3\x83\x9E\xE3\x83\xAA\xE3\x82\xAA"
-static const PlayName kLatinNames[PORT_PLAY_AS_COUNT][4] = {
-    {{"Mario", 'o'}, {"Mario", 'o'}, {"MARIO", 'O'}, {"MARIO", 'O'}},
-    {{"Mario", 'o'}, {"Luigi", 'i'}, {"MARIO", 'O'}, {"LUIGI", 'I'}},
-    {{"Mario", 'o'}, {"Peach", 'h'}, {"MARIO", 'O'}, {"PEACH", 'H'}},
-    {{"Mario", 'o'}, {"Bowser", 'r'}, {"MARIO", 'O'}, {"BOWSER", 'R'}},
-};
-/* the pick's Japanese name: [chr][0] Shift-JIS, [chr][1] UTF-8 */
-static const char* const kJpNames[PORT_PLAY_AS_COUNT][2] = {
-    {JP_MARIO_SJIS, JP_MARIO_UTF8},
-    {"\x83\x8B\x83\x43\x81\x5B\x83\x57", "\xE3\x83\xAB\xE3\x82\xA4\xE3\x83\xBC\xE3\x82\xB8"}, /* ルイージ */
-    {"\x83\x73\x81\x5B\x83\x60", "\xE3\x83\x94\xE3\x83\xBC\xE3\x83\x81"},                     /* ピーチ */
-    {"\x83\x4E\x83\x62\x83\x70", "\xE3\x82\xAF\xE3\x83\x83\xE3\x83\x91"},                     /* クッパ */
-};
 /* the Japanese words a name is part of, per encoding: before Mario
  * (ペーパーマリオ), after Mario (マリオブラザーズ, マリオストーリー, マリオシリーズ,
  * マリオネット), after Luigi (ルイージマンション), before Peach (スピーチ, a speech) */
@@ -966,14 +1126,40 @@ typedef struct {
     const char* tag; /* the game's message's tag (its own words: kPhrases), or NULL */
 } Swap;
 
+/* the text is in Japanese: Shift-JIS (5: LANG_JA, below) */
+static int sjisText(const Swap* w) {
+    return w->enc == PORT_TEXT_SJIS || (w->enc == PORT_TEXT_GAME && w->lang == 5);
+}
+
+/* name n: 0 Mario, 1 the pick, 2 MARIO, 3 the pick's in capitals (the text's language, in its encoding: a
+ * character pack's name may have accents), 4 and 5 the two in Japanese; NULL: none in this text */
 static const char* nameOf(const Swap* w, int n) {
+    const int utf8 = w->enc == PORT_TEXT_UTF8;
     if (n < 4) {
-        return kLatinNames[w->chr][n].name;
+        const char* name;
+        size_t i;
+        if ((n & 1) == 0) { /* (Mario's: NAME_IS_MARIO, below) */
+            return n == 0 ? "Mario" : "MARIO";
+        }
+        name = portPickName(w->chr, w->lang >= 0 && w->lang < 5 ? w->lang : 0, n == 3, utf8);
+        for (i = 0; name != NULL && sjisText(w) && name[i] != '\0'; i++) {
+            if ((unsigned char)name[i] >= 0x80) {
+                return NULL; /* (an accented name has no place in Shift-JIS) */
+            }
+        }
+        return name;
     }
     if (w->enc == PORT_TEXT_LATIN1) {
         return NULL; /* (no Japanese in Latin-1) */
     }
-    return n == 4 ? kJpNames[0][w->enc == PORT_TEXT_UTF8] : kJpNames[w->chr][w->enc == PORT_TEXT_UTF8];
+    return portPickName(n == 4 ? PORT_PLAY_AS_MARIO : w->chr, 5, 0, utf8);
+}
+
+/* the letter a shout draws out after name n (its last; 0: none) */
+static char stretchOf(const Swap* w, int n) {
+    const char* name = nameOf(w, n);
+    const size_t len = name != NULL ? strlen(name) : 0;
+    return len > 0 && (unsigned char)name[len - 1] < 0x80 ? name[len - 1] : 0;
 }
 #define NAME_IS_JP(n) ((n) >= 4)
 #define NAME_IS_MARIO(n) (((n) & 1) == 0)
@@ -1022,11 +1208,15 @@ static int nameAt(const Swap* w, const char* s, size_t i, int n, int prevWide, s
     const char* after;
     char stretchChr;
 
-    if (name == NULL || strncmp(s + i, name, len = strlen(name)) != 0) {
-        return 0;
+    if (name == NULL || nameOf(w, n ^ 1) == NULL || strncmp(s + i, name, len = strlen(name)) != 0) {
+        return 0; /* (a name with nothing to swap it for, a pack's without one in this text, stays) */
     }
     k = i + len;
     *stretch = 0;
+    if (!NAME_IS_MARIO(n) && w->chr == PORT_PLAY_AS_YOSHI) {
+        return 0; /* "Yoshi" (チビヨッシー too) is his kind as well as his name ("a herd of Yoshis", "Name the
+                   * Yoshi!", the credits' Yoshito): it stays in every language */
+    }
     if (NAME_IS_JP(n)) {
         size_t j;
         const size_t paper = strlen(kJpPaper[u]), su = strlen(kJpSu[u]);
@@ -1059,8 +1249,8 @@ static int nameAt(const Swap* w, const char* s, size_t i, int n, int prevWide, s
          startsWith(s + i + 5, "\nTart") || startsWith(s + i + 5, "-Torte"))) {
         return 0; /* the fruit: the Peachy Peach, the Peach Tart (Peach-Torte) */
     }
-    stretchChr = kLatinNames[w->chr][n].stretch;
-    while (s[k] == stretchChr) {
+    stretchChr = stretchOf(w, n);
+    while (stretchChr != '\0' && s[k] == stretchChr) {
         k++;
         (*stretch)++;
     }
@@ -1140,7 +1330,7 @@ static const Pronoun kPronounsEs[] = {
     {NULL, NULL, 0},
 };
 static const Pronoun kPronounsIt[] = {
-    {"lui stesso", "lei stessa", PR_ANY}, {"lui", "lei", PR_ANY}, {NULL, NULL, 0},
+    {"lui stesso", "lei stessa", PR_ANY}, {"se stesso", "se stessa", PR_ANY}, {"lui", "lei", PR_ANY}, {NULL, NULL, 0},
 };
 static const Pronoun* const kPronouns[LANG_OTHER] = {kPronounsEn, kPronounsDe, kPronounsFr,
                                                      kPronounsEs, kPronounsIt, NULL};
@@ -1210,6 +1400,9 @@ static size_t pronounAt(const Swap* w, const char* s, size_t i, char** o) {
 #define PK_L (1 << PORT_PLAY_AS_LUIGI)
 #define PK_P (1 << PORT_PLAY_AS_PEACH)
 #define PK_B (1 << PORT_PLAY_AS_BOWSER)
+#define PK_G (1 << PORT_PLAY_AS_GOOMBELLA)
+#define PK_Y (1 << PORT_PLAY_AS_YOSHI)
+#define PK_V (1 << PORT_PLAY_AS_VIVIAN)
 #define PK_PB (PK_P | PK_B)
 #define PK_ALL (PK_L | PK_P | PK_B)
 
@@ -1350,7 +1543,12 @@ static size_t phraseSwap(const Swap* w, const char* s, size_t i, char** o, int* 
         f = tableText(w, p->from, p->fromSjis, from, sizeof(from));
         if ((len = phraseAt(s, i, f, latin)) != 0) {
             putPhrase(o, tableText(w, p->to, p->toSjis, to, sizeof(to)), s + i, len);
-            *named = strstr(p->from, "Mario") != NULL && strstr(p->to, kLatinNames[w->chr][1].name) != NULL;
+            {
+                /* (the pick's name in this language too: Ombretta, Gumbrina, Goomélie) */
+                const char* own = portPickName(w->chr, w->lang >= 0 && w->lang < 5 ? w->lang : 0, 0, 1);
+                *named = strstr(p->from, "Mario") != NULL &&
+                         (strstr(p->to, pickOf(w->chr)->name) != NULL || (own != NULL && strstr(p->to, own) != NULL));
+            }
             return len;
         }
     }
@@ -1500,7 +1698,7 @@ static void substitute(const Swap* w, const char* s, char* out) {
     const int u = w->enc == PORT_TEXT_UTF8;
     const int jp = w->lang == LANG_JA && w->enc != PORT_TEXT_LATIN1;
     /* the pronouns: 0 not now; 1 in a sentence that names Mario; 2 at the next one's start */
-    const int pronouns = w->chr == PORT_PLAY_AS_PEACH && w->lang >= 0 && w->lang < LANG_OTHER;
+    const int pronouns = pickOf(w->chr)->hers && w->lang >= 0 && w->lang < LANG_OTHER;
     int scope = 0;
 
     while (s[i] != '\0') {
@@ -1527,6 +1725,9 @@ static void substitute(const Swap* w, const char* s, char* out) {
                     scope = 1;
                 }
                 i += len;
+                if (named && pickOf(w->chr)->hers) {
+                    i += afterPeach(w, s, i, &o); /* ("quell'Ombretta si è diretto": diretta) */
+                }
                 prevWide = 0;
                 continue;
             }
@@ -1535,13 +1736,13 @@ static void substitute(const Swap* w, const char* s, char* out) {
             if (nameAt(w, s, i, n, prevWide, &end, &st)) {
                 const int other = n ^ 1;
                 const char* to = nameOf(w, other);
-                const int asPeach = w->chr == PORT_PLAY_AS_PEACH && NAME_IS_MARIO(n);
+                const int asPeach = pickOf(w->chr)->hers && NAME_IS_MARIO(n); /* (her grammar: Peach's, a pack's she) */
                 if (asPeach && !NAME_IS_JP(n)) {
                     beforePeach(w, out, &o); /* "Mr." "Ms.", "il Signor" "la Signora" */
                 }
                 put(&o, to, strlen(to));
                 for (; st > 0; st--) {
-                    *o++ = kLatinNames[w->chr][other].stretch;
+                    *o++ = stretchOf(w, other);
                 }
                 if (pronouns && !NAME_IS_MARIO(n)) {
                     scope = 0; /* (the pick's own name: whose pronoun is whose isn't clear) */
@@ -1612,7 +1813,7 @@ static void substitute(const Swap* w, const char* s, char* out) {
 }
 
 int portPlayAsText(void) {
-    const int chr = portPlayAs();
+    const int chr = lookPick(); /* (a character pack's name, over its base) */
     /* a versus battle is the brothers' (Mario against Luigi, whoever is the
      * pick: battle_disp.c); Brothers mode turns the pick off (portPlayAs) */
     if (portVersusOn()) {
@@ -1622,22 +1823,24 @@ int portPlayAsText(void) {
 }
 
 const char* portPlayAsName(void) {
-    return kLatinNames[portPlayAsText()][1].name;
+    return pickOf(portPlayAsText())->name;
 }
 
 int portPlayAsHasName(const char* text, int chr) {
     int n;
-    if (text == NULL || chr <= PORT_PLAY_AS_MARIO || chr >= PORT_PLAY_AS_COUNT) {
+    if (text == NULL || chr <= PORT_PLAY_AS_MARIO || chr >= portPickCount()) {
         return 0;
     }
-    for (n = 0; n < 4; n++) {
-        if (strstr(text, kLatinNames[chr][n].name) != NULL) {
+    if (strstr(text, "Mario") != NULL || strstr(text, "MARIO") != NULL || strstr(text, JP_MARIO_SJIS) != NULL ||
+        strstr(text, JP_MARIO_UTF8) != NULL) {
+        return 1;
+    }
+    /* the pick's, in every language and form it has */
+    for (n = 0; n < 6 * 4; n++) {
+        const char* name = portPickName(chr, n / 4, (n >> 1) & 1, n & 1);
+        if (name != NULL && name[0] != '\0' && strstr(text, name) != NULL) {
             return 1;
         }
-    }
-    if (strstr(text, JP_MARIO_SJIS) != NULL || strstr(text, JP_MARIO_UTF8) != NULL ||
-        strstr(text, kJpNames[chr][0]) != NULL || strstr(text, kJpNames[chr][1]) != NULL) {
-        return 1;
     }
     /* a phrase that names the player another way ("Mr. Mustache", "Captain 'Stache") */
     for (n = 0; n < (int)(sizeof(kPhrases) / sizeof(kPhrases[0])); n++) {
@@ -1654,6 +1857,11 @@ int portPlayAsHasName(const char* text, int chr) {
  * (mariost.c's gp->language: 0 Japanese, 1 English .. 5 Italian); the US release's English, or the
  * European disc's language it shows (port/include/port/text_language.h) */
 static int gameTextLang(void) {
+    /* the player's own translation (port/include/port/translations.h): a language the pronoun tables don't
+       know, whichever language's place it takes (names only) */
+    if (portTranslationActive() != NULL) {
+        return LANG_OTHER;
+    }
 #if VERSION < VERSION_US
     return LANG_JA;
 #elif VERSION >= VERSION_DEMO_EU
@@ -1671,7 +1879,7 @@ static int gameTextLang(void) {
 
 static void swapText(const char* text, char* out, int chr, int enc, int lang, const char* tag) {
     Swap w;
-    w.chr = chr > PORT_PLAY_AS_MARIO && chr < PORT_PLAY_AS_COUNT ? chr : PORT_PLAY_AS_MARIO;
+    w.chr = chr > PORT_PLAY_AS_MARIO && chr < portPickCount() ? chr : PORT_PLAY_AS_MARIO;
     w.enc = enc;
     w.lang = lang >= 0 && lang < LANG_OTHER ? lang : LANG_OTHER;
     w.tag = tag;
@@ -1757,20 +1965,27 @@ void portPlayAsPronounTest(void) {
  * Mario, and it turns Play as off), and the model files' names. */
 int portPlayAsKeepsMario(const char* english) {
     static const char* const kWhole[] = {
-        "Mario", "Luigi", "Peach", "Bowser", "Fire Mario", "Luigi green",
+        "Mario", "Luigi", "Peach", "Bowser", "Goombella", "Yoshi", "Vivian", "Fire Mario", "Luigi green",
         /* the colour slots, each named after the one it dresses (cosmetics.cpp: all four's listed together) */
         "Mario's cap and shirt", "Mario's overalls", "Luigi's cap and shirt", "Luigi's overalls", "Peach's dress",
         "Peach's crown", "Peach's hair", "Peach's gloves", "Peach's earrings", "Peach's shoes", "Bowser's shell",
-        "Bowser's hair", "Bowser's skin", "Bowser's horns and spikes", "Bowser's bracelets"};
+        "Bowser's hair", "Bowser's skin", "Bowser's horns and spikes", "Bowser's bracelets",
+        "Mario's outline", "Luigi's outline", "Peach's outline", "Bowser's outline",
+        /* versus's set-up lists (versus_setup_aurora.c) */
+        "Mario's badges", "Mario's items", "Luigi's badges", "Luigi's items"};
+    /* (each of versus's in words only versus uses: "Mario's side" alone was also the raid's and the dungeon
+       master's, "Mario's badges" co-op's "your partner wears Mario's badges", and those are the pick's) */
     static const char* const kPart[] = {
-        "Mario's place", "Luigi's voice for Mario", "sound as Luigi's", "as his brother or his rivals",
-        "Mario's side", "Luigi's side", "Mario's player", "against Luigi", "against the computer's Luigi",
-        "Mario's badges", "Mario's items", "Luigi's badges", "Luigi's items", "Luigi joins Mario",
+        "Mario's place", "as his brother or his rivals",
+        "Mario's side won", "Luigi's side", "Mario's player", "against Luigi", "against the computer's Luigi",
+        "Mario on controller 1", "until Mario falls", "you're Mario's side", "you Mario's side", "Luigi joins Mario",
         "Luigi follows Mario", "walks Luigi", "Brothers mode's Luigi", "Mario is a_mario", "Play as", "playing as",
         "Luigi's higher jump", "While Luigi is picked",
         /* texts written for each pick already (the Wardrobe's tab and costume notes, wardrobe_aurora.c):
          * swapped again, Peach's would read "Mario, her partners" (the pick and Mario trade places) */
         "partners and the status bar look", "This outfit doesn't fit",
+        /* the Restorations row's Vivian (#99): the partner as she was, not the player */
+        "as in the Japanese release", "Vivian's lines",
     };
     size_t k;
     if (english == NULL) {
@@ -1786,16 +2001,27 @@ int portPlayAsKeepsMario(const char* english) {
             return 1;
         }
     }
+    {
+        /* a character pack's own name (the Character pack row's choice): it is a name itself, as the built-in
+           picks' are; swapped, the pack picked read "Mario" in its own row (r55's char_packs run) */
+        int c;
+        for (c = 0; c < portPickCount(); c++) {
+            const PortPick* p = portPick(c);
+            if (p != NULL && p->pack >= 0 && p->name != NULL && strcmp(english, p->name) == 0) {
+                return 1;
+            }
+        }
+    }
     return 0;
 }
 
 /* $TTYD_PLAY_AS_TEXT_DUMP=<file> (portTraceFrame, at the first frame, then the game exits): every text in
- * the file swapped for Luigi, Peach and Bowser by the game's own rules, into <file>.out, for
+ * the file swapped for Luigi, Peach, Bowser, Goombella, Yoshi and Vivian by the game's own rules, into <file>.out, for
  * tools/port/playas_text_check.py. Each line of the file: kind (g the game's text: Shift-JIS in Japanese,
  * else Latin-1; u Paper Cut's own: UTF-8; what follows the letter, its source, isn't read), language (en de fr
  * es it ja), the key (the game's: file/tag, the tag for kPhrases; Paper Cut's own: its English, for the texts
  * that keep Mario's name), the text; tab apart, with \\ \n \t \r escaped. Each line of
- * <file>.out: the three swaps, tab apart, escaped the same way. */
+ * <file>.out: a swap per pick (Luigi's first), tab apart, escaped the same way. */
 static char* dumpUnescape(char* s) {
     char *r = s, *w = s;
     for (; *r != '\0'; r++) {
@@ -1878,7 +2104,7 @@ void portPlayAsTextDump(const char* path) {
                 break;
             }
         }
-        for (chr = PORT_PLAY_AS_LUIGI; chr <= PORT_PLAY_AS_BOWSER; chr++) {
+        for (chr = PORT_PLAY_AS_LUIGI; chr < PORT_PLAY_AS_COUNT; chr++) {
             if (field[0][0] == 'u' && portPlayAsKeepsMario(field[2])) {
                 strcpy(buf, field[3]);
             } else {
@@ -1892,7 +2118,9 @@ void portPlayAsTextDump(const char* path) {
             dumpEscaped(out, buf);
         }
         fputc('\n', out);
-        count++;
+        if (++count % 1000 == 0) {
+            portWatchdogFrame(); /* (the whole dump runs before the first frame, minutes long: not a stall) */
+        }
     }
     free(buf);
     free(data);
@@ -1998,33 +2226,25 @@ int portLuigiSfx(int id) {
     static const char* const kMario[SFX_KINDS] = {"SFX_MARIO_MOVE1L", "SFX_MARIO_MOVE1R", "SFX_MARIO_JUMP1",
                                                   "SFX_MARIO_LANDING1", "SFX_MARIO_HIP_DROP1",
                                                   "SFX_MARIO_HIO_DROP2"};
-    static const char* const kSfx[PORT_PLAY_AS_COUNT][SFX_KINDS] = {
-        {NULL, NULL, NULL, NULL, NULL, NULL},
-        {"SFX_FLD_NPC_LUIGI_MOVE1L", "SFX_FLD_NPC_LUIGI_MOVE1R", "SFX_FLD_NPC_LUIGI_JUMP1",
-         "SFX_FLD_NPC_LUIGI_LANDING1", NULL, NULL},
-        {"SFX_PEACH_MOVE1L", "SFX_PEACH_MOVE1R", NULL, "SFX_PEACH_LANDING1", NULL, NULL},
-        {"SFX_KUPPA_MOVE1", "SFX_KUPPA_MOVE2", "SFX_KUPPA_JUMP1", "SFX_KUPPA_LANDING1", "SFX_KUPPA_HIP_DROP1",
-         "SFX_KUPPA_HIP_DROP2"},
-    };
-    static int ids[PORT_PLAY_AS_COUNT][SFX_KINDS];
+    /* (the picks' own: their table's sfx, play_as_picks_pc.c; a character pack's, else its base's) */
+    static int ids[PORT_PICKS_MAX][SFX_KINDS];
     static int mario[SFX_KINDS];
     static int ready;
-    int i, c, chr = portPlayAs();
+    int i, c, chr = lookPick();
 
     if (portFireBreathMuteSfx(id)) {
         return id & ~0x1FFF; /* (entry 0: no sound, as with effects off) */
     }
     if (chr == PORT_PLAY_AS_MARIO) {
-        if (!portFunOn(PORT_FUN_LUIGI_VOICE)) {
-            return id;
-        }
-        chr = PORT_PLAY_AS_LUIGI; /* (the fun toggle: Luigi's voice alone, on Mario) */
+        return id;
     }
     if (!ready) {
         for (i = 0; i < SFX_KINDS; i++) {
             mario[i] = searchPSSFXList(kMario[i]);
-            for (c = 1; c < PORT_PLAY_AS_COUNT; c++) {
-                ids[c][i] = kSfx[c][i] != NULL ? searchPSSFXList(kSfx[c][i]) : 0;
+            for (c = 1; c < portPickCount(); c++) {
+                const char* name = pickOf(c)->sfx[i];
+                ids[c][i] = name != NULL ? searchPSSFXList(name) : 0;
+                ids[c][i] = ids[c][i] > 0 ? ids[c][i] : 0;
             }
         }
         ready = 1;
@@ -2033,7 +2253,7 @@ int portLuigiSfx(int id) {
         /* (0: a name the table doesn't have) */
         if (mario[i] != 0 && ids[chr][i] != 0 && (id & 0x1FFF) == mario[i]) {
             if (trace()) {
-                printf("[play-as] sound %s for %s\n", kSfx[chr][i], kMario[i]);
+                printf("[play-as] sound %s for %s\n", pickOf(chr)->sfx[i], kMario[i]);
                 fflush(stdout);
             }
             return (id & ~0x1FFF) | ids[chr][i];
@@ -2106,15 +2326,20 @@ static int npcPoseValid(int pose, int m, int type) {
 
 /* the pick's own models an NPC (or the interlude player) may be drawn with */
 static int isPickModel(const char* file) {
-    switch (sNpcChr) {
-    case PORT_PLAY_AS_LUIGI:
-        return !strcmp(file, "c_luigi");
-    case PORT_PLAY_AS_PEACH:
-        return !strcmp(file, "c_peach") || !strcmp(file, "c_peach_r") || !strcmp(file, "c_peach_f");
-    case PORT_PLAY_AS_BOWSER:
-        return !strcmp(file, "c_koopa") || !strcmp(file, "c_koopa2");
+    /* (the base's: a character pack's own base's NPCs are still drawn as Mario) */
+    const char* const* m = pickOf(portPickBase(sNpcChr))->npcModels;
+    for (; m != NULL && *m != NULL; m++) {
+        if (!strcmp(file, *m)) {
+            return 1;
+        }
     }
     return 0;
+}
+
+/* the pick's stand (a character pack without plain moves: Mario's name, which its model may have) */
+static const char* standOf(int chr) {
+    const char* s = pickOf(chr)->front.stand;
+    return s != NULL ? s : "M_S_1";
 }
 
 /* whom an NPC's model swaps to: NPC_A_MARIO (it is the pick), NPC_LUIGI
@@ -2122,6 +2347,9 @@ static int isPickModel(const char* file) {
 static int npcSwap(int poseId) {
     const char* file = animPoseGetAnimBaseDataPtr(poseId)->fileName;
     if (isPickModel(file)) {
+        if (!strncmp(file, "c_babyyoshi", 11) && !strncmp(animPoseGetCurrentAnim(poseId)->name, "PYS_E_", 6)) {
+            return -1; /* (Yoshi's egg, before he hatches, stays an egg) */
+        }
         return NPC_A_MARIO;
     }
     if (!strcmp(file, "a_mario")) {
@@ -2152,9 +2380,30 @@ static void npcRelease(int poseId) {
     }
 }
 
+/* A pose freed by any way (animdrv.c animPoseRelease): records naming it go, without releasing anything (the
+ * map change frees every field pose at once; mario.c frees Peach's or Bowser's pose as Mario comes back). Left,
+ * a record outlived its NPC and the id's next user took its stand-in: home from an interlude played as Peach or
+ * Bowser while they were the pick, the player's own pose got the old player's id and was drawn as Mario. A
+ * stand-in left over is the map change's to free (the same type as its source). */
+void portLuigiPoseGone(int poseId) {
+    int s, m;
+    for (s = 0; s < NPC_SLOTS && poseId >= 0; s++) {
+        if (sNpc[s].source1 == poseId + 1) {
+            memset(&sNpc[s], 0, sizeof(sNpc[s]));
+            continue;
+        }
+        for (m = 0; m < NPC_MODELS; m++) {
+            if (sNpc[s].pose1[m] == poseId + 1) {
+                sNpc[s].pose1[m] = 0;
+                sNpc[s].anim[0] = '\0';
+            }
+        }
+    }
+}
+
 static int npcStandIn(int poseId) {
     int s, pose;
-    if (poseId < 0 || portPlayAs() != sNpcChr || sNpcChr == PORT_PLAY_AS_MARIO ||
+    if (poseId < 0 || lookPick() != sNpcChr || sNpcChr == PORT_PLAY_AS_MARIO ||
         animPoseGetAnimPosePtr(poseId)->paperId != -1) {
         return -1;
     }
@@ -2204,8 +2453,19 @@ static const char* toMario(const char* anim, const char* file, int* model) {
     size_t len = strlen(anim), i;
     int back = len > 1 && len < sizeof(base) && anim[len - 1] == 'R';
     static char name[24];
+    const PlayChar* pc = pickOf(portPickBase(sNpcChr));
 
-    if (sNpcChr != PORT_PLAY_AS_LUIGI) {
+    /* a partner's own map (Goombella's: Mario plays her part, her moves as his) */
+    for (i = 0; pc->npcMap != NULL && (int)i < pc->npcMapCount; i++) {
+        if (!strcmp(pc->npcMap[i].from, anim)) {
+            *model = pc->npcMap[i].e ? NPC_E_MARIO : NPC_A_MARIO;
+            return pc->npcMap[i].mario;
+        }
+    }
+    if (pc->npcMap != NULL) {
+        return toMarioByKind(anim, 0, model);
+    }
+    if (portPickBase(sNpcChr) != PORT_PLAY_AS_LUIGI) {
         return toMarioByKind(anim, !strcmp(file, "c_peach_r"), model);
     }
     snprintf(base, sizeof(base), "%s", anim);
@@ -2233,7 +2493,7 @@ void portLuigiNpcUpdate(int poseId) {
     AnimationPose* dst;
     const char* anim;
     const char* want;
-    int s, swap, model, pose, type, back, chr = portPlayAs();
+    int s, swap, model, pose, type, back, chr = lookPick();
 
     if (poseId < 0) {
         return;
@@ -2295,7 +2555,7 @@ load:
     if (swap == NPC_LUIGI) {
         want = charAnim(chr, PORT_LUIGI_FIELD, pose, -1, anim, &back);
         if (want == NULL || back) {
-            want = kChars[chr].front.stand;
+            want = standOf(chr);
         }
     }
     if (sNpc[s].cur != model || strcmp(sNpc[s].anim, want) != 0) {
@@ -2306,7 +2566,7 @@ load:
                 want = "M_S_1";
                 goto load;
             }
-            want = model == NPC_LUIGI ? kChars[chr].front.stand : model == NPC_A_MARIO_R ? "M_S_1R" : "M_S_1";
+            want = model == NPC_LUIGI ? standOf(chr) : model == NPC_A_MARIO_R ? "M_S_1R" : "M_S_1";
         }
         if (trace()) {
             printf("[play-as] npc %d: %s as %s %s\n", poseId, anim, npcModel(model), want);
@@ -2346,23 +2606,45 @@ const char* portPlayAsGhostAnim(int chr, const char* mario, int pose) {
 }
 
 float portPlayAsScale(int chr) {
-    return chr > PORT_PLAY_AS_MARIO && chr < PORT_PLAY_AS_COUNT ? kChars[chr].scale : 1.0f;
+    return chr > PORT_PLAY_AS_MARIO && chr < PORT_PLAY_AS_COUNT ? pickOf(chr)->scale : 1.0f;
+}
+
+int portPlayAsPartnerSlot(void) {
+    const int chr = portPlayAsText(); /* (the brothers in versus, no pick with Brothers mode on) */
+    switch (chr > PORT_PLAY_AS_MARIO && chr < portPickCount() ? portPickBase(chr) : PORT_PLAY_AS_MARIO) {
+    case PORT_PLAY_AS_GOOMBELLA:
+        return 1; /* PARTNER_GOOMBELLA */
+    case PORT_PLAY_AS_YOSHI:
+        return 4; /* PARTNER_YOSHI */
+    case PORT_PLAY_AS_VIVIAN:
+        return 6; /* PARTNER_VIVIAN */
+    default:
+        return 0;
+    }
+}
+
+const char* portPlayAsMarioGameName(void) {
+#if VERSION < VERSION_US
+    return JP_MARIO_SJIS;
+#else
+    return "Mario";
+#endif
 }
 
 float portLuigiCreditScale(const char* model) {
-    const int chr = portPlayAs();
-    return chr != PORT_PLAY_AS_MARIO && model != NULL && !strcmp(model, "a_mario") ? kChars[chr].scale : 1.0f;
+    const int chr = lookPick();
+    return chr != PORT_PLAY_AS_MARIO && model != NULL && !strcmp(model, "a_mario") ? pickOf(chr)->scale : 1.0f;
 }
 
 void portLuigiCreditActor(const char** model, const char** anim) {
-    int chr = portPlayAs();
+    int chr = lookPick();
     if (chr == PORT_PLAY_AS_MARIO) {
         return;
     }
     sNpcChr = chr;
     if (!strcmp(*model, "a_mario")) {
         *model = charModel(chr, 0);
-        *anim = kChars[chr].front.walk;
+        *anim = pickOf(chr)->front.walk != NULL ? pickOf(chr)->front.walk : "M_W_1"; /* (a pack's: Mario's name) */
     } else if (isPickModel(*model)) {
         *model = "a_mario";
         *anim = "M_W_1";
