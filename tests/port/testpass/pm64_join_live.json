@@ -24,7 +24,7 @@
   "pm64_join": 0
  },
  "input": [
-  "wait 250",
+  "wait 250 # timed: TTYD_PM64_JOIN_AT joins partner 4 300 frames into the field; its notices come one by one after",
   "shot before",
   "wait 70",
   "shot notice_parakarry",

@@ -1,5 +1,5 @@
 {
- "desc": "README still: the Paper Mario 64 boss list's board in the Star Haven corner of Rogueport's plaza (pm64_extras_board's setup): the corner, the question, page 1, page 2, the loadout question; ui_shots at the window's 1280x720",
+ "desc": "README still: the Paper Mario 64 bosses: list's board in the Star Haven corner of Rogueport's plaza (pm64_extras_board's setup): the corner, the question, page 1, page 2, the loadout question; ui_shots at the window's 1280x720",
  "env": {
   "TTYD_PM64_ROM": "{pm64rom}",
   "TTYD_PM64_LOG": 1,
@@ -25,7 +25,8 @@
   "wait 40",
   "shot corner",
   "goto 270 0 445",
-  "wait 80",
+  "until still 900",
+  "wait 20",
   "hold up 15",
   "wait 10",
   "press a",

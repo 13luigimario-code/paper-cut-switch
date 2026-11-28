@@ -1,5 +1,5 @@
 {
- "desc": "Settings in game (F1), searched for restorations, rs_chalk_outline on and no Japanese disc: the row and the Restorations section say the outline is redrawn from this disc",
+ "desc": "Settings in game (F1), searched for the chalk outline, rs_chalk_outline on and no Japanese disc: the row's note and the line under it say the outline is redrawn from this disc",
  "groups": [
   "menus",
   "restorations"
@@ -12,8 +12,8 @@
   "TTYD_MAP": "gor_01",
   "TTYD_STORY": "405",
   "TTYD_TEST_F1_AT": 300,
-  "TTYD_SETTINGS_TAB": "Enhancements",
-  "TTYD_SETTINGS_SEARCH": "restorations",
+  "TTYD_SETTINGS_TAB": "Helpers",
+  "TTYD_SETTINGS_SEARCH": "chalk outline",
   "TTYD_EXIT_FRAMES": 800
  },
  "settings": {

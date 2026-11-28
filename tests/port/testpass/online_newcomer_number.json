@@ -8,8 +8,9 @@
  ],
  "backend": "headless",
  "env": {
-  "TTYD_MAP": "gor_01",
-  "TTYD_EXIT_FRAMES": 4200
+  "TTYD_MAP": "gor_01,s_bero",
+  "TTYD_EXIT_FRAMES": 4200,
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [

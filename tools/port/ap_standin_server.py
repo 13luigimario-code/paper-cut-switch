@@ -11,6 +11,8 @@ and a second player ("Luigi", another game) whose finds the slot receives.
                        [--placements LOC:ITEM:PLAYER,...]  what LocationScouts finds (others: Luigi's item 1)
                        [--slot-data JSON] [--seconds N] [--spawn]
                        [--deathlink-after S]          a DeathLink from Luigi S seconds after the slot connects
+                       [--deathlink-on-tag]           a DeathLink from Luigi as soon as the client turns
+                                                      DeathLink on (its ConnectUpdate's tags), not on a clock
 
 It answers RoomInfo, GetDataPackage (a small package of the ids above), Connect (Connected, then
 ReceivedItems), Sync, LocationScouts (LocationInfo), LocationChecks (PrintJSON), ConnectUpdate,
@@ -88,6 +90,7 @@ class Room:
                 self.placements[loc] = (item, player)
         self.slot_data = json.loads(a.slot_data)
         self.clients = set()
+        self.death_sent = False  # (--deathlink-on-tag: once)
         self.log = open(a.log, "a", encoding="utf-8")
 
     def write_log(self, cmd):
@@ -190,6 +193,7 @@ class Room:
 
 async def serve(a):
     room = Room(a)
+    quit_asked = asyncio.Event()
 
     async def client(reader, writer):
         head = b""
@@ -198,6 +202,16 @@ async def serve(a):
             if not chunk:
                 return
             head += chunk
+        if head.startswith(b"GET /standin-quit"):
+            # a new stand-in for this port asks this one to go (a row run again while the last run's server
+            # still listened: the game joined the old room, its log the old run's); only when no game is in it
+            free = not room.clients
+            writer.write(b"HTTP/1.1 " + (b"200 OK" if free else b"409 Conflict") + b"\r\nContent-Length: 0\r\n\r\n")
+            await writer.drain()
+            writer.close()
+            if free:
+                quit_asked.set()
+            return
         key = next((l.split(b":", 1)[1].strip() for l in head.split(b"\r\n") if l.lower().startswith(b"sec-websocket-key")), b"")
         accept = base64.b64encode(hashlib.sha1(key + GUID.encode()).digest())
         writer.write(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
@@ -222,9 +236,14 @@ async def serve(a):
                     break
                 for cmd in json.loads(text):
                     room.write_log(cmd)
-                    if cmd.get("cmd") == "Connect" and a.deathlink_after > 0:
-                        async def death_later():
-                            await asyncio.sleep(a.deathlink_after)
+                    on_tag = (a.deathlink_on_tag and not room.death_sent and cmd.get("cmd") == "ConnectUpdate"
+                              and "DeathLink" in (cmd.get("tags") or []))
+                    if on_tag or (cmd.get("cmd") == "Connect" and a.deathlink_after > 0 and not a.deathlink_on_tag):
+                        if on_tag:
+                            room.death_sent = True
+
+                        async def death_later(wait=0 if on_tag else a.deathlink_after):
+                            await asyncio.sleep(wait)
                             death = {"cmd": "Bounced", "tags": ["DeathLink"],
                                      "data": {"time": time.time(), "source": "Luigi", "cause": "Luigi fell."}}
                             if writer in room.clients:
@@ -246,7 +265,10 @@ async def serve(a):
 
     server = await asyncio.start_server(client, "127.0.0.1", a.port)
     async with server:
-        await asyncio.sleep(a.seconds)
+        try:
+            await asyncio.wait_for(quit_asked.wait(), a.seconds)
+        except asyncio.TimeoutError:
+            pass
 
 
 def listening(port):
@@ -268,6 +290,7 @@ def main():
     ap.add_argument("--slot-data", default='{"goal": 1, "remote_items": 0, "death_link": 0}')
     ap.add_argument("--seconds", type=float, default=600)
     ap.add_argument("--deathlink-after", type=float, default=0)
+    ap.add_argument("--deathlink-on-tag", action="store_true")
     ap.add_argument("--spawn", action="store_true")
     a = ap.parse_args()
     if a.spawn:
@@ -277,6 +300,21 @@ def main():
             flags["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
         else:
             flags["start_new_session"] = True
+        if listening(a.port):
+            # the port's still taken: a stand-in from an earlier run, asked to go if no game is in it
+            try:
+                with socket.create_connection(("127.0.0.1", a.port), timeout=2) as s:
+                    s.sendall(b"GET /standin-quit HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                    s.recv(64)
+            except OSError:
+                pass
+            for _ in range(50):
+                if not listening(a.port):
+                    break
+                time.sleep(0.1)
+            if listening(a.port):
+                print(f"port {a.port} is taken (a game is in the stand-in there)", file=sys.stderr)
+                return 1
         subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **flags)
         for _ in range(100):
             if listening(a.port):

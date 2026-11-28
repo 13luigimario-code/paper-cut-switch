@@ -27,7 +27,8 @@
   "TTYD_DISCORD_IPC": "//./pipe/papercut-test-no-discord"
  },
  "input": [
-  "wait 120",
+  "until still 1200",
+  "wait 20",
   "hold right 60",
   "shot walked",
   "hold cright 90",

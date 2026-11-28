@@ -62,7 +62,10 @@ AXES = {
     "action": ["walk", "room", "battle_script", "battle_enemy_first", "battle_host_first", "battle_guest_first",
                "menu", "save", "pit"],
     # how it ends
-    "leave": ["stay", "host_leaves", "guest_leaves", "rejoin", "guest_drops", "reconnect", "halfopen"],
+    "leave": ["stay", "host_leaves", "guest_leaves", "rejoin", "guest_drops", "reconnect", "halfopen",
+              # 0.6.0's host hand-off (statesync_handoff_pc.inc): the room to player 2, who hosts on; and the same with
+              # player 2's game gone just after it took the host place (the old host hosts again)
+              "handoff", "handoff_drop"],
     # how they meet
     "link": ["relay", "address"],
     # the network between them
@@ -72,7 +75,9 @@ AXES = {
     "mode": ["coop", "own"],
 }
 # the offscreen tier's own: the party games (Aurora only)
-PARTY = ["versus", "raid", "bossrush", "quiz", "cards", "bingo", "dm2"]
+PARTY = ["versus", "raid", "bossrush", "quiz", "cards", "bingo", "dm2",
+         # the roguelike's online runs ($TTYD_ROGUE_NET: rogue_net_aurora.c; mp_online_rogue_*.json)
+         "rogue_coop", "rogue_versus", "rogue_race"]
 
 # the risky groups: every combination of their axes, not just pairs (pairwise covers join x action already)
 RISKY_FULL = [("leave", "net"), ("host_as", "guest_as"), ("players", "leave"), ("action", "mode"),
@@ -134,6 +139,8 @@ def valid(c):
         return False  # (only a relay restarts, stalls a connection or leaves one half open)
     if c.get("mode") == "own" and (lv in ("rejoin",) or (act or "").startswith("battle_guest")):
         return False  # (rejoin's seat, the guest's own swing: co-op's)
+    if lv in ("handoff", "handoff_drop") and (link == "address" or c.get("mode") == "own"):
+        return False  # (a relay room's host place moves, in the adventure together)
     if (str(c.get("version")).startswith("mismatch") or c.get("pm64") in ("host", "guest")) and (c.get("players") not in (None, "2") or lv not in (None, "stay")):
         return False  # (a refusal: two games, nothing after it)
     if c.get("pm64") in ("guest", "both") and c.get("players") == "2+watch" and False:
@@ -158,7 +165,33 @@ STORY_AXES = {
     "mode": ["coop"],
 }
 STORY_FULL = [("action", "players")]
-TIERS = {"local": (AXES, RISKY_FULL), "story": (STORY_AXES, STORY_FULL)}
+
+# the supported tier (0.6.0's online rework): what online officially is, co-op for
+# 2 to 4 players by the relay or by address, over every leave, rejoin, lag, loss and jitter axis. It must pass 100%,
+# repeatedly. Each player's own game, watching and the party games are Labs (port/include/port/online_labs.h): the
+# local tier keeps them, with their Labs on.
+COOP_AXES = {
+    "players": ["2", "3", "4"],
+    "host_as": ["mario", "luigi", "peach", "bowser"],
+    "guest_as": ["mario", "luigi", "peach", "bowser"],
+    "pm64": ["off", "both"],
+    "version": ["us", "jp", "eu"],
+    "settings": ["same", "remake", "restorations", "difficulty", "randomizer"],
+    "join": ["start", "title", "field", "walk", "menu", "scene", "battle", "room"],
+    "action": ["walk", "room", "battle_script", "battle_enemy_first", "battle_host_first", "battle_guest_first",
+               "menu", "save"],
+    "leave": ["stay", "host_leaves", "guest_leaves", "rejoin", "guest_drops", "reconnect", "halfopen", "handoff",
+              "handoff_drop"],
+    # (direct: a relay room whose games play straight to each other over UDP, the default since 0.6.0, host
+    # candidates only on this computer; direct_fail: the same, every UDP packet lost for a while mid-session, the
+    # room carrying on over the relay. relay: a relay room with the direct connection off)
+    "link": ["relay", "address", "direct", "direct_fail"],
+    "net": ["clean", "lat100", "lat400", "jitter", "loss1", "loss10", "dupreorder", "burst", "stall5", "stall30",
+            "restart"],
+    "mode": ["coop"],
+}
+COOP_FULL = [("leave", "net"), ("players", "leave"), ("action", "players"), ("link", "net")]
+TIERS = {"local": (AXES, RISKY_FULL), "story": (STORY_AXES, STORY_FULL), "coop": (COOP_AXES, COOP_FULL)}
 
 
 def all_tuples(axes, full):
@@ -215,7 +248,7 @@ def generate(seed, limit=None, fixed=None, tier="local"):
             break
         combos.append(best)
         need -= {t for p in best.items() for t in by.get(p, ()) if covers(best, t)}
-    if tier == "local" and not fixed:
+    if tier in ("local", "coop") and not fixed:
         # another release's disc: refused, clearly, on both (each pair of releases, by relay and by address)
         base = dict(players="2", host_as="mario", guest_as="mario", pm64="off", settings="same", join="start",
                     action="walk", leave="stay", net="clean", mode="coop")
@@ -264,6 +297,9 @@ def net_rules(c, start_s):
 def build(c, rep=0):
     """the scenario (a testpass dict) for one combination and repeat; rep varies the timing and fault seeds"""
     rng = random.Random(f"{c['id']}/{rep}")
+    path = c["link"]
+    if path in ("direct", "direct_fail"):
+        c = dict(c, link="relay")  # (a relay room: everything else about it is the relay's)
     n = nplayers(c)
     coop = c["mode"] == "coop"
     pick = 1 if coop else -1
@@ -275,6 +311,24 @@ def build(c, rep=0):
     J = 600 + rng.randrange(-60, 61)
     env = {"TTYD_AUTO_BATTLE": 1, "TTYD_GOD": 1, "TTYD_AUTO_TEXT": 1, "TTYD_EXIT_FRAMES": 60000,
            "TTYD_SYNC_BATTLE_LOG": 1}
+    # (each player's own game, watching, passing the room on and succession are Labs (port/include/port/labs.h): on for the
+    # rows that play them, every other Lab off: the supported game as a player gets it, never testpass's house
+    # default of every Lab on)
+    labs = ((["online_own"] if not coop else []) + (["online_watch"] if c["players"] == "2+watch" else []) +
+            (["handoff"] if lv.startswith("handoff") else []) +
+            (["succession"] if lv == "host_leaves" and coop else []))
+    env["TTYD_LABS"] = ",".join(labs) or "none"
+    # (the direct connection: off by default (a plain setting, online_direct); forced on with this computer's addresses only for the
+    # direct rows, off for the relay rows so they play the relay's path alone and never ask a STUN server)
+    if path == "relay":
+        env["TTYD_SYNC_DIRECT"] = "off"
+    elif path in ("direct", "direct_fail"):
+        env.update(TTYD_SYNC_DIRECT="force", TTYD_SYNC_STUN="none")
+        if path == "direct_fail":
+            # (by the clock, from the first direct link up: 500 frames at J+700 came before the link was up, or
+            # outlasted by nothing at a fast game's frame rate, shorter than the 2 s that sends it back to the relay)
+            b0 = 1000 + rng.randrange(0, 1500)
+            env["TTYD_SYNC_UDP_FAULTS"] = f"blackhole_up:{b0}-4000"
     user_gen = []
     world = None
     if seg:
@@ -312,7 +366,11 @@ def build(c, rep=0):
                  "press_until_control a 6000"]
     elif join == "room":
         host += ["wait 450"] + PIPE
-    host += [f"wait_peer {waitc} 12000", "wait 120"]
+    if coop and lv == "guest_leaves":
+        # (the leaver goes 600 frames after it's in: a host whose own first steps are long (a battle to join in) may
+        # only look after that, c60-076; the others it waits for)
+        waitc = f"coop{seats - 2}" if seats > 2 else None
+    host += ([f"wait_peer {waitc} 12000"] if waitc else []) + ["wait 120"]
     gscript = ["wait_seq 2 4000" if join != "title" else "wait 60", "wait_peer here 12000"]
     if join == "title":
         gen.update(TTYD_MAP=None, TTYD_STORY=None, TTYD_PARTY=None, TTYD_LOAD_SAVE=None, TTYD_EVENT=None)
@@ -385,7 +443,8 @@ def build(c, rep=0):
     # of wall time, and the host's TTYD_FAST frames run on: it paused and left while that guest couldn't hear it,
     # the guest waited for a pause that was over, then was told the host had left (nm51s l51-005/008/012/016). The
     # pause held past AWAY_MS (2400 frames, seconds at any speed) and then till they're back, they see it)
-    stay = n - 1 - (1 if lv == "guest_leaves" else 0)
+    # (a guest dropped by address stays out; one the relay drops comes straight back: it stays, c60-041)
+    stay = n - 1 - (1 if lv == "guest_leaves" or (lv == "guest_drops" and c["link"] != "relay") else 0)
     here = [f"wait_peer here{stay} 60000"] if stay > 0 else []
     away = "wait 2400" if c["id"].startswith("l") else "wait 240"  # (the real tier plays at 60 fps)
     # (the Start menu opens only in the field with control: pressed while the host fought a battle (tik_01's, story
@@ -434,7 +493,14 @@ def build(c, rep=0):
     # blip for the end left mid-battle without the battle's changes: "progress differs", l51-065/110)
     if lv == "host_leaves":
         host += ["online leave", "wait 1500"]
-        gtail += ["wait_peer !here 8000", "wait 900"]
+        # (a relay room playing together passes on at the host's Leave: player 2 hosts on from its own game and the
+        # others follow it; by address the host's computer was the room: its end)
+        gtail += ["wait_peer !here 8000", "wait 1800" if coop and c["link"] == "relay" else "wait 900"]
+    elif lv in ("handoff", "handoff_drop"):
+        # (the room to player 2 at the end's calm moment; with the drop, player 2's game ends as it takes the place
+        # and the host hosts again after $TTYD_SYNC_HANDOFF_REVERT)
+        host += ["online handoff 2", "wait 3000" if lv == "handoff" else "wait 4200"]
+        gtail += ["wait 3000" if lv == "handoff" else "wait 4200"]
     else:
         host += ["wait 600"]
         gtail += ["wait 300"]
@@ -473,6 +539,8 @@ def build(c, rep=0):
     start_s = 4 + J / 300.0 + rng.uniform(0, 3)  # seconds after the leaver's first open: mid-action
     relay_args, faults = net_rules(c, start_s)
     musts = {}
+    # (a leaver still on the title screen, joined there, has no adventure to leave: no end window, its link closed)
+    left = r"end: You left the room\.|net: off \(this player left\)" if join == "title" else r"end: You left the room\."
     if leaver is not None:
         if lv == "guest_leaves":
             # (in its game first, settled (where coop): joined at the title, "here" comes as it links, before the host's world is
@@ -492,7 +560,7 @@ def build(c, rep=0):
             leaver["checked"] = False
             if coop:
                 musts.setdefault("host", []).append(r"co-op: seat \d's player \d is gone|player \d (left|is gone)")
-                leaver["log_must"] = [r"end: You left the room\."]
+                leaver["log_must"] = [left]
             else:  # (each their own game: the leaver's link closed, the host told by its close)
                 musts.setdefault("host", []).append(r"net: connection to player \d lost|player \d (left|is gone)")
                 leaver["log_must"] = [r"net: off \(this player left\)"]
@@ -502,9 +570,12 @@ def build(c, rep=0):
             target = CODE if c["link"] == "relay" else "port"
             if c["link"] != "relay":
                 leaver["env"]["TTYD_SYNC_PORT"] = "{port}"
+            # (back in, its own file (back to between its leave and its join) may come to a fight of its own on
+            # loading (c60-077: the goons in gor_02): it comes into the host's world once that's over. The host's
+            # last pause is marked (paused_last), so the gtail's waits hold for it whatever it was away for)
             leaver["input"] = gscript + ["where coop 3000", "wait_peer !busy 60000", "wait 600", "online leave", "wait 600",
                                          f"online join {target}",
-                                         "wait_peer here 12000", "where coop 3000"] + gtail + ["end"]
+                                         "wait_peer here 12000", "where coop 4000"] + gtail + ["end"]
             leaver["log_must"] = [r"end: You left the room\.", r"\[input\] online join .*: on"]
         elif lv in ("guest_drops", "reconnect", "halfopen"):
             kind = {"guest_drops": "--kill", "reconnect": "--quiet", "halfopen": "--halfopen"}[lv]
@@ -515,6 +586,35 @@ def build(c, rep=0):
                 fr = J + 600 + rng.randrange(0, 300)
                 leaver["faults"] = (faults + "," if faults else "") + (
                     f"disconnect_at:{fr}" if lv == "guest_drops" else f"offline_ms:{fr}-4000")
+    # (a lone guest that leaves 600 frames after it's in is gone before the first try, 3 s after the hellos: nothing
+    # direct to see, c61-007)
+    if path in ("direct", "direct_fail") and len(players) > (2 if lv == "guest_leaves" else 1):
+        musts.setdefault("host", []).append(r"direct connection to player 2 up")
+        if path == "direct_fail":
+            musts["host"].append(r"to player \d went \(nothing came for 2 s\): back on the relay")
+    if lv == "host_leaves" and coop and c["link"] == "relay" and len(players) > 1:
+        # (the first in the host's order takes it, by player number: after a relay restart the roles' numbers may have
+        # changed places, c61-003, so each guest either takes it or sees another host it)
+        musts.setdefault("host", []).append(r"succession: the host leaves: the room passes to player \d")
+        for p in players[1:]:
+            if p["role"] != "watch" and p.get("checked", True):
+                p["log_must"] = p.get("log_must", []) + [
+                    r"succession: the host left and named this game: this game takes the room|"
+                    r"handoff: said: .* hosts the room now\."]
+    if lv in ("handoff", "handoff_drop") and len(players) > 1:
+        taker = players[1]
+        if lv == "handoff":
+            musts.setdefault("host", []).append(r"handoff: in the new host's room as player 2: done")
+            taker["log_must"] = taker.get("log_must", []) + [r"handoff: the room's save loaded and the room hosted"]
+        else:
+            players[0]["env"]["TTYD_SYNC_HANDOFF_REVERT"] = 8
+            taker["env"]["TTYD_SYNC_HANDOFF_CRASH"] = "taken"
+            taker["checked"] = False
+            taker["exit"] = "any"
+            musts.setdefault("host", []).append(
+                r"handoff: player 2's game never hosted the room: this game hosts it again|"
+                r"handoff: player 2 never took the host place: called off")
+        musts.setdefault("host", []).append(r"handoff: the save and the room offered to player 2")
     for p in players:
         if p["role"] in musts:
             p["log_must"] = p.get("log_must", []) + musts[p["role"]]
@@ -527,6 +627,8 @@ def build(c, rep=0):
         check["progress"] = False
     if lv in ("guest_leaves",):
         check["names"] = False
+    if lv in ("handoff", "handoff_drop"):
+        check["same_where"] = False  # (the room's save reloaded by its new host: where everyone ends differs a moment)
     if act in ("pit",) or seg:
         check["battle_ended"] = False
     if check["battle_ended"] and (lv not in ("stay", "host_leaves") or c["net"] in ("restart", "stall30")):
@@ -602,7 +704,7 @@ def describe(c):
     what = f"the full run's {seg} ({SEGMENT_WHY[c['action']]})" if seg else c["action"]
     return (f"{c['players']} players ({c['mode']}), host as {c['host_as']}, others as {c['guest_as']}, PM64 "
             f"{c['pm64']}, disc {c['version']}, settings {c['settings']}; join at {c['join']}, then {what}; "
-            f"{c['leave']}; {c['link']}, net {c['net']}")
+            f"{c['leave']}; {c['link']}, net {c['net']}")  # (direct, direct_fail: a relay room over UDP)
 
 
 def risky(c):
@@ -826,9 +928,15 @@ def real_scenarios(a):
         o.pop("relay_args", None)  # (the real relay has none of the stand-in's switches)
         if a.smoke:
             # two players, a minute: they meet, walk a while, agree
+            # (the host's end from the "where coop" before its last pause on: a fixed last 9 steps cut off
+            # "online last_pause" and its Start once the pause grew, the host never paused and the guest hung at
+            # "wait_peer paused_last" till the 240 s kill, real smoke 11-28)
+            hin = o["players"][0]["input"]
+            lp = hin.index("online last_pause")
+            tail = hin[max(i for i in range(lp) if hin[i].startswith("where coop")):]
             for p in o["players"]:
                 p["input"] = (["wait_peer coop1 6000", "wait 120", "hold right 600", "hold left 600", "hold up 600",
-                               "hold down 600", "wait 300"] + s["online"]["players"][0]["input"][-9:]
+                               "hold down 600", "wait 300"] + tail
                               if p["role"] == "host" else p["input"])
             s["timeout"] = 240
         seconds = s["timeout"] * 0.6

@@ -45,6 +45,7 @@
   "hold up+a 12",
   "hold up 6",
   "wait 30",
+  "walk_to 0 0 120",
   "where",
   "hold down 60",
   "wait 400",
@@ -63,7 +64,7 @@
  "log_must_not": [
   "\\[autosave\\] file \\d saved in jon_00, Pit floor 1$",
   "\\[autosave\\] file \\d: no snapshot",
-  "\\[input\\] fight: no enemy NPC",
+  "\\[input\\] fight: no enemy NPC on this map",
   "\\[input\\] frame \\d+: walk_to .*: not reached"
  ],
  "timeout": 400

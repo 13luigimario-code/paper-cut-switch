@@ -1,6 +1,6 @@
 # Discord status
 
-General > Discord status (on by default) shows what you're doing in Paper Cut on
+General > More > Discord status (on by default) shows what you're doing in Paper Cut on
 your Discord profile while the Discord app runs on the same computer:
 
 - **details:** the area (Petalburg, Rogueport Sewers, the Great Tree...), from

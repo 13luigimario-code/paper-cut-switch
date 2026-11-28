@@ -17,9 +17,7 @@
   "duo_moves": 1,
   "fun_big_heads": 1,
   "fun_moon_gravity": 1,
-  "fun_paper_thin": 1,
   "fun_spin": 1,
-  "fun_luigi_voice": 1,
   "paper_physics": 1,
   "paper_edges": 1,
   "paper_notes": 1,
@@ -76,7 +74,8 @@
   "TTYD_EXIT_FRAMES": 1500
  },
  "input": [
-  "wait 120",
+  "until still 1200",
+  "wait 20",
   "shot start",
   "hold right 120",
   "hold up 90",

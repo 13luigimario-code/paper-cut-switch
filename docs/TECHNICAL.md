@@ -41,6 +41,9 @@ cmake -S . -B build-pc-jp -G Ninja --toolchain cmake/toolchains/windows-clang.cm
 ninja -C build-pc-jp
 ```
 
+Windows on ARM (ARM64): the same with `cmake/toolchains/windows-arm64-clang.cmake` and Visual
+Studio's MSVC ARM64 build tools ([PLATFORMS.md](PLATFORMS.md#windows-on-arm)).
+
 - `TTYD_VERSION`: `G8MJ01` (JP), `G8ME01` (US) or `G8MP01` (PAL, the European
   release); one executable per version (`ttyd-jp`, `ttyd-us`, `ttyd-eu`).
 - `TTYD_BACKEND`: `aurora` (window, GPU, controllers, audio; `extern/aurora`)
@@ -157,7 +160,8 @@ cmake --install build-pc-jp --prefix dist  # self-contained, ad hoc signed copy
   silicon, `-DCMAKE_OSX_ARCHITECTURES=x86_64` (Aurora: also
   `-DAURORA_NOD_PROVIDER=package`, else nod is built from source with Rust).
   Aurora has no prebuilt Dawn for a universal build: build each architecture and
-  `lipo -create` the executables if one app is wanted.
+  `lipo -create` the executables if one app is wanted (`tools/port/release.py`
+  does: its Mac package is one universal app).
 - RELs: linked in (Mach-O sections `__DATA,__rd_<area>`/`__rb_<area>`, bounded
   by `section$start`/`section$end`; `tools/port/rel_rename.py` keeps the
   leading underscore). iOS cannot load code, so macOS takes the same path and
@@ -187,37 +191,38 @@ it; F11 or Alt+Enter toggles fullscreen. The desktop window
 (`port/settings/features/window.cpp`) opens where it was left, at its size,
 maximized or full screen as it was, and never larger than the screen or off
 every screen; the first time, it fills about 80% of the screen at the
-picture's shape. Display > Window sizes it to 1x-4x the 640x480 picture or
+picture's shape. Display > Screen > Window sizes it to 1x-4x the 640x480 picture or
 to the picture's shape, centres it, and can keep it above other windows.
-Video: frame rate (60, 120, 144, 240, the
+Display and Graphics: frame rate (60, 120, 144, 240, the
 display's; docs/FRAME_INTERPOLATION.md), VSync, fullscreen, widescreen 16:9,
 internal resolution, a frame rate counter. Audio
 (`port/settings/features/volume.cpp`): a mixer of master, music, sound
 effects and ambience, each with a mute button and an audio taper (50% sounds
 about half as loud), mute in the background, and the volume keys (F9
 quieter, F10 louder, Shift for steps of 1, F3 mute) with a bar on the
-screen. Gameplay (`port/include/port/gameplay.h`): fast-forward speed
-(2-8x) and hold or toggle, text speed, Mario's run speed, skip the intro (the
-logos at 16x, then the title without the story demo). Controls: rumble and
+screen. Helpers (`port/include/port/gameplay.h`): fast-forward speed
+(2-8x) and hold or toggle, text speed, Mario's run speed. Controls: rumble and
 its strength, and the on-screen controls' haptics, opacity, size and
-auto-run, and controllers in the background. General: pause in the background.
+auto-run, and controllers in the background. Display: pause in the background.
+General: skip the intro (the logos at 16x, then the title without the story
+demo).
 Saves: the save folder.
 
-The title menu (General tab, Starting: Title menu, on by default; `port/src/aurora/title_menu_aurora.c`): once Press Start is pressed, three buttons in a row in a dark band along the bottom (so the logo and the cast stay in view), painted as the Start menu's Settings tab's (the Journal's), with the game's cursor hand and sounds: **Play** (the file select, as before), **Multiplayer** and **Settings**. The stick, the D-pad, the keys, the mouse and a tap move through them; A, a click or a second tap chooses, B goes back to Press Start. Settings and Multiplayer open the Start menu's own Settings and Multiplayer tabs over the title, with no file loaded: the rows that work on a file in play are greyed and say so. A Party game picked on the Multiplayer page plays on a file of its own that is never saved ([MODES.md](MODES.md)); the modes are in a loaded file's Start menu. The menu is off in online sessions and replays (Start goes straight to the files, as in the original, so the games of a session stay in step), and in tests with `$TTYD_INPUT` unless `TTYD_TITLE_MENU=1`.
+The title menu (General tab, Starting: Title menu, on by default; `port/src/aurora/title_menu_aurora.c`): once Press Start is pressed, four buttons in a row in a dark band along the bottom (so the logo and the cast stay in view), painted as the Start menu's Settings tab's (the Journal's), with the game's cursor hand and sounds: **Play** (the file select, as before), **Modes**, **Multiplayer** and **Settings**. The stick, the D-pad, the keys, the mouse and a tap move through them; A, a click or a second tap chooses, B goes back to Press Start. Settings and Multiplayer open the Start menu's own Settings and Multiplayer tabs over the title, with no file loaded: the rows that work on a file in play are greyed and say so. Modes opens the Start menu's Modes tab over the title, with the modes that need no save file; a mode picked there plays on a file of its own that is never saved, and the game comes back to that page when it's over ([MODES.md](MODES.md)). The start is kept while the menu closes and made in Rogueport's Westside with nothing of that room shown or heard (the field, the HUD, its music and sounds held), so the mode's own room is the first picture; the quiz and Tattle cards play over the Westside in view. A session linked online meanwhile shows the room (a hidden room that can't end would be a black screen), and thirty seconds hidden with nothing under way goes back to the title. A Party game picked on the Multiplayer page uses the same file. The menu is off in online sessions and replays (Start goes straight to the files, as in the original, so the games of a session stay in step), and in tests with `$TTYD_INPUT` unless `TTYD_TITLE_MENU=1`.
 
-Battery saver (Display tab, Screen; `port/src/aurora/battery_aurora.c`): on battery
+Battery saver (Display tab, Frame rate; `port/src/aurora/battery_aurora.c`): on battery
 (or always) the game is drawn 30 frames a second while it still runs all 60
 (every second frame runs its logic, cameras and draw list without drawing,
 and the screen keeps the last picture), at half the internal resolution and
 without in-between frames. Online play, replays and frame advance always draw
 every frame.
 
-Room transitions (Graphics tab, Paper looks; `port/src/common/page_turn_pc.c`): doors,
+Room transitions (Graphics tab, Paper and 3D; `port/src/common/page_turn_pc.c`): doors,
 pipes and plain room changes can turn the old room away like a page instead
 of fading to black, with the page animations on the disc (a pop-up book's
 page, a page turned over, or folded paper); scripted fades stay the game's.
 
-Mouse camera (Gameplay tab, on by default; desktop only;
+Mouse camera (Controls > Mouse and more, on by default; desktop only;
 `port/settings/features/view.cpp`): with **Free camera** on, the mouse turns
 the camera too while Mario walks, and the window holds the cursor meanwhile;
 menus and scenes give it back, and a middle click centres the camera.
@@ -231,26 +236,29 @@ jumps are felt once that attack has been seen twice. On a DualSense the
 triggers also resist while a command holds R; other controllers get the
 pulses as plain rumble. It follows Rumble and its strength.
 
+Switch 2 controllers (the NSO GameCube controller, Pro Controller 2, Joy-Con 2)
+get no rumble and no haptic pulses by default: under SDL 3.4 a rumble on one can
+stop its input for seconds, the buttons and stick held as they were, until it
+is plugged in again (#105). `rumble_switch2=1` in `settings.txt` sends them
+anyway.
+
 The Start menu (`src/window/win_root.c`, `port/src/aurora/pause_settings_aurora.c`):
 L and R step through its tabs on the tab row, as left and right do. Its
-Settings tab holds the settings page's plain settings (an on/off, a choice, a
-number), by category as the settings page's tabs, with the features' own
-forms after them. **Remake** comes right after Gameplay: every change the
-remake made that Paper Cut has, with **Play it like the
-remake** first (all of them on or off at once), then each one on its own, by
-kind (field, battle, enemies and bosses, maps and places, items and coins,
-quality of life, scenes and text). **Enhancements** opens on buttons of its
-own, a page each (Field, Battle, Characters, Items and badges, Story, Lists,
-Restorations, Paper Mario 64), as Modes does; the full page lists the same
-pages under Enhancements, and its search finds every setting on them. It ends
-with **Photo mode** and **Full settings page**,
-which opens the whole settings page over the menu (closing it comes back
-there). The settings page's mode and tool tabs (Cosmetics, Practice,
-Challenges, Modes, Achievements, Mods, Archipelago, Streaming) are only on
-the full page.
+Settings tab holds the settings page's settings (an on/off, a choice, a
+number, and the features' own forms) in the same 13 tabs: six about the game
+(Adventure, Helpers, Extras, Multiplayer, Games and mods, Tools) and seven
+about this device (Display, Graphics, Audio, Controls, Accessibility, Saves,
+General), each with its pages on a strip. Its home has **Search** on its top
+row and, at its foot, **Full settings page**, which opens the whole settings
+page over the menu (closing it comes back there), and **Back to the
+launcher**. Adventure > Remake rules has every change the remake made that
+Paper Cut has: **Remake rules** first (On, or Custom to pick by kind), then a
+row for each kind (field, battle, enemies and bosses, maps and places, items
+and coins, quality of life, scenes and text). Modes and the Journal are tabs
+of the Start menu of their own, and the Wardrobe opens from its Mario and
+Party tabs; the full settings page has all three as tabs too.
 
-Photo mode (P, or both sticks pressed in; General > **Photo mode**, or the
-Start menu's Settings tab; `port/settings/features/photo_mode.cpp`): the game
+Photo mode (P, or both sticks pressed in; Tools > Editors > **Photo mode**; `port/settings/features/photo_mode.cpp`): the game
 held where it is, the camera turned all the way round Mario, up and down, in
 and out. A (Enter) takes a picture, X (1) steps through the filters (Sepia,
 Black and white, Noir, Vivid, Warm, Cool, Faded, Cut paper, Folding light),
@@ -270,8 +278,8 @@ round, L and R held bring it in and out, and A puts it back as it was; it
 plays its idle animation. Not in battle, online or in a replay, and not for
 Smorg.
 
-Partner wheel (Enhancements > Characters; `port/settings/features/partner_wheel.cpp`): hold
-Partner quick-swap (Q, the left stick pressed in, or the on-screen swap
+Partner wheel (Controls > Mouse and more; `port/settings/features/partner_wheel.cpp`): hold
+Partner quick-swap (V, the left stick pressed in, or the on-screen swap
 button) for a ring of the partners who have joined; point with a stick, the
 movement keys, the mouse or a finger dragged from the button, and let go. A
 quick tap is still the quick swap. The choice travels in the controller's
@@ -311,8 +319,8 @@ and an area (REL) change (macOS); in the field and a battle on Windows (40
 frames on, still equal). Android: built, the sections and their bounds
 linked; not yet run on a device.
 
-Fast-forward (`port/src/aurora/speed_aurora.c`): Tab, a controller's right
-stick click or the on-screen `>>`. The game clock runs at the chosen multiple
+Fast-forward (`port/src/aurora/speed_aurora.c`): Tab, a controller's Back +
+right stick click (the click alone is Sprint's) or the on-screen `>>`. The game clock runs at the chosen multiple
 of real time (`portClockSetSpeedPct`, `os_time_aurora.c`) and frame pacing,
 which waits on that clock, follows; vsync is off meanwhile and no in-between
 frames are drawn. `TTYD_FF_TEST` holds it from the start (tests).
@@ -356,13 +364,14 @@ Environment switches (all optional):
 | `TTYD_AUTO_BATTLE=1` | Aurora, tests: Mario's and the partner's commands chosen by the versus computer (at its hardest, any enemy a target, no Star Powers, attacks only: items with `TTYD_AUTO_BATTLE_ITEMS=1`, or without `TTYD_GOD` when Mario or the partner is at a quarter of their HP), action commands and guards automatic, A pressed now and then once the battle is ending (a level-up); Bill Blasters targeted first; `[story] STUCK` after `TTYD_AUTO_BATTLE_TURNS` commands in one battle (default 60), then Run Away and exit 6; also exit 6 after `TTYD_AUTO_BATTLE_FRAMES` frames (default 3600) with no command and no step of the battle (a move or an enemy turn that never ends; a party asleep still counts as moving) |
 | `TTYD_GOD=1`, `TTYD_GOD_POWER=<k>` | Aurora, tests: Mario's side takes no damage in battle and its HP and FP are kept full in the field; Mario's side's hits on the enemies do k times the damage, and at least k whatever their defence |
 | `TTYD_FOE_HP=<n>` | Aurora, tests, with `TTYD_AUTO_BATTLE`: every enemy's HP and its most set to n at the battle's first command, on every game of a shared battle alike (a foe that outlasts a first hit) |
-| `TTYD_AUTO_TEXT=1`, `TTYD_AUTO_CHOICE=<tag>:<n>,...,*:<n>` | Aurora, tests: A pressed whenever a message waits for it, and now and then when Mario has no control and nothing is printed (a list, a screen that waits; with `TTYD_AUTO_TEXT=2` every 10 s with control too, for a title card that waits with Mario's keys on); a choice answered with its n-th option (0 the first, -1 the last) when its text or the message before it has that tag, else `*`'s (default the first); `TTYD_AUTO_TEXT_DELAY=<n>` holds each message page n frames before the A (a slow reader: long scenes last as long as they do for a player) |
+| `TTYD_AUTO_TEXT=1`, `TTYD_AUTO_CHOICE=<tag>:<n>,...,*:<n>` | Aurora, tests: A pressed whenever a message waits for it, and now and then when Mario has no control and nothing is printed (a list, a screen that waits; with `TTYD_AUTO_TEXT=2` every 10 s with control too, for a title card that waits with Mario's keys on); a choice answered with its n-th option (0 the first, -1 the last) when its text or the message before it has that tag, else `*`'s (default the first), or left to the input script's own presses with n `p`; never an idle A on a roguelike run's draft, shop or event; `TTYD_AUTO_TEXT_DELAY=<n>` holds each message page n frames before the A (a slow reader: long scenes last as long as they do for a player) |
 | `TTYD_STORY_WATCH=<s>` | Aurora, tests: each change of the story (`GSW(0)`) logged with its frame (`[story] frame F: A -> B`); `[story] STUCK` with the running scripts when it hasn't changed in s seconds of game time |
 | `TTYD_CONTROL_WATCH=<s>` | tests (monkey runs): in the field, Mario without control for s seconds of game time is a softlock: `[story] NO CONTROL` with the running scripts, exit 6 |
 | `TTYD_RANDOM_LOG=1`, `TTYD_RANDOM_SKIP=I,J-K` | the input scripts' `random`: each random action logged (`[random] #I frame F: ...`); those actions played as no input, the others unchanged |
 | `TTYD_STORY_UNTIL=<v>`, `TTYD_STORY_UNTIL_MAP=<map>`, `TTYD_STORY_UNTIL_CONTROL=<n>`, `TTYD_STORY_SETTLE=<frames>` | Aurora, tests: once the story reaches v (or that map is reached, or Mario has had control n frames on `TTYD_EVENT`'s map: a scene that leaves the story as it was is over), run that many frames more (default 300), save `story.png` in `TTYD_SHOT_DIR` and exit 0 (`[story] PASS`); exit 6 when stuck (with `TTYD_STORY_WATCH`), 7 at a Game Over |
 | `TTYD_STORY_KICK=<sym>[,...]`, `TTYD_STORY_KICK_AFTER=<frames>` | Aurora, tests: when the story hasn't moved and Mario has had control that long (default 240), start the next of these scripts as the game would: the case (A in front, a touch), the NPC's talk or the map object that runs it, else on its own. A name as the executable exports it (`rel_<area>__<name>`; `*` before a static's `port_static__` pointer); `case:<hit>` triggers that hit object's case (a door), `talk:<sym>` runs a talk script only as an NPC's talk, `walk:<hit>` or `walk:<x>:<z>` (`_` keeps Mario's own) walks Mario there |
 | `TTYD_TOWER_TEST=<room>[,r][,g][,fN]` | with `TTYD_MAP` and `TTYD_STORY=405`: start a Paper Tower climb (docs/POSTGAME.md) with that room (`hei_02`) on floor 1, in by its east way with `r`, no gates unless `g`; `fN` starts on floor N |
+| `TTYD_TOWER_SET=plane[,r]`, `boat`, `both`, `none`; `TTYD_TOWER_GILT=1` | the Paper Tower playbill: its set pieces (the paper plane on floor 27, the paper boat on floor 28; `r`: the plane from the east ledge) instead of the seed's draw, every other floor the seed's; the Gilded flats owned (worn with the setting `paper_tower_gilt`) |
 | `TTYD_TROPHY_TEST=1` | a visit to the trophy room (docs/POSTGAME.md) once a game runs (with `TTYD_LOAD_SAVE` or `TTYD_MAP`) |
 | `TTYD_WALK_BOOST_HELD=<players>` | the walk-speed boost's binding counts as held all the time by those players (`1`, `2`, `12`...; with `walk_boost` on: an input script's pad can't press a binding); each player's boost speeds their own character (Mario, the partner or companion, Luigi); logs `[gameplus] walk boost: N% speed (player P)` the first time for each |
 | `TTYD_CHAPTER_TEST=N` | with `TTYD_MAP` and `TTYD_STORY=405`: chapter N again (docs/MODES.md) once a game runs; online in the same frame of every game |
@@ -393,7 +402,8 @@ Environment switches (all optional):
 | `TTYD_TEST_UNDRAWN=1` or `=N` | headless: game frames run undrawn, as on a phone: every other one (the battery saver), or about one in N, never two in a row (keep_game_speed's catch-up online); never in a shared battle ([TESTING.md](TESTING.md), "Sanitizer builds") |
 | `TTYD_STACK_REPORT` | Windows: the main thread's deepest stack use, printed at a test's exit |
 | `TTYD_LOW_ADDRESSES=1` | tests, Windows: before `main` the program starts itself again with bottom-up and high-entropy ASLR off, as a PC with those off in Exploit Protection runs it, so its heap and stacks lie under 2 GiB (`low_address_pc.c`) |
-| `TTYD_CRASH_TEST=<frames>[:segv/abort/invalid/stack]`, `=early`, `=gpu_start` | tests: a crash on purpose after that many retraces (`early`: as soon as the crash handler is in, before Aurora starts; `gpu_start`: while the first graphics API starts, which the next start then passes over, `gpu_start.txt` in the user folder), so a scenario can check its report and the next start's recovery screen (`crash_pc.c`, `gpu_start_aurora.c`) |
+| `TTYD_CRASH_TEST=<frames>[:segv/abort/invalid/stack]`, `=early`, `=gpu_start` | tests: a crash on purpose after that many retraces (`early`: as soon as the crash handler is in, before Aurora starts; `gpu_start`: while the first graphics API starts, which the next start then passes over, `gpu_start.txt` in the user folder), so a scenario can check its report and the next start's recovery screen (`crash_pc.c`, `gpu_start_aurora.c`); `=boot_stall`, `=no_device`: a start held in the graphics driver, Aurora's no-device end |
+| `TTYD_BOOT_FAIL_PRESS=safe/folder/close`, `TTYD_BOOT_STALL_SECS=<s>`, `TTYD_BOOT_FAIL_OFFER_PRESS=safe`, `TTYD_BOOT_FAIL_HELPER=0` | the message box when the game dies before its first frame (`port/include/port/boot_fail.h`: a crash, a start stalled 60 s, no graphics device; Try Safe graphics, Open the log folder, the help links; `boot_fail.txt` in the user folder): answered without showing it, the stall's seconds (no stall watch under `TTYD_FAST` unless set), the next start's offer pressed, no helper |
 | `TTYD_RECOVERY_TEST=continue:<frames>` / `dismiss:<frames>` / `snap:<frames>` | tests: the recovery screen after a crash (launcher or game) presses Continue, Load your save as usual, or Continue from a few minutes ago (the newest crash-safe snapshot) after that many frames of it (`crash_report.cpp`) |
 | `TTYD_CRASH_SAFE_EVERY=<frames>`, `TTYD_CRASH_SAFE_ROOM_GAP=<frames>` | tests: crash-safe snapshots every that many frames of play (default 3 minutes), and at room changes at most once that many (default 1 minute; also none in a run's first that many). The snapshots: quick resume's clean save also kept as `crashsafe_<game ID>_1.gci` and `_2.gci` (with `.txt` beside each), the older replaced, written on a thread of their own; none while online, in replays and ghost races, leaderboard runs, the daily seed, bingo lockout or on a hardcore file (`crashsafe_<game ID>.txt` says why). The next start after a crash or a stop on screen offers them (`port/include/port/soft_crash.h`) |
 | `TTYD_UNDO_TEST=undo:<frames>` / `keep:<frames>` | tests: "Paper Cut closed after you changed ...": Undo or Keep after that many frames of the question. Every settings.txt write notes what changed in `settings_changes.txt` (the last 24); a run that crashed or stopped on screen within 5 minutes of a change asks at the next start, inside the recovery screen or the Safe graphics offer, else in a window of its own (`soft_crash.cpp`) |
@@ -405,6 +415,7 @@ Environment switches (all optional):
 | `TTYD_NO_MODS` | Aurora: no mods and no loose textures ([MODDING.md](MODDING.md)) |
 | `TTYD_DUMP_TEXTURES` | Aurora: save every texture without a replacement, under its texture-pack name |
 | `TTYD_FINGERPRINT=<file>`, `TTYD_FINGERPRINT_PARTS` | Aurora: each frame's game-state fingerprint in the file (same input, same file); with PARTS, each part's hash too ([ONLINE_RELAY.md](ONLINE_RELAY.md)) |
+| `TTYD_EXPORT_CHARACTER=<name>[,<name>...]` | Aurora, tests: each model exported once on the game's first frame as Games and mods > Mods > Export characters' Export button does it (`exports/<name>/` in the user folder with its `manifest.json`), its line in the log (`[export] ...`) |
 | `TTYD_TR_DUMP=<file>` | Aurora: every English text the menus ask to translate, once each, added to the file ([LANGUAGE_PACKS.md](LANGUAGE_PACKS.md)) |
 | `TTYD_TEXT_FIT=<file>` | Aurora: Paper Cut's own text measured against its box wherever the game's font draws it (the Start menu's rows, buttons, tabs and help box, the title menu's band, the versus set-up, What's new, the recap, notices): each text that runs past its box (`over`), is narrowed below 80% to fit (`squeeze`), or is shown in English because the menu language has no translation the disc's font can show (`english`), written once as a tab-separated line with its language, disc, screen, place, how much of it fits and its English (`port/include/port/text_fit.h`) |
 | `TTYD_UI_OVERLAP=1` | Aurora, tests: the boxes Paper Cut draws into the 2D layer (the players' bars and cards, the Start menu's help box under them) compared each frame; two of different kinds that cross are logged once as `[ui-overlap] <one> over <other>`, for a scenario's `log_must_not` (`port/include/port/ui_boxes.h`) |
@@ -432,6 +443,9 @@ Environment switches (all optional):
 | `TTYD_SEATS_TEST=<steps>` | Aurora: virtual controllers through SDL, as real ones: `N:attach@F` plugs in controller N (1-4; 2-4 are one model, each with a serial of its own), `N:detach@F` unplugs it, `N:<button>@F[+H]` holds SDL's button (`a`, `start`...) H frames (6), `report@F` prints `[seats] F:` who is in each port, whether player 2 plays and whether player 1 is on the touch screen, `choose@F` presses Players → Choose player 2's controller (`port/settings/features/second_player.cpp`) |
 | `TTYD_VERSUS_LUIGI=player` | Aurora: a versus fight's Luigi's side is a player's whatever the set-up says; the fight's start logs whose controller plays it (`port/src/aurora/versus_aurora.c`) |
 | `TTYD_HAPTICS_PRESS=<k>/last`, `TTYD_HAPTICS_LOG` | Aurora: A pressed k frames into each window a haptic cue announces; log each cue, pulse and judgement |
+| `TTYD_RUMBLE_LOG` | Log each motor command the game sends (rumble, stop, hard stop) as it reaches the backend, and why Settings turned one off; Aurora also logs where each port's rumble goes (the controller's motors, the device's vibrator, or no motor) whenever that changes |
+| `TTYD_RUMBLE_TEST=<frame>` | The game's own rumble calls on controller 1 at that frame (counted from the start): padRumbleOn, padRumbleOff 30 frames later, padRumbleHardOff 30 after that, so the rumble can be checked without a scene that rumbles |
+| `TTYD_RUMBLE_TEST_PAD=vvvv:pppp` | Aurora: the rumble route takes controller 1 as that USB vendor and product (hex), so a controller's own rules (a Switch 2 controller's, `057e:2073`) can be checked without it |
 | `TTYD_BATTLE_SPEED_LOG` | log Faster battles' speed changes and guard windows |
 | `TTYD_CAPTION_LOG` | Aurora: log each caption for a sound as it comes (`[caption] ... (where N)`), and each new pan of a positioned sound (`[caption] pan N`, 0 left to 127 right; mirror mode swaps it). An input script's `sfx NAME DX DY DZ` plays a sound that far from Mario |
 | `TTYD_SPEECH_LOG=<file>` | Aurora: what Read text aloud would say, a line each in the file, no voice |
@@ -497,7 +511,7 @@ keeps its shape, centred. Per camera (`camdrv`'s loop calls
 full width instead (full-screen layers). Full-screen quads drawn at the
 608-wide frame's edges (letterbox bars, screen-copy effects, the name-entry
 backdrop) use `WIDE_X(x)` (`include/wide_x.h`) to reach the widened edges.
-The HUD goes to the widened edges too (Display → Widescreen HUD at the edges,
+The HUD goes to the widened edges too (Display → Picture shape → Widescreen HUD at the edges,
 on by default): the status bar in the field and in battle splits into HP and
 FP at the left and Star Power, Star Points and coins at the right
 (`WIDE_HUD_DX`, `WIDE_HUD_SP_DX`), and the battle's audience count, its earned
@@ -516,7 +530,7 @@ Display tab's aspect ratio, widest picture, bars where a scene ends, variable
 refresh rate and HDR output; the Graphics tab's anisotropic filtering, texture
 detail, texture upscaling, supersampling and picture filter (its two paper
 filters are in [PAPER_LOOKS.md](PAPER_LOOKS.md#picture-filters)); and the
-Interface tab's HUD size and performance overlay. All are off, or the game's
+Display tab's HUD size and performance overlay. All are off, or the game's
 own, by default, but for Bars where a scene ends.
 
 **Bars where a scene ends** (Display, on by default;
@@ -644,13 +658,14 @@ can be copied to and from Dolphin; Aurora's pipeline caches are in
 - **Layout** (`port/src/aurora/layout_aurora.c`, Aurora patch 0006
   `AuroraSetPresentArea`): held upright, the picture (its actual shape) is
   the full safe width, centered above the on-screen controls; sideways, it is
-  centered with the controls beside it. Settings > Video > Orientation turns
+  centered with the controls beside it. Settings > Display > Screen > Orientation turns
   with the device, or keeps landscape or portrait (`SDL_HINT_ORIENTATIONS`,
   set at run time). The controls can be moved per orientation (Settings >
-  Controls > Move the on-screen controls, the layout button beside START, or
+  Controls > Touch layout > Move the on-screen controls, the layout button beside START, or
   hold the on-screen menu button; `touch_layout.txt` in Saves).
 - **Crash reports** (`crash_pc.c`, every platform): a crash or stall also
-  writes `crash_report.txt` in the user folder: the build (version, image
+  writes `crash_report.txt` in the user folder: first the Paper Cut version
+  with the platform and backend (also the log's line at a crash), the build (disc, image
   UUID and load address, for symbolizing the offsets), the sequence and map,
   and the stack. At the next start it becomes `last_crash.txt` and the game
   offers to copy it (also Settings > General; Crash notice at start turns the
@@ -701,14 +716,14 @@ can be copied to and from Dolphin; Aurora's pipeline caches are in
   they see a controller; the overlay reads neither the game's clock nor its
   random numbers); drawn with Aurora's Dear ImGui. Laid out in the safe area
   (on phones in the bars beside the picture; held upright, below it):
-  - left: a floating stick, and above it a D-pad (Controls > On-screen D-pad:
+  - left: a floating stick, and above it a D-pad (Controls > Touch layout > On-screen D-pad:
     while a menu is up, the default, fading in and out with it; always; off);
   - right: A/B/X/Y in the GameCube arrangement and the yellow C-stick below
     and left of B (above the buttons when held upright). The C-stick is
     fixed: where the finger is on it is its tilt, full at its gate's edge
     (the free camera, the Tattle Log's model, battles' C-stick commands).
-    With Paper Mario 64's Spin Dash on (`docs/ROM_EXTRAS.md`; the setting
-    and a ROM linked), a round button with a white swirl just left of Y's
+    With the Spin Dash on (`docs/ROM_EXTRAS.md`; the setting, no ROM needed
+    since 0.6.0), a round button with a white swirl just left of Y's
     arc, above B and the C-stick (held upright: up and left of Y, beside the
     C-stick), a little smaller than B with a fingertip's 9 mm reach at the
     least: it is the Spin Dash binding (`portSpinDashTouchHeld`), so a tap
@@ -718,15 +733,15 @@ can be copied to and from Dolphin; Aurora's pipeline caches are in
     other side), and a `touch_layout.txt` from before it (no `v4` line) keeps
     every control where it was and gains it beside A's cluster;
   - top: L and R in the corners, Z under R, START, fast-forward, the
-    settings and a camera (photo mode on and off; Controls > Photo mode
-    button), and in the field, with Partner quick-swap or the partner wheel
+    settings and a camera (photo mode on and off; Controls > Touch layout >
+    Photo mode button), and in the field, with Partner quick-swap or the partner wheel
     on, the swap button under Z (a tap swaps, held it opens the wheel, a drag
     from it chooses).
-  In the GameCube controller's colours and shapes (Controls > GameCube
-  colours): a green A, a red B, kidney-bean X and Y, a purple Z, pill-shaped
+  In the GameCube controller's colours and shapes (Controls > Touch layout >
+  GameCube colours): a green A, a red B, kidney-bean X and Y, a purple Z, pill-shaped
   shoulders, octagonal gates. A press shrinks and lights the control and
   sends a ring out, with a light haptic tap (iOS `UIImpactFeedbackGenerator`,
-  Android's vibrator; Controls > Haptic tap on button press), and a notch
+  Android's vibrator; Controls > Touch play > Haptic tap on button press), and a notch
   when the C-stick reaches its edge or the D-pad changes direction.
   Away from the controls, a drag on the picture (or the right side) turns
   the free camera (with Free camera and Mouse camera on, as the mouse turns
@@ -739,7 +754,7 @@ can be copied to and from Dolphin; Aurora's pipeline caches are in
   commands. Hidden (and the virtual status cleared) once a controller is
   used, shown again on a touch (a connected controller is not enough: the iOS
   Simulator reports one that never sends input). The layout editor (Controls
-  > Move the on-screen controls, the Start menu's Settings tab, the layout
+  > Touch layout > Move the on-screen controls, the Start menu's Settings tab, the layout
   button beside START (`touch_edit_button`; it says Done while the editor is
   open, and a tap on it saves and closes), or holding the on-screen menu
   button; a note says so the first time) works over the
@@ -985,11 +1000,12 @@ area's battle table on the nearest NPC), `hp N`, `wait_seq N [MAX]`, `wait_map N
 `press_until_seq KEYS N [MAX]`, `press_until_map KEYS NAME [MAX]`, `pause MS`
 (`portPause` for MS of real time; `tests/port/input/pause.txt`), `end`, `loop`
 (back to the first step: a run longer than a script's 4095 steps, ended by `TTYD_EXIT_FRAMES`).
-The Practice tab's calls as its buttons make them: `practice wear BADGE` (a
+The Tools tab's calls as its buttons make them: `practice wear BADGE` (a
 badge given and worn, in battle too), `practice partner P hp|maxhp|rank N`,
 `practice warp MAP [ENTRANCE]`, `practice jump POINT` (Aurora: Jump to chapter, 0 the
 Prologue's end, 1-8 the chapters' starts, 9 before the Shadow Queen, 10 postgame; asked in
-the game's window first, the script answers it); and the post-game page's (Aurora): `practice exhibition N`,
+the game's window first, the script answers it), `practice warpmap` (Aurora: Warp to a room's Map,
+the Start menu opening on the warp map); and the post-game page's (Aurora): `practice exhibition N`,
 `practice champion`, `practice nighttail`, `practice mover`, `practice gallery CHAPTER`.
 
 Real saves: `tools/port/gcmemcard.py` takes files out of raw GameCube memory
@@ -1005,6 +1021,8 @@ For crossing a room: `walk_to HIT [MAX]` (the stick towards a hit object, an exi
 
 For capturing an effect: `wait_vfx NAME [MAX]` (no input until an effect named NAME, its type such as `GonbabaBreath` or `Nokotarou`, or a port effect's `pc_` name such as `pc_koops_aim`, has been drawn with something showing; at most MAX frames, default 600, else the run fails). A `shot` a few frames after it shows the effect however long the move took to get there, where a fixed `wait` could land before it. The draws it waits on are logged once per effect: `[vfx] GonbabaBreath drawn: type 7, 2 shown` (`port/include/port/vfx_trace.h`), for a scenario's `log_must`.
 
+For Tools > Streaming's chat: `wait_crowd N [MAX]` (no input until N of the stream chat's commands have been taken in all, `[crowd] heard ...` lines; at most MAX frames, default 60000, else the run fails). A chat comes on the wall clock, which a test game's frames outrun, so a battle held at its command menu waits for the viewers instead of a guessed number of frames.
+
 For playing the story: `goto HIT` or `goto X Y Z` (Mario onto a hit object,
 e.g. an exit's zone or a trigger floor, or a position, as `evt_mario_set_pos`
 does), `press_until_control KEYS [MAX]` (press every 30 frames until Mario can
@@ -1016,6 +1034,20 @@ story counter (`[trace] frame N: story S`). `tools/port/story_steps.py
 --from N --to M` lists, for each story value the scripts set, the script that
 sets it, what starts it (a map's init, an NPC, a hit object's case event, a
 battle's end) and the position checks it waits for: the scene's trigger.
+
+For playing a move through as a player does (the controls held through its end, control expected back without
+letting go): `through [KEYS]` or `through stick X Y [KEYS]` keeps the last held keys (or those) held under every
+step after it, waits and checks included, until `release [stick|buttons]`; `expect control [WITHIN]` fails
+(`[input] FAIL: expect control`) unless Mario is back under the player's own control within WITHIN frames (default
+45): the field, his keys and control on, no forced move such as a spin or a script's walk, no Start menu;
+`expect motion NAME [WITHIN]` (stand, walk, run, move, rest, spin, jump, fall, air, land, hammer, spinjump, spring,
+paper, tube, plane, boat, yoshi, swim, partner or a motion number; `walk` and `run` at their own speeds, so a run's
+motion at a crawl fails; `not:NAME` never NAME); `expect moved D [FRAMES]` (D units covered); `watch N [LIMIT]`
+(N frames held and checked: a motion not back to rest within LIMIT frames, default 90, the field without control
+as long, or a lost position is `[input] STUCK: watch`). A scenario's `transition` block writes these for one move:
+`{"hold": "stick 127 0", "lead": 30, "action": "l", "through": 60, "control_within": 45, "motion": "run",
+"then": ["jump", "hammer", "walk 60"]}` (at a `transition` line of the script, else before its `end`).
+`testpass.py lint --transitions` lists the move, mode and menu scenarios that don't play through yet.
 
 ## Audits
 
@@ -1232,7 +1264,7 @@ gradle wrapper --gradle-version 8.12   # once; or run an installed gradle direct
   on Android 9 and 10). The on-screen controls keep to SDL's safe area (its
   insets: bars, gesture areas, cutout; on Android 9 and 10, which SDL reports
   none for, the cutout's from `TtydActivity`); the picture keeps to it too with
-  "Keep clear of the notch". Display > "Show the system bars" (`system_bars`,
+  "Keep clear of the notch". Display > Screen > "Show the system bars" (`system_bars`,
   Android only) keeps the bars, and the picture between them.
 
 ### Not done yet

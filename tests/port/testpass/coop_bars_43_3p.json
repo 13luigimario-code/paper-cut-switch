@@ -24,7 +24,7 @@
   "widescreen": 0
  },
  "input": [
-  "wait 280",
+  "wait 280 # timed: TTYD_P2_PRESS,TTYD_P3_PRESS count frames from the script's first step",
   "shot bars",
   "wait 40",
   "shot card",

@@ -22,7 +22,8 @@
   "pm64_recipes": 1
  },
  "input": [
-  "wait 200",
+  "until still 1200",
+  "wait 20",
   "press start",
   "wait 45",
   "press right",

@@ -27,7 +27,8 @@
  "input": [
   "wait 200",
   "battle 25",
-  "wait 300",
+  "until battle menu 1800",
+  "wait 20",
   "shot linked",
   "wait 400",
   "shot unlinked",

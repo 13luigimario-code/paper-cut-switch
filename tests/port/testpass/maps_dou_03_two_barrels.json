@@ -19,7 +19,8 @@
   "remake_keelhaul": 1
  },
  "input": [
-  "wait 150",
+  "until still 1200",
+  "wait 20",
   "shot room",
   "goto 76 80 125",
   "wait 90",

@@ -65,7 +65,7 @@ game knows about them stay the same.
 
 ## Picture filters
 
-Graphics → **Picture filter** (Off by default) lays a filter over the whole
+Graphics → Paper and 3D → **Picture filter** (Off by default) lays a filter over the whole
 picture. Besides CRT, Paper grain and Sharpen, two are paper ones:
 
 - **Cut-paper outline:** an ink line and a pale cut edge round each shape, as
@@ -77,7 +77,7 @@ Photo mode has the same two among its own filters ([TECHNICAL.md](TECHNICAL.md#r
 
 ## Pop-up launcher
 
-General → **Pop-up launcher** (on by default). When the launcher opens, its stage builds like a pop-up book: the curtains
+General → Starting → **Pop-up launcher** (on by default). When the launcher opens, its stage builds like a pop-up book: the curtains
 part and gather at their tie-backs, the stage boards fold up from the front
 edge, the clouds pop up in two rows, the moon and stars drop on their strings,
 the footlights come up, the title unfolds upright and the cards rise onto the
@@ -125,8 +125,21 @@ touch.
 
 ## Bloom
 
-Graphics > **Bloom** (Off, Soft, Strong, Dreamy; off by default) adds a glow around the bright parts of the scene: lamps, sparkles, the sky. It is drawn with the GameCube's own means, after the 3D scene and before the HUD, so the HUD and the text stay sharp: the frame so far is copied at the game's own half size (whatever the internal resolution), then added back over itself as a soft disc of taps (the middle and rings around it, close enough together that they blend into one glow, weighed by distance), each keeping only what is brighter than the preset's threshold. The copy is of the whole frame as it is, so it is drawn back in screen space: never squeezed by widescreen or flipped by mirror mode as the cameras' draws are (once, it was, and the glow showed as a see-through copy of every bright thing pulled towards the middle; `bloom_centred_*` scenarios check the glow is centred on what glows). Soft keeps only the brightest parts and a small radius; Dreamy takes in more of the picture and spreads it wider. It changes only the look, each player's own. Code: `port/src/aurora/bloom_aurora.c`.
+Graphics > Remaster and light > **Bloom** (Off, Soft, Strong, Dreamy; off by default) adds a glow around the bright parts of the scene: lamps, sparkles, the sky. It is drawn with the GameCube's own means, after the 3D scene and before the HUD, so the HUD and the text stay sharp: the frame so far is copied at the game's own half size (whatever the internal resolution), then added back over itself as a soft disc of taps (the middle and rings around it, close enough together that they blend into one glow, weighed by distance), each keeping only what is brighter than the preset's threshold. The copy is of the whole frame as it is, so it is drawn back in screen space: never squeezed by widescreen or flipped by mirror mode as the cameras' draws are (once, it was, and the glow showed as a see-through copy of every bright thing pulled towards the middle; `bloom_centred_*` scenarios check the glow is centred on what glows). Soft keeps only the brightest parts and a small radius; Dreamy takes in more of the picture and spreads it wider. It changes only the look, each player's own. Code: `port/src/aurora/bloom_aurora.c`.
 
-## Ray-traced lighting
+## Soft shadows and bounce light
 
-Graphics > **Ray-traced lighting** (Off, On, High; off by default; Windows and Linux desktops) traces light through the 3D scene as it is on screen, after the scene and before the HUD. Each pixel sends rays over its surface's hemisphere and marches them against the scene's depth: where they run into something close, the surface is shaded, so corners, folds and the ground under the paper characters darken softly. One more ray goes toward the room's main light (the lamps the paper shadows use), giving contact shadows. High sends more rays and adds one bounce of light: the colour a ray hits tints the surface it left, so a red wall warms the floor beside it. Graphics cards have no ray tracing through WebGPU, so the rays are traced on screen: what is off screen or hidden behind something casts nothing. Where the device can't do it the option isn't shown. It changes only the look. Code: `port/settings/features/rt_lighting.cpp`, `port/src/aurora/rt_lighting_aurora.c`.
+Graphics > Remaster and light > **Soft shadows and bounce light** (called Ray-traced lighting before 0.6.0; Off, On, High; off by default; Windows and Linux desktops) traces light through the 3D scene as it is on screen, after the scene and before the HUD. Each pixel sends rays over its surface's hemisphere and marches them against the scene's depth: where they run into something close, the surface is shaded, so corners, folds and the ground under the paper characters darken softly. One more ray goes toward the room's main light (the lamps the paper shadows use), giving contact shadows. High sends more rays and adds one bounce of light: the colour a ray hits tints the surface it left, so a red wall warms the floor beside it. Graphics cards have no ray tracing through WebGPU, so the rays are traced on screen: what is off screen or hidden behind something casts nothing. Where the device can't do it the option isn't shown. It changes only the look. Code: `port/settings/features/rt_lighting.cpp`, `port/src/aurora/rt_lighting_aurora.c`.
+
+## Remaster
+
+Graphics > Remaster and light > **Remaster** gathers optional upgrades to the picture, every one off by default; with them off nothing drawn changes. The **Remaster** row sets them all at once (Off, Remaster, or Custom when you have changed one); phones and tablets get a lighter set (no ambient occlusion or rim light, depth of field in photo mode only, 4x anisotropic filtering). With Safe graphics the group is hidden and off. All of it changes only the look, each player's own online.
+
+- **High-resolution shadows:** the shadows the game draws from its lamps (the maps' projected and depth shadows, and the characters' projected shadows where a room uses them) are drawn at the largest square the frame holds (448 of the game's pixels, where the game used 64 to 400; the internal resolution multiplies it as before), and the projected ones get soft edges: their mask is filtered by a disc of taps and copied back (percentage-closer filtering of a mask that is already the occluders' coverage). The depth shadows, compared against a ramp in the GameCube's TEV, get the resolution only.
+- **Ambient occlusion** (Subtle, Strong): short rays over each surface's hemisphere against the scene's depth; where they meet something near, the surface is shaded toward an ink colour, as a paper's shading, not grey. The open floor and far walls stay clear.
+- **Depth of field** (Scenes and photo mode, Photo mode only): from the scene's depth. In a story scene (Mario held by an event in the field, no menu open) it eases in, focused on what the camera looks at; in photo mode, photo mode's own depth of field choice (soft or strong) is drawn from the depth, focused on Mario, instead of its radial blur. Never while you control Mario.
+- **Area colours** (Subtle, Strong): colour grading from the room's own palette, its lamps' colours (by brightness) for the bright parts and its ambient light and fog for the dark, with a touch more saturation and a gentle curve; it eases from room to room over about half a second.
+- **Rim light:** a thin light in the room's lamp colour along the edges where a near surface (a paper character, a post) meets the scenery behind it, on the side the main lamp is.
+- **Anisotropic filtering** and **Texture detail** (the mip LOD bias) sit in the group too; the preset sets 16x and Sharper.
+
+The screen-space upgrades are one full-screen pass over the 3D scene, under the HUD, after ray-traced lighting and before bloom; frame interpolation's in-between and replayed frames draw it the same way. In split screen it is drawn once over both views, each pixel's taps kept to its own half; with stereoscopic 3D only the colours are drawn. If the graphics card slows right down for long, the graphics watchdog turns ambient occlusion, depth of field and the rim light off for the session. Code: `port/settings/features/remaster.cpp`, `port/src/aurora/remaster_aurora.c`, `src/driver/shadowdrv.c`.

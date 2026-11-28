@@ -10,7 +10,7 @@
   "TTYD_COMPANION_WINDOW": 1,
   "TTYD_COMPANION_DUMP": 1,
   "TTYD_COMPANION_TAB": 7,
-  "TTYD_PAUSE_ROW": "Audio/Track",
+  "TTYD_PAUSE_ROW": "Audio/Soundtrack/Track",
   "TTYD_EXIT_FRAMES": 6000
  },
  "settings": {

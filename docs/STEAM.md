@@ -1,6 +1,6 @@
 # Add to Steam
 
-General > Add to Steam puts Paper Cut in the Steam library as a non-Steam game, on Windows and on Linux (a Steam Deck's Desktop Mode included). Code: `port/settings/features/steam_shortcut.cpp`.
+General > More > Add to Steam puts Paper Cut in the Steam library as a non-Steam game, on Windows and on Linux (a Steam Deck's Desktop Mode included). Code: `port/settings/features/steam_shortcut.cpp`.
 
 - **Steam must be closed.** Steam reads its list at start and writes it back at exit, so a change made while it runs would be lost; Paper Cut checks for a running Steam (on Windows `steam.exe`, on Linux a `steam` or `steamwebhelper` process) and asks you to close it. On a Steam Deck: Desktop Mode, then Steam > Exit.
 - **What is written,** for every Steam account that has signed in on this computer (`<Steam>/userdata/<account>`):

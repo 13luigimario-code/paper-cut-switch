@@ -14,12 +14,14 @@
  "01_goombella": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "a5dd3fe19776f916",
-  "frames": 12988,
+  "fingerprint": "95531bf8095dc7cb",
+  "frames": 13012,
+  "inputs": "aa8da6ea8694e0b4",
   "map": "gor_01",
   "story": 7
  },
@@ -43,8 +45,8 @@
    "TTYD_GOD": "1",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "85cc066ab0529dc9",
-  "frames": 12079,
+  "fingerprint": "ded0095c040ed1e8",
+  "frames": 12080,
   "map": "tik_04",
   "story": 13
  },
@@ -69,8 +71,8 @@
    "TTYD_GOD": "1",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "db90ec0edc4c5357",
-  "frames": 12160,
+  "fingerprint": "1c47b35b3d8f365b",
+  "frames": 11926,
   "map": "hei_00",
   "story": 23
  },
@@ -108,7 +110,7 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "21f995202adf255f",
+  "fingerprint": "b7ab86f9b118a73f",
   "frames": 7562,
   "map": "hei_05",
   "story": 30
@@ -122,8 +124,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "01aaeddb8139aca0",
-  "frames": 37463,
+  "fingerprint": "eb6fb8ef70556ee3",
+  "frames": 34733,
   "map": "hei_10",
   "story": 32
  },
@@ -135,8 +137,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "e3df2bc4fcf38e6d",
-  "frames": 19840,
+  "fingerprint": "87f53a75aaee58cb",
+  "frames": 22792,
   "map": "hei_01",
   "story": 33
  },
@@ -148,8 +150,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "2f830219c8920d43",
-  "frames": 12728,
+  "fingerprint": "af2a66c7ba1f02db",
+  "frames": 12770,
   "map": "gon_01",
   "story": 37
  },
@@ -161,8 +163,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "4f2e9bbe6f8c494e",
-  "frames": 12003,
+  "fingerprint": "4905b606f47e9524",
+  "frames": 12195,
   "map": "gon_03",
   "story": 38
  },
@@ -187,7 +189,7 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "83ca94c984a04f1e",
+  "fingerprint": "b0a2c4a46730f0eb",
   "frames": 11106,
   "map": "gon_05",
   "story": 42
@@ -200,8 +202,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "0fc80a0a6503adf9",
-  "frames": 8177,
+  "fingerprint": "2301d91c1a424cd4",
+  "frames": 8147,
   "map": "gon_06",
   "story": 44
  },
@@ -227,8 +229,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "03e116e7486cb441",
-  "frames": 10227,
+  "fingerprint": "b8a544cb798c335d",
+  "frames": 10226,
   "map": "gon_05",
   "story": 47
  },
@@ -240,7 +242,7 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "a3796ba7fa1f7d6e",
+  "fingerprint": "e55cbfb101e5bb3d",
   "frames": 10507,
   "map": "gon_08",
   "story": 52
@@ -253,8 +255,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "d1b1c531c88911a9",
-  "frames": 41595,
+  "fingerprint": "3d1621884ddec383",
+  "frames": 41121,
   "map": "aji_16",
   "story": 57
  },
@@ -266,7 +268,7 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "cfb04dc16482cb74",
+  "fingerprint": "c08d2687cc84fb2f",
   "frames": 16468,
   "map": "nok_01",
   "story": 62
@@ -279,8 +281,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "bb9b58c96cb175f5",
-  "frames": 30386,
+  "fingerprint": "5051b1b4d10e4325",
+  "frames": 28538,
   "map": "gor_02",
   "story": 65
  },
@@ -318,8 +320,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "f02f921a7a9ed66b",
-  "frames": 15262,
+  "fingerprint": "e6e2deb23e2e7dac",
+  "frames": 15773,
   "map": "win_03",
   "story": 80
  },
@@ -331,8 +333,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "0ae13046f09ad037",
-  "frames": 6459,
+  "fingerprint": "ff537cf913f3ebcd",
+  "frames": 6423,
   "map": "win_03",
   "story": 84
  },
@@ -344,8 +346,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "a7d653c3548170d8",
-  "frames": 25214,
+  "fingerprint": "a49c33ee5771b1da",
+  "frames": 24902,
   "map": "win_00",
   "story": 86
  },
@@ -357,7 +359,7 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "627810208e855873",
+  "fingerprint": "a9cf23e471b76afa",
   "frames": 13275,
   "map": "win_04",
   "story": 87
@@ -370,8 +372,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "c10264059534ac1f",
-  "frames": 12868,
+  "fingerprint": "07eeca1bcb8f4a31",
+  "frames": 13042,
   "map": "mri_00",
   "story": 88
  },
@@ -396,8 +398,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "cf7d16b797350567",
-  "frames": 15437,
+  "fingerprint": "17c8f43993e28bb8",
+  "frames": 15515,
   "map": "mri_03",
   "story": 94
  },
@@ -409,8 +411,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "903f68d10df4e10f",
-  "frames": 7106,
+  "fingerprint": "1ab179d49befe42d",
+  "frames": 7136,
   "map": "mri_02",
   "story": 96
  },
@@ -422,8 +424,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "50a56c4a7fbb1d73",
-  "frames": 18598,
+  "fingerprint": "d4f0e736e9b42684",
+  "frames": 18643,
   "map": "mri_06",
   "story": 97
  },
@@ -435,8 +437,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "1b3993643cfe79dc",
-  "frames": 6540,
+  "fingerprint": "e308ef4fa032b233",
+  "frames": 6882,
   "map": "mri_08",
   "story": 99
  },
@@ -448,8 +450,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "53aefb6597651ea4",
-  "frames": 12388,
+  "fingerprint": "45b228226d6089d3",
+  "frames": 12412,
   "map": "mri_03",
   "story": 101
  },
@@ -461,8 +463,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "a9a6a1797281164f",
-  "frames": 33009,
+  "fingerprint": "3a2655aabb9de617",
+  "frames": 35773,
   "map": "mri_06",
   "story": 101
  },
@@ -474,8 +476,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "ac9189ceb0497bd7",
-  "frames": 15753,
+  "fingerprint": "300be720a57cb679",
+  "frames": 22155,
   "map": "mri_17",
   "story": 102
  },
@@ -488,10 +490,112 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "f33e3289c508246b",
-  "frames": 13670,
+  "fingerprint": "f4558917285dc044",
+  "frames": 13522,
   "map": "mri_10",
   "story": 105
+ },
+ "38_escape": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "5babcea11befb277",
+  "frames": 50337,
+  "inputs": "e95b973a438321c1",
+  "map": "mri_17",
+  "story": 106
+ },
+ "38a_puni_drop": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "abf580b7646b6d3e",
+  "frames": 23216,
+  "inputs": "b9b42b34b891c5c7",
+  "map": "mri_16",
+  "story": 106
+ },
+ "38b_water_switch": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "9aa95b5fc3760e7d",
+  "frames": 8809,
+  "inputs": "5ede041b6bfd251e",
+  "map": "mri_13",
+  "story": 107
+ },
+ "38c_crump_bomb": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "5d05d2fd47bdb0e7",
+  "frames": 8878,
+  "inputs": "f74e27bc70e30177",
+  "map": "mri_15",
+  "story": 110
+ },
+ "39_magnus": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "713bad13f8311ee3",
+  "frames": 22535,
+  "inputs": "ab1e7e643f17b977",
+  "map": "aji_16",
+  "story": 113
+ },
+ "39a_interludes": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "6a84b514abe67f88",
+  "frames": 16512,
+  "inputs": "2529156ab7e269a5",
+  "map": "mri_00",
+  "story": 118
+ },
+ "39b_blimp_ticket": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "mac_2_041_select:2,gor_shop1_31:1,pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "7b01e2d824941e84",
+  "frames": 64305,
+  "inputs": "73ffabc3a53b9c02",
+  "map": "gor_04",
+  "story": 125
  },
  "40_glitzville": {
   "env": {
@@ -502,8 +606,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "69fa89973cf31d10",
-  "frames": 30788,
+  "fingerprint": "03fb0a001cfc82a1",
+  "frames": 31124,
   "map": "tou_10",
   "story": 134
  },
@@ -516,8 +620,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "5ffc554bebc6375d",
-  "frames": 33958,
+  "fingerprint": "5cb593322d98bd24",
+  "frames": 36262,
   "map": "tou_01",
   "story": 135
  },
@@ -530,8 +634,8 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "9bdef5209f7f7dd7",
-  "frames": 29177,
+  "fingerprint": "e5925bf85e5e5509",
+  "frames": 33521,
   "map": "tou_10",
   "story": 137
  },
@@ -544,35 +648,38 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "de07f067e010a069",
-  "frames": 6824,
+  "fingerprint": "1e1dc9b92e42232c",
+  "frames": 8158,
   "map": "tou_10",
   "story": 137
  },
  "44_yoshi_hatches": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_BATTLE_ASSIST": "0",
+   "TTYD_AUTO_BATTLE_ITEMS": "-1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GLITZ_RULE": "none",
    "TTYD_GOD": "0",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "9071e584690af3ff",
-  "frames": 12895,
+  "fingerprint": "e7c0ac22e738b5b9",
+  "frames": 17209,
   "map": "tou_10",
   "story": 137
  },
  "45_majors": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_BATTLE_ITEMS": "1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GLITZ_RULE": "none",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "38706ade4be12a4e",
-  "frames": 11637,
+  "fingerprint": "c9957b58a39210ba",
+  "frames": 11817,
   "map": "tou_08",
   "story": 138
  },
@@ -588,10 +695,24 @@
    "TTYD_STORY_KICK_AFTER": "1500",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "3125ce3f4fbcc048",
-  "frames": 23025,
+  "fingerprint": "0782b191ea57afee",
+  "frames": 24039,
   "map": "tou_10",
   "story": 142
+ },
+ "46a_dubious_paper": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GLITZ_RULE": "none",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "166b08599b83f2e2",
+  "frames": 3316,
+  "map": "tou_10",
+  "story": 143
  },
  "47_storage_room": {
   "env": {
@@ -602,12 +723,114 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "f6a10d6efadb20c6",
-  "frames": 42243,
+  "fingerprint": "c789758046b679b7",
+  "frames": 53242,
   "map": "tou_06",
   "story": 150
  },
- "50_twilight_town": {
+ "48_air_duct": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "stg3_tou_322_yn:0",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GLITZ_RULE": "none",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "98bc08c4f7f92576",
+  "frames": 7125,
+  "map": "tou_06",
+  "story": 152
+ },
+ "48a_rank_1": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "stg3_tou_297_yn_doku:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GLITZ_RULE": "none",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "68a7150e71233bd0",
+  "frames": 20593,
+  "map": "tou_08",
+  "story": 153
+ },
+ "48b_flattened": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "stg3_tou_297_yn_doku:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GLITZ_RULE": "none",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "aa1c2905290fddfb",
+  "frames": 9482,
+  "map": "tou_12",
+  "story": 156
+ },
+ "48c_title_room": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "stg3_tou_297_yn_doku:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GLITZ_RULE": "none",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "f72de1fc81986bc9",
+  "frames": 12652,
+  "map": "tou_08",
+  "story": 157
+ },
+ "48d_rawk_hawk": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GLITZ_RULE": "none",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "530927addfabf459",
+  "frames": 13782,
+  "map": "tou_07",
+  "story": 158
+ },
+ "49_grubbas_plans": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GLITZ_RULE": "none",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "9c1575d7ad1839e5",
+  "frames": 5171,
+  "map": "tou_05",
+  "story": 163
+ },
+ "49a_macho_grubba": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GLITZ_RULE": "none",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "00abc15ab134ce12",
+  "frames": 21334,
+  "map": "aji_16",
+  "story": 165
+ },
+ "49b_interludes": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
    "TTYD_AUTO_TEXT": "1",
@@ -615,8 +838,38 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "87eb445458e37896",
-  "frames": 28623,
+  "fingerprint": "9275bbca7d3168ed",
+  "frames": 18965,
+  "map": "tou_01",
+  "story": 172
+ },
+ "49c_twilight_pipe": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "stg3_tou_00_yn:0",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "8b950532b4bfea1b",
+  "frames": 40900,
+  "inputs": "3551a98839bbfe1a",
+  "map": "tik_08",
+  "story": 176
+ },
+ "50_twilight_town": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "f43e595f991e4b4a",
+  "frames": 25426,
+  "inputs": "090887656ae931cc",
   "map": "usu_01",
   "story": 184
  },
@@ -629,8 +882,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "53818b2125a9b508",
-  "frames": 19821,
+  "fingerprint": "5e805f0bbac8c02e",
+  "frames": 18538,
+  "inputs": "5a7ac1318d3e69a3",
   "map": "gra_02",
   "story": 188
  },
@@ -642,8 +896,9 @@
    "TTYD_GOD_POWER": "4",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "d425e852aa27bd99",
-  "frames": 17831,
+  "fingerprint": "b1c4ec88ad2c06e2",
+  "frames": 14927,
+  "inputs": "b5e8caf8f67eada1",
   "map": "gra_06",
   "story": 193
  },
@@ -656,8 +911,9 @@
    "TTYD_GOD_POWER": "4",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "1920b89341a93c64",
-  "frames": 11003,
+  "fingerprint": "ed722161cf2c9162",
+  "frames": 11900,
+  "inputs": "edd31066ad6e4ec6",
   "map": "jin_00",
   "story": 197
  },
@@ -669,8 +925,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "3df97b12379a202c",
-  "frames": 21881,
+  "fingerprint": "0ee3cb64f5268132",
+  "frames": 14580,
+  "inputs": "061230455b570b68",
   "map": "jin_00",
   "story": 199
  },
@@ -682,8 +939,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "e69f293ae3ee0335",
-  "frames": 15948,
+  "fingerprint": "7cc5688520396e1f",
+  "frames": 16200,
+  "inputs": "8314197dca91e78c",
   "map": "gra_06",
   "story": 202
  },
@@ -695,8 +953,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "3b06c717c34a8238",
-  "frames": 32386,
+  "fingerprint": "7e50ed2f703ce97c",
+  "frames": 25114,
+  "inputs": "e254650e735478bb",
   "map": "usu_01",
   "story": 203
  },
@@ -708,8 +967,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "21f40fd04b33b497",
-  "frames": 7571,
+  "fingerprint": "f0fa468fd826378a",
+  "frames": 7511,
+  "inputs": "7af8b851dcc6d679",
   "map": "usu_00",
   "story": 206
  },
@@ -722,8 +982,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "91118241e55f2586",
-  "frames": 26907,
+  "fingerprint": "5215a3c619035225",
+  "frames": 31252,
+  "inputs": "c1555d7f64f99b48",
   "map": "gra_06",
   "story": 207
  },
@@ -736,8 +997,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "212f34cc384189b4",
-  "frames": 21597,
+  "fingerprint": "4ba99692cdfd9cfb",
+  "frames": 21541,
+  "inputs": "c7774b2a63ffb0aa",
   "map": "jin_08",
   "story": 209
  },
@@ -750,8 +1012,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "fe55e80923de7c64",
-  "frames": 15136,
+  "fingerprint": "c8577b39ae29e46f",
+  "frames": 14777,
+  "inputs": "084078eca16e850b",
   "map": "gra_03",
   "story": 209
  },
@@ -764,8 +1027,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "cfd9c61fd83a5ee9",
-  "frames": 19654,
+  "fingerprint": "7154d13859829812",
+  "frames": 21328,
+  "inputs": "062fb56a3e68de14",
   "map": "gra_00",
   "story": 210
  },
@@ -778,21 +1042,55 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "d6761ef26965aeca",
-  "frames": 20686,
+  "fingerprint": "93d7630ae0c78897",
+  "frames": 21211,
+  "inputs": "fefe30ed6080841e",
   "map": "jin_00",
   "story": 210
  },
- "60_bobbery": {
+ "59d_doopliss_again": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_BATTLE_ITEMS": "1",
+   "TTYD_AUTO_CHOICE": "peach_aji_175_sel:1,peach_aji_179_sel:0,peach_aji_183_sel:2,peach_aji_185_sel:1,peach_aji_187_sel:2",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "5aa9aa35d552c0b9",
-  "frames": 36970,
+  "fingerprint": "42f5e1fb0e2c0ace",
+  "frames": 31226,
+  "inputs": "96cc0b4398458c5b",
+  "map": "kpa_03",
+  "story": 216
+ },
+ "59e_bowser_sea": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_BATTLE_ITEMS": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "f5c2686c4e473efd",
+  "frames": 32122,
+  "inputs": "e56fb8510a64208c",
+  "map": "gor_02",
+  "story": 222
+ },
+ "60_bobbery": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "gor_02_005_select:2",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "eade785376a139c8",
+  "frames": 39784,
+  "inputs": "3a3850640dbe747e",
   "map": "muj_00",
   "story": 232
  },
@@ -804,9 +1102,24 @@
    "TTYD_GOD_POWER": "4",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "12ae15613b0a7651",
-  "frames": 11415,
+  "fingerprint": "43ced051a6fbef04",
+  "frames": 12403,
+  "inputs": "bffc96d288ed0a67",
   "map": "muj_03",
+  "story": 233
+ },
+ "61a_jungle_climb": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "4",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "9526d4d4d12f6d2a",
+  "frames": 7367,
+  "inputs": "f24e3151ae8e6f15",
+  "map": "muj_04",
   "story": 233
  },
  "62_bobbery_joins": {
@@ -817,8 +1130,9 @@
    "TTYD_GOD_POWER": "4",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "dd4cf743311877a0",
-  "frames": 22324,
+  "fingerprint": "8a5e67eb2380b08d",
+  "frames": 23866,
+  "inputs": "2ff389991ca07c2c",
   "map": "muj_01",
   "story": 237
  },
@@ -830,8 +1144,9 @@
    "TTYD_GOD_POWER": "4",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "6a64ec91379f93b8",
-  "frames": 32537,
+  "fingerprint": "1a2da60cbd147777",
+  "frames": 26939,
+  "inputs": "3def8cae3c0f0e3f",
   "map": "muj_01",
   "story": 240
  },
@@ -844,8 +1159,9 @@
    "TTYD_GOD_POWER": "4",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "fa45fd3138dad2b4",
-  "frames": 17085,
+  "fingerprint": "0feab048012cd4f4",
+  "frames": 17349,
+  "inputs": "c311f4681de14936",
   "map": "dou_00",
   "story": 243
  },
@@ -857,8 +1173,9 @@
    "TTYD_GOD_POWER": "4",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "74f8274f700b453f",
-  "frames": 13300,
+  "fingerprint": "cceee83cc4276201",
+  "frames": 14271,
+  "inputs": "45d2c8ccd6055274",
   "map": "dou_03",
   "story": 244
  },
@@ -870,21 +1187,152 @@
    "TTYD_GOD_POWER": "4",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "3a4c73ae716fe8e6",
-  "frames": 14766,
+  "fingerprint": "d4457588a25752ad",
+  "frames": 15002,
+  "inputs": "78e747e9f5297288",
   "map": "dou_05",
   "story": 245
+ },
+ "67_black_chest": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "stg1_gon_majin4_16:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "4",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "8a984f21279d112b",
+  "frames": 21991,
+  "inputs": "fe2f0641d210c00a",
+  "map": "dou_07",
+  "story": 247
+ },
+ "67a_grotto_return": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "4",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "1a532371a4adbd9b",
+  "frames": 7606,
+  "inputs": "b6e22ef54706559d",
+  "map": "dou_03",
+  "story": 247
+ },
+ "68_floodgate": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "4",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "e4d9a01ec5ace172",
+  "frames": 9731,
+  "inputs": "3899e7d6ad6aa9cd",
+  "map": "dou_03",
+  "story": 248
+ },
+ "69_wave_dodging": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "4",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "81af0d95349d453f",
+  "frames": 10216,
+  "inputs": "3ae40373472e79f8",
+  "map": "dou_11",
+  "story": 249
+ },
+ "69a_sailors": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "4",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "060abb3d7309a636",
+  "frames": 11722,
+  "inputs": "1240f77a389b4bbb",
+  "map": "dou_11",
+  "story": 250
+ },
+ "69b_cortez": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "4",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "da0afc2ca35db79e",
+  "frames": 15616,
+  "inputs": "2baeef90883205db",
+  "map": "muj_10",
+  "story": 254
+ },
+ "69c_hole_in_the_wall": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "4",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "c70036bc9645a61e",
+  "frames": 9901,
+  "inputs": "d007352e05e3075f",
+  "map": "muj_00",
+  "story": 257
+ },
+ "69d_crump": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "peach_aji_227_sel:0",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "4",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "b4c61c2acdf19ae9",
+  "frames": 56998,
+  "inputs": "88f63465e9443cd2",
+  "map": "gor_00",
+  "story": 270
+ },
+ "69f_fair_winds": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "4",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "15d7578b3f4c95ca",
+  "frames": 21538,
+  "inputs": "44c9a75042b92825",
+  "map": "gor_02",
+  "story": 272
  },
  "70_pianta_errand": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "mac_2_041_select:2,gor_shop2_31:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "c4809978dd942e9d",
-  "frames": 14307,
+  "fingerprint": "8ee798b27625a1c3",
+  "frames": 15246,
+  "inputs": "de35e4701c5ae1d7",
   "map": "muj_00",
   "story": 274
  },
@@ -896,8 +1344,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "68dc61588bd797ce",
-  "frames": 29331,
+  "fingerprint": "848767918e28e2d2",
+  "frames": 26925,
+  "inputs": "d309916d1d886ffc",
   "map": "muj_02",
   "story": 276
  },
@@ -909,8 +1358,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "24f45c7c70f14e58",
-  "frames": 25186,
+  "fingerprint": "a79553029cdb4cd4",
+  "frames": 24784,
+  "inputs": "2f57680f5792b922",
   "map": "rsh_02_a",
   "story": 282
  },
@@ -922,8 +1372,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "ef07549746810f79",
-  "frames": 31694,
+  "fingerprint": "729ad4fd435b423c",
+  "frames": 31706,
+  "inputs": "d1a051f4a5f8ef0e",
   "map": "rsh_02_c",
   "story": 297
  },
@@ -935,8 +1386,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "6e97b96416a3abcc",
-  "frames": 17330,
+  "fingerprint": "9541e210615fc541",
+  "frames": 17249,
+  "inputs": "d71ddb75b4d80b43",
   "map": "rsh_02_a",
   "story": 303
  },
@@ -948,8 +1400,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "4d9c03eea5e6fc22",
-  "frames": 19833,
+  "fingerprint": "5a8796e10e3956f9",
+  "frames": 19821,
+  "inputs": "e5ac0ab1da54229d",
   "map": "rsh_02_b",
   "story": 310
  },
@@ -961,8 +1414,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "eff7148853d8fe27",
-  "frames": 5770,
+  "fingerprint": "1d1a42b746653213",
+  "frames": 5769,
+  "inputs": "670351770702aecd",
   "map": "eki_00",
   "story": 312
  },
@@ -974,8 +1428,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "968ed0d2b04744c2",
-  "frames": 19415,
+  "fingerprint": "44a02d59ca600d09",
+  "frames": 19320,
+  "inputs": "9c1ee679b15f20bb",
   "map": "hom_00",
   "story": 325
  },
@@ -987,12 +1442,13 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "6119ad379b1d6ee9",
-  "frames": 15785,
+  "fingerprint": "7081189264c22168",
+  "frames": 15719,
+  "inputs": "20d81bedee0be447",
   "map": "rsh_05_a",
   "story": 331
  },
- "77b_poshley": {
+ "77b_smorg": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
    "TTYD_AUTO_TEXT": "1",
@@ -1000,10 +1456,54 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "d36f78af1f040b3e",
-  "frames": 33331,
+  "fingerprint": "ffa93cd3028b927c",
+  "frames": 17014,
+  "inputs": "3fda20dcba6efe94",
+  "map": "rsh_02_a",
+  "story": 334
+ },
+ "77c_poshley": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "391e0eee20cb8350",
+  "frames": 26653,
+  "inputs": "84ef82c65cf4fe9b",
   "map": "aji_16",
   "story": 340
+ },
+ "77d_interludes": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "2ee09118e3b7ec88",
+  "frames": 18412,
+  "inputs": "38c9518577454160",
+  "map": "gor_04",
+  "story": 346
+ },
+ "77e_ultra_hammer": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "lecture_u_hammer_09:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "1ecfc7ec8baed3d3",
+  "frames": 39382,
+  "inputs": "056cbdbf69cc3303",
+  "map": "tik_07",
+  "story": 350
  },
  "78_fahr_outpost": {
   "env": {
@@ -1013,8 +1513,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "54fb826549c7e2dc",
-  "frames": 26290,
+  "fingerprint": "3ef08cbc7df676cc",
+  "frames": 28348,
+  "inputs": "b26901b671682709",
   "map": "bom_02",
   "story": 354
  },
@@ -1026,8 +1527,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "47b5e8fd7b6284d6",
-  "frames": 17499,
+  "fingerprint": "ed382c80b5226778",
+  "frames": 14751,
+  "inputs": "18e80207312c16a3",
   "map": "bom_02",
   "story": 354
  },
@@ -1040,8 +1542,9 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "3ec8b54f25336426",
-  "frames": 20285,
+  "fingerprint": "0a22049aa5594398",
+  "frames": 20309,
+  "inputs": "466618a2ab8ef780",
   "map": "moo_00",
   "story": 358
  },
@@ -1053,158 +1556,407 @@
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "6ef4f5ad778d580b",
-  "frames": 44195,
+  "fingerprint": "2e7e23eaea1d02c8",
+  "frames": 39959,
+  "inputs": "fd2fd3e18295d191",
   "map": "aji_00",
   "story": 361
  },
  "82_lit_floor": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "dcb9fad315a9fe4a",
-  "frames": 7673,
+  "fingerprint": "af06deea1a30d790",
+  "frames": 6791,
+  "inputs": "a48b71a663e6b3ef",
   "map": "aji_01",
   "story": 363
  },
  "83_password": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
-   "TTYD_AUTO_CHOICE": "stg7_aji_ele_1_00:1,stg7_aji_ele_1_02:1",
+   "TTYD_AUTO_CHOICE": "stg7_aji_ele_1_00:1,stg7_aji_ele_1_02:1,pc_cj_rows:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "813a8dd0a29012e6",
-  "frames": 25750,
+  "fingerprint": "d8cb7d47fac17eb1",
+  "frames": 20542,
+  "inputs": "e7cf6f48ac05f450",
   "map": "aji_01",
   "story": 365
  },
  "84_card_keys": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
-   "TTYD_AUTO_CHOICE": "stg7_aji_02:0,stg7_aji_07:2,stg7_aji_09:3,stg7_aji_11:1,stg7_aji_13:2,stg7_aji_15:0,stg7_aji_17:2,stg7_aji_19:3,stg7_aji_ele_1_01:1",
+   "TTYD_AUTO_CHOICE": "stg7_aji_02:0,stg7_aji_07:2,stg7_aji_09:3,stg7_aji_11:1,stg7_aji_13:2,stg7_aji_15:0,stg7_aji_17:2,stg7_aji_19:3,stg7_aji_ele_1_01:1,pc_cj_rows:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "57ebc345659ad749",
-  "frames": 38244,
+  "fingerprint": "38a4737d60e25429",
+  "frames": 38724,
+  "inputs": "713f0a2acb37346c",
   "map": "aji_13",
   "story": 369
+ },
+ "84a_conveyor_room": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "5c8fdcc36fa7dc59",
+  "frames": 18885,
+  "inputs": "0470e928b08339e8",
+  "map": "aji_14",
+  "story": 372
  },
  "85_magnus": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
-   "TTYD_AUTO_CHOICE": "stg7_aji_ele_2_01:1",
+   "TTYD_AUTO_CHOICE": "stg7_aji_ele_2_01:1,pc_cj_rows:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "9d8c8f7613e2572c",
-  "frames": 24384,
+  "fingerprint": "41d9a2686f5d1e2b",
+  "frames": 26910,
+  "inputs": "ae1d8db7caaadb61",
   "map": "aji_17",
   "story": 376
  },
- "86_gloomtail": {
+ "85a_hideout_explodes": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "stg7_aji_ele_2_02:0,pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "4a781f448d5e8794",
+  "frames": 7235,
+  "inputs": "8384e479c3c4c224",
+  "map": "tik_00",
+  "story": 378
+ },
+ "85b_thousand_year_door": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "2",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "0b2ca9d1208335f4",
+  "frames": 23165,
+  "inputs": "562584c546288649",
+  "map": "las_00",
+  "story": 382
+ },
+ "85c_dark_bones": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "3",
    "TTYD_PAD_UNPLUG": "2@0,3@0,4@0",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "6ccf1f5e5fb6f28c",
-  "frames": 20482,
+  "fingerprint": "8446fd1f5786c818",
+  "frames": 69669,
+  "inputs": "6ed2368cd99e5b10",
+  "map": "las_05",
+  "story": 385
+ },
+ "85d_lit_torches": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "3",
+   "TTYD_PAD_UNPLUG": "2@0,3@0,4@0",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "68b5ddd27f2159f2",
+  "frames": 31396,
+  "inputs": "2bef20595db577de",
+  "map": "las_09",
+  "story": 387
+ },
+ "85e_gloomtails_door": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "3",
+   "TTYD_PAD_UNPLUG": "2@0,3@0,4@0",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "1792579e9904603e",
+  "frames": 20111,
+  "inputs": "c28507526fd58d1d",
+  "map": "las_26",
+  "story": 387
+ },
+ "86_gloomtail": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "3",
+   "TTYD_PAD_UNPLUG": "2@0,3@0,4@0",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "37109305757bc45d",
+  "frames": 15072,
+  "inputs": "1c7ba15a2b1dab04",
   "map": "las_09",
   "story": 388
  },
- "87_riddle_tower": {
+ "86a_garden_boat": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "3",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "41c747d66eb38cab",
-  "frames": 28674,
+  "fingerprint": "c142b7c1c7ae4ead",
+  "frames": 11740,
+  "inputs": "c6e1d1954920f75a",
+  "map": "las_10",
+  "story": 388
+ },
+ "87_riddle_tower": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "3",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "29c0c39dec3edd6f",
+  "frames": 29008,
+  "inputs": "b3c9c9d9622242ea",
   "map": "las_10",
   "story": 389
  },
  "88_riddle_keys": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "3",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "db72c2a5204228da",
+  "fingerprint": "d0991b0bccee8f9f",
   "frames": 21752,
+  "inputs": "54254eb9258b080d",
   "map": "las_10",
+  "story": 390
+ },
+ "88a_tower_down": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "3",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "13772e3f406e7b97",
+  "frames": 5131,
+  "inputs": "bf07684ee437494f",
+  "map": "las_09",
   "story": 390
  },
  "89_sirens": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "3",
    "TTYD_PAD_UNPLUG": "2@0,3@0,4@0",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "3ddc0e24e1323938",
-  "frames": 8141,
+  "fingerprint": "b08b177e5f5ac788",
+  "frames": 11621,
+  "inputs": "400ae40b5fe56bc8",
   "map": "las_09",
   "story": 391
+ },
+ "89a_new_path_cloud": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "3",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "dec973cfc7bcf6da",
+  "frames": 8341,
+  "inputs": "ada9960aa4f068de",
+  "map": "las_19",
+  "story": 392
+ },
+ "89b_north_road": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "3",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "213b107fc54bc917",
+  "frames": 1284,
+  "inputs": "4346bf52240738d3",
+  "map": "las_20",
+  "story": 392
+ },
+ "89c_star_room_lift": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "3",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "a48b3c459fc5e091",
+  "frames": 2811,
+  "inputs": "71dd60c857252350",
+  "map": "las_21",
+  "story": 392
+ },
+ "89d_floating_blocks": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "3",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "941b73891a91b346",
+  "frames": 6866,
+  "inputs": "c62a954f9e3d4a91",
+  "map": "las_23",
+  "story": 392
+ },
+ "89e_palace_key": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "3",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "82eb291a506e9005",
+  "frames": 6872,
+  "inputs": "cebb212077af4487",
+  "map": "las_20",
+  "story": 394
+ },
+ "89f_star_puzzle": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "3",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "60a6e06c1d5cf4c8",
+  "frames": 3468,
+  "inputs": "07be2d5f1f730172",
+  "map": "las_20",
+  "story": 395
+ },
+ "89g_palace_key_two": {
+  "env": {
+   "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
+   "TTYD_AUTO_TEXT": "1",
+   "TTYD_GOD": "1",
+   "TTYD_GOD_POWER": "3",
+   "TTYD_STORY_WATCH": "120"
+  },
+  "fingerprint": "cfbdaec887c3df31",
+  "frames": 15207,
+  "inputs": "0ba074f359d3efef",
+  "map": "las_28",
+  "story": 399
  },
  "90_grodus": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "3",
    "TTYD_PAD_UNPLUG": "2@0,3@0,4@0",
-   "TTYD_STORY_WATCH": "120"
+   "TTYD_STORY_WATCH": "120",
+   "TTYD_VERSUS_CPU_SAC": "1"
   },
-  "fingerprint": "801bbad83c85ba15",
-  "frames": 18318,
+  "fingerprint": "591f64da8b81fdcc",
+  "frames": 36330,
+  "inputs": "bc0b83def2096503",
   "map": "las_28",
   "story": 400
  },
  "91_shadow_queen": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "4",
    "TTYD_PAD_UNPLUG": "2@0,3@0,4@0",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "509238abe9b6b838",
-  "frames": 48116,
+  "fingerprint": "5e79679d39cbf099",
+  "frames": 52544,
+  "inputs": "65223f689db3cf5a",
   "map": "gor_11",
   "story": 402
  },
  "92_ending": {
   "env": {
    "TTYD_AUTO_BATTLE": "1",
+   "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
    "TTYD_AUTO_TEXT": "1",
    "TTYD_GOD": "1",
    "TTYD_GOD_POWER": "2",
    "TTYD_STORY_WATCH": "120"
   },
-  "fingerprint": "a993d379b08cdbdc",
-  "frames": 38000,
+  "fingerprint": "6cc1017b7d7a4054",
+  "frames": 37940,
+  "inputs": "54a4dd63344591b2",
   "map": "gor_00",
   "story": 405
  }

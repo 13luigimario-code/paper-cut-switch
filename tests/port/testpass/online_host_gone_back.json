@@ -34,7 +34,7 @@
      "net: session resumed with player 2"
     ],
     "log_must_not": [
-     "end: "
+     "\\] f[0-9]+ end: "
     ]
    },
    {
@@ -52,7 +52,7 @@
      "net: session resumed with player 1"
     ],
     "log_must_not": [
-     "end: ",
+     "\\] f[0-9]+ end: ",
      "net: session with player 1 \\(joined, new\\)[\\s\\S]*net: session with player 1 \\(joined, new\\)"
     ]
    }

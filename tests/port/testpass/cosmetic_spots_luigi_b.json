@@ -21,12 +21,14 @@
   "TTYD_EXIT_FRAMES": 900
  },
  "input": [
-  "wait 90",
+  "until still 1200",
+  "wait 20",
   "stick 0 -127 30",
   "wait 30",
   "shot field",
   "press start",
-  "wait 90",
+  "until menu 600",
+  "wait 30",
   "shot menu",
   "press right",
   "wait 30",

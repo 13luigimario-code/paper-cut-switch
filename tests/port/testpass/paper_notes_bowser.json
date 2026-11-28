@@ -19,7 +19,7 @@
   "TTYD_NOTES_TEST_AFTER": "300"
  },
  "input": [
-  "wait 380",
+  "wait 380  # timed: the test's notes are placed 300 field frames in (TTYD_NOTES_TEST_AFTER)",
   "shot near",
   "press l",
   "wait 20",
@@ -35,8 +35,8 @@
  "timeout": 220,
  "log_must": [
   "^\\[notes\\] test: 2 notes placed in tik_02",
-  "^\\[notes\\] near t0: Hidden a Star Piece\\? \\(\\+4\\)",
-  "^\\[notes\\] drawn: .*sheet \\(slid out\\) t0.*; balloon t0; text 'Hidden a Star Piece\\?'",
+  "^\\[notes\\] near t0: A Star Piece hidden here\\? \\(\\+4\\)",
+  "^\\[notes\\] drawn: .*sheet \\(slid out\\) t0.*; balloon t0; text 'A Star Piece hidden here\\?'",
   "^\\[notes\\] open t0 \\(\\+4\\)$",
   "^\\[notes\\] closed t0 \\(B\\)$"
  ],

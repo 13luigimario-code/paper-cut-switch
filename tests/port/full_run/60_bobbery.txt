@@ -1,7 +1,6 @@
 #start map=gor_02,w_bero story=222 party=1,2,5,4,6 level=13 hp=30 fp=25 coins=150 maxsp=500 sp=500 stars=31 items=ITEM_SUPER_BOOTS,ITEM_SUPER_HAMMER,ITEM_PAPER_CURSE,ITEM_PLANE_CURSE,ITEM_TUBE_CURSE flags=@rogueport_open,@ch2_sewers_cleared
 #end story=232 map=muj_00
-#env TTYD_GOD_POWER=2
-#gap chapter 5 starts from a generated save at Frankly's after the fourth Crystal Star (the chain reaches chapter 2)
+#env TTYD_GOD_POWER=2 TTYD_AUTO_CHOICE=gor_02_005_select:2
 # Full run, segment 60: the end of chapter 4 into chapter 5. Flavio in the inn (gor_01, the Magical Map, 223), on
 # his ship in the harbour (gor_00: up the gangplank with a jump, 224), Podley says where Bobbery lives (across his
 # counter: `talk`), Bobbery won't sail (225), Podley's tale (226), Bobbery will (227, the Old Letter; out of his
@@ -9,6 +8,14 @@
 # gor_00's stairs up to gor_01 are the diagonal A_kaidan in the north-east (x 150..376), not the drop at x 0.
 wait_seq 2 3000
 press_until_control a 3000
+# Chained from 59e he stands inside Frankly's house (-190 -215, after the Ruby Star's reading): out by its door
+# first, as 05 does (a generated start comes in at gor_02's west door and does not need it; record 60 chained).
+where
+walk_to A_ie_02_doa02 stop 600  # Frankly's door, from inside
+hold down 8                     # facing it
+press a
+press_until_control a 3000
+where
 walk_to w_bero 900               # gor_01, the plaza
 press_until_control a 3000
 walk_to A_ie_03_f1_doa01 stop 900 # the inn's door
@@ -66,6 +73,12 @@ walk_to 106 -40 300
 walk_to e_bero 900               # gor_02
 press_until_control a 3000
 walk_to -180 80 600              # south of the barrels
+# Gus (盗賊団１, -82 134) still walls the east alley in the real chain (GSWF_GOR02_GUS_DEFEATED 0 since 01: Mario
+# never fought him; a generated start has him beaten by the @rogueport_open bundle, then this is one line of talk).
+# Fight him (choice 2; paying, choice 0, opens the wall only until the map reloads): the wall goes for good.
+talk 盗賊団１ 3000
+press_until_control a 3000
+where flag GSWF_GOR02_GUS_DEFEATED
 walk_to 0 75 600
 walk_to A_ie_03_doa_01 stop 900  # Bobbery's door: locked
 hold up 8

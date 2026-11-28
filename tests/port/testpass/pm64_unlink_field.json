@@ -27,7 +27,7 @@
   "pm64_music": 1
  },
  "input": [
-  "wait 200",
+  "wait 200 # timed: TTYD_WHEEL_TEST holds the Partner wheel 90 frames from the field's first free frame",
   "hold right 40",
   "wait 60",
   "shot linked",
@@ -42,7 +42,8 @@
   "wait 60",
   "flag 1208",
   "battle 0",
-  "wait 300",
+  "until battle menu 1800",
+  "wait 20",
   "shot battle",
   "end"
  ],

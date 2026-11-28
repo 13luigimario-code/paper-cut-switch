@@ -1,5 +1,5 @@
 {
- "desc": "Remake rules all on: Gloomtail (boss coins 200, the quake) (las_09, battle 14), the versus computer playing, no damage",
+ "desc": "Remake rules all on: Gloomtail (boss coins 200, the quake) (las_09 from its west door: its origin is the fountain's deep water, where Mario sinks and is put back for good; battle 14), the versus computer playing, no damage",
  "groups": [
   "t_battle",
   "t_rules"
@@ -43,7 +43,7 @@
   "less_shake": 1
  },
  "env": {
-  "TTYD_MAP": "las_09",
+  "TTYD_MAP": "las_09,w_bero",
   "TTYD_EXIT_FRAMES": 16000,
   "TTYD_AUTO_BATTLE": "1",
   "TTYD_GOD": "1",
@@ -55,7 +55,8 @@
   "wait 60",
   "battle 14",
   "wait_seq 4 1200",
-  "wait 200",
+  "until battle menu 1800",
+  "wait 20",
   "shot r1",
   "wait 400",
   "shot r2",
@@ -64,7 +65,8 @@
   "wait 1500",
   "shot r4",
   "wait_seq 2 12000",
-  "wait 120",
+  "until still 900",
+  "wait 20",
   "shot r5_field",
   "end"
  ],

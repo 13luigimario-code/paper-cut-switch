@@ -25,7 +25,7 @@
   "window_h": 720
  },
  "input": [
-  "wait 280",
+  "wait 280 # timed: TTYD_P2_PRESS count frames from the script's first step",
   "shot bars",
   "wait 120",
   "press start",

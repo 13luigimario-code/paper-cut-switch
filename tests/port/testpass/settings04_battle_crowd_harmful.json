@@ -1,5 +1,5 @@
 {
- "desc": "Twitch chat drives the audience with the harmful ones allowed: the test chat's !rock is taken after !gift (5 s cooldown, 15 s for one viewer); controller haptics off: no attack cue (TTYD_HAPTICS_LOG)",
+ "desc": "Chat drives the audience (Twitch) with the harmful ones allowed: the test chat's !rock is taken after !gift (5 s cooldown, 15 s for one viewer); controller haptics off: no attack cue (TTYD_HAPTICS_LOG)",
  "groups": [
   "settings",
   "battle",

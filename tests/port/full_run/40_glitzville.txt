@@ -1,7 +1,6 @@
 #start map=gor_04,s_bero story=125 party=1,2,5 level=9 hp=20 fp=15 coins=150 maxsp=300 sp=300 stars=7 items=ITEM_SUPER_BOOTS,ITEM_PAPER_CURSE,ITEM_PLANE_CURSE,ITEM_BLIMP_TICKET,ITEM_DIAMOND_STAR,ITEM_EMERALD_STAR flags=@rogueport_open,@ch2_sewers_cleared
 #end story=134 map=tou_10
 #env TTYD_GOD_POWER=2 TTYD_GLITZ_RULE=none
-#gap the chained run reaches chapter 2's middle; chapter 3 starts from a generated save at the blimp (gor_04, 125)
 # Full run, segment 40: chapter 3 from the blimp in Rogueport (gor_04, 125): Glitzville (127), Rawk Hawk's bout in
 # the ring (128), the lobby guard (129), Grubba's contract (131), the minor-league locker room and the first match,
 # the Goomba Bros (133), the minor leaguers (134). TTYD_GLITZ_RULE=none: every match booked with no condition (the auto

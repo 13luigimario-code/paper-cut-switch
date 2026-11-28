@@ -1,5 +1,5 @@
 {
- "desc": "Paper Mario 64 partners: \"Paper Mario field abilities: Like their partner\": Lakilester (on Flurrie) out, Mario walking onto the Rogueport Sewers' spike trap (tik_21): hurt and put back, as with Flurrie",
+ "desc": "Paper Mario 64 partners: \"Field abilities: Like their partner\": Lakilester (on Flurrie) out, Mario walking onto the Rogueport Sewers' spike trap (tik_21): hurt and put back, as with Flurrie",
  "groups": [
   "pm64",
   "pm64_field"
@@ -25,7 +25,7 @@
   "pm64_field": 1
  },
  "input": [
-  "wait 150",
+  "wait 150 # timed: TTYD_WHEEL_TEST holds the Partner wheel 40 frames from the field's first free frame",
   "shot out",
   "hold up 25",
   "shot on_trap",

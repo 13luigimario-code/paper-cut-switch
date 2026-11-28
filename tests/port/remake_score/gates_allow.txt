@@ -1,0 +1,12 @@
+# remake_gates.py allowances: "room[.state] gate reason" (a reason is required; a reviewer's verdict)
+win_04 black (ref3): the dark back wall is the remake's own geometry from the GameCube camera
+muj_11 hue (ref3): lit navy-blue is right per the remake gallery render (light6)
+gra_04 magenta mapping #14 / J1 (2026-11-19 sweep): the sky is genuinely magenta in both looks; gate false positive
+gor_00.s214 nocapture mapping #14 (2026-11-19 sweep): the exit walk left the room before the last camera (row harness; later stills belong to the next map); the pictures taken are fine per J1
+gra_00.s405 nocapture mapping #14 (2026-11-19 sweep): the exit walk left the room before the last camera (row harness; later stills belong to the next map); the pictures taken are fine per J1
+gra_03.s405 nocapture mapping #14 (2026-11-19 sweep): the exit walk left the room before the last camera (row harness; later stills belong to the next map); the pictures taken are fine per J1
+gon_03 tone mapping #14 / J1 + render #13b (2026-11-19 sweep): the remake authors a bright cool sky light here; accepted remake look
+gon_04 tone mapping #14 / J1 + render #13b (2026-11-19 sweep): the remake authors a bright cool sky light here; accepted remake look
+gon_05 tone mapping #14 / J1 + render #13b (2026-11-19 sweep): the remake authors a bright cool sky light here; accepted remake look
+gra_05 tone mapping #14 / J1 + render #13b (2026-11-19 sweep): the blue moon light is the remake as authored; accepted remake look
+gra_05 magenta mapping #14 / J1 (2026-11-19 sweep): the neon sky is the remake as authored; accepted remake look

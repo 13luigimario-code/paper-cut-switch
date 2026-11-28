@@ -9,7 +9,8 @@
  "backend": "headless",
  "env": {
   "TTYD_MAP": "gor_01",
-  "TTYD_EXIT_FRAMES": 1800
+  "TTYD_EXIT_FRAMES": 1800,
+  "TTYD_LABS": "all"
  },
  "online": {
   "pace": 60,
@@ -36,7 +37,7 @@
     ],
     "log_must_not": [
      "join: begins[\\s\\S]*join: begins",
-     "end: "
+     "\\] f[0-9]+ end: "
     ]
    }
   ],

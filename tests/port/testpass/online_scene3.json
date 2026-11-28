@@ -10,7 +10,8 @@
  "env": {
   "TTYD_EXIT_FRAMES": 3000,
   "TTYD_GOD": 1,
-  "TTYD_AUTO_TEXT": 1
+  "TTYD_AUTO_TEXT": 1,
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [

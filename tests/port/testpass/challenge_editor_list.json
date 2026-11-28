@@ -1,5 +1,5 @@
 {
- "desc": "Your challenges: a challenges.txt with one code (one-hit KO) read and listed on the Challenges tab",
+ "desc": "Your challenges: a challenges.txt with one code (one-hit KO) read and listed on its page (Tools > Editors since the regroup; TTYD_SETTINGS_FOCUS finds it wherever it is)",
  "groups": [
   "settings",
   "challenges"
@@ -16,11 +16,12 @@
   "TTYD_MAP": "gor_01",
   "TTYD_STORY": "405",
   "TTYD_TEST_F1_AT": 300,
-  "TTYD_SETTINGS_TAB": "Challenges",
+  "TTYD_SETTINGS_FOCUS": "Your challenges",
   "TTYD_EXIT_FRAMES": 800
  },
  "input": [
-  "wait 500",
+  "until still 2000",
+  "wait 20",
   "shot challenges",
   "end"
  ],

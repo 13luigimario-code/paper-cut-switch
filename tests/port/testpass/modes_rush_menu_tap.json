@@ -9,6 +9,7 @@
   "us"
  ],
  "new": true,
+ "build": "touch",
  "settings": {
   "playable_luigi": 3
  },
@@ -22,25 +23,15 @@
   "wait 300",
   "press start",
   "wait 60",
-  "press right",
-  "wait 20",
-  "press right",
-  "wait 20",
-  "press right",
-  "wait 20",
-  "press right",
-  "wait 20",
-  "press right",
-  "wait 20",
-  "press right",
+  "press_until_tab right settings 600",
   "wait 20",
   "press a",
   "wait 60",
   "shot menu",
-  "tap 0.3 0.425",
+  "dev finger row:Start_the_boss_rush",
   "wait 20",
   "shot tap1",
-  "tap 0.3 0.425",
+  "dev finger row:Start_the_boss_rush",
   "wait 20",
   "shot tap2",
   "wait 900",
@@ -54,8 +45,8 @@
   "rush"
  ],
  "log_must": [
-  "\\[menu\\] tap at",
-  "\\[modes\\] boss rush started"
+  "\\[modes\\] boss rush( 2\\.0)? started",
+  "\\[pause\\] row 'Modes/Battles/Start at': the cursor on it"
  ],
  "log_must_not": [
   "\\[modes\\] start refused",

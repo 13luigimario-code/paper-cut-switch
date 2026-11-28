@@ -1,7 +1,7 @@
-# Play as Mario, Luigi, Peach or Bowser
+# Play as Mario, Luigi, Peach, Bowser, Goombella, Yoshi or Vivian
 
-Settings > Enhancements > Characters → **Play as** (setting key `playable_luigi`: 0 Mario, 1
-Luigi, 2 Peach, 3 Bowser; it was the "Play as Luigi" toggle, so a saved 1 is
+Settings > Adventure > Style and hero → **Play as** (setting key `playable_luigi`: 0 Mario, 1
+Luigi, 2 Peach, 3 Bowser, 4 Goombella, 5 Yoshi, 6 Vivian; it was the "Play as Luigi" toggle, so a saved 1 is
 still Luigi). Whoever is picked takes Mario's place: in the field, in battles,
 in the menus' figures, in the scenes and the credits, and the text calls them
 by their name. It changes how Mario looks, sounds and is called, not what he
@@ -14,6 +14,13 @@ host sends), so every screen shows the same text.
 Luigi is described in [PLAYABLE_LUIGI.md](PLAYABLE_LUIGI.md) and
 [LUIGI_ANIMS.md](LUIGI_ANIMS.md). Peach and Bowser work the same way, from
 their interlude models on the player's own disc.
+
+The four are rows of one table (`port/include/port/play_as_picks.h`,
+`port/src/common/play_as_picks_pc.c`): each pick's models, its map of Mario's
+animations and its plain moves, its size, its name in the text and its
+grammar, its faces and lettering, its field sounds and its Wardrobe stage.
+Players' own looks join the table as [character packs](CHARACTER_PACKS.md):
+each one a look over one of the four, playing exactly as it does.
 
 ## What the disc has
 
@@ -116,7 +123,7 @@ model follows it and is drawn instead.
 - The pause menu's first tab says "Peach" or "Bowser", lettered from the
   game's own tabs as Luigi's is (`peach_tabs.recipe`, `bowser_tabs.recipe`).
   On the JP disc and in the EU disc's Japanese they say ピーチ and クッパ.
-- The save library (All settings, Saves) names who a save was played as.
+- The save library (Settings > Saves > Saving > **Save files**) names who a save was played as.
 - Mario plays their part: their NPCs (Peach in her scenes and the ending,
   Bowser in his), the player in their interludes, and Bowser's boss fights
   are drawn as Mario (`a_mario`), each of their animations as Mario's of the
@@ -143,7 +150,11 @@ model follows it and is drawn instead.
   short bright "hm!"); where nothing of theirs fits (Peach's snore) nothing
   plays, and quick repeats of a jump or attack shout rest a moment so a
   cheer isn't heard twice over. The disc has no voice for Luigi, so his are
-  Mario's own clips pitched up about one and a half semitones and a little quieter. While
+  Mario's own clips pitched up about one and a half semitones and a little quieter.
+  With your own Super Paper Mario linked, Luigi speaks with that game's own
+  Luigi clips instead (read from your disc where it is, never copied): his
+  shouts for jumps and attacks, his hurt cries, his nods, his snore, each
+  levelled to the clip it replaces. While
   Peach or Bowser is the pick, Mario stands in for them in their own
   chapters' interludes, so their clips there play as Mario's. In battles
   with two heroes each speaks as itself: Brothers mode's Luigi and a versus
@@ -158,6 +169,78 @@ model follows it and is drawn instead.
   (and the European one in Japanese) it reads クッパ: the lettering has no ク
   or パ, so ク is "スターストーン"'s タ without its inner stroke, and パ is
   "バッジ"'s バ with its two dots made a small ring.
+
+## Goombella
+
+Goombella is the first partner pick (the rest of this page is the same for her as for Peach). Her model, `c_pkr`, bends by vertex morphs in every pose, so her animations
+can't be a pack of ours as the others' are: a pack would carry her disc's vertices. Instead:
+
+- **A recipe of ours makes them at startup.** `tools/port/goombella_motions.py` writes
+  `port/assets/luigi/goombella_recipe.json` (our numbers only: for each of Mario's animations, the disc
+  pose of hers it comes from, the part of it, Mario's length and loop, and offsets of ours on top: a lean, a
+  hop, a squash, a headbutt) and its C tables, `port/src/common/goombella_recipe.inc`.
+  `port/src/common/anim_recipe_pc.c` is `tools/port/anim_recipe.py` in C: at startup it makes `a/c_pkr_pc`
+  from the player's `c_pkr` (every channel of her poses, morphs included, retimed and offset), checks it
+  strictly (`anim_check_pc.c`) and serves it as a disc file; her textures stay the disc's `c_pkr-`, so the
+  Wardrobe's Goombella hair row colours her as the pick too. It is byte for byte what
+  `anim_recipe.py pick` makes (`tests/port/anim_recipe_check.py` runs the C maker against Python;
+  `$TTYD_PLAY_AS_DUMP` writes the game's). If her model can't be made, she is drawn from the disc's
+  `c_pkr` by her plain moves.
+- **All of Mario's 196.** 158 of ours (her R views aren't needed: like Bowser she is never shown from
+  behind), `anim_parity.py check` 0 problems. She has no hands, so where Mario swings his hammer she butts
+  with her head, the lean and spring of her Headbonk (harder with the Super and Ultra Hammer); the item held
+  up is her own item pose, up on her toes; she rides Yoshi sat on his saddle; spin and spring jumps are
+  her hop tucked and stretched; Mario's story poses are hers of the same sense (Tattle's notes for
+  thinking and reading, her dizzy and asleep, her Appeal for a wave to the crowd).
+- **Mario takes her part.** Her NPC and her partner are drawn as Mario (as Peach's and Bowser's are), and
+  her poses map to his (`kGoombellaNpcMap`: her Headbonk's crouch and spring to his crouch and jump, Tattle
+  to his thinking and talking, her guard to his, her hurt, dizzy, asleep and victory to his). With her as
+  the partner, Mario follows Goombella and fights in the partner's place with her moves (Headbonk, Tattle,
+  Rally Wink, Smooch): the moves, their damage and the Tattle log are hers, only the look is his.
+  Mario has her partner slot everywhere it shows (`portPlayAsPartnerSlot`): the status bar's partner row is
+  his face over her partner HP, her picture in the partner lists (the Party page, the battle's partner menus,
+  the item menu's list, the partner wheel) is his head, the Party page's figure of her is him, and her name
+  there and in the text reads "Mario". The same holds for Yoshi and Vivian below (Yoshi's name the player
+  gave him reads "Mario" too, while Mario has his slot).
+- **Her text.** Her name in each language is the disc's own (Goombella, Gumbrina, Goomélie, Goomarina,
+  クリスチーヌ), she is "she" (Peach's grammar: the pronouns, the titles and the agreement after her name),
+  and Mario's nicknames are hers (Mr. Mustache: Miss Helmet; the plumber: the student; ヒゲ: ヘルメット).
+  Her own lines as the partner are spoken by Mario: a plain role swap, word for word (her "Mario, ..."
+  reads "Goombella, ..."), as Peach's and Bowser's scenes are; nothing is rewritten for her voice.
+- **Her faces** are her own icons from the disc, framed as Mario's (`goombella_icons.recipe`): her
+  status-bar face, her head from the item menu's list, and the level row's coin with her head. Her steps,
+  jump and landing are the partners' own field sounds. She is drawn at her own size, the partner's (her
+  model is 15 tall, Mario 22), in the field and battle; the menus' figures of her are 1.3 times that.
+
+## Yoshi and Vivian
+
+Yoshi (5) and Vivian (6) are partner picks as Goombella is, each an Experimental feature of its own ("yoshi_pick",
+"vivian_pick"; while one is off, the Play as list doesn't offer them and a saved pick of theirs plays as
+Mario: the settings row is `play_as`, the picks offered, written into `playable_luigi`). Everything above is the same for
+them, with these differences:
+
+- **Their own animations, Goombella's timing.** `tools/port/pick_motions.py` takes each of Mario's from their
+  disc pose of the same sense (their walk, talk, thinking, hurt, dizzy, asleep, guard, Appeal and victory), with
+  Goombella's recipe's timing where they have no pose of that length; then their own moves on top
+  (`yoshi_motions.py`, `vivian_motions.py`): where Mario swings his hammer Yoshi lashes his tongue (his Gulp)
+  and Vivian gathers and throws her Shade Fist's fire, in the field and in every battle hammer move; knocked
+  flat they fall flat as they do in battle. Yoshi takes Goombella's leans and nods on his own groups (his tail
+  pieces, top groups apart, turned and moved with him frame by frame). Vivian's parts come apart when one of
+  them turns alone, so she takes only whole-body squashes and hops, and turns only where she falls or gets up.
+  `anim_parity.py check`: 196 x 6 picks, 0 problems; `anim_attach.py check`: no part comes apart.
+- **Yoshi is in his colour.** His model is made from each of his seven colours' (`c_babyyoshi`,
+  `c_babyyoshi2` .. `7`: the same animations, their own colours), and the one drawn is the colour he
+  hatched with (`pouchGetPartyColor`; the Wardrobe's Yoshi row changes it), his faces too
+  (`yoshi_icons.recipe`, a set per colour). His egg, before he hatches, stays an egg. "Yoshi" stays in the
+  text where it names his kind ("a herd of Yoshis"): only Mario's name turns into his.
+- **Names**: the discs' own (Mini-Yoshi, PtiYoshi, Yoshito, Yoshino, チビヨッシー; Barbara, Viviane,
+  Bibiana, Ombretta, ビビアン). Yoshi is "he", Vivian "she" (Peach's grammar). Vivian's faces:
+  `vivian_icons.recipe`. Yoshi and Vivian (20 tall) are drawn at their own partner size, as Goombella is. Mario's collision, height and jump
+  stay his, so a small pick hits what he hits; so that she visibly reaches a block, while his jump's head is on a
+  ceiling she is drawn up by the difference in height (Goombella 7, Yoshi 6, Vivian 2), easing back down after
+  (`reachLift`, draw-only).
+- **Mario takes their part**: `kYoshiNpcMap` and `kVivianNpcMap` (play_as_picks_pc.c) map their partner's
+  moves to his.
 
 ## Text: the rules
 
@@ -175,13 +258,13 @@ and phrases are tables in `port/assets/play_as_text.txt` (made into
 | The fruit | The Peachy Peach and the Peach Tart (Peach-Torte) keep the fruit's name. |
 | The NPC swapped | Who Mario's name now names (the NPC the pick is) keeps everything of theirs but the name: "Princess Mario", her "she", her title and her grammar (la Princesa Mario), Bowser's "Koopa King". Only the player changes. |
 | Ring names | Names the story gives whoever fights (Gonzales, the Great Gonzales, グレートゴンザレス, Bomba) stay. |
-| Misremembered names | A near miss of Mario's name is a near miss of the pick's: the Puni elder's "Marty"/"Marty-o" (Louie, Patty, Bowie), Mariole, Mariano, Marzio, Cabrio, Maribo, マリコ (ルイコ, ピーコ, クッコ); the pig curse's "Marioink" (Luigioink, ...). |
-| Pronouns | Follow the pick where the text names Mario (above); only Peach's differ. A phrase of the tables that names her starts it too ("dem Mario dieser Datei: seinem Level" is hers). |
+| Misremembered names | A near miss of Mario's name is a near miss of the pick's: the Puni elder's "Marty"/"Marty-o" (Louie, Patty, Bowie), Mariole, Mariano, Marzio, Cabrio, Maribo, マリコ (ルイコ, ピーコ, クッコ; Goombella's, Yoshi's and Vivian's: クリコ, ヨシコ, ビビコ); the pig curse's "Marioink" (Luigioink, ...). |
+| Pronouns | Follow the pick where the text names Mario (above); only the picks who are "she" differ (Peach, Goombella, Vivian: Peach's grammar here and in the next two rows). A phrase of the tables that names her starts it too ("dem Mario dieser Datei: seinem Level" is hers). |
 | Titles before the name | With Peach, a man's word just before the name is hers: Mr. Ms., Mister Miss, Master Lady; Herr Frau, Lieber Liebe, dieser diese, Kapitän Kapitänin; monsieur madame, M. Mme, Cher Chère, ce cette; señor señora, Querido Querida, ese esa, "ese tal" "esa tal", el la; Signor Signora, Sig. Sig.ra, Caro Cara, quel quella, il la, and the word before those (il Signor: la Signora, mein lieber: meine liebe, Egregio Sig.: Gentile Sig.ra). Japanese's さん, くん, どの, さま stay: the game says くん to women too (クリスチーヌくん). |
 | Agreement after the name | With Peach, the words after her name that agree with her are hers: "est devenu" "est devenue", "s'est débarrassé", "est le champion" "est la championne"; "es atacado" "es atacada", "se ha proclamado campeón" "campeona", "es mi pichoncito"; "è arrivato" "è arrivata", "è un amico" "è un'amica", "si è diretto"; past the game's commands and line breaks between ("Mario\n<wait 250>\nè un cattivo"). German's predicate words don't agree; its "der Richtige", "der Retter" are phrases. |
-| Mustache nicknames | Luigi keeps them (he has the mustache). For Peach they are her crown, for Bowser his horns, in each language's own: Mr. Mustache Miss Crown / Mr. Horns, Captain 'Stache Captain Crown / Captain Horns, the Great Mustache, Cleftor's "Mustache", "mustached", "mustachioed"; Mister Schnauzbart Miss Krönchen / Mister Stachelkopf; Commandant Moustache, moustachu couronnée / cornu (with the words before it: "ton papy moustachu" "ta mamie couronnée"); bigotudo coronada / pinchudo, bigotes; Capitan Baffo Capitan Corona / Capitan Capellone, baffone coroncina / capellone, baffuto; ヒゲ船長 カンムリ船長 / ツノ船長, ヒゲのダンナ, ステキなヒゲのミスター, ヒゲボーイ. |
+| Mustache nicknames | Luigi keeps them (he has the mustache). For Peach they are her crown, for Bowser his horns (Goombella her helmet, Yoshi his snout, Vivian her shadow and hat), in each language's own: Mr. Mustache Miss Crown / Mr. Horns, Captain 'Stache Captain Crown / Captain Horns, the Great Mustache, Cleftor's "Mustache", "mustached", "mustachioed"; Mister Schnauzbart Miss Krönchen / Mister Stachelkopf; Commandant Moustache, moustachu couronnée / cornu (with the words before it: "ton papy moustachu" "ta mamie couronnée"); bigotudo coronada / pinchudo, bigotes; Capitan Baffo Capitan Corona / Capitan Capellone, baffone coroncina / capellone, baffuto; ヒゲ船長 カンムリ船長 / ツノ船長, ヒゲのダンナ, ステキなヒゲのミスター, ヒゲボーイ. |
 | Descriptions of the player | The X-Naut report ("a mustached dude in a red hat and blue overalls": a crowned girl in a pink dress / a horned brute with a spiky green shell) and the fortune-teller's prophecy for Bobbery ("the man with the red 'M' hat": green 'L' for Luigi, the woman with the golden crown, the beast with the spiky shell) in every language. |
-| The plumber | Peach a princess, Bowser a Koopa ("You look like a plumber!", "The Red Raging Plumber"; Klempner, plombier, fontanero, idraulico). |
+| The plumber | Peach a princess, Bowser a Koopa, Goombella a student, Yoshi a dino, Vivian a Siren ("You look like a plumber!", "The Red Raging Plumber"; Klempner, plombier, fontanero, idraulico). |
 | The brothers | With Luigi the pick, the NPC Luigi is Mario, the elder: his "big brother" to the player is "little brother" (にいさん is ルイージ, the books' おにいさん おとうと, grand frère petit frère, fratellone fratellino, "his older brother" "his younger"). "Bro" and "Brother" stay. Lines that are true once swapped stay ("You're Mario's older brother?" asked of the NPC). |
 | Left as they are | Others' mustaches (Bobbery's, General White's, the Bob-omb mayor's, the shop owner Mastro Baffo), Keelhaul Key's rocks Red and Blue 'Stache and their song, Luigi's own ("the green mustache baron"), the brothers both ("the mustached ones"), Spike's pun on トゲ and ヒゲ, idioms (うまのヒゲ, "c'est du Mario tout craché"). |
 | Judgement calls kept | Whole scenes about the player's mustache (General White's and Pennington's readings of it, the fans who want to touch it, the barber's colour question) keep it: the scene is about a mustache. The game speaking to "you" keeps its words: a French, Spanish or Italian "tu es prêt", "estás listo", "sei pronto" to the player stays masculine, as the text can't tell who it speaks to. |
@@ -337,6 +420,18 @@ swings the hammer (`port/src/common/fire_breath_pc.c`).
   (`gonbaba_breath` type 3, Bonetail's) with the Super Hammer, and their
   white-hot Mega Breath (type 2, Gloomtail's), half again as big, with the
   Ultra Hammer. In battle his Fire Breath takes the same colours.
+- **Held, as in his intermissions.** Keep B held and the breath goes on, as
+  his own stages' does (`koopa.c` `kpaFireAttack`: the flame every frame
+  while B is held, its sound looping): the swing holds on its breath frame,
+  his `KPA_A_1C` loops and an endless flame of the same type comes out until
+  B is let go, the stick is pushed (to walk, or to turn it for the spin
+  hammer, which still starts from B held) or a scene takes the controls; it
+  then fades as his stages' does. A tap is the swing as before. Whatever
+  holds B holds the breath: a controller, the key bound to B, the touch
+  controls' B. While the flame is out (tapped or held), enemies it reaches
+  are struck for the first strike, not only those under the hammer's head:
+  three points along it, as his stages test the flame's puffs
+  (`kpaFireMain`).
 - **The first strike** from that breath is his fire breath on the enemy struck:
   the hammer first strike's power, fire, and it burns (Burn, 2 turns). The
   game has no first strike of its own that burns; Burn is its status. Fire's
@@ -391,10 +486,10 @@ each one's look):
 
 | Pick | Rows |
 |---|---|
-| Mario | Looks (Luigi, Wario, Waluigi, Fire Mario), Cap and shirt, Overalls, Costume |
-| Luigi | Looks (Mario, Wario, Waluigi, Fire Luigi), Cap and shirt, Overalls, Costume |
-| Peach | Dress, Crown, Hair, Gloves, Earrings, Shoes, Costume |
-| Bowser | Shell, Hair, Skin, Horns and spikes, Bracelets, Costume |
+| Mario | Looks (Luigi, Wario, Waluigi, Fire Mario), Cap and shirt, Overalls, Outline, Costume |
+| Luigi | Looks (Mario, Wario, Waluigi, Fire Luigi), Cap and shirt, Overalls, Outline, Costume |
+| Peach | Dress, Crown, Hair, Gloves, Earrings, Shoes, Outline, Costume |
+| Bowser | Shell, Hair, Skin, Horns and spikes, Bracelets, Outline, Costume |
 
 Each row steps through the game's own colour, the 13 named ones and Custom
 (the colour picker), as Mario's do. The colours are their models' own
@@ -406,7 +501,8 @@ face and the menus' head and emblem (by colour: their crown and hair are one
 gold there, so the faces take the hair's). The costume is fitted to each
 one's head and body (`port/src/common/costume_pc.c`, its `kFits` table for
 the nudges). The settings keys are `cosmetic_luigi_*`, `cosmetic_peach_*`
-and `cosmetic_bowser_*` (each player's own online, as Mario's colours are).
+and `cosmetic_bowser_*` (each player's own choice; online the others see
+them on that player's character, as Mario's colours: docs/ONLINE_COLOURS.md).
 
 ## The parity check
 
@@ -420,6 +516,11 @@ or end as Mario's does, or if a map gives a one-shot where Mario's loops.
 The one deliberate exception is the thrown hammer, battle `M_H_12`: Mario's
 model draws only the flying hammer there, the same for everyone. It is
 listed in `DELIBERATE` with its reason.
+
+`tools/port/anim_attach.py check` (needs the disc) looks at every pick's animations of ours frame by frame for
+a part come apart: a part farther from the rest of the body than the disc's own animations ever put it, or
+moved off a part the disc always keeps it on (its place on that part, the turn of the whole body aside), past a
+tolerance. Joints of ours that bend on purpose are listed (`BENDS`: Goombella's head over her feet).
 
 Mario's set is kept beside the tool as names, loops and lengths only
 (`anim_parity_set.py`). `anim_parity.py disc ISO...` checks it against the
@@ -442,6 +543,58 @@ Jump's A let go and pressed again just after the top). A change
 made for one pick only (Luigi's higher jump, Peach's parasol float, Bowser's
 fire breath) must keep these passing.
 
+## In every mode
+
+The pick takes Mario's place in Paper Cut's modes as in the story, through
+the same few places in the game: Mario's pose in the field (`mario.c`), his
+battle unit's body (`battle_disp.c`: the unit of kind Mario on the player's
+side), the menus' figures, the HUD's and menus' icons of his head
+(`icondrv.c`: `portIconTexOverride`), every message the game looks up
+(`msgSearch`) and Paper Cut's own text (`portTr`, `portTrGame`). A mode that
+draws Mario, his face or his name through those gets the pick with nothing
+of its own; this table is what each mode adds to them, checked in its code
+for Luigi, Peach and Bowser alike (their differences are their own moves:
+Luigi's higher jump, Peach's parasol float, Bowser's fire breath, which every
+mode below keeps, but versus). The test pass's `playas_modes` group plays each
+row as each of the three (`playas_modes_<mode>_<pick>`): the stand-in traced
+in the log (`TTYD_LUIGI_TRACE`: `[play-as] battle: Mario <his animation>
+<pick> <theirs>`), and captures.
+
+| Mode | Model and animations | Text | HUD faces | Menus and results |
+|---|---|---|---|---|
+| Versus | Always the brothers, whoever is picked: Mario's side is Mario (no stand-in, no fire breath), Luigi's side Luigi | Mario's (`portPlayAsText`); versus's own texts keep the brothers' names in words only versus uses (`portPlayAsKeepsMario`) | Mario's side Mario's, Luigi's side Luigi's (`portLuigiFaceForce`) | The set-up page's Mario half and the Modes page's Versus picture show Mario's own head (they showed the pick's) |
+| Action-command dojo | The pick (the game's battle) | Paper Cut's own, swapped | The pick's | Its page's texts, swapped |
+| Battle puzzles | The pick | Hints and names through `portTr`, swapped | The pick's | As text |
+| Paper Tower | The pick in the field and its fights | Swapped | The pick's | Swapped |
+| The Pit of 100 Trials, Whacka | The pick; Whacka is his own model | Whacka's lines and Tattle are Paper Cut's own game messages: now the pick's (they said Mario: below) | The pick's | The Pit Mover's question, swapped once |
+| Master Quest | The pick (the remix changes only the enemies) | Swapped | The pick's | Swapped |
+| Boss rush, refights, endless Glitz Pit | The pick; Bowser's own fight (as Bowser) has Mario in Bowser's place, as in the story | Boss names and the time's line swapped (Bowser named Mario as Bowser) | The pick's | Swapped |
+| Tattle-card duel | The pick in the field; cards are text | Card names are the game's enemy names, swapped (as Bowser, the Bowser card reads Mario) | None drawn | "You", "Player N": no name of Mario's |
+| Quiz party | The pick in the field | Questions in the game's own words, swapped | None drawn | "Player N wins!" |
+| Raid boss | The pick on Mario's side | The raid's help said "Mario's side" and kept Mario (a versus phrase): now the pick's | The pick's | Swapped |
+| Dungeon master | The pick on Mario's side; the bosses as ever | Its help ("Mario's side plays as ever") kept Mario: now the pick's | The pick's | Swapped |
+| Co-op (one screen and online) | The pick on Mario's seat; partners and Brothers mode's Luigi as ever | Swapped; "your partner wears Mario's badges" kept Mario: now the pick's | Seat 1's face the pick's | Seat 1 was named "Mario" in Who's who and on the cards under the pick's face: now the pick's name |
+| Roguelike | The pick at level 1, in every floor's fight | The rewards' lines ("Mario's max HP goes up by 5") swapped | The pick's | The result card and the runs page swapped |
+| Special places (trophy room, exhibitions, Golden Talon, Nighttail, the gallery) | The pick; the trophy room's Bowser cut-out is Mario as Bowser (an NPC of his model, as in the story) | The second Tattles, the Boo quiz, the newsletter and the exhibitions' names are Paper Cut's own game messages: those that name Mario now name the pick (they said Mario) | The pick's | Swapped |
+| Paper Mario 64 boss fights | The pick | The bosses' lines from the ROM, swapped as they are looked up; the board's and the barrier's hints Paper Cut's own, swapped once | The pick's | Swapped |
+
+What was fixed:
+
+- **Paper Cut's own game messages** (`portModsSetMessage`: Whacka, the
+  second Tattles, the Boo quiz, Newsletter Trouble, the exhibitions, the
+  restored frogs, the battle extras' items and speech, the Paper Mario 64
+  board, badges and bosses' hints, the practice jump's question) were made
+  with `portTr`'s swap and swapped again as `msgSearch` looked them up, so
+  they named Mario whoever was picked. They are now made unswapped
+  (`portTrNoPlayAs`, `portTrGameNoPlayAs`) and swapped once, as the game's
+  own are, with the pick of the moment.
+- **Words kept for versus** (`portPlayAsKeepsMario`) were too wide: "Mario's
+  side" kept the raid's and the dungeon master's help as Mario, "Mario's
+  badges" co-op's. Versus's are now matched by words only versus uses.
+- **Seat 1's name** in co-op's Who's who and the player cards, and Mario's
+  sticker, said "Mario" under the pick's face.
+- **Versus's pictures** of Mario showed the pick's head.
+
 ## Limitations
 
 - Every animation of Mario's has one of theirs. If a disc's model isn't the
@@ -457,3 +610,10 @@ fire breath) must keep these passing.
 - Collision and speed are Mario's, and so is the jump, but for Luigi's: a
   little higher, his setting Luigi's higher jump (PLAYABLE_LUIGI.md, His
   jump).
+- Paper Mario 64's Bowser (his refight, the rush's and the board's) is
+  drawn from the linked ROM's own sprite, so as Bowser the pick fights
+  him as he is, while the text names him Mario as it names every Bowser
+  (the rule for the NPC the pick is, above). The game's own Bowser is
+  drawn as Mario then.
+- Versus is always the brothers: the pick sits it out (Mario's side is
+  Mario), as Brothers mode does.

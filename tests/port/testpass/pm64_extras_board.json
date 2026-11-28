@@ -1,5 +1,5 @@
 {
- "desc": "The Paper Mario 64 boss list's board in the Star Haven corner of Rogueport's plaza (west of Rowf, Beat their boss on, Koopa Bros. beaten so its row reads beaten while Jr. Troopa's says it brings Goombario): read it, the first page, the second, the loadout question, then Never mind",
+ "desc": "The Paper Mario 64 bosses: list's board in the Star Haven corner of Rogueport's plaza (west of Rowf, Beat their boss on, Koopa Bros. beaten so its row reads beaten while Jr. Troopa's says it brings Goombario): read it, the first page, the second, the loadout question, then Never mind",
  "env": {
   "TTYD_PM64_ROM": "{pm64rom}",
   "TTYD_PM64_LOG": 1,

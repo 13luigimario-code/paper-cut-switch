@@ -407,6 +407,55 @@ int main(int argc, char** argv) {
     }
   }
 
+  // GitHub #111: the shop stock never takes what the story buys. The Contact
+  // Lens is sold in the Rogueport shop's goods_list2 slot that the Mushroom
+  // shelf's words write too, and the Pianta Parlor's password is a Dried
+  // Shroom then a Dizzy Dial bought at the Westside shop: those shelves are
+  // never written, so each seed sells them where the story needs them, and
+  // the Paper Cut open world's logic (the Blimp Ticket's rule reaches the two
+  // shelves) still reaches every chapter.
+  {
+    const int64_t kStory[] = {78780030, 78780072, 78780073};
+    for (int64_t id : kStory) check(storyShelf(id), "#111: a story shelf not kept: " + std::to_string(id));
+    bool lensSlot = false; // (the data: the Mushroom shelf's words still include the lens's slot)
+    for (const TtydApLocation& l : kTtydApLocations) {
+      if (l.id != 78780030) continue;
+      for (int t = l.first; t < l.first + l.count; t++) {
+        lensSlot = lensSlot ||
+                   (std::string(kTtydApTargets[t].name) == "gor_01::goods_list2" && kTtydApTargets[t].offset == 0);
+      }
+    }
+    check(lensSlot, "#111: the Mushroom shelf no longer writes goods_list2's first slot (recheck storyShelf)");
+    int made = 0, moved = 0;
+    for (int logic : {int(kVanillaStory), int(kPaperCut)}) {
+      for (unsigned extra : {unsigned(kExtraShops), unsigned(kExtraShops | kExtraTroubles)}) {
+        for (int i = 0; i < 200; i++) {
+          Options o;
+          o.logic = logic;
+          o.extra = extra;
+          o.seed = "gh111-" + std::to_string(i);
+          const Result r = generate(o);
+          const std::string what =
+              "#111 seed " + o.seed + " (logic " + std::to_string(logic) + ", extra " + std::to_string(extra) + ")";
+          check(r.ok, what + ": not made: " + r.error);
+          if (!r.ok) continue;
+          made++;
+          for (const Placement& p : r.placements) {
+            const TtydApLocation& l = kTtydApLocations[p.location];
+            check(!storyShelf(l.id), what + ": the story's shelf written: " + l.name);
+            const TtydRandoLocation* rl = randoLocation(p.location);
+            if ((l.flags & TTYD_AP_SHOP) && rl != nullptr && p.item != rl->vanilla) moved++;
+          }
+          if (logic == kPaperCut) {
+            check(r.chaptersReached == int(pcWorld().ways.size()), what + ": not every chapter reached");
+          }
+        }
+      }
+    }
+    check(moved > 0, "#111: the shop stock still moves");
+    std::printf("#111: %d seeds with the shop stock shuffled, the story's shelves kept, %d shelves moved\n", made, moved);
+  }
+
   // a fixed seed's placements, so a change to the generator or its data shows
   vanilla.seed = all.seed = "PaperCut";
   const Result v = generate(vanilla), w = generate(all);

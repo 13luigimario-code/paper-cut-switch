@@ -1,5 +1,5 @@
 {
- "desc": "Paper Mario 64 bosses in the story: Mario at 1 HP talks to Jr. Troopa in the plaza and loses (no auto battler: A pressed now and then, Jump with no action command, so Jr. Troopa's hit lands): an ordinary story fight, so the game's own Game Over (sequence 5), as any TTYD story boss; no refight, no way back to the plaza, no second battle, nothing beaten",
+ "desc": "Paper Mario 64 bosses: in the story: Mario at 1 HP talks to Jr. Troopa in the plaza and loses (no auto battler: A pressed now and then, Jump with no action command, so Jr. Troopa's hit lands): an ordinary story fight, so the game's own Game Over (sequence 5), as any TTYD story boss; no refight, no way back to the plaza, no second battle, nothing beaten",
  "env": {
   "TTYD_PM64_ROM": "{pm64rom}",
   "TTYD_PM64_LOG": 1,

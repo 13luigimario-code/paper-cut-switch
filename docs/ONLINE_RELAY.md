@@ -11,6 +11,72 @@ What the games send each other, and how each keeps its own game, is
 [STATE_SYNC.md](STATE_SYNC.md)'s: online play is "sync what matters". This
 page is the room code, the sealing and the relay.
 
+## Privacy
+
+What Paper Cut's relay receives, keeps and shows, as its code
+(`port/relay/src/index.js`) does it. Settings, Multiplayer, **About online**
+has the short version in the game. Nothing here is more than the code does.
+
+**Who runs it.** The relay is a Cloudflare Worker on the Workers Free plan
+(above: "Paper Cut's relay"). Cloudflare carries every connection and sees
+each player's internet address, under its own privacy policy. The relay's
+code writes no logs, has no ads or analytics, and sends what it gets to no
+one but the players it is for: nothing is sold or shared.
+
+**Your internet address.** Every request comes with it (Cloudflare's
+`CF-Connecting-IP`). The relay tells a room's player their own (`you
+<address>`) and never another player's. Where it keeps anything about who
+sent something (the limits, one vote each, one board entry each), it keeps a
+hash: SHA-256 of the address with the relay's salt (`HASH_SALT`, a Wrangler
+secret) and a scope, cut to 8 bytes, never the address. A relay deployed
+without `HASH_SALT` uses a fixed word as the salt, and anyone holding its
+stored hashes could then find an address by trying them all.
+
+**What it keeps, and for how long:**
+
+| Feature | What the relay keeps | Who else sees it | How long |
+|---|---|---|---|
+| Rooms (`Room`) | Nothing in storage. While you are connected, in memory: your role, a ticket for reconnecting, a joiner's address hash (for the host's "block") | the room's players, through the sealed stream only | until the room empties; a block, 5 minutes |
+| The room list (`Lobby`), only with "List my room" on | the whole code, the host's name, the disc's ID, Paper Cut's version, players and places | anyone opening the list (same disc and version) | gone when the room empties; a listing the host stops refreshing leaves the list after 20 minutes and storage 6 hours after the room's last report (cleared when the list is next read) |
+| Players online (`Lobby`) | each room's player count, no code or address | everyone, as a number | as above |
+| Health (`/health`) | counts per day (rooms opened, joins, refusals, how connections ended): no code, name, address or ticket | anyone | 14 days |
+| Paper notes (`Notes`) | the map, place, phrase and word (numbers, never free text), score, time, the author's device code hashed, the address hash, the hashes of who rated it | everyone (no name, no author) | no time limit: until you take it back, it is rated down to -3, or it is pushed out by the area's 30 per map |
+| Paper echoes (`Echoes`) | the map, the Play as pick, the walk's samples, the time, the address hash | everyone (no name) | shown for 14 days; an older echo is deleted only when the map next gets an echo (no timer) |
+| Leaderboards (`Board`) | the time or score, your name, the date, the replay (your inputs), the address hash, the hashes of games that checked it | everyone | no time limit (until your own faster run replaces it, or the board's 10 best leave it out); a roguelike seed's board, 40 days after its first run |
+| Daily boards (`Daily`) | the time, your name, the disc's ID, the names each address hash sent (hashed with the day) | everyone | the whole day's board, 40 days after its first time |
+| Raid boards (`Raid`) | turns, frames, players, the party's names, the disc's ID, names per address hash (hashed with the week) | everyone | the whole week's board, 120 days after its first clear |
+| Bingo rooms (`Bingo`) | the seed, the players' names, the claimed squares | anyone with the room's code | ignored 24 hours after the room was made and overwritten when that code is next used; not deleted on a timer |
+| Hub lobbies (`Hub`) | nothing in storage. While you are there, in memory: your name and last pose | the other walkers in that hub | until you leave |
+| Letters (`Mail`) | the box is named by a hash of its letters address; each letter is a phrase and word (numbers), the sender's letters address and the time; the box's key hashed; address hashes for the day's limit | the box's owner | until your game collects them (that empties the box) or 7 days after sending; the key's hash stays with the box |
+| Daily limits (every store) | a day's count per address hash | no one | replaced the first time that store is used on a later day (letters: deleted with the empty box) |
+
+**Never stored:** your internet address, a room's messages (sealed end to
+end, passed on and forgotten: below), your saves, your memory card, a room's
+secret half (except a listed room's, which is its listing), your device's
+paper-notes code (only its hash), your letters key (only its hash), and any
+free text (notes, echoes and letters are numbers the games turn into words).
+Friends (who you played with) stay in `friends.txt` on your device.
+
+**Your name.** The name on the Online page goes with a listed room, a board
+time, a daily or raid entry, a bingo room and a hub walk, and others see it
+there. Streamer mode hides other players' names on your screen; it doesn't
+change what your game sends.
+
+**Removing your data.** In the game: take a paper note back (from the note:
+the same device's code, from any address), and collecting letters deletes
+them. A leaderboard, daily or raid entry, an echo or a bingo name goes only
+as the table says; to have one removed sooner, ask in the #support channel
+of the Paper Cut Discord (https://discord.gg/qkSQuRPzcQ).
+
+**Direct connection** (Multiplayer, off by default, both players need it):
+once it connects, a room's messages go straight between the two games
+(sealed, UDP) and not through the relay; the relay still introduces them and
+carries everything again if the direct way drops. To find its own public
+address the game asks Cloudflare's public STUN server
+(`stun.cloudflare.com`), and the other player's game sees your internet
+address. Playing **by address** (no room) skips the relay altogether and is
+not sealed.
+
 ## End to end: what the relay can't see or change
 
 A code is `ROOM-SECRET` (`K7P2-QX9M`). The relay is only ever told the
@@ -28,7 +94,8 @@ room's half; the secret half never leaves the games
 
 So whoever runs a relay sees that players met in a room, when, how much they
 sent, and their public addresses (Cloudflare's connection to each); not their
-names, their saves or the game. A session by address (no room) is not sealed:
+names (a listed room's host name aside: Privacy, above), their saves or the
+game. A session by address (no room) is not sealed:
 it goes straight to the player you gave your address to.
 
 ## The relay
@@ -159,6 +226,14 @@ only 0.5.1 games send; older games' rooms are as before):
   host's reconnect (its ticket) is never turned away, nor any older game.
 
 No migration (the Lobby keeps the count in its storage, `d:<date>`, two days).
+
+**Passing the room on (0.6.0) needs nothing new from the relay.** A host
+hand-off ([STATE_SYNC.md](STATE_SYNC.md), "Passing the room on") moves the
+host place with the host's own ticket: the new host opens `role=host` with
+it, the relay closes the old host's connection with 4000 "Replaced" (as for
+any reconnect by ticket) and tells nobody "gone", and the room's refusals and
+listing carry over. The games read 4000 as "Replaced" (the old host's sign
+that the new host is in); the test stand-in sends the same close.
 A 0.5.1 host on the relay as deployed before: never told `caps split`, it
 sends each player's batch on its own as before (`online_relay_diet4_oldrelay`).
 `run_compat.sh` checks it ("split host: as it should be").
@@ -436,6 +511,69 @@ last; the best per party name stays). One address may send under 4 names a
 week (a hash salted with the week). A board is dropped 120 days after its
 first clear.
 
+### Hub lobbies (0.6.0)
+
+Up to 16 players walk Rogueport, Glitzville or the trophy room together
+(Multiplayer, **Hub lobbies...**). Each plays their own game; the others are
+ghosts on the map they're on, with their name over them and the emotes and
+set phrases they send in a balloon (a set phrase is a paper note's phrase and
+word, as numbers: every game shows it in its own language; never free text).
+No battles are shared and nothing of anyone's game changes. A hub is a room
+type of its own, apart from the rooms above: one `Hub` Durable Object per
+place, shard and hub protocol, `GET /hub/<gor|tou|tik><1-8>?hp=<P>&name=<NAME>`
+(a WebSocket). A full hub (16) answers 409 and the game tries the next shard.
+
+The stream is watcher-light: a walker sends its map, place and pose only when
+they change, four a second at most (the relay passes five a second and drops
+the rest), and an emote or a set phrase at most once each 1.5 seconds. Each
+goes to the other walkers as `[u8 length][u8 slot][message]`; a newcomer gets
+everyone's last pose at once. Text from the hub: `hub <slot> <max>`,
+`here <slot> <name>`, `left <slot>`. Nothing is sealed: a hub carries no
+room code and no save, only places, poses and numbers.
+
+Hubs cost Durable Object time and requests like rooms, so they have their own
+meter: `GET /budget` has a second line, `hubs <requests so far> <cap>`. New
+walkers are turned away (429, "closed for today") once the day is 80% used
+or the hubs reached their cap (`RELAY_HUB_DAY_REQUESTS` in `[vars]`, else 30%
+of the day's limit): rooms, where people play, come first. With Workers Paid,
+raise `RELAY_DAY_REQUESTS` (and the hubs' cap with it) to what the plan holds.
+`port/relay/test/hub.mjs` (run by `run_compat.sh`) plays the hub's rules
+against a mock of the runtime; the stand-in relay
+(`tools/port/sync_test_relay.py`) has hubs too (`--hub-max`, `--hub-closed`).
+
+### Letters from friends (0.6.0)
+
+Friends can send each other short letters, read at the **Mailbox SP** (Start
+menu, Important Items). A letter is a paper note's set phrase and word, sent
+as numbers (every game has their text in every language), never free text,
+so there is nothing to moderate. The relay keeps the sender's letters address
+with it, not a name: the reader's game shows the name its own friends list
+has for that address.
+
+Each game makes a letters address (8 characters, like a room code) and a key
+(32 hex digits) once, in `letters_box.txt` in the user folder. Games in a room
+tell each other their addresses, and each friend remembered keeps theirs, so
+only someone you have played with can write to you.
+
+`POST /mail?to=<ADDRESS>` with the body `send <FROM> <PHRASE> <WORD>` (answer
+`ok <ID>`) or `take <KEY>` (answer `letters <N>`, then
+`<ID> <FROM> <PHRASE> <WORD> <SENT>` a line, and the box is emptied: the game
+keeps them). One `Mail` Durable Object per box, named by a salted hash of its
+address (the address itself is never stored); the first `take` claims the box
+with its key's hash, and only that key can take from it after (403 `key:`).
+A box holds 20 letters (409 `full:`), one sender's address may write to one
+box 5 times a day (429 `today:`), and a letter is dropped a week after it was
+sent, taken or not (an alarm clears a forgotten box). Each request counts in
+the relay's day; once the day is 80% used, letters wait until midnight UTC.
+A relay without the `MAIL` binding answers 404, and the games say letters
+aren't on it.
+
+The game looks at its box a minute into play, every 15 minutes after, and
+when the Mailbox SP is opened (at most once a minute). Letters taken are kept
+in `letters.txt` until their week is over, or until the player throws one
+away. `port/relay/test/mail.mjs` (run by `run_compat.sh`) plays the rules
+against a mock of the runtime; the stand-in relay answers `/mail` too.
+
 ### Deploying one
 
 On a Cloudflare account on the Workers Free plan (Workers & Pages > Plans):
@@ -566,6 +704,29 @@ Start menu's in a running game, offers its room. It never joins by itself.
 
 A room code on the clipboard is pasted from the Multiplayer page's keyboard
 (**Paste**); the clipboard is read only then, and never sent anywhere.
+
+## Friends, streamer mode and versions (0.6.0)
+
+**Friends...** (Multiplayer) lists the people this device has played with in
+a room: their name and the room's code, kept in `friends.txt` in the user
+folder and nowhere else (no account, nothing sent). For each: **Open your
+room again** (a room you hosted, under the same code) or **Join their room**,
+**Copy invite link** for that room, **Write a letter...** (a set phrase they
+read at the Mailbox SP: "Letters from friends" above), and **Forget**.
+
+**Streamer mode** (Multiplayer, Online..., Options) keeps room codes,
+addresses and other players' names off the screen: codes and addresses as
+dots, names as "Player 2", none over hub walkers. **Copy invite link** stays
+on the Multiplayer page, so inviting never shows the code.
+
+Two games play together when they speak the same online protocol, whatever
+their builds: 0.6.0 and 0.6.1 play together while the wire hasn't changed.
+When the protocols differ, the refusal says whose update it is and names the
+lowest version that plays with the newer game ("Paper Cut 0.5.1 or newer"):
+the newer game knows it from its table (`online_social_pc.c`), and since
+0.6.0 a game's hello carries it, so an older game can name it too. Every
+online refusal and relay note is translated (`tools/port/online_notes.py`
+checks them all).
 
 ## Not done
 

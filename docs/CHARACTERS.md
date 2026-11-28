@@ -8,7 +8,7 @@ What you can change:
 | | How |
 |---|---|
 | The drawings (textures) | PNG files: any image editor. Bigger images are fine (up to 1024×1024). |
-| Animations: timing, poses, loops, new ones | Blender (models made of plain parts, like Luigi's) or the JSON files (every model, Mario's too) |
+| Animations: timing, poses, loops, new ones | Blender or the JSON files (every model: plain parts, joints and vertex morphs) |
 | The rest pose, what is shown or hidden | `model.json` |
 | Where the vertices and texture corners are | Blender, or `geometry.json` |
 | One character in place of another | `pack --as` |
@@ -19,7 +19,7 @@ You need [Python 3](https://www.python.org) (or Blender, which has it) and the P
 
 ## 1. Export
 
-**From the game** (any platform, no disc image needed): settings page (F1) → **Mods** → **Export characters** (shown while a game is running). Filter the list (`mario`, `c_luigi`, `kino`...), pick a model and press **Export**, or **Export the N shown** for a whole set. A model the list doesn't have (one a mod adds) can be typed in the filter whole and exported. Each goes to `exports/<name>/` in the user folder (next to `mods/`; [MODDING.md](MODDING.md) lists where that is; "Open the exports folder" on desktop). It holds the two files as the game read them (`disc/`) and `manifest.json`. If a mod already replaces the model, the export is the mod's file and the manifest says so.
+**From the game** (any platform, no disc image needed): settings page (F1) → Games and mods → Mods → **Export characters** (shown while a game is running). Filter the list (`mario`, `c_luigi`, `kino`...), pick a model and press **Export**, or **Export the N shown** for a whole set. A model the list doesn't have (one a mod adds) can be typed in the filter whole and exported. Each goes to `exports/<name>/` in the user folder (next to `mods/`; [MODDING.md](MODDING.md) lists where that is; "Open the exports folder" on desktop). It holds the two files as the game read them (`disc/`) and `manifest.json`. If a mod already replaces the model, the export is the mod's file and the manifest says so.
 
 Then make it editable:
 
@@ -81,7 +81,7 @@ blender c_luigi.blend --background --python tools/port/character_tool.py -- impo
 
 Each Action is read back through the game's curve: where the game's curve can't follow Blender's closely enough, a key is added (the output says how many). Actions you didn't change are written back exactly.
 
-**Mario's models** (and other jointed rigs) can't be edited as objects in Blender: `blend` brings them in baked, a mesh that follows the game frame by frame, to look at. Their animations are edited in the JSON files.
+**Jointed rigs and vertex morphs** (Mario's models, Koops, Flurrie, Yoshi, Toad; Goombella's and Vivian's bending bodies) edit the same way. A joint with an orient, or under another joint, gets a helper object `<part>~j` that carries its location; a part whose rotation and scale pivots differ gets `<part>~s`, which carries its scale and its mesh. Key each channel where it is. A model's vertex morphs are its meshes' shape keys (`<animation>@<key>`, one per pose the vertices take), their weights keyed in the same Action; the game blends them linearly between keys. To check a whole folder through Blender: `blender --background --python tools/port/character_tool.py -- roundtrip exports/c_pkr`. ([LUIGI_ANIMS.md](LUIGI_ANIMS.md), "Joints and vertex morphs".)
 
 ### Animations as JSON (any model)
 
@@ -125,7 +125,7 @@ python tools/port/character_tool.py pack exports/c_luigi --out ~/.local/share/tt
         --name "My Luigi" --author "You"
 ```
 
-`build` writes the game's files into `exports/<name>/build/a/` and lists what changed; `pack` does the same and makes a mod: `mod.json` and `overlay/a/<model>` and `overlay/a/<texture>-`. Turn it on in the Mods tab (it's on when added). The game reads a model when it next loads it: walk into another room, start a battle, or restart.
+`build` writes the game's files into `exports/<name>/build/a/` and lists what changed; `pack` does the same and makes a mod: `mod.json` and `overlay/a/<model>` and `overlay/a/<texture>-`. Turn it on on the Mods page (it's on when added). The game reads a model when it next loads it: walk into another room, start a battle, or restart.
 
 - `--zip` writes one `.ttydmod` file instead of a folder (for sharing; iOS: put it in Files → TTYD → Saves → mods).
 - Several folders in one mod: `pack exports/a_mario exports/a_mario_r exports/e_mario --out ...`.
@@ -144,7 +144,7 @@ The game asks the model for animations by name; one it doesn't have plays the mo
 
 **A partner's skin** needs no `--as` and replaces nothing: put the pack (or the export folder) in the user folder's `skins/` folder and pick it on the partner's Skin row in the Start menu's Wardrobe ([COSTUMES.md](COSTUMES.md#partner-skins)).
 
-**Play as** Luigi (Enhancements > Characters) builds Luigi's model `a/c_luigi_pc` (his own and our new animations, and his hammer) from the disc at start, before mods; a mod that replaces `a/c_luigi` doesn't change him. To change the playable Luigi, replace `c_luigi_pc`: export it from the game (it's in the list: Paper Cut makes it at every start) and pack that folder; the mod's file wins over Paper Cut's.
+**Play as** Luigi (Adventure > Style and hero) builds Luigi's model `a/c_luigi_pc` (his own and our new animations, and his hammer) from the disc at start, before mods; a mod that replaces `a/c_luigi` doesn't change him. To change the playable Luigi, replace `c_luigi_pc`: export it from the game (it's in the list: Paper Cut makes it at every start) and pack that folder; the mod's file wins over Paper Cut's.
 
 ## Checking
 
@@ -155,5 +155,5 @@ The game asks the model for animations by name; one it doesn't have plays the mo
 ## How it works
 
 - `tools/port/character_tool.py`: the commands above. `tools/port/ttyd_anim.py` reads and writes the model format byte for byte, `tools/port/ttyd_tpl.py` the textures (every GameCube format; PNG reading and writing in pure Python), `tools/port/ttyd_blender.py` the Blender side ([LUIGI_ANIMS.md](LUIGI_ANIMS.md)).
-- `port/settings/features/character_export.cpp`: the Mods tab's export: the disc's `a/` folder listed, a model read as the game reads it (through the mods' overlay), with its texture file and its animation names, written with a manifest.
+- `port/settings/features/character_export.cpp`: the Mods page's export: the disc's `a/` folder listed, a model read as the game reads it (through the mods' overlay), with its texture file and its animation names, written with a manifest.
 - The mod is a plain overlay mod ([MODDING.md](MODDING.md#overlay-disc-files)): nothing about characters is special in the mod loader.

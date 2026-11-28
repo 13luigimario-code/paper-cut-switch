@@ -17,7 +17,7 @@
   "TTYD_EXIT_FRAMES": 1200
  },
  "input": [
-  "wait 326",
+  "wait 326 # timed: TTYD_P2_PRESS count frames from the script's first step",
   "shot home",
   "wait 74",
   "shot emote_wheel",

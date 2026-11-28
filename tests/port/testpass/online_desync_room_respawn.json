@@ -13,7 +13,8 @@
   "TTYD_GOD": 1,
   "TTYD_AUTO_BATTLE": 1,
   "TTYD_STORY": 11,
-  "TTYD_EXIT_FRAMES": 16000
+  "TTYD_EXIT_FRAMES": 16000,
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [

@@ -1,5 +1,5 @@
 {
- "desc": "Fast travel to a room Mario has been in but the story keeps closed: Keelhaul Key before it can be sailed to any time (shaded rooms, the message)",
+ "desc": "Fast travel to a room Mario has been in but can't go back to: las_29 (the throne room) after the Queen's chamber, story 400 from las_28 (with the rule off the trip stuck with no controls): shaded, the message, no trip",
  "groups": [
   "travel",
   "menus"
@@ -8,11 +8,12 @@
   "us"
  ],
  "env": {
-  "TTYD_MAP": "gor_01",
-  "TTYD_STORY": "270",
+  "TTYD_MAP": "las_28",
+  "TTYD_STORY": "400",
   "TTYD_AUTO_TEXT": "1",
-  "TTYD_TRAVEL_AREA": "muj",
-  "TTYD_EXIT_FRAMES": 6000
+  "TTYD_TRAVEL_AREA": "las",
+  "TTYD_EXIT_FRAMES": 6000,
+  "TTYD_AREA_RECORD": "{repo}/tests/port/testpass/travel/record_ch8.txt"
  },
  "settings": {
   "fast_travel": 1
@@ -36,10 +37,17 @@
   "wait 60",
   "press a",
   "wait 90",
+  "press a",
+  "wait 90",
   "shot t02_shut_area",
+  "press right",
+  "wait 30",
+  "press right",
+  "wait 30",
+  "shot t03_las29",
   "press a",
   "wait 60",
-  "shot t03_shut_message",
+  "shot t04_shut_message",
   "end"
  ],
  "log_must_not": [
@@ -47,7 +55,12 @@
  ],
  "expect_shots": [
   "t02_shut_area",
-  "t03_shut_message"
+  "t03_las29",
+  "t04_shut_message"
  ],
- "timeout": 300
+ "timeout": 300,
+ "log_must": [
+  "^\\[warpmap\\] room las_29 refused: The doors have shut behind Mario\\.$",
+  "^\\[warpmap\\] says: The doors have shut behind Mario\\.$"
+ ]
 }

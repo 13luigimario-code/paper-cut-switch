@@ -1,5 +1,5 @@
 {
- "desc": "The warp map (Practice #4 on a map): the Start menu's Settings tab, Enhancements, Warp map; every area's dot on the Journal's world map, then its rooms, a picture of each (the European release in de)",
+ "desc": "The warp map (Practice #4 on a map): Practice's Warp to a room, Map (practice warpmap: the Start menu opens on it); every area's dot on the Journal's world map, then its rooms, a picture of each (the European release in de)",
  "groups": [
   "warpmap"
  ],
@@ -10,33 +10,14 @@
   "TTYD_MAP": "gor_01",
   "TTYD_STORY": "405",
   "TTYD_AUTO_TEXT": "1",
-  "TTYD_PAUSE_ROW": "Enhancements/Field/Warp map",
   "TTYD_WARPMAP_TOUR": "1",
   "TTYD_EXIT_FRAMES": 4000,
   "TTYD_LANGUAGE": "de"
  },
  "input": [
   "wait 120",
-  "press start",
-  "wait 45",
-  "press right",
-  "wait 30",
-  "press right",
-  "wait 30",
-  "press right",
-  "wait 30",
-  "press right",
-  "wait 30",
-  "press right",
-  "wait 30",
-  "press right",
-  "wait 30",
-  "press right",
-  "wait 30",
-  "press a",
-  "wait 60",
-  "press a",
-  "wait 60",
+  "practice warpmap",
+  "wait 90",
   "wait 1300",
   "end"
  ],

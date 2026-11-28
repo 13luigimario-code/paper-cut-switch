@@ -1,0 +1,70 @@
+{
+ "desc": "Each partner's own HP kept in the save across launches (port/look_hp.h): lookhp_save's card loaded in a new launch: Goombella worn at 3, Tippi put away at 6, and no migration again; the Party tab's Y twice: Goombario, then Tippi in at her own 6",
+ "groups": [
+  "battles",
+  "lookhp",
+  "pm64",
+  "lab_spm_pixl_party"
+ ],
+ "versions": [
+  "us"
+ ],
+ "new": true,
+ "user_from": "lookhp_save",
+ "env": {
+  "TTYD_LOAD_SAVE": "{out}/user/USA/Card A/01-G8ME-mariost_save_file.gci",
+  "TTYD_LOAD_SAVE_SLOT": "0",
+  "TTYD_AUTO_TEXT": "1",
+  "TTYD_LOOK_HP_LOG": 1,
+  "TTYD_EXIT_FRAMES": 8000,
+  "TTYD_PM64_ROM": "{pm64rom}",
+  "TTYD_LABS": "spm_link,spm_pixl_party",
+  "TTYD_SPM_SOURCE": "{spmdisc}"
+ },
+ "settings": {
+  "widescreen": 0,
+  "pm64_join": 0,
+  "pm64_partners": 1,
+  "pm64_met_all": 1,
+  "shared_partner_hp": 0
+ },
+ "input": [
+  "wait_seq 2 3000",
+  "press_until_control a 3000",
+  "wait 120",
+  "where",
+  "shot loaded",
+  "press start",
+  "wait 90",
+  "press_until_tab right 1 600",
+  "wait 40",
+  "press a",
+  "wait 40",
+  "shot party_goombella",
+  "press y",
+  "wait 40",
+  "press y",
+  "wait 40",
+  "shot party_tippi",
+  "press b",
+  "wait 30",
+  "press b",
+  "wait 40",
+  "end"
+ ],
+ "expect_shots": [
+  "loaded",
+  "party_goombella",
+  "party_tippi"
+ ],
+ "log_must": [
+  "^\\[lookhp\\] place 1: Goombella 3/(\\d+) \\(worn\\), Goombario \\d+/\\1, Tippi 6/\\1, Tiptron \\d+/\\1$",
+  "^\\[lookhp\\] place 1: Goombario put away at \\d+/(\\d+), Tippi in at 6/\\1$",
+  "^\\[input\\] end"
+ ],
+ "log_must_not": [
+  "MISMATCH",
+  "each look starts at"
+ ],
+ "timeout": 300
+}

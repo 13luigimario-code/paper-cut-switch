@@ -3,14 +3,14 @@ Delocalisation
 
 The US and European releases of Paper Mario: The Thousand-Year Door changed a few things from the Japanese release: some pictures and scenes, and some of the text (Vivian's lines are the best-known case). Paper Cut can put both kinds back, in two different ways:
 
-- **Pictures and scenes**: Settings > Enhancements > Restorations > **Restorations**. Each one is its own switch, off until you turn it on. They come from your own discs: data the US and European discs still have, the Japanese release's own way of running a scene, or (for one of them) a file read from your own Japanese disc.
-- **Text**: **fan text packs**. Paper Cut doesn't ship the game's text or new wording of the game's script. Instead it lets anyone write a pack that changes any of the game's messages, in any of its languages, and makes that easy to start: Language > **Game text packs** writes every message on your disc into your mods folder as a template.
+- **Pictures and scenes**: Settings > Extras > **Restored content**. Each one is its own switch, off until you turn it on. They come from your own discs: data the US and European discs still have, the Japanese release's own way of running a scene, or (for one of them) a file read from your own Japanese disc.
+- **Text**: **fan text packs**. Paper Cut doesn't ship the game's text or new wording of the game's script. Instead it lets anyone write a pack that changes any of the game's messages, in any of its languages, and makes that easy to start: General > Language > **Game text packs** writes every message on your disc into your mods folder as a template.
 
 This page is about both: what Restorations does, then how a text pack is laid out, how to make one, and how to install one.
 
 ## Restorations
 
-Settings > Enhancements > Restorations, on the US and European builds (the Japanese build already plays this way):
+Settings > Extras > Restored content, on the US and European builds (the Japanese build already plays this way):
 
 | Setting | What it puts back | Where it comes from |
 |---|---|---|
@@ -24,7 +24,13 @@ Settings > Enhancements > Restorations, on the US and European builds (the Japan
 
 None of them changes how the game plays except the recipe, which is marked as changing play and is off online.
 
-**The chalk outline: the Japanese release's own, or redrawn.** Only the Japanese disc has that room's floor marks. With your Japanese disc image (G8MJ01) in the launcher's library, turn the setting on and start the game: Paper Cut reads that one room from it, keeps it in your user folder (`restorations/G8MJ01/`), and uses it from then on, even without the Japanese disc in the library. Without a Japanese disc, the outline is redrawn from your own US or European disc: Mario's outline, traced from his own arms-out picture on the disc (an [art recipe](../port/assets/luigi/art/RECIPES.md)), drawn as a chalk-white line where the Japanese release's lies, with the stains of the room's own texture where the Japanese release has them. It is a look-alike, not the Japanese drawing. The Restorations section says which one is in use. Nothing from the Japanese disc is shipped with Paper Cut or uploaded anywhere.
+**The chalk outline: the Japanese release's own, or redrawn.** Only the Japanese disc has that room's floor marks. With your Japanese disc image (G8MJ01) in the launcher's library, turn the setting on and start the game: Paper Cut reads that one room from it, keeps it in your user folder (`restorations/G8MJ01/`), and uses it from then on, even without the Japanese disc in the library. Without a Japanese disc, the outline is redrawn from your own US or European disc: Mario's outline, traced from his own arms-out picture on the disc (an [art recipe](../port/assets/luigi/art/RECIPES.md)), drawn as a chalk-white line where the Japanese release's lies, with the stains of the room's own texture where the Japanese release has them. It is a look-alike, not the Japanese drawing. A line under the setting's row on the settings page says which one is in use. Nothing from the Japanese disc is shipped with Paper Cut or uploaded anywhere.
+
+## Vivian's lines as in the remake
+
+In the Japanese release Vivian is a trans woman; the US and European releases changed the lines that say so, and the 2024 remake rewrote them again. Settings > Graphics > Remake look and HD > **Vivian's lines as in the remake** shows those lines as the remake has them, in the game's text language. It covers the Shadow Sirens' first meeting in Boggly Woods, Goombella's Tattle in that fight, the Tattle Log entry, the party menu, Vivian's words in Twilight Town and the epilogue's letter.
+
+The lines come only from your own copy of the remake, linked under Your games (Link the remake). They are read from it while you play and are never copied, kept or uploaded; Paper Cut writes no wording of its own for them. Without a linked remake the setting is greyed out and the disc's lines stay. It is off by default and only changes text, so online and in replays each player sees their own.
 
 ## Text packs
 
@@ -85,7 +91,7 @@ More text.<k>
 | Build | Language shown | Files used (the first that has the tag wins) |
 |---|---|---|
 | US | English | `messages/US/`, then `messages/*.txt` |
-| US with Language > Text language (from the European disc) | German, French, Spanish or Italian | `messages/DE/` (or `FR`, `SP`, `IT`), then `messages/*.txt` |
+| US with General > Language > Text language (from the European disc) | German, French, Spanish or Italian | `messages/DE/` (or `FR`, `SP`, `IT`), then `messages/*.txt` |
 | Europe | the language chosen in the game | `messages/US/`, `DE/`, `FR/`, `SP/` or `IT/`, then `messages/*.txt` |
 | Japan | Japanese, or English mode | `messages/JP/` or `messages/EN/`, then `messages/*.txt` |
 
@@ -104,16 +110,16 @@ The name-entry screen takes up to 8 letters, from its own letters: keep the answ
 
 ### Making one
 
-1. Start the game (any file), then Language > **Game text packs** > **Write the game's messages as a text pack template**. It reads every message of the languages this build shows from your disc and writes them to `mods/text-pack-template/` in your user folder: `messages/<LANG>/<file>.txt` and a `mod.json`. The template is turned **off** in the mod manager, so on its own it changes nothing.
+1. Start the game (any file), then General > Language > **Game text packs** > **Write the game's messages as a text pack template**. It reads every message of the languages this build shows from your disc and writes them to `mods/text-pack-template/` in your user folder: `messages/<LANG>/<file>.txt` and a `mod.json`. The template is turned **off** in the mod manager, so on its own it changes nothing.
 2. Rename the folder (`my-delocalisation`), and set `id`, `name` and `author` in `mod.json` (and `games`, if it's for both US and European builds).
 3. Change the messages you want. Then **delete every message you didn't change**: a pack should hold only its own text. That keeps it small, lets it sit beside other packs, and means it carries nothing of the game's.
-4. Turn it on in the mod manager (Settings > Mods). After editing a file, Reload on the Mods tab reads it again; a changed message shows the next time the game prints it.
+4. Turn it on in the mod manager (Settings > Games and mods > **Mods**). After editing a file, Reload on the Mods page reads it again; a changed message shows the next time the game prints it.
 
-The Mods tab shows how many messages a pack replaces, and where two packs change the same message (the higher one in the list wins).
+The Mods page shows how many messages a pack replaces, and where two packs change the same message (the higher one in the list wins).
 
 ### Installing one
 
-Drop the pack's folder, or a `.zip` of it, onto Paper Cut's window, or put it in the mods folder yourself (Settings > Mods > Open the mods folder), and turn it on in the mod manager. Put a delocalisation pack above other text mods if both change the same lines.
+Drop the pack's folder, or a `.zip` of it, onto Paper Cut's window, or put it in the mods folder yourself (Open the mods folder, on Settings > Games and mods > **Mods**), and turn it on in the mod manager. Put a delocalisation pack above other text mods if both change the same lines.
 
 ### What a text pack can't change
 

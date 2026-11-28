@@ -15,7 +15,8 @@
   "rt_lighting": 2
  },
  "input": [
-  "wait 200",
+  "until still 1200",
+  "wait 20",
   "shot spot",
   "press a",
   "wait 9",

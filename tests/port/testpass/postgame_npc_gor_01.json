@@ -14,14 +14,16 @@
   "TTYD_PARTY": "1,2,3,4,5,6,7"
  },
  "input": [
-  "wait 120",
+  "until still 1200",
+  "wait 20",
   "shot p0",
   "where npcs",
   "hold up 30",
   "wait 30",
   "shot p1",
   "goto -60 155 -40",
-  "wait 90",
+  "until still 900",
+  "wait 20",
   "shot p2_near",
   "end"
  ],

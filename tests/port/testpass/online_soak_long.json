@@ -13,14 +13,16 @@
   "TTYD_AUTO_TEXT": 1,
   "TTYD_MAP": "hei_03",
   "TTYD_STORY": 11,
-  "TTYD_EXIT_FRAMES": 108000
+  "TTYD_EXIT_FRAMES": 108000,
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [
    {
     "role": "host",
     "input": [
-     "wait 300",
+     "until still 1200",
+     "wait 20",
      "hold right 50",
      "wait 250",
      "hold left 50",
@@ -92,7 +94,8 @@
      "coins 3",
      "wait 700",
      "battle 4",
-     "wait 6000",
+     "until battle menu 24000",
+     "wait 20",
      "hold right 50",
      "wait 250",
      "hold left 50",
@@ -164,7 +167,8 @@
      "coins 3",
      "wait 700",
      "battle 4",
-     "wait 6000",
+     "until battle menu 24000",
+     "wait 20",
      "hold right 50",
      "wait 250",
      "hold left 50",
@@ -236,7 +240,8 @@
      "coins 3",
      "wait 700",
      "battle 4",
-     "wait 6000",
+     "until battle menu 24000",
+     "wait 20",
      "hold right 50",
      "wait 250",
      "hold left 50",
@@ -308,7 +313,8 @@
      "coins 3",
      "wait 700",
      "battle 4",
-     "wait 6000",
+     "until battle menu 24000",
+     "wait 20",
      "hold right 50",
      "wait 250",
      "hold left 50",
@@ -380,7 +386,8 @@
      "coins 3",
      "wait 700",
      "battle 4",
-     "wait 6000",
+     "until battle menu 24000",
+     "wait 20",
      "hold right 50",
      "wait 250",
      "hold left 50",
@@ -453,7 +460,8 @@
    {
     "role": "guest",
     "input": [
-     "wait 300",
+     "until still 1200",
+     "wait 20",
      "hold right 50",
      "wait 250",
      "hold left 50",

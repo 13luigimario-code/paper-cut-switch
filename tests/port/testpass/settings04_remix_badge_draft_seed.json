@@ -17,7 +17,7 @@
   "TTYD_EXIT_FRAMES": 1100
  },
  "input": [
-  "wait 300",
+  "wait 250",
   "shot draft",
   "wait 60",
   "end"

@@ -11,11 +11,12 @@ Practise any of Mario's or the partners' action commands, guards, Superguards an
 | Dummy | One of the Glitz Pit's own fighters, from the Goombas to the Dark Craw. Its attacks are its own, so pick the one whose attack you want to guard. |
 | First partner out | The partner who starts the fight. You can still switch partners in the fight. |
 | Every move | Every partner at Ultra Rank, Ultra Boots and Hammer, every Jump and Hammer badge worn, and all Star Powers, lent for the dojo. Without it, Mario is as he is in the file. |
-| The dummy attacks | **Every turn**, **When you choose Defend** (Mario's or the partner's Tactics > Defend: the dummy attacks that turn), or **Never**. You can change it while the dojo runs. |
+| Dummy attacks | **Every turn**, **On Defend** (Mario's or the partner's Tactics > Defend: the dummy attacks that turn), or **Never**. You can change it while the dojo runs. |
 
 - **In the fight:** Mario's and the partner's HP, Mario's FP and the Star Power fill up at the start of every turn's command. The dummy has 99 HP that come back after every hit, gives no Star Points or coins, and never falls. If it does fall after all (a one-hit KO, a Bob-omb's blast), it comes back in a new fight.
 - **Leaving:** Run Away (the dummy always lets you), or **Leave the dojo** in the Modes tab between fights. Mario goes back to the room he came from, and his pouch is put back as it was: HP, FP, items, badges, partners. Nothing done in the dojo stays.
 - **Autosave** is off while the dojo runs.
+- **Action-command assists** (Automatic, Wider windows, By command type, and story mode's or one-switch play's automatic commands) are off in the dojo's battles, so every press is yours to judge. A notice says so at the start of the fight. Your settings aren't changed: they apply again as soon as the dojo ends, however it ends.
 
 ## The window over the battle
 
@@ -36,6 +37,7 @@ How each one is judged, the way the game judges it:
 | Hammer | Let go of the stick within a few frames after the last, big light comes on. Early is before it lights; late, after the window or held until the end. |
 | Guard | A within the last 10-5 frames before the hit; Superguard, B within the last 5-1. Two presses in 15 frames fail. |
 | Stylish | A within the move's own window of frames. A Stylish move not tried isn't counted. |
+| Team attacks | Bros. Attacks' beats and duo moves' halves ([BROTHERS.md](BROTHERS.md#bros-attacks), [DUO_MOVES.md](DUO_MOVES.md)): a timed beat in frames around its mark (each brother's or player's own button); a charge, a mash or a Stylish pose as Success or Missed. To practise them, take Luigi (Brothers mode) or a partner into the dojo with Every move on. |
 
 **Action command timing in every battle** (Accessibility tab) shows the same window in every battle, not only the dojo. It only reads and draws, so it's each player's own and changes nothing online.
 

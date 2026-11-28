@@ -5,7 +5,8 @@
   "TTYD_LAUNCHER_TAB": "Play",
   "TTYD_LAUNCHER_STILL": 1,
   "TTYD_LAUNCHER_ADD": "1:{iso}",
-  "TTYD_LAUNCHER_SHOT": "5:02_host_save"
+  "TTYD_LAUNCHER_SHOT": "5:02_host_save",
+  "TTYD_LAUNCHER_SHOT_EXIT": 1
  },
  "exit": "any",
  "timeout": 60,

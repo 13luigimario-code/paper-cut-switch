@@ -10,7 +10,8 @@
   "TTYD_EXIT_FRAMES": 4000
  },
  "input": [
-  "wait 300",
+  "until still 1200",
+  "wait 20",
   "shot text_0",
   "wait 300",
   "shot text_1",

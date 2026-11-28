@@ -1,5 +1,5 @@
 {
- "desc": "Play as Peach's parasol float on a running jump (docs/PLAY_AS.md): full-run segment 05_blooper's way to tik_02's first floating island, the script's running jump onto it with A held past the top. The float never brakes below the move she had as it opened, so she lands on the island as Mario does (braked to 0.75 of her walk she fell short into the water); [parasol] lines show it opened",
+ "desc": "Play as Peach's parasol float on a running jump (docs/PLAY_AS.md): full-run segment 05_blooper's way to tik_02's first floating island, the script's running jump onto it with A held past the top. The float never brakes below the move she had as it opened, so she lands on the island as Mario does (braked to 0.75 of her walk she fell short into the water); [parasol] lines show it opened. Played through: A kept held through the float's landing on the island's platform, control expected back with it still held.",
  "groups": [
   "t_parasol"
  ],
@@ -87,14 +87,19 @@
   "walk_to -415 0 300",
   "wait_hit a_ugo_yuka_1 x <= -305",
   "stick 127 0 18 a",
-  "wait 30",
+  "through a",
+  "watch 40",
+  "expect control 30",
+  "expect motion not:spring 20",
+  "release",
   "where",
   "end"
  ],
  "log_must": [
   "\\[parasol\\] air \\d+ peak \\d+ mot \\d+ A 1 .* float 1",
   "^\\[input\\] where hits: on 'a_ugo_yuka_1'",
-  "^\\[input\\] end"
+  "^\\[input\\] end",
+  "\\[input\\] frame \\d+: expect control: back after"
  ],
  "timeout": 600,
  "allow_failures": [

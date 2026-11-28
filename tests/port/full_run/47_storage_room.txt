@@ -1,7 +1,6 @@
 #start map=tou_10 story=143 party=4,2,1,5 level=9 hp=20 fp=15 coins=268 maxsp=300 sp=300 stars=7 items=ITEM_HAMMER,ITEM_SUPER_HAMMER,ITEM_BOOTS,ITEM_SUPER_BOOTS,ITEM_MAGICAL_MAP,ITEM_PAPER_CURSE,ITEM_PLANE_CURSE,ITEM_DIAMOND_STAR,ITEM_EMERALD_STAR flags=@rogueport_open,@ch2_sewers_cleared,18,37,46,250,1187,1188,1189,1191,1197,1212,1213,1339,1343,1344,2392,2394,2395,2396,2397,2398,2402,2405,2406,2407,2408,2409,2410,2411,2412,2413,2416,2440,2442,2443,2446,2473,2474,2475,2476,2477,2478,2479,2480,2481,2482,2483,2484,2486,2509,2510,2511,2512,2522,2529,2530,2532 gsw=8:10,9:252,10:91,11:154,12:128,501:8,503:1,504:255,505:1,506:9,507:8,511:10,512:231,513:181,514:92,515:136,519:249,521:211,523:188,525:178,527:162,529:157,531:142,533:131,535:116,537:117,539:96,541:82,543:86,545:63,547:56,549:42,551:40,553:29,555:19,557:22,561:4,580:8
 #end story=150 map=tou_06
 #env TTYD_GOD_POWER=2 TTYD_GLITZ_RULE=none
-#gap REPLACE when the counter/Yoshi fix lands: the Dubious Paper (142 -> 143) needs the ridden Yoshi's flutter, which A doesn't reach yet; generated at tou_10 after Jolene took it (143), with segment 46's end state (rank 8: flags and bytes from its `where words`)
 # Full run, segment 47: the major league from rank 8 (143): four matches (the rank-7 ambush by the Iron Clefts after
 # the first: Yoshi's Gulp; the fan cake; Bowser in the ring after the rank-5 match) to rank 4 and X's third mail (144);
 # Rawk Hawk's warning in the corridor (145); the storage key in Glitzville's phone booth (146), the storage room's lock
@@ -118,12 +117,8 @@ hold down 4
 press_until_map a tou_06 600
 press_until_story a 148 6000     # Ms. Mowz; X's mail: find the stairs' switch (148)
 press_until_control a 3000
-swap                             # Goombella
-wait 60
-swap                             # Koops
-wait 60
-swap                             # Flurrie
-wait 60
+swap_to 5                        # Flurrie (Yoshi out from 46a: Goombella, Koops, Flurrie)
+wait 30
 walk_to -20 -75 600              # east of the containers (a_kon_H, x -200..-49, z -150..0)
 walk_to -30 -75 60
 hold left 6

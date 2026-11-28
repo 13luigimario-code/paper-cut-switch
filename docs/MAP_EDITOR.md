@@ -6,7 +6,7 @@ The remake's map changes ([REMAKE_MAPS.md](REMAKE_MAPS.md)) are map edits too, a
 
 ## The map editor
 
-**Modes → Map editor → Open the map editor** on the settings page, or **Map editor** on the Start menu's Modes page. It works in the field, in the room Mario is in, and not online or in a replay.
+**Tools → Editors → Map editor → Open the map editor** on the settings page, or the same row on the Start menu's Settings tab. It works in the field, in the room Mario is in, and not online or in a replay.
 
 The game goes on, with Mario and the room's NPCs held still, and the camera flies free. The panel shows the room, the mod the room's things are saved to (**Mod**, a folder name in your mods folder; `my-maps` at first), what to place, and the room's things.
 
@@ -45,6 +45,36 @@ The game goes on, with Mario and the room's NPCs held still, and the camera flie
 
 What the editor shows while it is open is local: the room's things come from the saved files again once it closes.
 
+### More tools
+
+| Mouse and keyboard | Controller (LB held: the second layer) | Touch |
+|---|---|---|
+| the ghost under the pointer shows where the next thing goes, on the floor | the ghost at the picture's middle | the ghost at the middle |
+| R turns the picked thing (nothing picked: the next one placed) | right stick pressed in; LB + D-pad left / right by 15 | Turn it |
+| G the grid, Shift+G its size (10, 20, 40) | LB + D-pad up, LB + D-pad down | Grid on, Grid size |
+| Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z) undo and redo | LB + B, LB + Y | Undo, Redo |
+| Ctrl+C, Ctrl+V copy the picked thing, paste it at the ghost | LB + X, LB + A | Copy, Paste |
+| T test play from the ghost's point (Mario put there, the room's things placed again); in test play T starts there again at once | Back held | Test from here, Start again |
+| Ctrl+S save | LB + Start | Save |
+| | Start: the panel by the controller (its lists and buttons), Start again back | a tap places or picks, a drag moves; the Camera window flies and looks |
+
+LB tapped alone still picks the previous thing. The panel stays up in test play.
+
+New kinds: a **coin**, an **enemy** (it fights one of the room's own battles, chosen in the panel by the enemies the game names; it looks like the battle's first enemy, as the game's own field enemies do), and changes to the room's own: **show** a hidden part or collision, **move** one of its objects or characters, its **music** (any of the game's) and its **light** (fogs and tints the game's own rooms use: night mist, white haze, dusk, alarm, deep red). A collision object can be picked by clicking the room (Pick in the room).
+
+## Levels
+
+**Tools → Editors → Your levels → New level here** makes a level in the room Mario stands in: the level editor opens (the map editor in its level mode), the level's start at his feet. A level is up to 8 rooms of the game with things in them, a start, a goal and the story's step it is played at (the file's when it was made):
+
+- **Goals:** reach the goal spot, collect N coins, collect N of the level's items, beat every enemy, or last out a timer; any of them may have a time limit too.
+- **Rooms:** a pipe or a door (a loading zone) to another room takes Mario there in test play, and what's placed there makes the room one of the level's.
+- **Play from the start** saves it and plays it with its timer; the results card shows the time and the best one, with Play again, Edit and Leave. While it is played, **F4**, a controller's **Back held** or the timer's **Start again** start it again at once; the Start menu has **Leave the level**.
+- **Your levels** lists them (with their best times): Play, Edit, Share, Remove. **Share** copies its code (`PCLEVEL1:...`); a level too big for a code is shared as its file, `levels/<id>.pclevel` in the user folder. The box below takes a code or a `.pclevel` file's path (or drop the file on the window): it is checked before it is added, and anything damaged, cut short, from a newer Paper Cut or naming something the game doesn't have is refused with a plain message.
+
+A level only names the game's own: its rooms, mobjs, items, its rooms' own battles, a fixed list of friendly characters, its music and lights. A sign's or a character's words in a level are plain text (up to 120 bytes; the tags `<p>` and `<k>` only).
+
+**Levels never touch your save.** From the moment one is edited or played until Mario is back where it began, the file's pouch, words and flags are kept aside and put back at the end; nothing saves meanwhile (a Save Block in a level saves nothing; autosave and quick resume wait). Levels are off online and in replays.
+
 ## Map edits by hand
 
 ```json
@@ -80,6 +110,13 @@ What the editor shows while it is open is local: the room's things come from the
 | `hide_collision`, `hide_model` | the room's collision object or model (and its children) off | `target` |
 | `remove_mobj`, `remove_npc`, `remove_item` | the room's own mobj, NPC or item taken away | `target` |
 | `exit` | the room's entrance (its hit name) leads elsewhere | `target`, `to`, `entrance` |
+| `coin` | a coin on the floor | |
+| `enemy` | a field enemy fighting the room's area's battle `battle` (its battle table's entry; `target` may name the entry instead, the same in every release) | `battle`, `ry` |
+| `show_collision`, `show_model` | the room's collision object or model (and its children) on | `target` |
+| `move` | the room's own mobj or NPC moved to `pos` | `target`, `pos` |
+| `music` | the room's music: `target`, one of the game's (`BGM_STG1_HEI1`) | `target` |
+| `light` | the room's light: 1 night mist, 2 white haze, 3 dusk, 4 alarm, 5 deep red | `light` |
+| `start`, `goal` | a level's start and goal spot (levels only) | `radius` (goal) |
 
 For every thing:
 
@@ -112,8 +149,8 @@ A mod with map edits is one every player needs on, as any mod that changes the g
 
 ## Not in this version
 
-- Field enemies with battles (an existing group, or the Enemy maker's), chests and camera changes. Field enemies will go the way Director's Cut adds its cut ones.
-- Picking a room's own collision objects and models by clicking (their names are typed for now).
-- Touch controls in the editor.
+- The Enemy maker's battles for field enemies, chests and camera changes.
+- Picking a room's models by clicking (they are chosen from the room's list; collision objects can be clicked).
+- Levels played together online.
 
-Code: `port/include/port/map_edits.h`, `port/src/common/map_edits_pc.c` (placing), `port/mods/map_edits.cpp` (the files), `port/settings/features/map_editor.cpp` (the editor).
+Code: `port/include/port/map_edits.h`, `port/src/common/map_edits_pc.c` (placing), `port/mods/map_edits.cpp` (the files), `port/settings/features/map_editor.cpp` (the editor); levels: `port/include/port/levels.h`, `port/src/aurora/levels_aurora.c` (the hold and the play), `port/settings/features/levels.cpp` (Your levels, the results), `port/settings/features/level_code.cpp` (codes and files).

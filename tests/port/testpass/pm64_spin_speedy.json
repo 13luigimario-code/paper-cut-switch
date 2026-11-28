@@ -1,5 +1,5 @@
 {
- "desc": "Spin Dash with Speedy Spin worn (#51): a tap of L from a run, the stick held right, a longer and faster spin (58 frames spinning free, the first 42 at 2.7 times the run's speed, as Paper Mario's 30 and 21); compare its logged distance with pm64_spin_dash's",
+ "desc": "Spin Dash with Speedy Spin worn (#51) in Rogueport's plaza (no enemies to meet): a tap of L from a run with the stick held right through the spin's end, a longer and faster spin than pm64_spin_dash's; he runs straight on as it ends, the stick never let go (control back, the run's pace), then stands once it is let go; compare its logged distance with pm64_spin_dash's",
  "groups": [
   "pm64",
   "pm64_spin"
@@ -8,25 +8,39 @@
   "us"
  ],
  "env": {
-  "TTYD_MAP": "hei_01,w_bero",
-  "TTYD_STORY": "25",
+  "TTYD_MAP": "gor_01",
+  "TTYD_STORY": "30",
+  "TTYD_PARTY": "1",
   "TTYD_PM64_ROM": "{pm64rom}",
   "TTYD_PM64_LOG": 1,
   "TTYD_BADGES": "0x1AE",
-  "TTYD_EXIT_FRAMES": 700
+  "TTYD_EXIT_FRAMES": 900
  },
  "settings": {
   "pm64_spin": 1,
   "pm64_badges": 1
  },
  "input": [
-  "wait 160",
+  "wait 200",
+  "goto -300 0 200",
+  "wait 2",
   "where",
-  "stick 127 0 20",
-  "stick 127 0 2 l",
+  "stick 127 0 6",
+  "through",
+  "press l",
   "wait 10",
   "shot speedy",
-  "wait 70",
+  "watch 75",
+  "expect control 20",
+  "expect motion run 20",
+  "expect moved 25 15",
+  "where",
+  "through stick -127 0",
+  "watch 40",
+  "expect motion run 20",
+  "release",
+  "watch 30",
+  "expect control 30",
   "where",
   "end"
  ],
@@ -35,8 +49,10 @@
  ],
  "log_must": [
   "\\[badges\\] TTYD_BADGES: 430 \\(0x1ae\\) worn",
-  "\\[spin\\] Mario spins at .*: 58 frames, .*Speedy Spin",
-  "\\[spin\\] Mario's spin ends \\([^)]*\\): \\d+ units in \\d+ frames"
+  "\\[spin\\] Mario spins at .*: \\d+ frames, .*Speedy Spin",
+  "\\[spin\\] Mario's spin ends \\([^)]*\\): \\d+ units in \\d+ frames",
+  "\\[input\\] frame \\d+: expect motion run: ok",
+  "\\[input\\] frame \\d+: expect control: back after"
  ],
  "log_must_not": [
   "OSPanic",

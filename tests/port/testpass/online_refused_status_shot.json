@@ -10,9 +10,10 @@
  ],
  "backend": "offscreen",
  "env": {
-  "TTYD_MAP": "gor_01",
+  "TTYD_MAP": "gor_01,s_bero",
   "TTYD_EXIT_FRAMES": 1700,
-  "TTYD_TEXT_FIT": "{out}/fit.txt"
+  "TTYD_TEXT_FIT": "{out}/fit.txt",
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [
@@ -31,7 +32,8 @@
    {
     "role": "guest",
     "input": [
-     "wait 500",
+     "until still 2000",
+     "wait 20",
      "press start",
      "wait 45",
      "press right",

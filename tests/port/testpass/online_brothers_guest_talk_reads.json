@@ -1,5 +1,5 @@
 {
- "desc": "Brothers mode online on a relay room, the guest playing Luigi talks to a townsperson in Rogueport's plaza (its own Luigi walked to the nearest one, A pressed there: TTYD_SYNC_OWN_SEEK :npc:a) and reads the whole talk with its own A, no automatic text anywhere. The host's game runs the talk and shows it; the guest's screen shows the same text box for as long as the host's is open, page by page as the guest's presses turn the host's pages (a copy read on by the guest's own keys ran ahead and closed: the text gone from the guest's screen while the talk went on), and the talk ends",
+ "desc": "Brothers mode online on a relay room, the guest playing Luigi talks to a townsperson in Rogueport's plaza (the host's Mario walked near it first: Luigi's talk is Mario's scene, so the game lets him talk within 150 of Mario only; its own Luigi walked to the nearest one, A pressed there: TTYD_SYNC_OWN_SEEK :npc:a) and reads the whole talk with its own A, no automatic text anywhere. The host's game runs the talk and shows it; the guest's screen shows the same text box for as long as the host's is open, page by page as the guest's presses turn the host's pages (a copy read on by the guest's own keys ran ahead and closed: the text gone from the guest's screen while the talk went on), and the talk ends",
  "groups": [
   "online",
   "together"
@@ -11,7 +11,7 @@
  "env": {
   "TTYD_AUTO_TEXT": 0,
   "TTYD_GOD": 1,
-  "TTYD_MAP": "gor_01",
+  "TTYD_MAP": "gor_01,s_bero",
   "TTYD_STORY": "21",
   "TTYD_PARTY": "1",
   "TTYD_EXIT_FRAMES": 3600,
@@ -28,6 +28,7 @@
     "input": [
      "wait_peer coop1 4000",
      "wait_peer room1 4000",
+     "walk_to 90 300 600",
      "wait 3000"
     ],
     "env": {

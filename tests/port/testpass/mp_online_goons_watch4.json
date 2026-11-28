@@ -25,7 +25,8 @@
   "TTYD_GOD": "1",
   "TTYD_AUTO_TEXT": "1",
   "TTYD_STORY_WATCH": "300",
-  "TTYD_SYNC_END_PICK": "own"
+  "TTYD_SYNC_END_PICK": "own",
+  "TTYD_LABS": "all"
  },
  "online": {
   "link": "relay",

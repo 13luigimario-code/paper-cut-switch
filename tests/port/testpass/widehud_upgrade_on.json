@@ -23,7 +23,8 @@
   "wide_hud_050": 0
  },
  "input": [
-  "wait 280",
+  "until still 1200",
+  "wait 20",
   "shot field",
   "end"
  ],

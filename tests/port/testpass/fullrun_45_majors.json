@@ -30,6 +30,8 @@
   "TTYD_STORY_WATCH": 120,
   "TTYD_GOD_POWER": 2,
   "TTYD_GLITZ_RULE": "none",
+  "TTYD_AUTO_BATTLE_ITEMS": 1,
+  "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
   "TTYD_WATCHDOG": 60,
   "TTYD_LOAD_SAVE": "{out}/user/start.gci"
  },

@@ -43,7 +43,8 @@
   "wait_seq 2 9000",
   "wait 120",
   "press_until_control a 3000",
-  "wait 120",
+  "until still 900",
+  "wait 20",
   "shot after_fight",
   "end"
  ],

@@ -5,6 +5,7 @@
  ],
  "backend": "headless",
  "env": {
+  "TTYD_PAD2": 1,
   "TTYD_MAP": "gor_04",
   "TTYD_STORY": 405,
   "TTYD_AUDIO_WAV": "{out}/audio.wav",

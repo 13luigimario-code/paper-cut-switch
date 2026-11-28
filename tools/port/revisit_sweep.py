@@ -49,6 +49,8 @@ import sys
 import tempfile
 import threading
 import time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import local_paths  # noqa: E402,F401  (this machine's paths: git-ignored local-docs/paths.env)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SLOT = os.environ.get("GAME_SLOT", "")  # a wrapper that waits for a free test-game slot; unset: run directly
@@ -83,7 +85,7 @@ BOAT_AREAS = {"dou"}
 # kind or signature text, why). Reported apart; they do not fail a sweep.
 HARNESS_LIMITS = [
     # (the paper-peel stall and auto-battle's loops are fixed in the shared
-    # build 62683b835: both are judged again)
+    # a later build: both are judged again)
 ]
 
 # Rooms whose own map change is part of the room (a cutscene that moves on, a

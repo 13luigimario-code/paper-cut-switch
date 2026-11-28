@@ -2,8 +2,7 @@
 
 Boss rush and Pit of 100 Trials times on the online relay
 ([ONLINE_RELAY.md](ONLINE_RELAY.md)), each kept with the replay that made it
-([REPLAYS.md](REPLAYS.md)), and checked by playing that replay back. Modes →
-**Leaderboards**.
+([REPLAYS.md](REPLAYS.md)), and checked by playing that replay back. Modes → Runs → **Leaderboards**.
 
 ## The boards
 
@@ -12,6 +11,14 @@ Boss rush and Pit of 100 Trials times on the online relay
 | Boss rush (mid-game) | the boss rush ([MODES.md](MODES.md)) with the mid-game loadout | from the rush's start to the last boss beaten |
 | Boss rush (late game) | the same, with the late-game loadout | the same |
 | Pit of 100 Trials | the story's Pit, from where you are | from entering floor 1 to reaching floor 100 |
+| Boss rush (Remixed: Normal, Hard, Expert) | The boss rush with its Remixed bosses ([MODES.md](MODES.md)) at that difficulty: Normal with the mid-game loadout, Hard and Expert with the late game's | from the rush's start to the last boss beaten |
+| Roguelike daily run | today's roguelike run ([ROGUELIKE.md](ROGUELIKE.md)): the day's seed, Normal, 10 floors | from the run's start to its end, won or lost; the deepest floor ranks first, then the fastest |
+| Pit of 1000 | a Pit of 1000 run ([PIT_OF_1000.md](PIT_OF_1000.md)) from floor 1 on the board's floors (the same for everyone) | from the run's start to its end, however it ends; the deepest floor ranks first, then the fastest |
+
+The roguelike's board is a board a day (`board=rogue-<the day's code>`): its entries' frames are a score,
+`(31 - floor) << 26 | frames`, so the deepest floor ranks first and a check compares the floor too; the board
+shows "Floor N, time". The relay drops a roguelike board 40 days after its first run. A run is checked on the day
+it was recorded (its playback names the recording's day, by the replay's clock).
 
 Each board is per release (its disc's ID) and Paper Cut version, since a
 replay plays out the same only on the version that made it; the EU release
@@ -24,7 +31,7 @@ time on every computer, whatever its speed.
 
 Pick the board and **Restart and record a run** (desktop, with a file in
 play). The game starts again from where you are (quick resume's last save),
-recording a replay as the Practice tab's Replays do:
+recording a replay as Tools > Practice states > **Replays** does:
 
 - a boss rush starts by itself on the first frame in the field, with the
   board's loadout (level, HP, FP, BP, partners, items and Star Powers; the
@@ -42,10 +49,17 @@ board.
 
 **Your runs** lists this version's finished runs for the board. **Check and
 upload** starts the game again playing the run's replay. If the run ends on
-the same frame it did when recorded, its replay (compressed, without the ghost
-track) goes to the board with your name (the Multiplayer page's **Your name** (Online...)), and the
+the same frame it did when recorded, its replay (compressed, with its ghost
+track when that still fits the relay's 1 MB, else without) goes to the board with your name (the Multiplayer page's **Your name** (Online...)), and the
 label says where it placed. A run that doesn't play out the same here isn't
 sent. Esc or B leaves the playback, as for any replay.
+
+## Race a run's ghost
+
+**Race its ghost** downloads an entry's replay as Watch does and races it ([REPLAYS.md](REPLAYS.md),
+"Ghost races"): the game starts again from the run's start with you in control and the run's Mario beside
+you, see-through; at the end, how far ahead or behind the run's own time you finished. A run sent without
+its track gets one once it has been watched to its end here.
 
 ## Watch, and the checks
 
@@ -63,7 +77,7 @@ check, or that differed for others, is one to doubt.
 
 Leaderboard runs are replays, so the same holds: not during online co-op, not
 on phones and tablets (they can't start themselves again; the boards can
-still be looked at), and save states, warps and the Practice tab's edits are
+still be looked at), and save states, warps and the Tools tab's edits are
 off while recording. The run's clock only reads the game (the sequence, the
 map, the Pit's floor, the boss rush's state); the boss rush's start is the one
 thing a run changes, asked for at start-up in the recording and its playback
@@ -74,7 +88,7 @@ A playback's boss rush doesn't count as one of your bests on the Modes tab.
 ## On the relay
 
 `port/relay/src/index.js`, the `Board` Durable Object, one per board, release
-and version (`board=bossrush-mid|bossrush-late|pit100`, with `-50` at 50 Hz;
+and version (`board=bossrush-mid|bossrush-late|pit100|pit1000|rogue-<CODE>`, with `-50` at 50 Hz;
 `game=`, `v=`):
 
     GET  /board?...                 board <N>

@@ -25,7 +25,7 @@
  "input": [
   "wait 60",
   "goto 240 0 20",
-  "wait 200",
+  "wait 200 # timed: TTYD_P2_PRESS count frames from the script's first step",
   "stick 0 127 20",
   "wait 250",
   "end"

@@ -9,16 +9,17 @@
  ],
  "backend": "headless",
  "env": {
-  "TTYD_MAP": "gor_01",
-  "TTYD_EXIT_FRAMES": 900
+  "TTYD_MAP": "gor_01,s_bero",
+  "TTYD_EXIT_FRAMES": 900,
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [
    {
     "role": "host",
     "input": [
-     "wait 60",
-     "wait 440",
+     "until still 2000",
+     "wait 20",
      "shot ghost_a",
      "wait 60",
      "shot ghost_b",

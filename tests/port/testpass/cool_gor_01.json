@@ -17,7 +17,8 @@
   "TTYD_FUN_TRACE": "1"
  },
  "input": [
-  "wait 90",
+  "until still 1200",
+  "wait 20",
   "stick 127 0 45",
   "stick 0 -127 60",
   "wait 25",

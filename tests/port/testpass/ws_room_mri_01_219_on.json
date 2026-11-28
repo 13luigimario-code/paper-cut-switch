@@ -19,7 +19,8 @@
   "TTYD_WIDE_LOG": "1"
  },
  "input": [
-  "wait 120",
+  "until still 1200",
+  "wait 20",
   "shot c0",
   "stick -127 0 60",
   "wait 20",

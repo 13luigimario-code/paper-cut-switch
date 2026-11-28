@@ -27,7 +27,8 @@
   "TTYD_MODERUN": "1",
   "TTYD_MODERUN_EXIT": "60",
   "TTYD_EXIT_FRAMES": 40000,
-  "TTYD_AUTO_BATTLE_TURNS": 200
+  "TTYD_AUTO_BATTLE_TURNS": 200,
+  "TTYD_RESULTS_PICK": "leave"
  },
  "log_must": [
   "\\[items\\] TTYD_ITEMS: 148 \\(0x94\\) given",
@@ -35,7 +36,7 @@
   "\\[puzzles\\] 51 \\(Queen's Gambit\\) started",
   "\\[moderun\\] Battle puzzles started",
   "\\[puzzles\\] 51: the first form held off: the second fight, battle 17",
-  "\\[puzzles\\] 51 solved in \\d+ turns: back to gor_01",
+  "\\[puzzles\\] 51 solved in \\d+ turns \\(par \\d+\\): back to gor_01",
   "\\[moderun\\] Battle puzzles over after",
   "\\[puzzles\\] back at .* in gor_01",
   "\\[moderun\\] control back after Battle puzzles: .*lending 0",

@@ -14,7 +14,8 @@
   "TTYD_EXIT_FRAMES": 2000
  },
  "input": [
-  "wait 300",
+  "until still 1200",
+  "wait 20",
   "stick 127 0 100",
   "stick -127 0 100",
   "loop"

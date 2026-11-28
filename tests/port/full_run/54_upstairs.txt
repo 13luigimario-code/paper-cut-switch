@@ -54,11 +54,7 @@ wait 10
 press a
 press_until_map a jin_00 1200
 press_until_control a 1200
-swap                             # Flurrie -> Yoshi -> Goombella -> Koops
-wait 60
-swap
-wait 60
-swap
+swap_to 2                        # Koops
 wait 60
 walk_to 425 190 600              # the hole at x 385..412: a running jump
 stick -127 0 4

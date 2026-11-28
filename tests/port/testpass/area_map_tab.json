@@ -1,5 +1,5 @@
 {
- "desc": "The settings page's Area map (Enhancements > Field) over Rogueport (story 405): the area drawn, rooms visited counted",
+ "desc": "The settings page's Area map (Helpers > Travel and maps) over Rogueport (story 405): the area drawn, rooms visited counted",
  "groups": [
   "settings",
   "menus"
@@ -13,9 +13,10 @@
   "TTYD_MAP": "gor_01",
   "TTYD_STORY": "405",
   "TTYD_TEST_F1_AT": 300,
-  "TTYD_SETTINGS_TAB": "Field",
+  "TTYD_SETTINGS_TAB": "Helpers/Travel and maps",
   "TTYD_EXIT_FRAMES": 800
  },
+ "settings": {},
  "input": [
   "wait 500",
   "shot area_map",

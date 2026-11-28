@@ -6,7 +6,7 @@ it on (or start it), so the game plays as it was made unless you ask.
 
 ## Battle grades
 
-Enhancements → Battle → **Battle grades**. Each battle you win is graded D, C,
+Helpers → Battle → **Battle grades**. Each battle you win is graded D, C,
 B, A or S, shown for a moment at the top of the picture. The grade starts at
 70 points and goes:
 
@@ -25,7 +25,7 @@ recap is off.
 
 ## Battle recap
 
-*Settings > Enhancements > Battle > Battle recap: Off, Short (the default) or Full.* After each
+*Settings > Helpers > Battle > Battle recap: Off, Short (the default) or Full.* After each
 battle won, a card comes up at the bottom of the picture, in the game's own
 look, over the audience, with the grade's letter stamped on it (when grades
 are on):
@@ -51,7 +51,8 @@ battle record, the one its audience and battle conditions use.
 
 The Start menu's Journal has a **Records** book after the game's own and
 Photos. It's kept for the file being played and for every file played on
-this device together; **A** switches between the two, **L** and **R** (or
+this device together (with the Progress book on, it's the first entry on
+the book's Numbers page); **A** switches between the two, **L** and **R** (or
 left and right) turn the pages:
 
 - **Adventure:** time played, distance walked, coins gained, jumps, Spin
@@ -78,9 +79,36 @@ game played is the host's; the guest's device totals do count it). A save
 state or a rewind doesn't take counts back, and the book isn't there online
 or in a replay, as Photos aren't.
 
+## The curtain call and Your TTYD Wrapped
+
+After the credits, the story takes a bow. On a battle stage, with the
+audience cheering, Mario bows, then each partner steps out from the back of
+the stage, bows and steps back, then each boss beaten does the same, and at
+the end everyone bows together. They're the game's own models and
+animations; a model with no bow of its own tips forward instead. **A**,
+**B**, **Start**, a click or a tap skips it.
+
+Then **Your TTYD Wrapped**: one card with the file's time played, battles
+won, Superguards, coins gained, Game Overs, favourite partner, most-used
+badge and toughest boss (the one that took the most tries). **X** (or its
+button) saves it as a picture, without the buttons; **A** or **B** closes it,
+and the title follows.
+
+Both come back on demand: in the Journal's Records, **X** shows the card and
+**Y** plays the curtain call again (once the file has seen the credits); the
+Modes tab (Story > **Curtain call and Wrapped**) has both too. Each
+starts in the field once the menu is closed. Not online or in a replay.
+
+The card's last four numbers are kept in the save itself, in Paper Cut's own
+words the game never reads (so the save stays the GameCube's and
+Dolphin's): the Game Overs, each partner's battles and moves, each story
+boss's tries and the battles each badge was worn in. They never go back: a
+Game Over's Continue, a save state or a rewind puts the counts made since
+back. They're counted as the Records are, and not in online play.
+
 ## The Paper Cut badge set
 
-Enhancements → Items and badges → **Paper Cut badge set**. Twelve new badges, each folded
+Extras → New badges and dishes → **Paper Cut badge set**. Twelve new badges, each folded
 from two or three of the game's own: Glass Cannon (Power Plus twice and Double
 Pain), Paper Armor, Second Wind, Charmed Life, Leech Fold, Showstopper, Rush
 Hour, Charge Kit, Stomp Kit, Hammer Kit, Treasure Nose and Paper Shield P. A
@@ -90,13 +118,13 @@ one less for each badge past the first.
 Once the prologue is over, a Toad merchant by Rogueport's plaza sells them.
 
 The GameCube game can't read Paper Cut's badges or dishes. To take a file
-holding one to Dolphin or a GameCube, use Saves > **A copy for Dolphin or a
+holding one to Dolphin or a GameCube, use Saves > Move to another device > **A copy for Dolphin or a
 GameCube** (or the "for Dolphin" link of Send saves to another device): the
 copy has them sold, and your own card keeps them (docs/SAVE_FILES.md).
 
 ## Zess T.'s new dishes
 
-Enhancements → Items and badges → **Zess T.'s new dishes**. Sixteen new dishes, cooked
+Extras → New badges and dishes → **Zess T.'s new dishes**. Sixteen new dishes, cooked
 from pairs of ingredients that made a Mistake before. They're there to be
 found by trying; they raise attack or defence for a few turns, restore HP and
 FP over several turns, make you hard to hit or invisible, let you move twice,
@@ -104,7 +132,7 @@ charge your next attack or hit back at enemies. They aren't in the Recipe Log.
 
 ## Badge maker
 
-Enhancements → Items and badges → **Badge maker**. Design up to eight badges of your
+Extras → New badges and dishes → **Badge maker**. Design up to eight badges of your
 own: up to four of the game's badges in one, a name and the badge it looks
 like. Its BP cost is set the same way as the badge set's, and the merchant
 sells it for 20 coins and 15 more per BP. Share one as a code
@@ -115,8 +143,8 @@ called Custom Badge 1 to 8.
 
 ## Battle puzzles
 
-Modes → **Battle puzzles** (with a file loaded), or the Start menu's Settings
-tab (Modes → Battle puzzles: today's, or any one picked with left and right).
+Modes → Battles → **Battle puzzles** (with a file loaded), or the Start menu's Settings
+tab (Modes → Battles → Battle puzzles: today's, or any one picked with left and right).
 Online they start from the Start menu only, which every game of the session
 runs together (today's by the host's day). Fifty
 battles from the game, each with a fixed set-up (Mario's level, HP, FP,
@@ -131,13 +159,13 @@ everyone). Puzzles solved and the fewest turns are kept in `puzzles.txt`.
 
 ## Enemy maker
 
-Challenges → **Enemy maker**. Make up to eight versions of the
+Tools → Editors → **Enemy maker**. Make up to eight versions of the
 game's enemies: more or less HP, attack and defence, a size and a colour, a
 move borrowed from another enemy's attack (burn, freeze, poison, electrify,
 sleep, dizzy, confuse, shrink, soften, immobilize or drain), extra coins and
 your own name and Tattle. Share them as codes (`PCFOE1:...`).
 
-With Challenges → **Use my enemies** on, every enemy of a kind you changed is your version,
+With Tools → Editors → **Use my enemies** on, every enemy of a kind you changed is your version,
 in the story, challenges and battle puzzles. Online the host's list counts:
 it goes with the host's setup, and every game of the session (the host's too)
 plays from it for the rest of the run, whatever either side edits meanwhile; a

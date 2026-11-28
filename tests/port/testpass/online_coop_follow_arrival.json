@@ -89,7 +89,7 @@
      "end"
     ],
     "env": {
-     "TTYD_MAP": "gor_01",
+     "TTYD_MAP": "gor_01,s_bero",
      "TTYD_STORY": "11",
      "TTYD_SYNC_AT": 900
     },

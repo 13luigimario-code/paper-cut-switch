@@ -1,5 +1,5 @@
 {
- "desc": "Remix: enemies (remix_enemies): the fight behind a Petal Meadows field enemy is drawn from the area's whole list (the remix's log line), then played by the computer",
+ "desc": "Remix: enemies (remix_enemies): the fight behind a Petal Meadows field enemy is drawn from the area's whole list (Remix v2's Remixed fights: its [master quest] line), then played by the computer",
  "groups": [
   "modes",
   "battle"
@@ -30,7 +30,7 @@
   "end"
  ],
  "log_must": [
-  "\\[remix\\] hei_01: the fight \\S+",
+  "\\[master quest\\] hei_01 \\S+: \\S+",
   "\\[input\\] battle with "
  ],
  "timeout": 420

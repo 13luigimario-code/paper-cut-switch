@@ -10,7 +10,8 @@
  "env": {
   "TTYD_MAP": "gor_01",
   "TTYD_EXIT_FRAMES": 2700,
-  "TTYD_SYNC_STUN": "none"
+  "TTYD_SYNC_STUN": "none",
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [

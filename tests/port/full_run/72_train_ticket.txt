@@ -9,6 +9,8 @@
 # A), up the platform's steps (a jump a riser), the attendant: aboard, chapter 6 (282, the Excess Express).
 wait_seq 2 3000
 press_until_control a 3000
+walk_to 380 -20 600              # 71 ends by Francesca (549 -10): back west along the path 71 came in by (straight
+walk_to 0 -20 900                # at w_bero he drops off it at x ~258 and stalls at -198 52: chk97)
 walk_to w_bero 1500              # muj_01
 press_until_control a 3000
 walk_to w_bero 1500              # muj_00

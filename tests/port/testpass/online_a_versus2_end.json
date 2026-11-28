@@ -9,11 +9,12 @@
  ],
  "backend": "headless",
  "env": {
-  "TTYD_MAP": "gor_01",
+  "TTYD_MAP": "gor_01,s_bero",
   "TTYD_EXIT_FRAMES": 12600,
   "TTYD_AUTO_BATTLE": 1,
   "TTYD_GOD": 1,
-  "TTYD_AUTO_TEXT": 1
+  "TTYD_AUTO_TEXT": 1,
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [

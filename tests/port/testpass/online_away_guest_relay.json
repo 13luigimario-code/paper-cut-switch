@@ -35,7 +35,7 @@
     ],
     "log_must_not": [
      "net: connection to a player lost \\(quiet\\)",
-     "end: "
+     "\\] f[0-9]+ end: "
     ]
    },
    {
@@ -55,7 +55,7 @@
      "net: session resumed with player 1"
     ],
     "log_must_not": [
-     "end: ",
+     "\\] f[0-9]+ end: ",
      "wait: "
     ]
    }

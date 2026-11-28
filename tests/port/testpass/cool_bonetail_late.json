@@ -1,5 +1,5 @@
 {
- "desc": "Cool Mode (fun_cool): Bonetail (jon_01, battle 51), in sunglasses, later: the intro's words read on (TTYD_AUTO_TEXT) and the stage seen whole, captures every 150 frames",
+ "desc": "Cool Mode (fun_cool): Bonetail (jon_06, battle 51), in sunglasses, later: the intro's words read on (TTYD_AUTO_TEXT) and the stage seen whole, captures every 150 frames",
  "groups": [
   "cool",
   "visual"
@@ -11,7 +11,7 @@
   "fun_cool": 1
  },
  "env": {
-  "TTYD_MAP": "jon_01",
+  "TTYD_MAP": "jon_06",
   "TTYD_PARTY": "1,2",
   "TTYD_GOD": "1",
   "TTYD_EXIT_FRAMES": 5000,
@@ -21,7 +21,8 @@
  "input": [
   "wait 60",
   "battle 51",
-  "wait 150",
+  "until battle menu 1800",
+  "wait 20",
   "shot late00",
   "wait 150",
   "shot late01",
@@ -54,5 +55,8 @@
  "expect_shots": [
   "late00"
  ],
- "timeout": 360
+ "timeout": 360,
+ "log_must": [
+  "^\\[fun\\] c_gonbaba_z: cool [^n]"
+ ]
 }

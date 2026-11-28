@@ -1,5 +1,5 @@
 {
- "desc": "The full run, segment 70_pianta_errand (tests/port/full_run/70_pianta_errand.txt), from its checkpoint (a gap in the chain: chapter 6 from a generated save (the chain reaches chapter 2): six partners, five stars, Boat Mode): its script played to its end and its save at story 274 map muj_00; written by tools/port/gen_fullrun_scenarios.py",
+ "desc": "The full run, segment 70_pianta_errand (tests/port/full_run/70_pianta_errand.txt), from its checkpoint: its script played to its end and its save at story 274 map muj_00; written by tools/port/gen_fullrun_scenarios.py",
  "groups": [
   "fullrun"
  ],
@@ -29,6 +29,7 @@
   "TTYD_AUTO_TEXT": 1,
   "TTYD_STORY_WATCH": 120,
   "TTYD_GOD_POWER": 2,
+  "TTYD_AUTO_CHOICE": "mac_2_041_select:2,gor_shop2_31:1,pc_cj_rows:1",
   "TTYD_WATCHDOG": 60,
   "TTYD_LOAD_SAVE": "{out}/user/start.gci"
  },

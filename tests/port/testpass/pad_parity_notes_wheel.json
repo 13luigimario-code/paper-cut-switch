@@ -17,9 +17,11 @@
  },
  "input": [
   "wait 380",
-  "hold l 40",
-  "stick 0 72 12 l",
+  "through l",
+  "wait 40  # dwell: L held until the wheel is up (through: no let-go between the steps)",
+  "stick 0 72 12",
   "shot wheel_up",
+  "release",
   "stick 0 72 6",
   "wait 30",
   "stick 127 0 40",

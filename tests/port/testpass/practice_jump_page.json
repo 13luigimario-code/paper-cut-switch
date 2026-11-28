@@ -14,12 +14,13 @@
   "TTYD_MAP": "gor_01",
   "TTYD_STORY": "160",
   "TTYD_TEST_F1_AT": 300,
-  "TTYD_SETTINGS_TAB": "Practice",
+  "TTYD_SETTINGS_TAB": "Tools",
   "TTYD_SETTINGS_SEARCH": "jump to chapter",
   "TTYD_EXIT_FRAMES": 800
  },
  "input": [
-  "wait 500",
+  "until still 2000",
+  "wait 20",
   "shot practice_jump_page",
   "end"
  ],

@@ -1,5 +1,5 @@
 {
- "desc": "Paper Mario 64 partners: Sushie at Keelhaul Key's beach (muj_00, in from the east): X on the beach is refused (the buzzer), then out on the sea on her back X is refused too (no Veil sinking Mario out of sight), he swims on and comes back ashore",
+ "desc": "Paper Mario 64 partners: Sushie at Keelhaul Key's beach (muj_00, in from the east): X on the beach is refused (the buzzer), then out on the sea on her back X is refused too (no Veil sinking Mario out of sight), he swims on and comes back ashore (The wheel test holds the ring open 40 frames from when the field is free; X on an open ring turns to the next set (0.6.0), so the X waits it out.)",
  "groups": [
   "pm64",
   "pm64_field"
@@ -24,7 +24,8 @@
   "pm64_met_all": 1
  },
  "input": [
-  "wait 200",
+  "until still 1200",
+  "wait 100",
   "shot beach",
   "press x",
   "wait 30",

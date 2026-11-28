@@ -1,12 +1,12 @@
 # The raid boss
 
-One of the game's own bosses, much stronger, for a full party: two to four players online, with controllers on this computer (Multiplayer > Co-op (up to 4 players), and players 3 and 4: [PLAYERS.md](PLAYERS.md)), or one player and Brothers mode's Luigi ([BROTHERS.md](BROTHERS.md)). It fights in four phases that need the duo moves ([DUO_MOVES.md](DUO_MOVES.md)) and everyone's Superguards, and its attacks borrow other bosses'. A new boss every Monday (UTC), the same for everyone, with or without a network.
+One of the game's own bosses, much stronger, for a full party: two to four players online, with controllers on this computer (Multiplayer > Co-op > Co-op (up to 4 players), and players 3 and 4: [PLAYERS.md](PLAYERS.md)), or one player and Brothers mode's Luigi ([BROTHERS.md](BROTHERS.md)). It fights in four phases that need the duo moves ([DUO_MOVES.md](DUO_MOVES.md)) and everyone's Superguards, and its attacks borrow other bosses'. A new boss every Monday (UTC), the same for everyone, with or without a network.
 
 ## Starting it
 
 With a file in play, in the field, and two players or more:
 
-- the Start menu's Settings tab, **Modes > Raid boss**: its **Raid boss** row starts it, **This week's raid** shows the week's boss and its phases;
+- the Start menu's Modes tab, **Party > Raid boss**: its **Raid boss** row starts it, **This week's raid** shows the week's boss and its phases;
 - the Multiplayer page's **Party**, **Raid boss** (on one screen or online: everyone goes straight in);
 - offline, the full settings page's Modes tab, **Start this week's raid**.
 
@@ -55,7 +55,7 @@ The boss's HP bar is over the picture, with a mark at 75 %, 50 % and 25 %; each 
 | 3, the fury | 50 to 25 % | its hits 3 stronger and piercing defence; it takes half damage | **everyone Superguards**: each hero standing (Mario, Luigi, the partner) Superguards one of its hits (or twice as many Superguards as there are heroes, from whoever the fury picks on). Then it's staggered and takes 1.5 times the damage |
 | 4, the last stand | 25 to 0 % | its hits 2 stronger, with both borrowed attacks | beat it; duo moves do double damage |
 
-With Duo moves off in this fight (Multiplayer > Duo moves; online, the host's setting), the shell wears through after 10 hits instead.
+With Duo moves off in this fight (Multiplayer > Brothers and teams > Duo moves; online, the host's setting), the shell wears through after 10 hits instead.
 
 Who plays what is as in any battle with more players ([PLAYERS.md](PLAYERS.md)): player 1 Mario, player 2 the partner (or Luigi in Brothers mode), players 3 and 4 the partner when it's their companion's. The duo moves' two commands are players 1 and 2's.
 

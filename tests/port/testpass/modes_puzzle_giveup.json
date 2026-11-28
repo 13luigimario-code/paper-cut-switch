@@ -15,7 +15,8 @@
   "TTYD_GOD": "1",
   "TTYD_GOD_POWER": "10",
   "TTYD_AUTO_TEXT": "1",
-  "TTYD_EXIT_FRAMES": 7000
+  "TTYD_EXIT_FRAMES": 7000,
+  "TTYD_RESULTS_PICK": "leave"
  },
  "input": [
   "wait 6000",
@@ -28,7 +29,7 @@
  "log_must": [
   "\\[puzzles\\] 1 \\(.*\\) started",
   "\\[puzzles\\] 1: given up",
-  "\\[puzzles\\] 1 failed in \\d+ turns \\(given up\\): back to gor_01",
+  "\\[puzzles\\] 1 failed in \\d+ turns \\(given up\\) \\(par \\d+\\): back to gor_01",
   "\\[puzzles\\] back at .* in gor_01"
  ],
  "log_must_not": [

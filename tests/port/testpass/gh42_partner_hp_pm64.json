@@ -1,5 +1,5 @@
 {
- "desc": "GitHub #42 with Paper Mario 64's partners met: the Change Partner list has each PM64 partner on the row after his host, with the host's HP (Goombario: Goombella's, out; Kooper: Koops's), and every row (scrolled to the end, past seven) draws its partner's own HP; down to Goombario and A, then the list again",
+ "desc": "GitHub #42 with Paper Mario 64's partners met: the Change Partner list has each PM64 partner on the row after his host, each with his own HP (port/look_hp.h: Goombario and Kooper kept at their own, not their hosts'), and every row (scrolled to the end, past seven) draws its partner's own HP; down to Goombario and A, then the list again",
  "groups": [
   "battles",
   "gh42",
@@ -32,9 +32,9 @@
  "log_must": [
   "^\\[pm64\\] TTYD_PM64_ROM: linked US",
   "^\\[partyhp\\] row 0 kind 0x[0-9a-f]+: drawn 4/(\\d+), real 4/\\1 \\(out\\)$",
-  "^\\[partyhp\\] row 1 kind 0x[0-9a-f]+: drawn 4/(\\d+), real 4/\\1 \\(out\\)$",
+  "^\\[partyhp\\] row 1 kind 0x[0-9a-f]+: drawn (\\d+)/(\\d+), real \\1/\\2 \\(kept\\)$",
   "^\\[partyhp\\] row 2 kind 0x[0-9a-f]+: drawn 3/(\\d+), real 3/\\1 \\(pouch\\)$",
-  "^\\[partyhp\\] row 3 kind 0x[0-9a-f]+: drawn 3/(\\d+), real 3/\\1 \\(pouch\\)$"
+  "^\\[partyhp\\] row 3 kind 0x[0-9a-f]+: drawn (\\d+)/(\\d+), real \\1/\\2 \\(kept\\)$"
  ],
  "log_must_not": [
   "MISMATCH",

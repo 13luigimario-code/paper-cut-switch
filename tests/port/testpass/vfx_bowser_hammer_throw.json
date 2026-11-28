@@ -21,9 +21,9 @@
  "input": [
   "wait 60",
   "battle 4",
-  "wait 240",
-  "press right",
-  "wait 20",
+  "until battle menu 1800",
+  "press_until_holds right battle cursor=hammer 300",
+  "wait 10",
   "press a",
   "wait 30",
   "press down",

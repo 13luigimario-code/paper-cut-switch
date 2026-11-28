@@ -1,5 +1,5 @@
 {
- "desc": "The Gallery: chapter 1 shut with no Star Pieces, open with them; its models turning, the next model",
+ "desc": "The Gallery: chapter 1 shut with no Star Pieces, open with them; its models turning, the next model (Start, seven tabs right to Settings, A into the tab on Modes > After the story > Gallery's Chapter 1, A: its page)",
  "groups": [
   "t_battle",
   "t_postgame"
@@ -12,7 +12,7 @@
   "TTYD_EXIT_FRAMES": 18000,
   "TTYD_STORY": "405",
   "TTYD_PARTY": "1,2,3,4,5,6,7",
-  "TTYD_PAUSE_ROW": "Gallery"
+  "TTYD_PAUSE_ROW": "Modes/Story/Chapter 1: Castle and Dragon"
  },
  "input": [
   "wait 60",
@@ -29,9 +29,13 @@
   "flag 5607",
   "press start",
   "wait 90",
-  "shot g0_form",
-  "practice gallery 1",
+  "press_until_tab right settings 600",
+  "wait 20",
+  "press a",
   "wait 40",
+  "shot g0_form",
+  "press a",
+  "wait 60",
   "shot g1_a",
   "wait 150",
   "shot g1_b",
@@ -49,7 +53,7 @@
  ],
  "log_must": [
   "practice gallery: not open",
-  "practice gallery 1 *: done"
+  "\\[pause\\] row .Modes/Story/Chapter 1: Castle and Dragon.: the cursor on it"
  ],
  "log_must_not": [
   "OSPanic"

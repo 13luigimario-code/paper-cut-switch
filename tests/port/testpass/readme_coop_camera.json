@@ -25,8 +25,8 @@
  "input": [
   "wait 60",
   "goto 240 0 20",
-  "wait 240",
-  "wait 5",
+  "until still 980",
+  "wait 245 # timed: the scripted controllers press from frame 320 of the script",
   "shot cam_000",
   "wait 5",
   "shot cam_001",

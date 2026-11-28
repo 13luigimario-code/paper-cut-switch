@@ -19,7 +19,7 @@
   "TTYD_EXIT_FRAMES": 1200
  },
  "input": [
-  "wait 400",
+  "wait 400 # timed: TTYD_P2_PRESS,TTYD_P3_PRESS count frames from the script's first step",
   "shot seats_ask",
   "wait 70",
   "shot answered",

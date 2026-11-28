@@ -37,18 +37,20 @@
   "pm64_sfx_general": 1
  },
  "input": [
-  "wait 160",
+  "wait 160 # timed: TTYD_WHEEL_TEST holds the Partner wheel 60 frames from the field's first free frame",
   "shot field",
   "battle 20",
   "wait_seq 4 1200",
-  "wait 300",
+  "until battle menu 1800",
+  "wait 20",
   "shot r1",
   "wait 600",
   "shot r2",
   "wait 1500",
   "shot r3",
   "wait_seq 2 12000",
-  "wait 120",
+  "until still 900",
+  "wait 20",
   "shot r5_field",
   "end"
  ],

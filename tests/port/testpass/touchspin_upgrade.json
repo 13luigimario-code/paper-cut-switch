@@ -1,5 +1,5 @@
 {
- "desc": "a touch_layout.txt from before the Spin Dash button (\"v3\": A's cluster moved left and up, START moved and faded, the stick moved upright) with the Spin Dash on: every control stays where the player put it and the button comes in beside the moved A's cluster at its own place; the editor opened and Done writes the layout back with the \"v4\" line, the old entries as they were and the button's (a faked 16:9 phone sideways; ui_shots: touch_800_ui.png)",
+ "desc": "a touch_layout.txt from before the Spin Dash button (\"v3\": A's cluster moved left and up, START moved and faded, the stick moved upright) with the Spin Dash on: every control stays where the player put it but the icon row's (START back at its place in the row along the bottom since f0c0e89fd, its fade kept) and the button comes in beside the moved A's cluster at its own place; the editor opened and Done writes the layout back with the \"v4\" line, the old entries as they were and the button's (a faked 16:9 phone sideways; ui_shots: touch_800_ui.png)",
  "groups": [
   "touchsize",
   "touchspin",
@@ -31,6 +31,7 @@
  "log_must": [
   "\\[touch\\] touch_layout\\.txt from before the Spin Dash button: kept, the button beside A's cluster \\(sideways moved -0\\.30,-0\\.15, upright 0\\.00,0\\.00\\)",
   "\\[touch\\] spin button shown \\(sideways",
+  "\\[touch\\] touch_layout\\.txt from before the icon row at the bottom: the row's buttons at their new places",
   "\\[touch\\] layout editor closed \\(saved\\)",
   "\\[touch\\] test: shot touch_800"
  ],
@@ -40,7 +41,7 @@
    "(?m)^0 1 -0\\.3000 -0\\.1500 1\\.000 1\\.00 0",
    "(?m)^0 2 -0\\.3000 -0\\.1500 1\\.000 1\\.00 0",
    "(?m)^0 12 -0\\.3000 -0\\.1500 1\\.000 1\\.00 0",
-   "(?m)^0 8 0\\.0500 0\\.0000 1\\.000 0\\.80 0",
+   "(?m)^0 8 0\\.0000 0\\.0000 1\\.000 0\\.80 0",
    "(?m)^1 0 0\\.0000 -0\\.1000 1\\.000 1\\.00 0",
    "(?m)^0 16 -0\\.3000 -0\\.1500 1\\.000 1\\.00 0"
   ]

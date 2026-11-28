@@ -34,12 +34,13 @@
   "pm64_sfx_general": 1
  },
  "input": [
-  "wait 300",
+  "until still 1200",
+  "wait 20",
   "shot quiz",
   "press a",
   "wait 40",
   "press start",
-  "wait 120",
+  "wait 120 # (the quiz's question: no Start menu comes, the press starts it)",
   "shot quiz_q1",
   "press a",
   "wait 60",

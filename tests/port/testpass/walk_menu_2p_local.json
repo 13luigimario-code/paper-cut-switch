@@ -12,7 +12,7 @@
  },
  "timeout": 300,
  "input": [
-  "wait 140",
+  "wait 140 # timed: TTYD_P2_PRESS count frames from the script's first step",
   "shot 50_cards",
   "wait 240",
   "shot 53_whoswho",

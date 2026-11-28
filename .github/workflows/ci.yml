@@ -7,8 +7,7 @@ name: CI
 # machines. Nightly: the monkey runs and the story sweep; on demand, either
 # input (the "monkey", "story_sweep").
 on:
-  push:
-    branches: [main, modding, "v*"]
+  # Manual only (owner, 2026-11-25): run when building or cutting a release.
   workflow_dispatch:
     inputs:
       full:
@@ -27,7 +26,6 @@ on:
         description: "The story sweep's regions (us jp eu)"
         type: string
         default: "us"
-  # (no nightly schedule for now: run the monkey runs and the story sweep by hand)
 
 concurrency:
   # the nightly monkey runs apart: a push doesn't cancel them, nor they a push's CI

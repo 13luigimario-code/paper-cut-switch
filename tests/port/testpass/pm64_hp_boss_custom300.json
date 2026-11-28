@@ -28,7 +28,8 @@
  },
  "input": [
   "wait_seq 4 3000",
-  "wait 240",
+  "until battle menu 1800",
+  "wait 20",
   "shot battle",
   "end"
  ],

@@ -11,7 +11,7 @@
  ],
  "backend": "headless",
  "env": {
-  "TTYD_MAP": "gor_01",
+  "TTYD_MAP": "gor_01,s_bero",
   "TTYD_STORY": "21",
   "TTYD_PARTY": "1",
   "TTYD_EXIT_FRAMES": 4800,
@@ -66,7 +66,7 @@
      "co-op: this guest walks its own character \\(seat 2\\)"
     ],
     "log_must_not": [
-     "co-op: seat \\d's character held by the host \\(the guest's word late\\)"
+     "co-op: seat \\d's character held by the host \\(the guest's word (late|gone)"
     ]
    }
   ],

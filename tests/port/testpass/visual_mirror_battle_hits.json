@@ -24,7 +24,8 @@
  "input": [
   "wait 60",
   "battle 4",
-  "wait 240",
+  "until battle menu 1800",
+  "wait 20",
   "shot menu",
   "wait 8",
   "shot h00",

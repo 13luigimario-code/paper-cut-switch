@@ -1,5 +1,5 @@
 {
- "desc": "An online guest leaves the host's quiz (Aurora, no window): from the full run's segment 3 checkpoint in a co-op relay room, the host picks Quiz party; both join with A and the host starts it; during the first question the guest presses Z: its game closes the quiz at once and tells the host, whose game takes player 2 out (a notice) and plays on alone, B through its ten questions, B on the results; the guest's game shows nothing more of it until the host's quiz is over, then the room goes back to the adventure and both games agree again (same room, story, partner, Mario's place, settled)",
+ "desc": "An online guest leaves the host's quiz (Aurora, no window): from the full run's segment 3 checkpoint in a co-op relay room, the host picks Quiz party; both join with A and the host starts it; during the first question the guest presses Z: its game closes the quiz at once and tells the host, whose game takes player 2 out (a notice) and plays on alone, B through its eight questions, B on the results; the guest's game shows nothing more of it until the host's quiz is over, then the room goes back to the adventure and both games agree again (same room, story, partner, Mario's place, settled)",
  "groups": [
   "mpparty"
  ],
@@ -62,7 +62,7 @@
      "\\[together\\] pick 13 ",
      "\\[quiz\\] player 2 left the quiz$",
      "\\[coop\\] Player 2 left the quiz\\.",
-     "\\[quiz\\] 10: ",
+     "\\[quiz\\] 8: ",
      "\\[quiz\\] result: 1 player, P1 ",
      "\\[quiz\\] over",
      "\\[together\\] the party game is over: back to the adventure",

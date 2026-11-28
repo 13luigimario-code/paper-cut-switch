@@ -8,7 +8,7 @@
  ],
  "backend": "headless",
  "env": {
-  "TTYD_MAP": "gor_01",
+  "TTYD_MAP": "gor_01,s_bero",
   "TTYD_AUTO_TEXT": 1,
   "TTYD_EXIT_FRAMES": 7000
  },
@@ -38,7 +38,8 @@
      "wait_peer !here 8000",
      "wait 900",
      "wait_seq 2 6000",
-     "wait 120",
+     "until still 900",
+     "wait 20",
      "press start",
      "wait 120",
      "online join port",

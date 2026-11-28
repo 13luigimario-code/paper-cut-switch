@@ -14,7 +14,8 @@
   "TTYD_AUTO_BATTLE": 1,
   "TTYD_MAP": "tik_01",
   "TTYD_STORY": 21,
-  "TTYD_EXIT_FRAMES": 3200
+  "TTYD_EXIT_FRAMES": 3200,
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [

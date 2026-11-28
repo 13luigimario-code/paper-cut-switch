@@ -38,7 +38,7 @@
     ],
     "log_must_not": [
      "Can't reach the online service",
-     "end: "
+     "\\] f[0-9]+ end: "
     ]
    },
    {
@@ -52,7 +52,7 @@
     ],
     "log_must_not": [
      "Can't reach the online service",
-     "end: "
+     "\\] f[0-9]+ end: "
     ]
    }
   ]

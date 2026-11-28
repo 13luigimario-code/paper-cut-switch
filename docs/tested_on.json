@@ -1,5 +1,6 @@
 {
   "about": "What each release has been run on, and how far: tools/port/release.py renders it into the release notes ('Tested on'), and `release.py --tested-on VERSION` prints the same table for the README. Add a row (or a release to a row's list) when a build has been tried somewhere. how: played (the game played on it), started (it starts and reaches the game, little more), headless (automatic tests without a window), built (built and packaged, not run), not yet.",
+  "last_updated": "0.3.0: newer releases are not in this file yet",
   "levels": ["played", "started", "headless", "built", "not yet"],
   "devices": [
     {

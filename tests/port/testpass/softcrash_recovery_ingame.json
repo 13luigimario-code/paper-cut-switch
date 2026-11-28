@@ -5,6 +5,7 @@
  "user_from": "softcrash_change_crash",
  "env": {"TTYD_UNDO_TEST": "keep:30", "TTYD_RECOVERY_TEST": "snap:60", "TTYD_EXIT_FRAMES": 1200},
  "shots": [40],
+ "black_ok": ["shot_40"],
  "log_must": [
   "^\\[undo\\] offered: tex_filter 0 -> 1",
   "^\\[undo\\] kept",

@@ -1,5 +1,5 @@
 {
- "desc": "Play as Peach's parasol float (docs/PLAY_AS.md): gor_01's open west side, a walking jump right with A held (take-off, opened, drifting down, landed), the same left, one with A let go (a plain fall), one facing away, one held in place; one facing the camera; and one walking jump right caught every 3 frames from the opening to the landing (s01..s22)",
+ "desc": "Play as Peach's parasol float (docs/PLAY_AS.md): gor_01's open west side, a walking jump right with A held (take-off, opened, drifting down, landed), the same left, one with A let go (a plain fall), one facing away, one held in place; one facing the camera; and one walking jump right caught every 3 frames from the opening to the landing (s01..s22). Played through: a walking jump floated down with A and the stick held through its landing, then a fresh jump on the walk, control and the walk expected back with them still held.",
  "groups": [
   "t_parasol"
  ],
@@ -12,11 +12,29 @@
  "env": {
   "TTYD_MAP": "gor_01",
   "TTYD_STORY": "405",
-  "TTYD_EXIT_FRAMES": 3000,
+  "TTYD_EXIT_FRAMES": 3500,
   "TTYD_PARASOL_TRACE": "1"
  },
  "input": [
   "wait 90",
+  "goto -170 0 160",
+  "wait 10",
+  "# played through: a walking jump floated on the parasol, A and the stick held through its landing (0.6.0)",
+  "stick 50 0 10",
+  "through stick 50 0 a",
+  "watch 110",
+  "expect control 20",
+  "expect motion walk 30",
+  "expect motion not:spring 40",
+  "release buttons",
+  "press a",
+  "watch 60",
+  "expect control 30",
+  "expect motion walk 30",
+  "release",
+  "watch 30",
+  "expect control 30",
+  "expect motion stand 30",
   "goto -170 0 160",
   "wait 10",
   "stick 50 0 8",
@@ -130,5 +148,8 @@
   "c1_front_open",
   "s05"
  ],
- "timeout": 180
+ "timeout": 180,
+ "log_must": [
+  "\\[input\\] frame \\d+: expect control: back after"
+ ]
 }

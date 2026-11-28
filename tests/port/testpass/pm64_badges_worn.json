@@ -21,10 +21,12 @@
   "pm64_badges": 1
  },
  "input": [
-  "wait 160",
+  "until still 1200",
+  "wait 20",
   "shot field",
   "battle 25",
-  "wait 300",
+  "until battle menu 1800",
+  "wait 20",
   "shot start",
   "press a",
   "wait 40",

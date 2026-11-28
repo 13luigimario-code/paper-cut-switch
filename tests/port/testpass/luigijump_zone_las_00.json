@@ -1,5 +1,5 @@
 {
- "desc": "Luigi's higher jump, a closed place: las_00, down into the pit with no way out (area 5). Luigi takes off at the sweep's rim point (and a little back from it) with A held towards it; every take-off inside the zone is Mario's jump (37.50; one from further back is Luigi's and falls short), and he never gets there (the log's 'where' lines)",
+ "desc": "Luigi's higher jump, a closed place: las_00, down into the pit with no way out (area 5). Luigi takes off at the sweep's rim point (and a little back from it) with A held towards it; every take-off inside the zone is Mario's jump (37.50; one from further back is Luigi's and falls short), and he never gets there (the log's 'where' lines). Played through: the last jump's A held on past its landing, control expected back with it still held.",
  "groups": [
   "luigi_jump_routes"
  ],
@@ -42,7 +42,11 @@
   "goto -401.3 246 296.6",
   "wait 40",
   "stick 104 73 36 a",
-  "wait 30",
+  "through a",
+  "watch 40",
+  "expect control 30",
+  "expect motion rest 30",
+  "release",
   "where",
   "shot a3",
   "end"
@@ -52,7 +56,8 @@
   "a3"
  ],
  "log_must": [
-  "\\[jump\\] a jump: the top 37\\.50 "
+  "\\[jump\\] a jump: the top 37\\.50 ",
+  "\\[input\\] frame \\d+: expect control: back after"
  ],
  "timeout": 300
 }

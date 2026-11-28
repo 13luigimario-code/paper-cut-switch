@@ -10,7 +10,7 @@
  "backend": "offscreen",
  "ui_shots": true,
  "env": {
-  "TTYD_MAP": "gor_01",
+  "TTYD_MAP": "gor_01,s_bero",
   "TTYD_AUTO_TEXT": 1,
   "TTYD_EXIT_FRAMES": 12000
  },

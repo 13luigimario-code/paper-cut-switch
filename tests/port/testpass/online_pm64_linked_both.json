@@ -15,7 +15,8 @@
   "TTYD_MAP": "hei_03",
   "TTYD_STORY": 11,
   "TTYD_EXIT_FRAMES": 6600,
-  "TTYD_PARTY": "3,1,2,4,5,6,7"
+  "TTYD_PARTY": "3,1,2,4,5,6,7",
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [

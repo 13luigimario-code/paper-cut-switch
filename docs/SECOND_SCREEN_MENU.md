@@ -66,7 +66,7 @@ screen (`port/include/port/companion.h`), which the game acts on as input:
 - a sort: `pouchSortItem` in its frame also sends `PORT_COMPANION_TAP_SORT`
   (the mode), and the game sorts the same way; the menu's own lists are
   sorted at once. Z is the presenters' Z button (`PORT_COMPANION_BUTTON_Z`).
-- the Settings and Wardrobe tabs are the same code with their own state
+- the Settings tab and the Wardrobe are the same code with their own state
   (the features' forms are registered outside the menu's block,
   `pause_forms_aurora.c`, so its copy has them too). A form's row that
   would change the game (a loadout worn or stored, a Fast travel hub, a
@@ -80,9 +80,8 @@ screen (`port/include/port/companion.h`), which the game acts on as input:
   item's point, so its rules are the Start menu's (online, replays, a mode
   running); its answer, a refusal above all, is said over the picture.
   The rest is the same way:
-  - the warp map and the Journal's fast travel: `PORT_COMPANION_TAP_WARP`
-    (room, way in) and `PORT_COMPANION_TAP_TRAVEL` (way in), done with
-    `portRoomWarpRequest` and `portTravelRequest` and their refusals;
+  - the Journal's fast travel: `PORT_COMPANION_TAP_TRAVEL` (way in), done
+    with `portTravelRequest` and its refusals;
   - "Leave <mode>" (A twice) and Back to the launcher (its question, A):
     `PORT_COMPANION_TAP_ASK` (`LEAVE`, `LAUNCHER`), done as the Start menu
     does (`portModeLeaveAsk`, `portLauncherBackSecondScreen`);
@@ -135,10 +134,46 @@ NAME.png in `$TTYD_SHOT_DIR`); `$TTYD_COMPANION_TAB=<index>` the tab it opens
 at. Pictures lag the input by many frames under `TTYD_FAST` (the GPU behind
 the unpaced game): wait ~150 frames before a shot.
 
+## Controller and touch (Experimental: "second_screen_controls")
+
+- Start (or a D-pad shortcut) in the field, with the second screen's menu
+  live (`portCompanionFocusWanted`), doesn't open the game's own Start
+  menu: `win_main.c` freezes the field as its opening does and waits in
+  state `PORT_WIN_SECOND_SCREEN` (50, under 100: online it counts as the
+  Start menu up), drawing nothing on the main screen. Each frame there
+  `portCompanionFocusFrame` (`companion_pc.c`) hands controller 1's
+  buttons (winMain's, the D-pad as directions) to the second screen's
+  menu, whose frame merges them with the presenter's input
+  (`portCompanionFocusKeys`). A D-pad shortcut opens that page there.
+- Given back by Start, by B on its tab row, and by a choice that closes
+  the Start menu (`closed`: an item used, a partner chosen). State 50
+  does the pouch's taps itself (items, badges, sorts, letters) and a
+  partner switch goes to state 100 as the menu's own -2; the taps the game
+  does only in the field (a warp, a trip, a form's row, the launcher, the
+  diary...) give the controller back and are held in the queue until the
+  game's menu state is 0 again (`heldWhileFocused`).
+- Touch: the presenters send a finger's down, moves and lift
+  (`portCompanionMenuTouch`; input script `companion down|move|up NX NY`).
+  A lift without a drag is a tap; a drag up or down steps through the list
+  (34 units a step, the list following the finger), across turns the page
+  (L/R), the tabs, or the partners' wheel. A tap on the page below the tab
+  row enters it (A) and is carried in for 20 frames as a move at its place
+  (`portCompanionMenuCarrying`): a row selects, never confirms; a page that
+  goes a level in for it (the item and badge pages' lists,
+  `portWinMouseIn`) carries it on. A tap on the tabs from a page backs out
+  (B) and selects the tab. The partners' wheel (`winPartyMouse`), the sort
+  menu's rows and the "{Z} Sort" hint take clicks and taps too (the
+  desktop's mouse as well).
+- The buttons under the picture are hidden (the picture fills the second
+  screen) unless `second_screen_buttons` (Android: Display > Picture shape > Second screen
+  buttons) shows them. On the desktop window a right click is B and the
+  wheel steps.
+- Tests: `companion_controls_pad`, `companion_controls_touch`.
+
 ## Settings
 
 - Windows, macOS, Linux, iOS: no setting, no window (only
-  `$TTYD_COMPANION_WINDOW=1` for tests). The old Display > Second screen
+  `$TTYD_COMPANION_WINDOW=1` for tests). The old Display > Picture shape > Second screen
   setting and its desktop note are gone.
 - Android: `second_screen` (on by default), shown on the settings page and
   the Start menu's Settings tab only while the device reports a second
@@ -180,7 +215,7 @@ first picture, the old panels.
   second screen keeps its last picture.
 - Everything that changes the game goes to it as a tap (see above): items,
   partners, badges, sorting, mail, the Mailbox SP, the Ragged Diary, the
-  Settings tab's rows, the warp map, fast travel, the jukebox, loadouts,
+  Settings tab's rows, fast travel, the jukebox, loadouts,
   Yoshi's colour, a mode left, a party game picked, Back to the launcher.
   Still not from the second screen:
   - Versus battle and the Map editor (hidden there): their pages set up a

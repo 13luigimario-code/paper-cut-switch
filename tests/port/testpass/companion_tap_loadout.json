@@ -8,7 +8,7 @@
   "TTYD_COMPANION_WINDOW": 1,
   "TTYD_COMPANION_DUMP": 1,
   "TTYD_COMPANION_TAB": 7,
-  "TTYD_PAUSE_ROW": "Enhancements/Items and badges/Store worn",
+  "TTYD_PAUSE_ROW": "Helpers/Partners and badges/Store worn",
   "TTYD_EXIT_FRAMES": 6000
  },
  "settings": {"badge_loadouts": 1},
@@ -28,9 +28,9 @@
  ],
  "timeout": 300,
  "log_must": [
-  "\\[pause\\] Loadouts: Sent to the game",
-  "\\[companion\\] form Loadouts, row 1 \\(0\\): Stored: the badges worn now\\.",
-  "\\[companion\\] form Loadouts, row 0 \\(0\\)"
+  "\\[pause\\] Badge loadouts: Sent to the game",
+  "\\[companion\\] form Badge loadouts, row 1 \\(0\\): Stored: the badges worn now\\.",
+  "\\[companion\\] form Badge loadouts, row 0 \\(0\\)"
  ],
  "log_must_not": [
   "\\[companion\\] tap refused"

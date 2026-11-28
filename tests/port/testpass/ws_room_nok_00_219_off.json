@@ -20,7 +20,8 @@
   "TTYD_STORY": "405"
  },
  "input": [
-  "wait 120",
+  "until still 1200",
+  "wait 20",
   "shot c0",
   "stick 127 0 40",
   "wait 20",

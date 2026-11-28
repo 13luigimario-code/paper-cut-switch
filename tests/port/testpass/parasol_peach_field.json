@@ -1,5 +1,5 @@
 {
- "desc": "Play as Peach's parasol (docs/PLAY_AS.md): gor_01's open west side, standing and walking (put away), the field swing closed at each hammer (wooden, then Super and Ultra given), the spin hammer (B held, the stick turned), swings into a wall facing away and sideways",
+ "desc": "Play as Peach's parasol (docs/PLAY_AS.md): gor_01's open west side, standing and walking (put away), the field swing closed at each hammer (wooden, then Super and Ultra given), the spin hammer (B held, the stick turned), swings into a wall facing away and sideways. Played through: a swing on the walk, the stick held through it, control and the walk expected back with them still held.",
  "groups": [
   "t_parasol"
  ],
@@ -12,10 +12,22 @@
  "env": {
   "TTYD_MAP": "gor_01",
   "TTYD_STORY": "405",
-  "TTYD_EXIT_FRAMES": 3600
+  "TTYD_EXIT_FRAMES": 3800
  },
  "input": [
   "wait 90",
+  "goto -170 0 160",
+  "wait 10",
+  "# played through: a swing on the walk, the stick held through it (0.6.0)",
+  "stick 50 0 10",
+  "through",
+  "press b",
+  "watch 45",
+  "expect control 20",
+  "expect motion walk 20",
+  "release",
+  "watch 20",
+  "expect control 20",
   "goto -170 0 160",
   "wait 10",
   "shot p0_stand",
@@ -131,5 +143,8 @@
   "p9_swing3_b",
   "s3_spin_a"
  ],
- "timeout": 200
+ "timeout": 200,
+ "log_must": [
+  "\\[input\\] frame \\d+: expect control: back after"
+ ]
 }

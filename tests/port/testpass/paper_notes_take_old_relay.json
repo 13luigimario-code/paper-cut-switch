@@ -7,7 +7,10 @@
  "versions": [
   "us"
  ],
- "settings": {"paper_notes": 1},
+ "settings": {
+  "paper_notes": 1,
+  "notes_read_a": 1
+ },
  "env": {
   "TTYD_MAP": "gor_00,s_bero",
   "TTYD_STORY": "150",
@@ -20,6 +23,8 @@
   "wait 380",
   "press l",
   "wait 20",
+  "press left",
+  "wait 10",
   "press left",
   "wait 10",
   "press a",

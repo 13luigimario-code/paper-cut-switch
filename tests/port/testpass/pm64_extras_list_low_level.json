@@ -1,5 +1,5 @@
 {
- "desc": "Paper Mario 64 boss list: Huff N. Puff against a level-1 Mario (the auto battler): scaled to 52% of PM64's own; won (TTYD_GOD with TTYD_GOD_POWER 3: this tests the list, not the balance; the boss's moves hit a level-1 Mario hard enough to lose), the star is given, Mario is back in the plaza, and Lakilester doesn't join (his TTYD partner hasn't)",
+ "desc": "Paper Mario 64 bosses: list: Huff N. Puff against a level-1 Mario (the auto battler): scaled to 52% of PM64's own; won (TTYD_GOD with TTYD_GOD_POWER 3: this tests the list, not the balance; the boss's moves hit a level-1 Mario hard enough to lose), the star is given, Mario is back in the plaza, and Lakilester doesn't join (his TTYD partner hasn't)",
  "env": {
   "TTYD_PM64_ROM": "{pm64rom}",
   "TTYD_GOD": 1,

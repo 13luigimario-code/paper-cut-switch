@@ -1,6 +1,6 @@
 # Brothers mode
 
-Multiplayer → **Brothers mode** (setting `brothers_mode`, off by default; also the first row of the game's
+Multiplayer → Brothers and teams → **Brothers mode** (setting `brothers_mode`, off by default; also the first row of the game's
 Multiplayer page, at the title and in the Start menu; its
 Multiplayer settings... row opens the rest of Settings → Multiplayer there):
 Luigi joins Mario as a second hero, not a skin. Player 2 plays him with the
@@ -8,7 +8,7 @@ second controller (Start on another controller joins, as for co-op); with nobody
 the second controller he follows Mario by himself, and player 1 plays his turns
 in battle. Saves are not changed: nothing about Luigi goes in a save file.
 
-While Brothers mode is on, Settings > Enhancements > Characters → **Play as** is off, whoever is picked (both brothers are themselves),
+While Brothers mode is on, Settings > Adventure > Style and hero → **Play as** is off, whoever is picked (both brothers are themselves),
 and the second controller plays Luigi instead of the partner (co-op's partner
 controls are player 1's then).
 
@@ -39,7 +39,7 @@ controls are player 1's then).
   Through jumps in place he keeps his place beside Mario, never on him; when
   Mario jumps up onto a ledge or down off one, Luigi comes down beside him on
   the same floor.
-- The camera keeps both brothers in view: with Multiplayer → Co-op camera on Fit
+- The camera keeps both brothers in view: with Multiplayer → Co-op → Co-op camera on Fit
   everyone it frames them (and players 3 and 4) as co-op does
   ([PLAYERS.md](PLAYERS.md)), and Luigi walked to the picture's edge is held
   there; on Follow Mario it moves toward the point between them (at most
@@ -75,14 +75,70 @@ the disc's Luigi model (stand, walk, run, jump: no hammer).
 - His HP and FP show under the game's, with his face; the game's keep
   Mario's, also while Luigi acts.
 
-## Bros. moves
+## Luigi as the partner
 
-With Duo moves on (Multiplayer → **Duo moves**, [DUO_MOVES.md](DUO_MOVES.md)), Bros. Bounce,
-Bros. Hammer and Bros. Drop are in either brother's Jump or Hammer list, and
-the other brother's move this turn goes with it. With player 2 there each
-brother's half is his own player's (both on A); without, player 1 plays both
-(A Mario, B Luigi). The duo moves with the partner are there too, the
-partner's half on the second controller.
+Multiplayer → Brothers and teams → **Brothers mode** at **Luigi in the partner's place** (setting
+`brothers_luigi_partner`, off by default): a Mario & Luigi style run. Luigi takes the partner's place:
+
+- In the field the partner walks unseen and Luigi follows Mario. The partner comes out, and Luigi steps out
+  of sight, whenever it is needed: its field move used ({X}), a scene that moves it, or picked in the partner
+  wheel, the Start menu's party page or with the partner swap. A few seconds after (once the field is free
+  again) it goes back and Luigi is there; the partner swap control ({SWAP}) sends it back at once.
+- In battle the partner stays out and Luigi stands where it would, with a partner's strength: HP of his own
+  (10, and 5 more for each upgrade of the boots and of the hammer, up to 30; HP Plus P counts), the P badges
+  as a partner wears them, and Mario's FP, shared as a partner spends it. His Jump and Hammer lists are his
+  own: Jump (Spin and Spring Jump with the boots), Multibounce, Power Bounce with the Ultra Boots; Hammer
+  (Super and Ultra), Quake Hammer, Piercing Blow with the Ultra Hammer; never Mario's worn jump or hammer
+  badges, and no Special moves. Items and Tactics as a partner's.
+- Battles that can't be fled, can't change partners or can be lost (the bosses and the story's scripted
+  fights) keep the partner: it fights beside the brothers there, as in Brothers mode.
+- Off while linked online (there the guest in seat 2 plays Luigi: Online, below).
+
+## Duo moves
+
+With Duo moves on (Multiplayer → Brothers and teams → **Duo moves**, [DUO_MOVES.md](DUO_MOVES.md)), Mario's duo moves with the
+partner are there too, the partner's half on the second controller. The brothers' own team moves are the
+Bros. Attacks (below); the old Bros. Bounce, Hammer and Drop are gone since 0.6.0.
+
+## Bros. Attacks
+
+Multiplayer → Brothers and teams → **Bros. Attacks** (setting `bros_attacks`: Off, **Through the story** (the default) or
+**All at once**; shown with Brothers mode on): Mario & Luigi style combo moves. Both brothers in a
+battle (Luigi as a second hero or as the partner), Mario's and Luigi's command rings get a **Bros.**
+entry with them. A Bros. Attack takes both brothers' moves of the turn (it is greyed out when the
+other has already moved or can't: asleep, stopped, frozen, knocked out, veiled) and costs FP, paid by
+the one who picks it. Each has a job in the battle and its own kind of command: a run of beats, one
+brother's each (or both at once), his cue popping up over his head as his beat comes. A good beat adds
+power and keeps the combo going, the rating climbing Nice, Good, Great, Wonderful, Excellent; a miss
+lands that hit without the bonus, ends the combo and leaves the brother staggering.
+
+| Move | FP | Its job | Command | What happens | Unlocks |
+|---|---|---|---|---|---|
+| Leapfrog Stomp | 2 | a cheap single hit that pays for a long chain | timed, each beat sooner than the last | the brothers stomp one enemy in turn, the next taking off as the last lands, up to six; the sixth landed just right is a finisher (+2) | from the start |
+| Catapult Hammer | 4 | fliers and the ceiling: floating and ceiling enemies in reach, a winged one knocked down | a charge, then a timed press | the other winds his hammer up (hold, let go as the meter fills) and flings the one who picked it high; he drops onto the enemy | 1 Crystal Star |
+| Pinwheel Line | 5 | Defense: every spin ignores it | timed, in turn | in turn, each brother spin-jumps onto the next enemy, front to back; a miss ends the line | 2 Crystal Stars |
+| Ember Fan | 5 | fire on every ground enemy; a full meter burns | mash (one player A and B, two players each A) into one meter | the Fire Flower's fire comes down while the brothers fan it | 3 Crystal Stars |
+| Fault Line | 6 | shells: a quake on the ground and the ceiling that flips them | timed slams in turn, each sooner, then both at once | four slams, then both hammers together | 4 Crystal Stars |
+| Piggyback Smash | 4 | spikes: top- and front-spiked enemies without the spikes, floating ones in reach | a timed press (the catch), then a charge | the one who picked it hops onto the other's shoulders and hammers from above | 5 Crystal Stars |
+| Spotlight Encore | 3 | Star Power: each good beat is a Stylish for the crowd | a press as each pose peaks, in turn, up to six | under the stage light the brothers hop and strike the Jump's Stylish poses, a curtain call, then a little stomp | 6 Crystal Stars |
+
+Power comes from the boots or hammer level and the beats; Jumpman and Hammerman add
+to the stomps and hammers as to the brothers' own, and the other badges count as for their own moves.
+
+The moves move as the series does: a squash on every landing and a stretch on every take-off, the
+brothers handing off from one to the other, a stagger on a miss, and the camera punching in on a
+finisher.
+
+Who presses what: **one player** presses A on Mario's beats and B on Luigi's (whoever picked it); a
+charge is A or B held (or the stick, left for Mario and right for Luigi), let go once the meter over
+his head fills; a mash is A and B. **Two players** (the second controller there) each use their own A
+(or stick) on their own brother's beats, "1P" or "2P" beside the cue. With the mouse a left click is A
+and a right click B while a Bros. Attack runs; the touch controls' A, B and stick and the keyboard's
+keys work as for any command. Accessibility → Action commands → **Action commands: attacks** counts (Wider windows
+doubles the windows, Automatic plays every beat perfectly, By command type's **Team attacks** widens
+them), as do the Simplifier and an Auto Command badge on the brother wearing it. Every beat is judged
+in the [action-command dojo](DOJO.md) as **Team attacks**, so a dojo battle in Brothers mode is the
+place to practise them. Off while linked online and in versus fights.
 
 ## With three or four players
 

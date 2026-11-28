@@ -25,7 +25,7 @@
  },
  "file_must_not": {
   "user/memory_record.txt": [
-   "end: "
+   "\\] f[0-9]+ end: "
   ]
  },
  "exit": [

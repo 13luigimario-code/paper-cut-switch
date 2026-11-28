@@ -16,7 +16,8 @@
   "TTYD_EXIT_FRAMES": 20000,
   "TTYD_STAGE_FORCE": "0x381",
   "TTYD_SYNC_BATTLE_LOG": 1,
-  "TTYD_FOE_HP": 3
+  "TTYD_FOE_HP": 3,
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [

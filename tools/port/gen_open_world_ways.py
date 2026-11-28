@@ -97,8 +97,9 @@ WAYS = {
         "what": "the goal's Crystal Stars held: the teleporter house in the underground town opens from outside, "
                 "and leaving it plays Frankly's scene (story 377 to 378), the Thousand-Year Door's way",
         "goal": True,
-        "input": ["wait 120", "press_until_control a 3000", "where", "walk_to a_door_4 stop 900", "press a",
-                  "wait 120", "press_until_control a 3000", "where", "walk_to a_door_4_N stop 900", "press a",
+        "input": ["wait 120", "press_until_control a 3000", "where", "walk_to a_door_4 stop 900", "hold up 40",
+                  "press a", "wait 120", "press_until_control a 3000", "where", "walk_to a_door_4_N stop 900",
+                  "hold down 8", "press a",
                   "press_until_story a 378 9000", "press_until_control a 6000", "where", "end"],
         "log_must": ["\\[open\\] chapter 8: story 377 -> 378"],
     },

@@ -1,5 +1,5 @@
 {
- "desc": "Brothers mode: Luigi uses Sweet Feast (the auto battle made to pick it on his turn, its game played as the versus computer plays it): his HP and FP go up, not Mario's, on his own HUD; the game's HUD keeps Mario's (full) numbers by Mario's face",
+ "desc": "Brothers mode: Luigi uses Sweet Feast (the auto battle made to pick it on his turn, its game played as the versus computer plays it): his HP and FP go up, not Mario's, on his own HUD; the game's HUD keeps Mario's (full) numbers by Mario's face; the last shot waits for the battle menu back (the stars' game runs about 1500 frames, and since 0.6.0's team-attack menu Mario acts first, so a fixed 1500 frames ended before the heal)",
  "groups": [
   "brothers"
  ],
@@ -18,7 +18,7 @@
   "TTYD_FOE_HP": "99",
   "TTYD_VERSUS_CPU_SAC": "5",
   "TTYD_VERSUS_CPU_SAC_LUIGI": "1",
-  "TTYD_EXIT_FRAMES": 5000,
+  "TTYD_EXIT_FRAMES": 7000,
   "TTYD_AUTO_BATTLE_ITEMS": "-1"
  },
  "input": [
@@ -31,7 +31,8 @@
   "wait 30",
   "battle 4",
   "wait_seq 4 1200",
-  "wait 1200",
+  "until battle menu 4800",
+  "wait 20",
   "shot luigi_turn",
   "wait 100",
   "shot heal_00",
@@ -57,7 +58,8 @@
   "shot heal_10",
   "wait 100",
   "shot heal_11",
-  "wait 300",
+  "until battle menu 3000",
+  "wait 20",
   "shot after",
   "end"
  ],

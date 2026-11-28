@@ -1,5 +1,5 @@
 {
- "desc": "The week's raid boss alone, played in full (TTYD_RAID_TEST with TTYD_RAID_SOLO; the late loadout lent; the auto-battler with god mode, no god power: it would multiply past the raid's phase lines; duo moves off, so the shell of phase 2 wears through in ten hits): all four phases, the fury of phase 3 staggered (TTYD_MODERUN_RAID_GUARD=1: the auto-battler's guards count as the Superguards it needs, which it never makes), the boss beaten, Raid Party earned, the loadout given back, Mario back where he started; control back with nothing lent and the file's stats, partners, badges, items, key items, Star Points and story as before (coins: the raid's 50 added after the pouch went back). The raid isn't one of Leave's modes, so its moderun lines come from moderun_battles_aurora.c as \"Raid boss\"",
+ "desc": "The week's raid boss alone, played in full (TTYD_RAID_TEST with TTYD_RAID_SOLO; the late loadout lent; the auto-battler with god mode, no god power: it would multiply past the raid's phase lines; duo moves off, so the acts turn on its hits): Showdown (Raid 2.0, what ships: one player, three acts, the standing ovations, the reviews; TTYD_MODERUN_RAID_GUARD=1: the auto-battler's guards count as Superguards), the boss beaten, Raid Party earned, the loadout given back, Mario back where he started; control back with nothing lent and the file's stats, partners, badges, items, key items, Star Points and story as before (coins: the raid's 50 added after the pouch went back). The raid isn't one of Leave's modes, so its moderun lines come from moderun_battles_aurora.c as \"Raid boss\"",
  "groups": [
   "moderun"
  ],
@@ -27,16 +27,17 @@
   "TTYD_AUTO_TEXT": "1",
   "TTYD_MODERUN": "1",
   "TTYD_MODERUN_EXIT": "60",
-  "TTYD_EXIT_FRAMES": 120000
+  "TTYD_EXIT_FRAMES": 120000,
+  "TTYD_RESULTS_PICK": "leave"
  },
  "log_must": [
   "\\[raid\\] loadout lent: level 30",
-  "\\[raid\\] week \\d+: .*, 2 players",
+  "\\[raid\\] week \\d+: .*, 1 players, Showdown \\(2\\.0\\)",
   "\\[moderun\\] Raid boss started",
-  "\\[raid\\] phase 2 at turn",
-  "\\[raid\\] phase 3 at turn",
-  "\\[raid\\] the fury stopped: staggered",
-  "\\[raid\\] phase 4 at turn",
+  "\\[raid\\] act 2 at turn",
+  "\\[raid\\] act 3 at turn",
+  "\\[raid\\] standing ovation \\d at turn",
+  "\\[raid\\] reviews: \\d star\\(s\\) in \\d+ turns",
   "\\[raid\\] won: week \\d+,",
   "\\[achievement\\] Raid Party$",
   "\\[moderun\\] Raid boss over after",

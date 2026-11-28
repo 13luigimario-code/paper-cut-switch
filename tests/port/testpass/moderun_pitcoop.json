@@ -25,7 +25,8 @@
   "TTYD_AUTO_TEXT": "1",
   "TTYD_MODERUN": "1",
   "TTYD_MODERUN_EXIT": "60",
-  "TTYD_EXIT_FRAMES": 40000
+  "TTYD_EXIT_FRAMES": 40000,
+  "TTYD_RESULTS_PICK": "leave"
  },
  "input": [
   "wait_map jon_00 3000",
@@ -38,20 +39,25 @@
   "hold up+a 12",
   "hold up 6",
   "wait 30",
+  "walk_to 0 0 120",
   "where",
   "hold down 60",
   "wait 400",
   "where",
-  "fight 3000",
+  "fight 3000 any",
+  "until battle over 9000",
+  "until control 1200",
   "wait 300",
   "walk_to 0 70 900",
   "wait 10",
   "hold up+a 12",
   "hold up 6",
   "wait 30",
+  "walk_to 0 0 120",
   "where",
   "hold down 60",
-  "wait 3000"
+  "wait 3000",
+  "end"
  ],
  "log_must": [
   "\\[moderun\\] Pit in co-op asked: 2 floors, then leave",
@@ -69,7 +75,7 @@
  ],
  "log_must_not": [
   "\\[input\\] battle: no enemy NPC",
-  "\\[input\\] fight: no enemy NPC",
+  "\\[input\\] fight: no enemy NPC on this map",
   "\\[input\\] frame \\d+: walk_to .*: not reached",
   "\\[moderun\\] leave refused",
   "\\[moderun\\] control not back",

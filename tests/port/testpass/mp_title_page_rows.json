@@ -1,5 +1,5 @@
 {
- "desc": "The title's Multiplayer page (TTYD_OPEN_MULTIPLAYER): Brothers mode first, with its value and its help (Player 2 plays Luigi beside Mario), Online..., Party..., Who's who... and Multiplayer settings..., which opens Settings > Multiplayer there; B (and Escape) back to the page",
+ "desc": "The title's Multiplayer page (TTYD_OPEN_MULTIPLAYER): Brothers mode first, with its value and its help (Player 2 plays Luigi beside Mario), Online..., Hub lobbies... (a Lab, on), Party..., Who's who... and Multiplayer settings..., which opens Settings > Multiplayer there; B (and Escape) back to the page",
  "groups": [
   "mponline"
  ],
@@ -22,6 +22,8 @@
   "wait 420",
   "shot 30_title_mp_page",
   "shot 31_title_brothers_row",
+  "press down",
+  "wait 15",
   "press down",
   "wait 15",
   "press down",

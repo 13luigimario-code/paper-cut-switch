@@ -3,7 +3,7 @@
  "groups": ["presets", "menus"],
  "versions": ["us"],
  "env": {"TTYD_MAP": "gor_01", "TTYD_PRESETS_TEST": "1", "TTYD_EXIT_FRAMES": 240},
- "log_must": ["\\[presets\\] Speedrun then Vanilla: 0 settings differ", "\\[presets\\] Enhanced: shown as Enhanced, 0 differ", "\\[presets\\] test done: 0 problems"],
+ "log_must": ["\\[presets\\] Speedrun then Vanilla: 0 settings differ", "\\[presets\\] Story: shown as Story, 0 differ", "\\[presets\\] test done: 0 problems"],
  "log_must_not": ["changes play but in no preset's set", "\\[presets\\] not in this build"],
  "timeout": 120
 }

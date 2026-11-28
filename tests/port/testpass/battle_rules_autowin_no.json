@@ -20,7 +20,8 @@
   "level 11",
   "where npcs",
   "wait_seq 4 1200",
-  "wait 120",
+  "until battle menu 1800",
+  "wait 20",
   "shot a1_battle",
   "end"
  ],

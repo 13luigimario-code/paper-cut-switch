@@ -17,7 +17,8 @@
   "TTYD_STORY": 11,
   "TTYD_PARTY": "4",
   "TTYD_EXIT_FRAMES": 6600,
-  "TTYD_SYNC_BATTLE_LOG": 1
+  "TTYD_SYNC_BATTLE_LOG": 1,
+  "TTYD_LABS": "all"
  },
  "online": {
   "pace": 60,
@@ -63,6 +64,7 @@
   "faults": "delay:75"
  },
  "log_must_not": [
+  "^\\[achelp\\] MISMATCH",
   "never came .*: a miss",
   "\\[movesweep\\] .*STUCK"
  ],

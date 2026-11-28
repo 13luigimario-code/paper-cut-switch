@@ -18,17 +18,7 @@
   "wait 300",
   "press start",
   "wait 60",
-  "press right",
-  "wait 20",
-  "press right",
-  "wait 20",
-  "press right",
-  "wait 20",
-  "press right",
-  "wait 20",
-  "press right",
-  "wait 20",
-  "press right",
+  "press_until_tab right settings 600",
   "wait 20",
   "press a",
   "wait 60",
@@ -41,7 +31,8 @@
   "refused"
  ],
  "log_must": [
-  "\\[pause\\] Endless Glitz Pit: The endless Glitz Pit opens once"
+  "\\[pause\\] Endless Glitz Pit: The endless Glitz Pit opens once",
+  "\\[pause\\] row 'Modes/Battles/Start the endless Glitz Pit': the cursor on it"
  ],
  "log_must_not": [
   "\\[modes\\] endless pit started"

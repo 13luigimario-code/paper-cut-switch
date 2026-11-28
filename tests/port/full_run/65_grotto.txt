@@ -25,13 +25,7 @@ walk_to -265 -20 200
 stick 127 0 25 a                 # off it, east
 wait 30
 walk_to -150 -100 300            # up onto the north walkway
-swap
-wait 40
-swap
-wait 40
-swap
-wait 40
-swap
+swap_to 4                        # Yoshi
 wait 40
 walk_to 70 -100 300              # before the spike floor
 stick -127 0 3

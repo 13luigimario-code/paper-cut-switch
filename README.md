@@ -21,7 +21,7 @@ Disc images in .iso, .gcm or .rvz form work. To make one from your own disc, see
 
 ## Getting started
 
-1. Download Paper Cut for your platform from [Releases](https://github.com/LLCOOLT/paper-cut/releases).
+1. Download Paper Cut for your platform from [Releases](https://github.com/LLCOOLT/paper-cut/releases): [docs/INSTALL.md](docs/INSTALL.md) says which file and how to install it.
 2. Start it and add your disc image to the launcher's library.
 3. Pick it and play.
 
@@ -46,10 +46,10 @@ Each version's changes, fixes and known issues are listed in its release notes o
 
 | Platform | Notes |
 |---|---|
-| Windows | x86-64 |
-| macOS | Apple silicon and Intel |
-| Linux | x86-64 (zip, AppImage, Flatpak; glibc 2.35+), ARM64 handhelds through PortMaster |
-| iOS and iPadOS | sideloaded; one app per disc release |
+| Windows | x86-64 and ARM64 (ARM64 untested on a device) |
+| macOS | Apple silicon; Intel untested |
+| Linux | x86-64 and ARM64 (zip, AppImage, Flatpak; glibc 2.35+; ARM64 untested on a device), ARM64 handhelds through PortMaster (untested on a device) |
+| iOS and iPadOS | sideloaded; one app per disc release; iPad untested |
 | Android | arm64; one app per disc release |
 
 ## Building
@@ -58,7 +58,7 @@ See [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Documentation
 
-[Saves](docs/SAVE_FILES.md), [handhelds](docs/HANDHELDS.md), [Steam](docs/STEAM.md), [modding](docs/MODDING.md), [Lua modding](docs/LUA_MODDING.md) and [testing](docs/TESTING.md).
+[Saves](docs/SAVE_FILES.md), [handhelds](docs/HANDHELDS.md), [Steam](docs/STEAM.md), [modding](docs/MODDING.md), [Lua modding](docs/LUA_MODDING.md), [testing](docs/TESTING.md) and [translating](docs/TRANSLATING.md).
 
 ## Reporting problems
 

@@ -35,7 +35,8 @@
   "wait 10",
   "shot menu",
   "press a",
-  "wait 200",
+  "until map ready=nok_01 900",
+  "until still 600",
   "where",
   "shot arrived",
   "end"

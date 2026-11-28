@@ -7,7 +7,7 @@
 # 17), 401 -> 402 and the ending scenes up to the sea view (gor_11), saved there. GOD_POWER 4: the Shadow Queen has
 # 150 HP (her first form is immune, so the hooks leave it as the game has it). About 13 minutes: there is no place to
 # save between the two forms.
-# TEMPORARY: controllers 2-4 unplugged (TTYD_PAD_UNPLUG) until the BINGO-reel fix (050-bingoreel) is in the shared exe
+# TEMPORARY: controllers 2-4 unplugged (TTYD_PAD_UNPLUG) until the BINGO-reel fix is in the shared exe
 wait_seq 2 3000
 press_until_control a 3000
 where

@@ -27,7 +27,8 @@
   "shot before",
   "walk_to -470 330 600",
   "wait_seq 2 20000",
-  "wait 600",
+  "until still 2400",
+  "wait 20",
   "shot after",
   "end"
  ],

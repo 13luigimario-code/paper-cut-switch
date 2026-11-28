@@ -144,12 +144,17 @@ Small JSON (or TOML) files in `tests/port/testpass/`, named by their file:
 | `new` | `true`: its captures have no reference yet; a `compare` otherwise fails a capture the reference hasn't ("no reference"; a scenario the reference never ran at all is a skip either way) |
 | `allow_failures` | failure kinds that don't fail it (`panic`, `crash`, `stall`, `warp`, `stuck`, `input`, `window`) |
 | `flat_max` | a share of the frame (`0.3`): a capture whose largest flat, bright region (one colour, every channel 190 or more) covers more fails; a polygon with a NaN or infinite corner drawn across the screen (`bug_white_half_*`) |
+| `hue_check` | `{"SHOT": [{"what": "Mario's cap", "box": [fx0, fy0, fx1, fy1], "hue": [270, 300], "sat": 0.35, "light": [0.15, 0.9], "min": 0.01, "max": 0.2}]}`: in the capture named SHOT, the share of the box's pixels (fractions of the frame) with that hue (degrees; wrapping when the first is the larger), saturation and lightness must be at least `min` and at most `max` (either one): a part recoloured, or a colour that must not be there. An online player's own `hue_check` alike (`mp_online_colours_*`, docs/ONLINE_COLOURS.md) |
 | `file_must`, `file_must_not` | `{"speech.txt": [regex, ...]}`: files the game wrote into the run's folder (`{out}`: TTYD_SPEECH_LOG, TTYD_CRASH_REPORT_TEST, TTYD_SETTINGS_DUMP, TTYD_TEXT_FIT) must have, or must not have, each |
 | `stereo_check` | `{"layout": "sbs", "shots": [...], "hud": [[fx0, fy0, fx1, fy1]], "hud_shots": [...]}`: each stereoscopic 3D capture split into its two eyes and matched block by block: real depth (blocks shifted, near and far apart, the near rectangle in front of the far one, so the eyes aren't swapped), `"depth": false` for 3D depth 0, the HUD rectangles at screen depth. Layouts `sbs`, `sbs_half`, `tb`, `tb_half`, `red_cyan`, `green_magenta`; `testpass.py stereo PNG LAYOUT` prints one capture's numbers (`stereo_*`) |
 | `bloom_check` | `{"pairs": [["off", "on", level], ...], "max_shift": 0.02}`: each pair a capture with bloom off and one with it on a few frames later (the script's `setting bloom N` between): the glow (on minus off) lined up with what glows (the off capture's luma above `level`, the preset's own threshold) in each half of the frame, the best shift (cross-correlation across, then down) within `max_shift` of the width and height; a glow drawn squeezed, flipped or offset fails (`bloom_centred_*`) |
 | `wide_check` | `{"shots": [...], "rows": 0.35, "diff": 28, "flat": 10, "bar": 0.015, "dark": 10}`: each capture (or those named) of a frame wider than 4:3 checked for something still drawn at 4:3: a straight edge where the 4:3 picture's side would be with a flat side to it (a bar, a fade or backdrop stopping there), or a black bar at the frame's side short of it (the black past a set's walls), down `rows` of the height; `testpass.py wide PNG...` prints its numbers |
 | `compare` | `{"tolerance": 8, "threshold": 0.002}` |
+| `clip` | `{"from": "@NAME", "to": "@END", "step": 3}`: a review clip, the run's play between the input script's `shot NAME` and `shot END` made a GIF (and an MP4) in `<run>/gifs/` for a person to look at; `testpass.py review RUN --release X` lists them in the review queue ([REVIEW_GIFS.md](REVIEW_GIFS.md)) |
 | `online` | two to four games playing together (below) |
+| `strict_waits` | `true`: the script's bare fixed waits over 60 frames before a press or a shot fail lint (below) |
+
+**Wait for the event, not a count of frames.** A loaded machine runs late: a fixed `wait 1200` before a guest's join came before the host's room did, and a press after `wait 90` landed while another page still had the cursor. `until COND [MAX]` (no input until COND holds, at most MAX frames, default 3600) waits for the event itself, with the same checks as `dev until`: `still` (Mario on a floor, at rest, unmoved for 4 frames: a warp's fall over), `map ready` / `map ready=NAME`, `menu`, `nomenu`, `control`, `settled`, `battle start`, `battle menu [mario|partner]`, `battle over`, `message idle`, `message waiting`, `message typed` (a page all typed: waiting for A, or its choice up), `message typing` (the next page begun), `language applied`, `setting KEY=V`, `drawn`, `lan rooms N`, `pick changed`, `map=NAME` and the rest of `dev until`'s. One not reached prints `[flows] FAIL: until COND not reached` and ends the run, which fails the row; `allow_failures` can't let a `[flows]` FAIL by. `shot NAME` holds the script until its frame is drawn and copied, so the next step's change (a language, a press) is never in the still. `testpass.py lint` counts the bare fixed waits over 60 frames that stand right before a press or a shot (`--waits` lists them, `--strict-waits` fails them); a wait kept on purpose (a clip's dwell, a press timed into an animation) says so with a `# dwell` or `# timed` comment on its line. It also fails a `log_must` that a harness line meets by itself (a press "chosen by the press before", an `ifnot`'s way out).
 
 **No false passes.** A scenario must have a positive check: `log_must`, `expect_shots`, `file_must`, `save_matches` or `fingerprint` (online: `linked` or `progress` left on, or a player's `log_must`). Without one, a run fails, and so does `testpass.py lint`, which also checks that every file parses and its fields and versions are known. On Aurora every capture asked for (`shots` frames, a script's `shot NAME`) must be made (with MSAA, which has no readback, the player's screenshot is the check). A file that doesn't parse, an unknown `--versions`, a run that selects nothing, and a scenario whose `user_from` failed all fail.
 
@@ -312,7 +317,9 @@ the input script's controller 1. An input script's `dev` steps
 (the same SDL events as a real one, so Aurora's ports, the join rules and the
 touch controls' take-over see a controller), push keyboard keys through SDL's
 queue, and put fingers on the touch controls by name; meanwhile controller 1 is
-left to those devices. `dev expect` checks the seats (`pad N port P`,
+left to those devices (a test pad's stick can read like a worn or a GameCube
+controller's: `skew=PX:PY`, `gate=P`, and `lx=P`, `ly=P` for a point of its
+travel, among a `dev pad` step's keys). `dev expect` checks the seats (`pad N port P`,
 `keyboard port P`, `players N`), the touch controls (`shown`, `hidden`), the
 Start menu, the partner out, and `settled`; `dev watch N` logs Mario's and each
 party member's motion and says `[flows] STUCK` when a jump, hop or hammer isn't
@@ -427,6 +434,10 @@ headless build with AddressSanitizer (and part of UBSan) finds those on a
 computer. Clang's runtime is the dynamic one (`clang_rt.asan_dynamic`), and the
 link needs the headless build's LTO off:
 
+`-DTTYD_SANITIZE=address` does it all (the `headless-asan-us|jp|eu` presets in `CMakePresets.json`:
+`cmake --preset headless-asan-us && cmake --build --preset headless-asan-us`, into
+`build-pc-us-headless-asan`). By hand, the same flags:
+
 ```bash
 SAN="-fsanitize=address -fsanitize=bounds,vla-bound,bool,builtin,unreachable -fno-sanitize-recover=unreachable -fno-omit-frame-pointer -gline-tables-only"
 CFLAGS="$SAN" CXXFLAGS="$SAN" LDFLAGS="-fsanitize=address -fsanitize=undefined" \
@@ -445,6 +456,10 @@ other build. To run the test pass on it: `TESTPASS_HEADLESS_SUFFIX=-asan`
 `lib/clang/<n>/lib/windows` on `PATH` and `ASAN_OPTIONS=halt_on_error=1`.
 Scenarios can add `"ERROR: AddressSanitizer"` and `"runtime error:"` to their
 `log_must_not`.
+
+The overnight soak, `tools/port/asan_soak.py [--hours 8] [--undrawn]`, does that round after round with every
+headless scenario (online ones too, never the real relay) until its deadline, and collects every sanitizer
+report, one entry per place in the code, in `local-docs/asan_soak/<name>/findings.txt`.
 
 Two test hooks reproduce how a phone runs:
 

@@ -12,4 +12,4 @@
 - [ ] No code copied from GPL or incompatibly licensed projects.
 - [ ] With new settings at their defaults, the game plays exactly as before.
 - [ ] Changes to the game's code in `src/` or `rels/` are inside `#ifdef TARGET_PC`.
-- [ ] New text is in all six languages and `tools/port/gen_lang.py` was run.
+- [ ] New text is in all six languages and `tools/port/gen_lang.py` passes.

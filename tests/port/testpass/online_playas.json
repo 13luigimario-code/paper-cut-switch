@@ -8,8 +8,9 @@
  ],
  "backend": "headless",
  "env": {
-  "TTYD_MAP": "gor_01",
-  "TTYD_EXIT_FRAMES": 1200
+  "TTYD_MAP": "gor_01,s_bero",
+  "TTYD_EXIT_FRAMES": 1200,
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [
@@ -33,7 +34,7 @@
      "wait 60",
      "hold left 120",
      "wait 30",
-     "hold down 60",
+     "hold up 60",
      "wait 600"
     ],
     "env": {

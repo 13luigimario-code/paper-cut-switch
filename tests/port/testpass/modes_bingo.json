@@ -17,7 +17,8 @@
   "TTYD_EXIT_FRAMES": 900
  },
  "input": [
-  "wait 200",
+  "until still 1200",
+  "wait 20",
   "shot bingo",
   "end"
  ],

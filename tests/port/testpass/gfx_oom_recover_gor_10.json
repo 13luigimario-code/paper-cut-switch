@@ -20,7 +20,8 @@
   "texture_upscale": 2
  },
  "input": [
-  "wait 400",
+  "until still 1600",
+  "wait 20",
   "shot during",
   "wait 400",
   "shot after",

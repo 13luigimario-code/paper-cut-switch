@@ -108,9 +108,7 @@ press_until_control a 600
 walk_to e_bero1 1500             # gra_01: the Hyper Paragoombas
 wait_map gra_02 600
 press_until_control a 600
-swap                             # Koops, then Flurrie out
-wait 30
-swap
+swap_to 5                        # Flurrie out
 wait 30
 walk_to -260 25 300              # west of the fallen tree
 hold r 20                        # a tube

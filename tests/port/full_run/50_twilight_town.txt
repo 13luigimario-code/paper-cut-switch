@@ -1,7 +1,8 @@
-#start map=tik_08 story=177 party=1,2,5,4 level=10 hp=25 fp=20 coins=100 maxsp=400 stars=15 items=ITEM_HAMMER,ITEM_SUPER_HAMMER,ITEM_BOOTS,ITEM_SUPER_BOOTS,ITEM_MAGICAL_MAP,ITEM_PAPER_CURSE,ITEM_PLANE_CURSE,ITEM_DIAMOND_STAR,ITEM_EMERALD_STAR,ITEM_GOLD_STAR,ITEM_THUNDER_RAGE,ITEM_THUNDER_RAGE,ITEM_THUNDER_RAGE,ITEM_THUNDER_BOLT,ITEM_THUNDER_BOLT,ITEM_THUNDER_BOLT,ITEM_SUPER_SHROOM,ITEM_HONEY_SYRUP flags=@rogueport_open,@ch2_sewers_cleared,GSWF_TIK08_TWILIGHT_PIPE_REACHED
+#start map=tik_08 story=177 party=1,2,5,4 level=10 hp=25 fp=20 coins=100 maxsp=400 stars=15 items=ITEM_HAMMER,ITEM_SUPER_HAMMER,ITEM_BOOTS,ITEM_SUPER_BOOTS,ITEM_MAGICAL_MAP,ITEM_PAPER_CURSE,ITEM_PLANE_CURSE,ITEM_DIAMOND_STAR,ITEM_EMERALD_STAR,ITEM_GOLD_STAR,ITEM_THUNDER_RAGE,ITEM_THUNDER_RAGE,ITEM_THUNDER_RAGE,ITEM_THUNDER_BOLT,ITEM_THUNDER_BOLT,ITEM_THUNDER_BOLT,ITEM_SUPER_SHROOM,ITEM_HONEY_SYRUP flags=@rogueport_open,@ch2_sewers_cleared,GSWF_TIK08_TWILIGHT_PIPE_REACHED,GSWF_TIK04_SWITCH_PRESSED
 #end story=184 map=usu_01
 #env TTYD_GOD_POWER=2
-#gap chapter 4 from a generated save (the chain reaches chapter 2): Goombella, Koops, Flurrie, Yoshi, three stars
+# Chained from 49c's end (tik_08, story 176): the pipe is the real one from 176 (tik_08_init_evt: 52_DARKLY up to
+# stage 4), nothing in the game sets 177 (the #start's 177 is only for --gen).
 # Full run, segment 50: chapter 4 from the sewers' pipe room (tik_08, 177): the pipe (top 30 at 30 50) goes to the
 # chapter's card and Twilight Town (usu_00): the arrival, in the Mayor's house (178). East to usu_01: the gatekeeper
 # (179); west past x -300 the bell rings; the Mayor is a pig (usu_00, 180). The shop's wife (house 2, usu_01) asks
@@ -23,6 +24,7 @@ hold down 30                     # down: the chapter card (sys_01), then Twiligh
 press_until_map a usu_00 3000
 press_until_story a 178 6000     # the arrival scene, ending in the Mayor's house (178)
 press_until_control a 3000
+swap_to 1                        # Goombella out, as the generated start had her (49c's real end has Yoshi out)
 walk_to -78 -255 300             # out of his door (A_ie2door, -78 -221)
 walk_to -78 -150 300
 walk_to e_bero 1200              # east: usu_01
@@ -66,9 +68,11 @@ wait 60
 walk_to 39 -280 200
 wait 60
 walk_to 39 -280 200
-walk_to npc お店の奥さん 600     # the shopkeeper's wife: her husband came back a pig; Mario dozes; help her
-press a
-press_until_control a 6000
+walk_to npc お店の奥さん 600     # the shopkeeper's wife (-150 -500, behind her counter): her husband came back a pig; Mario
+where npcs                       # dozes; help her. On the real chain the pig (ブタキザ野郎) wanders in front of her counter
+talk お店の奥さん 6000           # (-154 -486, -160 -475): his body kept Mario 37-41 off her from the south and south-east and
+press_until_control a 6000       # A talked to him or jumped (writer, 6 probes): her talk script as A across the counter
+where flag GSWF_USU01_SHOPKEEPER_ASKED_HELP # (1: her plea; the pig scene at the gate depends on it)
 walk_to 29 -279 600              # out of the shop: the gatekeeper turns into a pig (181)
 walk_to 39 -180 200
 wait 60
@@ -102,7 +106,7 @@ press_until_control a 600
 walk_to e_bero1 1500             # gra_01: the Hyper Paragoombas
 wait_map gra_02 600
 press_until_control a 600
-swap                             # Koops out
+swap_to 2                        # Koops out
 wait 60
 walk_to -185 25 300              # west of the fallen tree, where its trunk is raised
 stick 127 0 3                    # facing east
@@ -119,11 +123,7 @@ press_until_control a 600
 walk_to w_bero 900
 wait_map usu_01 600
 press_until_control a 600
-swap                             # Flurrie, Yoshi, then Goombella out again
-wait 30
-swap
-wait 30
-swap
+swap_to 1                        # Goombella out again
 wait 30
 where
 where have 35

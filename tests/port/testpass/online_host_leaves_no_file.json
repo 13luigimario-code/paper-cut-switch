@@ -11,7 +11,7 @@
  "env": {
   "TTYD_AUTO_TEXT": 1,
   "TTYD_GOD": 1,
-  "TTYD_MAP": "gor_01",
+  "TTYD_MAP": "gor_01,s_bero",
   "TTYD_STORY": "21",
   "TTYD_EXIT_FRAMES": 2600
  },

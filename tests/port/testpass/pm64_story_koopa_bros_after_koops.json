@@ -1,5 +1,5 @@
 {
- "desc": "Paper Mario 64 bosses in the story: on Rogueport's west side the Koopa Bros. stand only once Koops has joined (first visit with Goombella only: none; Koops joins, back from the plaza: there)",
+ "desc": "Paper Mario 64 bosses: in the story: on Rogueport's west side the Koopa Bros. stand only once Koops has joined (first visit with Goombella only: none; Koops joins, back from the plaza: there)",
  "env": {
   "TTYD_PM64_ROM": "{pm64rom}",
   "TTYD_PM64_LOG": 1,
@@ -15,7 +15,8 @@
   "pm64_bosses": 1
  },
  "input": [
-  "wait 90",
+  "until still 1200",
+  "wait 20",
   "shot without",
   "join 2",
   "goto 500 0 50",

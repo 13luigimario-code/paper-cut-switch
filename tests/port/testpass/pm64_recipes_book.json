@@ -27,10 +27,11 @@
   "skip_scenes": 1
  },
  "input": [
-  "wait 1700",
+  "wait 2700 # timed: TTYD_STORY_KICK talks to Zess T. three times (the kick's three rounds, each after 60 frames of control); Start after the last",
   "shot cooked",
   "press start",
-  "wait 90",
+  "until menu 600",
+  "wait 30",
   "shot book",
   "hold down 300",
   "wait 30",

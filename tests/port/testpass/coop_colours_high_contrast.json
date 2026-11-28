@@ -19,7 +19,7 @@
   "TTYD_EXIT_FRAMES": 600
  },
  "input": [
-  "wait 240",
+  "wait 240 # timed: TTYD_P2_PRESS,TTYD_P3_PRESS,TTYD_P4_PRESS count frames from the script's first step",
   "shot tags",
   "wait 90",
   "shot homes",

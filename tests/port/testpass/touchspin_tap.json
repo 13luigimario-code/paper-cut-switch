@@ -11,7 +11,7 @@
  "build": "touch",
  "env": {
   "TTYD_MAP": "gor_01",
-  "TTYD_STORY": "405",
+  "TTYD_STORY": "30",
   "TTYD_PM64_ROM": "{pm64rom}",
   "TTYD_PM64_LOG": 1,
   "TTYD_TOUCH_DEVICE": "1920x1080@400",

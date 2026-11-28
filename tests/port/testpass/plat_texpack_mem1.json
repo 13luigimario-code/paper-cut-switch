@@ -14,7 +14,8 @@
   "texture_pack_memory": 1
  },
  "input": [
-  "wait 120",
+  "until still 1200",
+  "wait 20",
   "shot early",
   "wait 300",
   "shot late",

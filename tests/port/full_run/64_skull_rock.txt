@@ -1,8 +1,8 @@
 #start map=muj_01 story=240 party=3,1,2,5,4,6 level=13 hp=30 fp=25 coins=150 maxsp=500 sp=500 stars=31 items=ITEM_SUPER_BOOTS,ITEM_SUPER_HAMMER,ITEM_PAPER_CURSE,ITEM_PLANE_CURSE,ITEM_TUBE_CURSE flags=@rogueport_open,@ch2_sewers_cleared
 #end story=243 map=dou_00
 #env TTYD_GOD_POWER=4 TTYD_AUTO_CHOICE=stg5_muj_93_03_select:2
-# Full run, segment 64: with Flavio back east to the skull rock. muj_03's climb again (Yoshi: 4 swaps from
-# Bobbery; the coin block above the ? block is already out). muj_05: past x 500 Flavio stays by the rock (241);
+# Full run, segment 64: with Flavio back east to the skull rock. muj_03's climb again (Yoshi: swap_to 4,
+# whoever is out; the coin block above the ? block is already out). muj_05: past x 500 Flavio stays by the rock (241);
 # the rock read (front A on A_dkr_iwa_01, from the west), Flavio lends the Skull Gem (choice 2; no A presses while
 # he talks, A would answer 0), the gem in the rock; the eyes: three Spin Jumps on the red-eye rock A_iwa_atari
 # (red), four hammers on the blue-eye rock A_iwa01 from x 460 (pressed against it the hammer misses); Bobbery
@@ -15,13 +15,7 @@ walk_to e_bero 1200
 press_until_control a 3000
 walk_to e_bero 1200              # muj_03, its west end
 press_until_control a 6000
-swap
-wait 40
-swap
-wait 40
-swap
-wait 40
-swap
+swap_to 4                        # Yoshi
 wait 40
 walk_to -110 0 600
 stick 127 0 12 a                 # onto the ? block mobj01
@@ -108,9 +102,7 @@ wait 60
 press b
 wait 60
 press_until_control a 3000
-swap
-wait 40
-swap
+swap_to 3                        # Bobbery
 wait 40
 walk_to 570 0 300
 stick 127 0 2

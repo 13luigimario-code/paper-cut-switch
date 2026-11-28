@@ -1,0 +1,24 @@
+{
+ "desc": "Play as: the fourteen models made at startup from the disc (Luigi, Peach and her back, Bowser and his back from the packs; Goombella's, Yoshi's seven colours' and Vivian's from their recipes, anim_recipe_pc.c) all pass the model check before the game plays them (port/src/common/anim_check_pc.c: every animation's deltas inside the model's buffers; ours strictly), none left out",
+ "groups": [
+  "play_as"
+ ],
+ "versions": [
+  "us",
+  "jp",
+  "eu"
+ ],
+ "backend": "headless",
+ "settings": {
+  "playable_luigi": 3
+ },
+ "input": "tests/port/input/wait.txt",
+ "log_must": [
+  "^play as: 14 of 14 models made from the disc, every animation checked"
+ ],
+ "log_must_not": [
+  "^play as: .* fails its check",
+  "^play as: couldn't make"
+ ],
+ "timeout": 120
+}

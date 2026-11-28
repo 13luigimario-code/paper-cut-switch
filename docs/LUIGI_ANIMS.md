@@ -1,6 +1,6 @@
 # Luigi's animations
 
-Settings > Enhancements > Characters → **Play as** Luigi ([PLAYABLE_LUIGI.md](PLAYABLE_LUIGI.md)) draws Luigi's field model, `c_luigi`,
+Settings > Adventure > Style and hero → **Play as** Luigi ([PLAYABLE_LUIGI.md](PLAYABLE_LUIGI.md)) draws Luigi's field model, `c_luigi`,
 in Mario's place, but the disc gives Luigi only stand, idle, walk, run, jump
 and talk. This work adds new animations for his model, made in Blender, and
 the tools that move animations between the game's files and Blender.
@@ -102,6 +102,94 @@ Run in Blender 5.2.3 on `c_luigi` (US; the JP and EU files are the same):
 Not reproducible: each animation's bounding box. The original converter
 computed it in Maya; new animations get one from the evaluated geometry over
 every frame, with a margin.
+
+## Joints and vertex morphs
+
+Most of the partners' models aren't plain parts: Koops, Flurrie, Yoshi, Toad
+and Vivian have joints (some with orients, some under other joints, some
+with rotation and scale pivots apart), and Goombella, Vivian, Koops, Yoshi and
+Toad bend by vertex morphs in nearly every pose. The tools edit them all as
+Luigi's are edited:
+
+- `tools/port/anim_rig.py`: how a group becomes Blender objects exactly. The
+  game's constant parts (pivots, their translations, a joint's orient and the
+  parent joint's scale it cancels) never change in any of the discs'
+  animations, so each group is its object, keying location, rotation and
+  scale, plus a helper object where those constant parts sit between the
+  keyed ones: `<group>~j` (a joint with an orient or under another joint:
+  the location, and the parent's scale undone by drivers; the group's object
+  sits under it past the orient) or `<group>~s` (pivots apart: the scale, the
+  mesh and the children, past the gap between the pivots). Every channel is
+  still one F-curve, as the game's are. `anim_rig.py check SRC [NAME...]`
+  checks the objects' matrices against the game's evaluator at every frame of
+  every animation, without Blender.
+- Vertex morphs are the meshes' shape keys: each state of a mesh's vertices
+  an animation reaches at a key is a shape key (`<animation>@<key>`), its
+  weight 1 at that key and 0 at the keys either side, linear between, which is
+  the game's own linear blend. The weights are keyed in the same Action (a
+  slot per mesh's shape keys); `read_action` reads the shape keys back into
+  vertex deltas, adding a key where Blender's blend leaves the game's line.
+  Normals' deltas (no channel of their own) and moves of vertices no group
+  draws are kept by key time. In `char_motions.py` a pose can name a shape key
+  (`"morph": "PKR_W_1@3"`, or `{name: weight}` to blend).
+- Blender takes keys closer than a hundredth of a frame for one (a few disc
+  animations have a key at 6.01 after one at 6); those are read from the keys
+  themselves.
+
+Round trip, in Blender 5.2 (`character_tool.py roundtrip DIR`, the US disc):
+every animation of Goombella (`c_pkr`, 32), Vivian (`c_vivian`, 49), Toad
+(`c_kinopio`, 7, eight jointed with orients), Yoshi (`c_babyyoshi`, 55),
+Koops (`c_pnk`, 38), Flurrie (`c_windy`, 38) and Hooktail (`c_gonbaba`,
+172 groups, 93 helpers) written back byte for byte, every group's matrix and
+every morphed vertex within 1e-5 of the game's evaluator at every half frame,
+and the same as new animations (`fresh_check`).
+
+### New animations from a recipe
+
+`tools/port/anim_recipe.py` makes a model's new animations from its own disc
+animations: a recipe (JSON, our numbers only) names, for each, the disc
+animation, the part of it, its new length and loop (Mario's, for a pick: a
+loop plays the part as many times as fit, joined at the turn) and offsets of
+our own on top (`tx ty tz rx ry rz` added, `sx sy sz` multiplied; smooth,
+linear or stepped). The joints' keys and the vertex morphs come along. With
+`--retarget` every one of Mario's 196 animations is made from the model's of
+its kind (luigi_pc.c's plain moves: stand, walk, run, jump up and down, talk,
+hurt, attack). What it makes carries the disc's data, so it is made where the
+disc is, never committed: `anim_recipe.py make ISO RECIPE --out FILE
+[--export DIR]` (DIR: a character_tool folder, to go on in Blender).
+`anim_parity.py model SRC NAME [--recipe FILE]` reports any model's
+coverage of Mario's 196: its own, by kind, or a stand-in (nothing of the
+kind, its stand).
+
+The proof: `tests/port/anim_recipes/c_pkr_proof.json`, five of Mario's for
+Goombella (walk, run, jump up with a hop and stretch of ours, falling, hurt
+with a lean of ours), made from her disc animations with their morphs, check
+strictly and come back byte for byte through Blender.
+
+Play as Goombella's 158 are made the same way, by the game itself at startup
+(`port/src/common/anim_recipe_pc.c`, the recipe's C tables made by
+`anim_recipe.py cinc`): `make` in C, step for step, byte for byte Python's
+(`tests/port/anim_recipe_check.py`; [PLAY_AS.md](PLAY_AS.md), Goombella). A
+one-shot can also repeat its part (`turns`: Mario's 60-frame talk is four of
+her 14-frame talk's turns).
+
+### The game plays them as the disc's
+
+New animations with joint and morph keys need nothing new in the game: they
+are AnimData like the disc's, and `animPoseMain` steps through the node,
+vertex, normal, visibility and texture deltas the same way whoever made them.
+What it doesn't do is check them: each delta steps an index through the
+pose's buffers and writes there. So a model the port makes (Play as's) is
+checked first (`port/src/common/anim_check_pc.c`, `port/include/port/anim_check.h`;
+`ttyd_anim.check_model` is the same in Python): every table inside the file,
+the group tree's indices in range and visited once, the shapes' and draws'
+ranges, and every animation's deltas inside the model's buffers; ours also
+strictly (keys in time order, the first at or before the start, tangents in
+the game's table). A model that fails is left out with a line in the log, the
+disc's model drawn instead. Every model on the US disc passes (one unused
+file, `menu_party`, has an animation writing past its vertices; nothing loads
+it). `tests/port/anim_check_check.py` runs the C check against the Python one
+on broken models made for it (and `--disc ISO` on every model of a disc).
 
 ## In the game
 

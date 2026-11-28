@@ -27,7 +27,8 @@
      "shot field",
      "give 148",
      "battle 4",
-     "wait 600",
+     "until battle menu 2400",
+     "wait 20",
      "shot battle",
      "wait 4700"
     ],

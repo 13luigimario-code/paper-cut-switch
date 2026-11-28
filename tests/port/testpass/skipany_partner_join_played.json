@@ -9,6 +9,7 @@
  ],
  "backend": "headless",
  "env": {
+  "TTYD_PAD2": 1,
   "TTYD_MAP": "gor_01,s_bero",
   "TTYD_STORY": "6",
   "TTYD_EXIT_FRAMES": 8000,

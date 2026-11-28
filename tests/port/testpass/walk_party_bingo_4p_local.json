@@ -15,7 +15,7 @@
  },
  "timeout": 400,
  "input": [
-  "wait 200",
+  "wait 200 # timed: TTYD_P2_PRESS,TTYD_P3_PRESS,TTYD_P4_PRESS count frames from the script's first step",
   "shot 70_before",
   "press a",
   "wait 90",

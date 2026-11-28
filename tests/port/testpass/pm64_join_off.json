@@ -23,7 +23,7 @@
   "pm64_partners": 0
  },
  "input": [
-  "wait 300",
+  "wait 300 # timed: TTYD_PM64_JOIN_AT joins partner 4 100 frames into the field; the shot after it",
   "shot off",
   "end"
  ],

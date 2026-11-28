@@ -1,7 +1,7 @@
 # Paper notes
 
-Notes left on the ground for other players: a set phrase and a word ("Hidden
-a Star Piece?", "Be wary of a trap"), never free text. Others read them where
+Notes left on the ground for other players: a set phrase and a word ("A Star Piece
+hidden here?", "Be wary of a trap"), never free text. Others read them where
 they lie and rate them up or down; the best of each room are kept. They are
 kept on the online relay ([ONLINE_RELAY.md](ONLINE_RELAY.md)), so they need it, and they are
 shared by every release and language: a note is two numbers and a place, and
@@ -11,21 +11,44 @@ each game shows it in its own language.
 
 - **Seeing them**: a room's notes lie on the ground as small written sheets,
   bobbing gently with a glint now and then (gold once rated +3 or more, blue
-  for your own); nothing floats over them (a "!" over Mario is the game's
-  "press A here"). Stand by one and its text shows over it in a speech
-  balloon, with its rating and the button that opens it ("LB: Read"); a
-  note right behind whoever you play (Bowser is broad) slides out to their
-  side. A room shows at most its 8 best.
-- **Opening one**: at a note, press the notes' button: **LB** on an Xbox
-  controller, **L1** on a PlayStation one, **L** on a Switch one, the **L**
-  trigger on a GameCube controller (the game's L, which Mario doesn't use in
-  the field, works on any controller), **C** on the keyboard; on a touch
-  screen tap the note (the mouse can click it too). The balloon shows the
-  button of the controller in hand. It is the binding **Read a paper note**
-  (Controls > Bindings). The balloon then offers **Rate up**, **Rate down**
-  and **Close** (Close alone for one you rated; **Take back** and Close for
-  your own): A or a tap chooses, B or the notes' button again closes. **A is never a note's**: by a
-  note it jumps, talks, reads a sign or opens a door as anywhere else.
+  for your own). Stand by one and its text shows over it in a speech
+  balloon, with its rating and what opens it (the notes' button, or "Tap:
+  Read" on a touch screen); a note right behind whoever you play (Bowser is
+  broad) slides out to their side. A room shows at most its 8 best.
+- **Opening one**: stand by it and press the notes' button: **LB** on an
+  Xbox controller, **L1** on a PlayStation one, **L** on a Switch one, **C**
+  on the keyboard (the binding **Paper notes (tap: read; hold: wheel)** in
+  Controls > Controllers > Bindings), or the game's **L** (a GameCube controller's L
+  trigger, any controller's left trigger, the touch controls' L). A is never
+  a note's: by a note it jumps, talks or checks as anywhere. With Paper
+  Mario's Spin Dash on, a tap of L spins only where no note is near
+  ([ROM_EXTRAS.md](ROM_EXTRAS.md)); the touch controls' swirl always
+  spins. On a touch screen tap the note (the mouse can click it too).
+- **Read paper notes with A** (Settings: Multiplayer, off by default): a
+  note opens as you talk to someone: face it and press **A**. While A would
+  open it, the game's own "!" spins over the note (and not over Mario). An
+  NPC you could talk to that stands nearer than the note keeps A, as the
+  game gives A to the nearer of two people; so does anything in front of
+  Mario or under him that A already acts on (a sign, a chest, a door, a
+  pipe); facing away, A jumps as anywhere. A tap of the notes' button opens
+  the note in reach too, faced or not, and a hold of it is the wheel, a note
+  nearby or not; with the Spin Dash on, a tap of L always spins.
+- **Opened**: the balloon then offers **Rate up**, **Rate
+  down** and **Close** (Close alone for one you rated; **Take back** and
+  Close for your own): A or a tap chooses, B or the notes' button again
+  closes. Mario and the room's NPCs wait meanwhile.
+- **The quick wheel**: hold the notes' button (or the game's L) about half
+  a second where no note is near (with Read paper notes with A on, a note
+  nearby or not), for a wheel of eight common notes ("Thank
+  you!", "Treasure here!", "A boss ahead"...): point at one with the stick
+  and let go to leave it where Mario stands; let go with the stick at rest
+  and the wheel stays, for the stick and A or a tap; B or the button again
+  closes it. A tap and a hold never both count: a tap is let go within a
+  third of a second, the wheel waits for half a second. The note you just
+  left lies at Mario's feet, so until he walks off its spot it isn't the one
+  A or a tap opens (the note he faces, or the nearest other one, is); walk
+  away and back to open it again (to take it back). The note's balloon steps
+  aside while the wheel and the "Your note is left here." notice are up.
 - **Leaving one**: the Start menu's Multiplayer tab → **Paper notes...**. Pick a **Phrase**
   and a **Word** with left and right (the note reads out at the top), then
   **Leave this note here**: it is left where Mario stands. Three of yours per
@@ -65,7 +88,7 @@ each game shows it in its own language.
   underground...) are fetched when you enter it and kept for 30 minutes, the
   last 8 areas' together, so walking back and forth asks nothing again.
 
-The setting is Multiplayer → **Paper notes** (on by default). Off, nothing is
+The setting is Multiplayer → Notes and echoes → **Paper notes** (on by default). Off, nothing is
 fetched or shown.
 
 - **Online co-op**: the notes show, each game drawing the room's notes for
@@ -74,7 +97,8 @@ fetched or shown.
   or not one of them shows notes. Leaving and rating wait until you're out
   of the room: the Multiplayer tab shows **Paper notes...** off a session
   only, so a room's Start menus are the same in every game, and no note opens
-  (the balloon shows no button).
+  (no "!" over it: A, L and the notes' button stay the game's; a guest's tap
+  of L still spins with the Spin Dash on).
 - **Replays**: off while one records or plays, so a replay's playback shows
   exactly what its recording did.
 

@@ -12,7 +12,8 @@
   "TTYD_EXIT_FRAMES": 3900,
   "TTYD_SYNC_STUN": "none",
   "TTYD_SYNC_DIRECT": "force",
-  "TTYD_SYNC_UDP_FAULTS": "blackhole_at:1300-1700"
+  "TTYD_SYNC_UDP_FAULTS": "blackhole_at:1300-1700",
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [

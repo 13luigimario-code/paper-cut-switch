@@ -19,8 +19,8 @@ on:
         description: "Version in the packages' names"
         default: "0.0.0-test"
       targets:
-        description: "The Mac's targets (desktop,ios,linux)"
-        default: "desktop,ios,linux"
+        description: "The Mac's targets (desktop,ios,linux,linux-arm64)"
+        default: "desktop,ios,linux,linux-arm64"
 
 permissions:
   contents: write

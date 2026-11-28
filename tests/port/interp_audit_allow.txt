@@ -95,3 +95,31 @@ global comp
 global cache                 # pause_settings_aurora.c rowSlotsFor's measured-width cache (the port's settings page)
 global next                  # that cache's next slot; the port's menus' key-repeat clocks (bindings.cpp: real time)
 global work                  # animdrv.c's AnimationWork: the draw's float scratch switch and buffers (the name is shared: a heap writer is named by function)
+# (2026-11-18, r69_players: every audit row red on these; none is the game's state)
+global aurora::*             # Aurora's renderer: draw/bind/texture caches, frame packets, the render worker's queue, stats
+global `anonymous namespace'::sNextTexObjId*   # Aurora GX (GXTexture.cpp, patch 0073): texture object ids for the content cache
+global `anonymous namespace'::sBeginFifoSize*  # Aurora GX (GXVert.cpp): the FIFO's size at GXBegin, set each draw
+global `anonymous namespace'::sModelMissing*   # remake_3d.cpp: remake model files found missing (a cache of lookups)
+global `anonymous namespace'::sLeafName*       # remake_3d.cpp: the last drawn GameCube part, for the report after it
+global `anonymous namespace'::sLeafPos*        # the same, its place
+global `anonymous namespace'::sOldRelay*       # echoes.cpp: "the relay has no echoes", set from its network thread
+# (function statics first set inside a draw: one-time env reads, log-once sets, lookup caches; r69_players)
+global ambient               # remake_fx_pc.c: the room's ambient level, read once
+global byFile                # remake_3d.cpp: characters by model file, built on first use
+global cloud_once_flag       # a std::call_once flag (first use inside a draw)
+global gcFog                 # remake_3d_pc.c: the GameCube fog setting, read once
+global objects               # remake_3d.cpp: $TTYD_REMAKE_NOOBJECTS, read once
+global off                   # remake_3d.cpp: $TTYD_REMAKE_TEXPACK / _PREWARM / _ROWSETS, read once
+global on                    # levels.cpp / map_editor.cpp / pad_keyboard.cpp: their test env, read once
+global said                  # remake_3d.cpp: what was already logged (a log-once set)
+global seq                   # a draw's own sequence counter (a static set on first use)
+global v                     # remake_3d.cpp: an env switch, read once
+# (2026-11-19, ia2 interp_audit_inn: the Rogueport inn's coin and message windows)
+global buf                   # a function static of the port's or Aurora's: none of the game's own "buf" is written in a draw (parse.c's is map load); the audit's "place of buf" line names which one for llvm-pdbutil
+# (2026-11-27, fin060r: the battle_moves, inn and opening rows)
+global keys                  # remake_fx_pc.c / remake_ui.cpp / spm_link.cpp: a draw's own key ring or lookup cache, no game state
+global tint                  # remake_3d_pc.c: its $TTYD_ switch, read once (as "on" beside it)
+global portGQR5              # effdrv.c effMayaSetGQR: GQR5 set before each Maya effect's keys are read, as on the console (the register, not game state)
+# (2026-11-27, stalerows1127: a build of its own inlines and names them so)
+writer shadowDisp (shadowdrv.c)    # shadowCharShadowDisp_Collision's floor raycast matrix, inlined into shadowDisp
+global currentCamNo          # camdrv.c camDraw: the camera being drawn, set before each camera's dispDraw

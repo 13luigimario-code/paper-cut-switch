@@ -22,7 +22,8 @@
   "TTYD_EXIT_FRAMES": 9000
  },
  "input": [
-  "wait 300",
+  "until still 1200",
+  "wait 20",
   "press a",
   "wait 40",
   "press start",
@@ -62,7 +63,8 @@
   "press b",
   "wait 60",
   "press b",
-  "wait 900"
+  "wait 900",
+  "end"
  ],
  "log_must": [
   "\\[quiz\\] up",

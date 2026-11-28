@@ -4,13 +4,24 @@ At start Paper Cut asks GitHub for the latest release of `LLCOOLT/paper-cut` (Ge
 
 ## What is downloaded
 
-Only Paper Cut's own build for this platform, `papercut-<version>-<windows-x64|macos-arm64|linux-x64>.zip` (the release notes' Downloads table), and only from the repository's own release files (`https://github.com/LLCOOLT/paper-cut/releases/download/...`). Never anything made from the game: no textures, mods or game text.
+Only Paper Cut's own build for this platform, `papercut-<version>-<windows-x64|windows-arm64|macos-universal|linux-x64|linux-arm64>.zip` (the release notes' Downloads table), and only from the repository's own release files (`https://github.com/LLCOOLT/paper-cut/releases/download/...`). Never anything made from the game: no textures, mods or game text.
 
 ## Checking it
 
 The zip's SHA-256 must match the one the release lists: the sums in its notes, or its `SHA256SUMS.txt` (`tools/port/release.py` makes both again from the files on the release each time a runner adds to it; any `SHA256SUMS*.txt` is read, as older releases had `SHA256SUMS-<host>.txt`). A release with no sum for the zip, or a zip that doesn't match, is not installed; its SHA-256 is shown.
 
 What the check covers: the sum comes from the same GitHub release as the zip, so it catches a damaged or cut-short download and an asset swapped on the way, but not a release that was itself made or changed by someone else (a stolen account or token). The releases are not signed with a key of their own yet. Downloads only ever come from `LLCOOLT/paper-cut`'s own releases over HTTPS, and **Install updates automatically** is off by default for that reason: with it off, nothing is installed until the player presses Download and install. On Android the APK must also carry the same signing key as the installed app (below).
+
+## Smaller downloads
+
+Each release's desktop package comes with `papercut-<version>-<platform>.manifest.json`, every file in it with
+its SHA-256, and deltas from the releases before it, `papercut-<version>-<platform>-from-<old>.zip`, which hold
+only the files that changed since `<old>` (`tools/port/update_delta.py`; `tools/port/release.py --delta-from`).
+A game on `<old>` downloads the manifest and its delta instead of the whole zip, each checked against the
+release's sums as the zip is. It puts the new version together in `update/new/` from its own install's
+unchanged files and the delta's, and checks every file against the manifest before marking it ready. Anything
+that doesn't match (a file changed on this computer, a release with no delta from this version) downloads the
+whole zip, as before; the switch-over is the same either way.
 
 ## Installing it
 
@@ -26,13 +37,13 @@ The user folder (saves, settings, mods: `%APPDATA%\ttyd`, `~/Library/Application
 
 ## What's new
 
-The first start of a newer version (however it was installed) shows its **What's new** window once, in the game's own windows over the title screen, the file select or the field, half a second after the screen settles: one screen of this version's highlights, and where the full list is. A or B (or a click or tap) closes it. It isn't shown on the very first start, during online co-op or a replay, or in a dev build. The highlights and then the full list of new features and fixes are on the General tab (**What's new**) and in the Start menu's Settings tab (General > **What's new**), scrolled with up and down (a page with left and right, the mouse wheel, or a click above or below the middle). The list is made from the version's release notes when the game is built ([RELEASING.md](RELEASING.md); `tools/port/whats_new.py`, `port/settings/features/whats_new.cpp`, `port/src/aurora/whats_new_aurora.c`). `$TTYD_WHATS_NEW=0` never shows the window, `=1` shows it at this start.
+The first start of a newer version (however it was installed) shows its **What's new** window once, in the game's own windows over the title screen, the file select or the field, half a second after the screen settles: one screen of this version's highlights, and where the full list is. A or B (or a click or tap) closes it. It isn't shown on the very first start, during online co-op or a replay, or in a dev build. The highlights and then the full list of new features and fixes are on the General tab (**What's new**) and in the Start menu's Settings tab (General > Updates and help > **What's new**), scrolled with up and down (a page with left and right, the mouse wheel, or a click above or below the middle). The list is made from the version's release notes when the game is built ([RELEASING.md](RELEASING.md); `tools/port/whats_new.py`, `port/settings/features/whats_new.cpp`, `port/src/aurora/whats_new_aurora.c`). `$TTYD_WHATS_NEW=0` never shows the window, `=1` shows it at this start.
 
 ## Phones
 
 Each phone app plays one game version (`PORT_GAME_ID`: G8MJ01 jp, G8ME01 us, G8MP01 eu), and its update is that version's app from the release. The check is the same as on computers: quiet on errors, nothing for a `dev` build.
 
-**Android.** Download and install fetches `papercut-<version>-<us|jp|eu>-android-arm64.apk` from the release into the app's cache folder (with the same progress bar), and checks its SHA-256 against the release's sums exactly as on computers (`SHA256SUMS.txt` has the APKs). A checked APK shows **Install**, which hands it to Android's own installer (a `PackageInstaller` session that always requires the player's action, `TtydActivity.installApk`). The player taps Install in Android's dialog; nothing is ever installed silently, and the game closes while Android replaces it. The first time, Android needs the app allowed to install apps: Paper Cut opens Android's **Install unknown apps** screen for itself (the manifest asks for `REQUEST_INSTALL_PACKAGES`), and the player comes back and presses Install again. **Install updates automatically** on Android only downloads and checks the APK in the background; installing still waits for Install and Android's dialog.
+**Android.** Download and install fetches `papercut-<version>-<us|jp|eu>-android-arm64.apk` (on an Intel or AMD Chromebook running the x86_64 APK, `-android-x86_64.apk`) from the release into the app's cache folder (with the same progress bar), and checks its SHA-256 against the release's sums exactly as on computers (`SHA256SUMS.txt` has the APKs). A checked APK shows **Install**, which hands it to Android's own installer (a `PackageInstaller` session that always requires the player's action, `TtydActivity.installApk`). The player taps Install in Android's dialog; nothing is ever installed silently, and the game closes while Android replaces it. The first time, Android needs the app allowed to install apps: Paper Cut opens Android's **Install unknown apps** screen for itself (the manifest asks for `REQUEST_INSTALL_PACKAGES`), and the player comes back and presses Install again. **Install updates automatically** on Android only downloads and checks the APK in the background; installing still waits for Install and Android's dialog.
 
 Android installs an update over the earlier app only while both are signed with the same key. Releases keep one key for that (the release machine's debug key, `port/android/app/build.gradle`); an APK built and signed by someone else, or after the key changed, can't update it: Android refuses, the game says so, and the old app has to be uninstalled first (which deletes its saves: copy them off first).
 
@@ -44,9 +55,11 @@ Add it once in AltStore (Sources, +) or SideStore, and they offer each new versi
 
 ## Where there's no button
 
-- **Flatpak** (`/.flatpak-info` exists): a note that Flathub updates it.
+- **Flatpak** (`/.flatpak-info` exists): a note to download the new `.flatpak` from the release page and install it the same way (`flatpak install --user papercut-<version>-linux-x64.flatpak`). Paper Cut is not on Flathub, so `flatpak update` and software centres never update it.
 - **AppImage** (`$APPIMAGE` is set): a note to use AppImageUpdate or download the new one. The AppImage, `Paper_Cut-<version>-x86_64.AppImage` (named as the AppImage catalog lists it), carries its update information: AppImageUpdate (or a software centre that reads it) fetches the newest release's AppImage through the `Paper_Cut-<version>-x86_64.AppImage.zsync` beside it. AppImages before 0.5.0 (`papercut-<version>-linux-x64.AppImage`) carry none: their notice is the same, and the new one is downloaded by hand once.
 
 ## Tests
 
 `TTYD_UPDATE_API=http://127.0.0.1:<port>/<file>.json` reads a release in GitHub's shape from this computer (only `127.0.0.1` or `localhost`, and then the zip and sums from there too; checked even with `TTYD_FAST`); a `dev` build sees any version as newer. `TTYD_UPDATE_INSTALL=1` presses Download and install once the release is found; `TTYD_SET_update_auto=1` turns on Install updates automatically for the run instead.
+
+`TTYD_UPDATE_DELTA_TEST=<folder>` puts the folder's `install/`, `manifest.json` and `delta.zip` together in its `stage/` as a smaller download would, then ends (0 staged, 7 not); `tools/port/update_delta_fixture.py` makes such a folder, and the testpass group `update_delta` runs it. `tools/port/update_delta.py selftest` checks the release side.

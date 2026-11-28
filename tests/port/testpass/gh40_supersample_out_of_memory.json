@@ -21,7 +21,8 @@
   "supersample": 3
  },
  "input": [
-  "wait 300",
+  "until still 1200",
+  "wait 20",
   "shot field",
   "end"
  ],

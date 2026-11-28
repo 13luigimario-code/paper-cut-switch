@@ -1,5 +1,5 @@
 {
- "desc": "The full run, segment 87_riddle_tower (tests/port/full_run/87_riddle_tower.txt), from its checkpoint (a gap in the chain: the garden's way to the tower door (las_09 at 388: its pipes and boat panels) is not played; from a generated save at the riddle tower's door with the Star Key): its script played to its end and its save at story 389 map las_10; written by tools/port/gen_fullrun_scenarios.py",
+ "desc": "The full run, segment 87_riddle_tower (tests/port/full_run/87_riddle_tower.txt), from its checkpoint: its script played to its end and its save at story 389 map las_10; written by tools/port/gen_fullrun_scenarios.py",
  "groups": [
   "fullrun"
  ],
@@ -29,6 +29,7 @@
   "TTYD_AUTO_TEXT": 1,
   "TTYD_STORY_WATCH": 120,
   "TTYD_GOD_POWER": 3,
+  "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
   "TTYD_WATCHDOG": 60,
   "TTYD_LOAD_SAVE": "{out}/user/start.gci"
  },

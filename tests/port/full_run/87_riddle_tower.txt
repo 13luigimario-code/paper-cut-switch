@@ -1,4 +1,4 @@
-#start map=las_10,s_bero story=388 party=1,2,3,4,5,6 level=27 hp=50 fp=45 coins=200 maxsp=700 sp=700 stars=255 items=ITEM_ULTRA_BOOTS,ITEM_ULTRA_HAMMER,ITEM_STAR_KEY flags=@rogueport_open,@ch8_gloomtail rank=2 badges=ITEM_MULTIBOUNCE,ITEM_POWER_BOUNCE
+#start map=las_10,s_bero story=388 party=1,2,3,4,5,6 level=27 hp=50 fp=45 coins=200 maxsp=700 sp=700 stars=255 items=ITEM_HAMMER,ITEM_SUPER_HAMMER,ITEM_ULTRA_HAMMER,ITEM_BOOTS,ITEM_SUPER_BOOTS,ITEM_ULTRA_BOOTS,ITEM_MAGICAL_MAP,ITEM_PAPER_CURSE,ITEM_TUBE_CURSE,ITEM_PLANE_CURSE,ITEM_BOAT_CURSE,ITEM_STAR_KEY flags=@rogueport_open,@ch8_gloomtail rank=2 badges=ITEM_MULTIBOUNCE,ITEM_POWER_BOUNCE
 #end story=389 map=las_10
 #env TTYD_GOD_POWER=3
 #must where have 43 = 1
@@ -7,7 +7,6 @@
 #must where have 41 = 1
 #must where have 40 = 1
 #must where have 39 = 1
-#gap the garden's way to the tower door (las_09 at 388: its pipes and boat panels) is not played; from a generated save at the riddle tower's door with the Star Key
 # Full run, segment 87: the riddle tower (las_10, 388). Up the two spiral stairs in the tower's core (K_1_*, K_2_*;
 # floors at y 0, 200 and 400), the first-visit scene at the top, the Star Key into the centre pedestal (A_daiza1,
 # front A from x -84: the keyhole plane A_daiza at -79..-59 swallows the A in front of it): 389, the eight key stands

@@ -3,7 +3,7 @@ Lua mods
 
 A mod can carry Lua scripts: a `lua/` folder with a `main.lua`. They run inside the game, see its events (each frame, each map, each battle, each hit) and can read and change the game through a small API. They are a lighter way than [code mods](MODDING.md#code-mods): nothing to compile, the same mod works on every platform and every version of the game, and it is **sandboxed**, so a Lua mod from someone else can't touch your files or the network.
 
-Everything else about a mod (its `mod.json`, the mods folder, the Mods tab, the order) is as in [MODDING.md](MODDING.md); a mod may have Lua and any of the other parts together.
+Everything else about a mod (its `mod.json`, the mods folder, the Mods page, the order) is as in [MODDING.md](MODDING.md); a mod may have Lua and any of the other parts together.
 
 ```
 my-mod/
@@ -25,17 +25,33 @@ ttyd.on("hud", function()
 end)
 ```
 
-Four complete small mods: [`examples/mods/lua-superguard-counter`](../examples/mods/lua-superguard-counter) (events, the HUD, kept with save states), [`examples/mods/lua-enemy-hp`](../examples/mods/lua-enemy-hp) (battle units and their names, a module of its own), [`examples/mods/lua-glass-cannon`](../examples/mods/lua-glass-cannon) (changing damage, challenge rules and HP, an option) and [`examples/mods/lua-crowded-fields`](../examples/mods/lua-crowded-fields) (field fights' enemies, enemies' changes, a partner skin).
+Four complete small mods: [`examples/mods/lua-superguard-counter`](../examples/mods/lua-superguard-counter) (events, the HUD, kept with save states), [`examples/mods/lua-enemy-hp`](../examples/mods/lua-enemy-hp) (battle units and their names, a module of its own), [`examples/mods/lua-glass-cannon`](../examples/mods/lua-glass-cannon) (changing damage, challenge rules and HP, an option) and [`examples/mods/lua-crowded-fields`](../examples/mods/lua-crowded-fields) (field fights' enemies, enemies' changes, a partner skin). Two more are room modes for online play ([below](#party-modes-online)).
 
 ## Running, errors and the console
 
 `main.lua` runs once when the game starts; it sets up its handlers with `ttyd.on`. Each enabled mod has a Lua state of its own: mods don't see each other's variables.
 
-**Lua console**: F4 (Controls → **Bindings**, "Lua console"), or the Mods tab's **Lua mods** section. It shows what the mods `print` and their errors, with **Reload** (every Lua mod started again from its files).
+**Lua console**: F4 (Controls → Controllers → **Bindings**, "Lua console"), or the Mods page's **Lua mods** section. It shows what the mods `print` and their errors, with **Reload** (every Lua mod started again from its files).
 
-An error (a bug, a call that took too long, too much memory) **stops that mod alone**: its message and where it happened go to the console and the log, the Mods tab shows it, and a notice says so for a moment. The game goes on. Fix the file and it starts again by itself (below), or Reload.
+An error (a bug, a call that took too long, too much memory) **stops that mod alone**: its message and where it happened go to the console and the log, the Mods page shows it, and a notice says so for a moment. The game goes on. Fix the file and Reload, or let Lua dev mode start it again (below).
 
-**Hot reload**: a mod that is a folder (not a zip) starts again by itself within half a second of one of its `lua/` files changing. Its Lua state starts over (variables are lost). Not during online play.
+## Lua dev mode
+
+For writing a mod: **Games and mods > Mods > Lua dev mode** (settings.txt `lua_dev=1`). While it's on:
+
+- **Hot reload, in place.** A mod that is a folder (not a zip) starts again by itself within a fraction of a second of one of its `lua/` files changing (saved from your editor). Its Lua state is made again from the new files, so its variables start over, unless it hands them over itself with `ttyd.on_reload`:
+
+  ```lua
+  local hits = 0
+  ttyd.on_reload(function() return {hits = hits} end,         -- the old version, just before it closes
+                 function(kept) hits = kept and kept.hits or 0 end) -- the new one, after its main.lua ran
+  ```
+
+  `save()` returns what to carry over, as `ttyd.keep`'s save does (nil, booleans, numbers, strings and tables of them, up to 1 MB). `load(value, "reload")` runs in the new version once its `main.lua` has run. If the new version doesn't start (a typo), the value waits: the next version that starts gets it, so the mod's state lives through broken edits.
+- **Errors on screen.** A mod stopped by an error stays listed at the top of the screen, with the file, the line and the message, until a version of its files starts again. Nothing crashes: the game goes on and the other mods keep running.
+- `ttyd.dev_mode()` is true, for a mod that wants to print more while it's being written.
+
+Off (the default), nothing is watched: a changed file counts from the next Reload or start. Hot reload is never done online or in a replay (the run keeps the mods it started with).
 
 ## The sandbox
 
@@ -55,7 +71,7 @@ Lua is 5.4 ([lua.org manual](https://www.lua.org/manual/5.4/)).
 
 ## Events
 
-`ttyd.on(event, fn)` adds a handler, `ttyd.off(event, fn)` takes it away (`ttyd.off(event)` all of the event's). Handlers run in the mods' order (the Mods tab's, the first first). Battle units are given by id (see `battle`).
+`ttyd.on(event, fn)` adds a handler, `ttyd.off(event, fn)` takes it away (`ttyd.off(event)` all of the event's). Handlers run in the mods' order (the Mods page's, the first first). Battle units are given by id (see `battle`).
 
 | Event | Arguments | |
 |---|---|---|
@@ -92,13 +108,15 @@ Item, partner and unit kinds are the game's own numbers; `ttyd.const(name)` give
 |---|---|
 | `ttyd.on(event, fn)`, `ttyd.off(event [, fn])` | events (above) |
 | `ttyd.log(...)` | the same as `print` |
-| `ttyd.option(key [, default])` | one of the mod's options (mod.json `"options"`, the Mods tab), as a number |
+| `ttyd.option(key [, default])` | one of the mod's options (mod.json `"options"`, the Mods page), as a number |
 | `ttyd.const(name)` | a constant of the game's headers |
 | `ttyd.message(tag, text)` | a message of the game's replaced (UTF-8; nil text: the game's own again) |
 | `ttyd.frame()` | frames since the Lua mods started |
 | `ttyd.online()` | an online session runs |
 | `ttyd.can_change()` | changes to the game count now (not in an online session whose Lua mods differ) |
 | `ttyd.keep(save, load)` | the mod's own values kept with save states and rewind (below); `ttyd.keep(nil)` stops |
+| `ttyd.on_reload(save, load)` | the mod's own values carried over when Lua dev mode reloads it ([above](#lua-dev-mode)); `ttyd.on_reload(nil)` stops |
+| `ttyd.dev_mode()` | Lua dev mode is on |
 | `ttyd.game`, `ttyd.mod_id`, `ttyd.api` | the version (`"G8ME01"`), the mod's id, the API's version (1) |
 
 ### player
@@ -109,6 +127,7 @@ Item, partner and unit kinds are the game's own numbers; `ttyd.const(name)` give
 | `player.set_hp(n)`, `set_fp(n)`, `set_max_hp(n)`, `set_max_fp(n)` | Mario's |
 | `player.set_coins(n)`, `player.add_coins(n)` | coins (0-999, or 0-9,999 with Coins up to 9,999) |
 | `player.partner()` | the partner out now (0 none) |
+| `player.pos()` | where Mario stands: `x, y, z` (the field's units) |
 | `player.partner_stats([id])` | `id`, `joined`, `hp`, `max_hp`, `level` (the partner out now without an id) |
 | `player.set_partner_hp(id, n)` | |
 
@@ -177,20 +196,76 @@ Drawn over the game, in the game's own 640 x 480 coordinates (the picture's, wha
 
 ### rules
 
-The challenge rules (the Challenges tab, [MODES.md](MODES.md)) set by the mod while it runs, above the settings: `rules.set("challenge_ohko", 1)`, `rules.set(key, nil)` gives the setting back; `rules.get(key)` is the mods' value or nil. The keys: `challenge_ohko` (0, 1), `challenge_guard` (0 off, 1 no Guard, 2 no Guard or Superguard), `challenge_commands` (0-2), `challenge_no_battle_items` (0, 1). The first mod in the order wins.
+The challenge rules (Settings > Adventure > Challenges, [MODES.md](MODES.md)) set by the mod while it runs, above the settings: `rules.set("challenge_ohko", 1)`, `rules.set(key, nil)` gives the setting back; `rules.get(key)` is the mods' value or nil. The keys: `challenge_ohko` (0, 1), `challenge_guard` (0 off, 1 no Guard, 2 no Guard or Superguard), `challenge_commands` (0-2), `challenge_no_battle_items` (0, 1). The first mod in the order wins.
 
 ## Online
 
 In online play both games play in lockstep: every Lua mod must do the same thing on both computers. So:
 
-- The online hello carries a hash of each side's Lua mods (their files, their order, their options' values). **They run only when both players (and a watcher's two) have the same.** Otherwise they are paused, and the Mods tab says so.
+- The online hello carries a hash of each side's Lua mods (their files, their order, their options' values). **They run only when both players (and a watcher's two) have the same.** Otherwise they are paused, and the Mods page says so.
 - A mod that only draws can say so: mod.json `"lua": {"online": "hud"}`. It then runs even when the Lua mods differ, its changes to the game ignored (`ttyd.can_change()` is false, a `damage` handler's number doesn't count).
 - Lua's own hashing and `table.sort` are seeded the same everywhere, `math` is the game's own (the same results on every computer), and `math.random` starts from the mod's id. `pairs` goes through a table in the same order on every computer, whatever its keys: tables, functions and coroutines as keys hash by the order they were made in (not by their address, as in plain Lua), and print the same way.
 - No hot reload or Reload while online.
-- `ttyd.option` gives the values the session's set was made with (the ones its hash covers), online and in replays: an option changed on the Mods tab meanwhile counts from the next session.
+- `ttyd.option` gives the values the session's set was made with (the ones its hash covers), online and in replays: an option changed on the Mods page meanwhile counts from the next session.
 - When Lua's collector runs `__gc` finalizers and empties weak tables (`__mode`) can differ between computers: don't let a change to the game depend on them.
 
 Replays keep the Lua mods' hash with the mods; a replay made with other Lua mods may go out of step.
+
+## Party modes online
+
+A mod can add **room modes** for online play: tag, hide-and-seek, a coin rush. Two complete examples:
+[`examples/mods/lua-party-tag`](../examples/mods/lua-party-tag) and
+[`examples/mods/lua-party-coin-rush`](../examples/mods/lua-party-coin-rush).
+
+In a room, the host opens **Mod party modes...** on the Start menu's Multiplayer page, picks one, and it begins for
+everyone at once. It's guarded by the Lua mods' hash: the host can start one only while every player runs the same Lua
+mods with the same options, and it's played by the players whose games answer that they have the mode (an older Paper
+Cut never answers, and is left out). The host's game runs the mode; the others show it:
+
+- **the host's game** runs `start` once and `frame` every frame, and decides everything (who is it, who scored);
+- **every player's game** (the host's too) sends the host a `report` a few times a second (where its Mario is, what it
+  has: only the game it runs in knows), and draws the mode with `hud` from the host's newest state;
+- the host's `party.finish(results)` ends it, with a results card on every screen (also on the page, **Last results**).
+
+```lua
+party.mode{
+  id = "tag",                -- a-z, 0-9, _ and -, up to 24
+  name = "Tag",              -- the page's row (the mod's own words)
+  rules = "One player is it: touch another to pass it on.",  -- the row's help
+  players = 2,               -- the fewest it takes (2-4)
+  apart = false,             -- true: each player in their own game while it runs (below)
+  report_every = 10,         -- frames between reports (6-600; 15 when left out)
+  start = function(players) return {it = players[1]} end,          -- host: the first state
+  report = function() local x, y, z = player.pos(); return {map = map.name(), x = x, z = z} end,
+  frame = function(state, reports, seconds) return state end,      -- host: each frame
+  hud = function(state, me) hud.text(16, 12, "it: " .. party.name(state.it)) end,
+}
+```
+
+| | |
+|---|---|
+| `start(players)` | the host, once: the players' numbers (1 the host, 2-4 the guests); returns the first state (a table) |
+| `frame(state, reports, seconds)` | the host, each frame: `reports[player]` each player's last report, `seconds` since it began; a table it returns is the new state (or change `state` and return it) |
+| `report()` | every player's game, every `report_every` frames: a value (as `ttyd.keep` keeps: nil, booleans, numbers, strings, tables of them; 512 bytes packed at most). A guest's goes to the host only when it changed (or every two seconds) |
+| `hud(state, me)` | every player's game, each frame while it runs: draw with `hud.*`; `me` this game's player |
+| `party.finish(rows)` | the host: ends it for everyone. `rows`, best first: `{player = 2, score = 30, text = "coins"}` (8 rows at most, `text` up to 47 bytes) |
+| `party.players()` | the players in it (players who leave the room are taken out; when only the host is left it stops) |
+| `party.me()`, `party.host()` | this game's player number; whether this game is the host |
+| `party.name(player)` | a player's name as this screen shows it (streamer mode: "Player 2") |
+| `party.running()` | this mod's mode running now (its id), or nil |
+| `party.seconds()` | seconds since it began, by this game's clock |
+
+The state goes to every player when it changed, at most ten times a second, and at most 4 KB packed: keep in it what
+the HUD needs (whole seconds, not a clock to the frame), and keep the host's own counting in the mod's local variables.
+Only the host's game runs `start` and `frame`, so they may use `math.random` and anything else freely.
+
+**apart = true** keeps each player's game their own while the mode runs, as versus and the raid boss do: nobody follows
+the host, and nothing anyone gets (coins, items, flags) is shared; when it's over, what each got stays in their own
+game. A coin rush needs it (each player's coins are their score); tag doesn't (in co-op everyone is in the host's world,
+so they meet on the same maps).
+
+The host's **Stop the mode** ends it for everyone with no results. A mode's text (its name, rules, HUD and results) is
+the mod's own: Lua mods don't know the player's language.
 
 ## Save states and rewind
 

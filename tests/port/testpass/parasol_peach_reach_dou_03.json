@@ -70,5 +70,6 @@
  "timeout": 300,
  "log_must_not": [
   "^\\[input\\] where: map 'dou_03', Mario at -?\\d+ 2[3-5]\\d -?\\d+,"
- ]
+ ],
+ "transition_exempt": "a reach sweep (where the float gets to, tools/port/luigi_jump_sweep.py --parasol), not a move's handover: parasol_peach_float plays the float through"
 }

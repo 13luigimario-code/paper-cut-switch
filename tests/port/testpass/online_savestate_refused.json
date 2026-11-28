@@ -10,7 +10,8 @@
  "backend": "offscreen",
  "env": {
   "TTYD_MAP": "gor_01",
-  "TTYD_EXIT_FRAMES": 1400
+  "TTYD_EXIT_FRAMES": 1400,
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [

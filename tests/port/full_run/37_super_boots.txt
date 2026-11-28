@@ -1,4 +1,4 @@
-#start map=mri_17 story=102 party=5,2
+#start map=mri_17 story=102 party=5,2 flags=GSWF_MRI_PUNIO_IN_PUNI_GROUP,GSWF_MRI_PETUNI_IN_PUNI_GROUP,GSWF_MRI_RIVAL_IN_PUNI_GROUP gsw=GSW_MRI_PUNI_FOLLOWERS:98,652:0xF6,653:0xFF,654:0xFF,655:0xFF,656:0xFF,657:0xFF,658:0xFF,659:0xFF,660:0xFF,661:0xFF,662:0xFF,663:0xFF,664:0x7F
 #end story=105 map=mri_10
 #env TTYD_GOD_POWER=2 TTYD_AUTO_CHOICE=lecture_s_boots_09:1
 # Full run, segment 37: out of the cage in mri_17 (102): Paper Mode through a slit strip of its front bars, the
@@ -11,10 +11,16 @@
 # jumpPeakAirTime >= 10), the spin jump; "once more?" no (TTYD_AUTO_CHOICE) (105).
 wait_seq 2 3000
 press_until_control a 3000
-walk_to 54 45 200                # inside the cage, in line with a slit strip of its front bars (A_srt_01: 48..60)
+where gsw GSW_MRI_PUNI_FOLLOWERS GSW_MRI_PUNI_CUR_MAP
+where punies
+walk_to 54 45 200                # inside the cage, in line with a slit strip of its front bars (A_srt_01: 48..60);
+                                 # the line that passes from the recorded checkpoint (ch2j). The generated start
+                                 # is not used: the recorded checkpoint is right (followers 98), see 38
+where
 stick 0 -127 20                  # against the bars
 hold r 40                        # paper
 stick 0 -127 120 r               # through them
+where punies
 walk_to 240 40 400               # east of the trap's pipe dokan1 (195 30 -18, top 30)
 walk_to 240 -18 200
 stick -127 0 10 a                # a jump west onto it
@@ -24,7 +30,11 @@ walk_to 195 -18 60
 hold down 30                     # down: the lower floor (y -310), out of the side pipe dokan2
 press_until_control a 3000
 wait 100
-walk_to 60 53 600                # onto the blue switch (60 -310 53): a quake, the mystery pillar (103)
+walk_to 60 90 600                # south of the blue switch (60 -310 53; a solid mobj: walking into its side
+                                 # stalls against it unless a lucky slide gets Mario on top)
+stick 0 127 10 a                 # a jump north onto it: a quake, the mystery pillar (103)
+stick 0 127 4
+wait 10
 press_until_story a 103 3000
 press_until_control a 3000
 where
@@ -120,5 +130,6 @@ where
 press_until_story a 105 3000
 press_until_control a 3000
 where
+where gsw GSW_MRI_PUNI_FOLLOWERS GSW_MRI_PUNI_CUR_MAP
 save
 end

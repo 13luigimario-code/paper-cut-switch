@@ -14,7 +14,8 @@
   "TTYD_EXIT_FRAMES": 4000
  },
  "input": [
-  "wait 120",
+  "until still 1200",
+  "wait 20",
   "shot tik_02",
   "goto dokan",
   "wait 30",
@@ -31,7 +32,8 @@
   "wait 20",
   "press a",
   "wait_map win_06 900",
-  "wait 120",
+  "until still 900",
+  "wait 20",
   "shot arrived",
   "end"
  ],

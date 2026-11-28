@@ -1,5 +1,5 @@
 {
- "desc": "Paper notes leave the game's A alone (TTYD_NOTES_TEST, no relay; Rogueport's harbour): Mario stands by an NPC who stays where he is, a note right under Mario's feet (its text up in the balloon), and presses A: he talks to the NPC (the talk motion, 14), the note does not open, and its balloon makes way for the game's while he talks",
+ "desc": "Paper notes leave the game's A to an NPC (TTYD_NOTES_TEST, no relay; Rogueport's harbour): Mario walks right up to an NPC who stays where he is, a note just behind him (its text up in the balloon, but not faced: no \"!\" over it), and presses A: he talks to the NPC (the talk motion, 14), the note does not open, and its balloon makes way for the game's while he talks",
  "groups": [
   "notes",
   "online_ui"
@@ -7,11 +7,13 @@
  "versions": [
   "us"
  ],
- "settings": {"paper_notes": 1},
+ "settings": {
+  "paper_notes": 1
+ },
  "env": {
   "TTYD_MAP": "gor_00,s_bero",
   "TTYD_STORY": "150",
-  "TTYD_NOTES_TEST": "0 0 10 8 5 4",
+  "TTYD_NOTES_TEST": "-22 0 0 8 5 4",
   "TTYD_EXIT_FRAMES": 1400,
   "TTYD_NOTES_TEST_AFTER": "650"
  },
@@ -47,7 +49,7 @@
  ],
  "log_must_not": [
   "^\\[notes\\] open ",
-  "^\\[notes\\] drawn: .*'!'"
+  "^\\[notes\\] A opens t0"
  ],
  "new": true
 }

@@ -1,5 +1,5 @@
 {
- "desc": "Paper Mario 64 bosses in the story (the report: Jr. Troopa's Tattle picture was wacky): Mario walks into Jr. Troopa in the plaza, Goombella Tattles him; the Tattle card's picture is his sprite from the ROM (JrTroopa 32: the story meeting is his first fight, plain Jr. Troopa with no other forms), not his stand-in unit's model, Whacka (c_koburon), centred and filling the picture on clean paper, captured ($TTYD_TATTLE_SHOT) and checked neither empty nor garbage (tattle_check). His three forms' cards: pm64_tattle_boss_01 (his last fight)",
+ "desc": "Paper Mario 64 bosses: in the story (the report: Jr. Troopa's Tattle picture was wacky): Mario walks into Jr. Troopa in the plaza, Goombella Tattles him; the Tattle card's picture is his sprite from the ROM (JrTroopa 32: the story meeting is his first fight, plain Jr. Troopa with no other forms), not his stand-in unit's model, Whacka (c_koburon), centred and filling the picture on clean paper, captured ($TTYD_TATTLE_SHOT) and checked neither empty nor garbage (tattle_check). His three forms' cards: pm64_tattle_boss_01 (his last fight)",
  "groups": [
   "pm64",
   "pm64_story",

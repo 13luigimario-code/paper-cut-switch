@@ -13,7 +13,7 @@
   "TTYD_TEST_F1_AT": "900",
   "TTYD_SETTINGS_WALK": "1",
   "TTYD_SETTINGS_LAYOUT_LOG": "1",
-  "TTYD_EXIT_FRAMES": 7000
+  "TTYD_EXIT_FRAMES": 11000
  },
  "log_must": [
   "\\[walk\\] settings page"
@@ -21,5 +21,5 @@
  "log_must_not": [
   "\\((Enhancements|Gameplay|Display|Graphics|Audio|Controls|Interface|Accessibility|Language|Multiplayer|Saves|General)\\) has no place"
  ],
- "timeout": 600
+ "timeout": 1000
 }

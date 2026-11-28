@@ -6,20 +6,24 @@ Thousand-Year Door: Goombario, Kooper, Bombette, Parakarry, Bow, Watt, Sushie an
 Nothing from Paper Mario comes with Paper Cut. You point it at a ROM you made from your own cartridge, and
 Paper Cut reads what it needs from that file on your device.
 
+Your other games link on one page too: [Your games](YOUR_GAMES.md) (Settings > Games and mods > Your games).
+
 ## Linking
 
 **From the launcher.** The Play tab has a **Paper Mario 64** entry under your discs: it says whether a ROM is
-linked (and which release). **Link Paper Mario 64...** opens the file picker; **Add a disc image...** takes a ROM
+linked (and which release). **Link...** opens the file picker; **Add a disc image...** takes a ROM
 too, and so does dropping one on the launcher's window (or on the game's). A ROM in Paper Cut's user folder or
 in Downloads gets a **Link** button of its own, so a controller alone can link it. **Settings** opens the
 Paper Mario 64 page, where the partners are turned on.
 
 **From the settings:**
 
-1. Settings > Enhancements > Paper Mario 64 > **Link Paper Mario 64**.
+1. Settings > Games and mods > Your games > **Link Paper Mario 64**.
 2. **Choose your Paper Mario ROM...** and pick the file (`.z64`, `.v64`, `.n64`; any byte order).
-3. Paper Cut checks that the file is a known retail release. A modified ROM or a hack isn't linked.
-4. Turn on **Paper Mario 64 partners**.
+3. Paper Cut checks that the file is a known retail release. A modified ROM or a hack isn't linked. When its N64
+   header says it is Paper Mario, the refusal says which release it claims to be, so a patched, translated or
+   badly dumped copy is told apart from another game.
+4. Turn on **Paper Mario 64 partners** (Settings > Games and mods > Paper Mario 64: link and partners), picking how they join.
 
 The file picker is the same as the disc picker's, so this works on Windows, macOS, Linux, Android and iOS.
 
@@ -38,8 +42,18 @@ nothing from the ROM is in Paper Cut, its source or its releases.
 
 ## Unlinking
 
-Settings > Enhancements > Paper Mario 64 > Link Paper Mario 64 > **Unlink** deletes `pm64/rom_cache.bin`. You can
+Settings > Games and mods > Your games > Link Paper Mario 64 > **Unlink** deletes `pm64/rom_cache.bin`. You can
 also delete the `pm64` folder yourself. With no cache the partners are gone and everything is as before.
+
+## A Paper Mario save
+
+Settings > Games and mods > Your games > **A Paper Mario save** (also in the Start menu's Settings): point Paper Cut at your
+emulator's save file for your own Paper Mario (Project64's or mupen64plus' `.fla`, RetroArch's `.srm`; any byte
+order) with **Choose your Paper Mario save...**, or put it in the user folder, its `pm64` folder or Downloads and
+check it from the list. Paper Cut reads it once, on this device, for Paper Mario's save block, and keeps only that
+one was found: never the file, what is in it or where it was. In return the **Star Rod Veteran** achievement is
+yours (with achievements on, once a file is loaded), and its plaque shows in the trophy room. No ROM is needed.
+**Forget** clears the find (an achievement already earned stays earned).
 
 ## The partners
 
@@ -50,23 +64,23 @@ also delete the `pm64` folder yourself. With no cache the partners are gone and 
   Bombette with Bobbery, Parakarry with Yoshi, Lakilester with Flurrie, Sushie and Bow with Vivian; Watt comes
   after chapter 4 and takes Ms. Mowz's place even if she hasn't joined (she isn't on the wheel then, and her own
   quest and joining are as ever: once she joins, both are there).
-- **Joining: won from their bosses.** Settings > Enhancements > Paper Mario 64 > **Win Paper Mario partners from
-  their bosses** (on at first): each Paper Mario partner joins once you beat its Paper Mario boss, Goombario's
-  Jr. Troopa, Kooper's the Koopa Bros., Bombette's their rematch, Parakarry's Tutankoopa, Bow's Tubba Blubba,
-  Sushie's Lava Piranha, Lakilester's Huff N. Puff and Watt's General Guy. With Settings > Modes > **Paper Mario
-  64 bosses** on, each boss waits in Rogueport once its partner's TTYD counterpart has joined (General Guy once
-  chapter 4 is over); walk into it or talk to it to fight. Any time, the same fights are on the **Paper Mario 64
-  boss list**. Off, each joins with its TTYD counterpart instead, no boss needed. Either way a notice at the top
+- **Joining: won from their bosses.** Settings > Games and mods > Paper Mario 64: link and partners >
+  **Paper Mario 64 partners** at **Won from their bosses**: each Paper Mario partner joins once you beat its Paper
+  Mario boss, Goombario's Jr. Troopa, Kooper's the Koopa Bros., Bombette's their rematch, Parakarry's Tutankoopa,
+  Bow's Tubba Blubba, Sushie's Lava Piranha, Lakilester's Huff N. Puff and Watt's General Guy. With
+  Settings > Games and mods > Paper Mario 64: bosses and world > **Paper Mario 64 bosses** at **In Rogueport** (or **Rogueport and their chapters**), each
+  boss waits in Rogueport once its partner's TTYD counterpart has joined (General Guy once chapter 4 is over);
+  walk into it or talk to it to fight. Any time, the same fights are on **Paper Mario 64 bosses: list**. At
+  **Join with their partner**, each joins with its TTYD counterpart instead, no boss needed. Either way a notice at the top
   of the screen says so ("Kooper joined too!", the name from your ROM) once Mario is free to move again. On a
   file where that partner joined already (an older save, or the ROM linked mid-game), they're there at once,
   with the notice as you play on; one that joined before the setting was turned on stays. In the open world
-  they follow their counterpart whenever it is received. (**Paper Mario 64 partners from the start** has them
-  join with their counterparts without the notices, when they aren't won from their bosses.)
+  they follow their counterpart whenever it is received. (**All from the start** has them join with
+  their counterparts without the notices.)
 - **The bosses' strength.** A boss fought in Rogueport scales to your level: its HP and attack follow Mario's
   level against its chapter in Paper Mario, from half of Paper Mario's numbers for a low level up to exactly
   them at that level or past it, never more. From the boss list, the board or Boss refights it scales the same
-  way with **Paper Mario 64 bosses: Scale to your level** (on at first); off, it's as strong as the game's
-  post-game.
+  way; in the boss rush it's as strong as the game's post-game.
 - **Choosing them.** Hold Partner quick-swap for the **Partner wheel**: the Paper Mario partners are on it after
   your own. Picking one puts it in a TTYD partner's place; picking that TTYD partner brings them back. The
   partner's face by your HP is theirs then (their sprite's head, from your ROM, with the white edge the game's own faces have), and Watt floats as he does in
@@ -85,7 +99,7 @@ also delete the `pm64` folder yourself. With no cache the partners are gone and 
   | Lakilester | Flurrie | his own: the button puts Mario on his cloud and takes him off it (not over spikes or lava); riding, Mario crosses spiked and burning floors unhurt and stops at spikes he walks into unhurt * |
   | Bow | Vivian | Outta Sight: Vivian's Veil (enemies don't notice Mario, and whatever passes over a hidden Mario passes him), with Mario standing see-through and Bow over him instead of the two sinking into a shadow |
 
-- **Paper Mario field abilities** (Settings > Enhancements). The three marked * reach places their TTYD partner
+- **Field abilities** (Settings > Games and mods > Paper Mario 64: link and partners). The three marked * reach places their TTYD partner
   can't, so they can skip parts of the game. **Full** (the default) keeps them. Every room of the game was checked
   for where they reach (its floors, walls, doors, pipes, blocks and items, and the story scripts that watch where
   Mario stands): none of those places holds a door or pipe out of the room or a story event the game needs, so
@@ -152,10 +166,19 @@ also delete the `pm64` folder yourself. With no cache the partners are gone and 
 - **Their names** follow the game's language: a European ROM's in the European release's text language
   (English, German, French or Spanish; Italian shows English), the Japanese release's own names on the Japanese
   disc. With a Japanese or iQue ROM the move names and descriptions stay TTYD's (their text isn't read yet).
+- **Their own models** (the setting **Paper Mario 64 at home in the story**). The Thousand-Year Door's disc has a
+  paper model of each of the eight, made for cameos (Parakarry brings Peach's letter in the opening; Bow is in
+  Poshley Heights at the end), which only stand and talk. With it on, Paper Cut makes every other move a
+  partner needs from those on your device as the game starts (walking, running, jumping, hurt, dizzy, asleep,
+  guarding, knocked out, cheering and each partner's own moves), timed after the nearest Thousand-Year Door
+  species (a Goomba's walk for Goombario's, a Boo's float for Bow's), and each partner is drawn as its model in
+  the field and in battle. Nothing of the disc is in Paper Cut; the moves are numbers of its own
+  (tools/port/pm64_partner_motions.py). With it off, and in replays, they are the ROM's sprites as before, in
+  the paper look if that is on; another player's partners online stay the sprites too.
 
 ## Sound effects
 
-With the ROM linked, Audio > **Paper Mario sound effects** (on by default) gives the Paper Mario partners,
+With the ROM linked, Settings > Games and mods > Your games > **PM64 sounds** at **Its characters** (the default) gives the Paper Mario partners,
 enemies, Star Spirits and the Star Haven corner Paper Mario's own sounds, played from your ROM by Paper Cut's
 own player for its sound effect scripts:
 
@@ -175,7 +198,7 @@ Every other sound is the game's. The game's own sound still runs underneath, sil
 and 3D placement carry over to Paper Mario's; the Sound effects volume applies. Only you hear it: online and
 replays play the same with it on or off, and with no ROM linked nothing changes.
 
-Audio > **Paper Mario sounds for everyday actions** (off by default) goes further: Mario's jump (and the
+**PM64 sounds** at **Everywhere** goes further: Mario's jump (and the
 Stylish jump combo), his hammer, coins, hearts, flowers, Star Points, items, saving and the menus' cursor
 take Paper Mario's sounds too.
 
@@ -188,7 +211,7 @@ step, jump and landing sounds) can name a Paper Mario sound with the game's own 
 CALL(evt_snd_sfxon, STRING("SOUND_BOW_VANISH|SFX_AUDIENCE_TELESA_INVISIBLE1"), 0)
 ```
 
-With a ROM linked and Paper Mario sound effects on, `SOUND_BOW_VANISH` plays, with the stand-in's timing, 3D
+With a ROM linked and PM64 sounds on, `SOUND_BOW_VANISH` plays, with the stand-in's timing, 3D
 placement, volume, fades and stop (the stand-in runs silently underneath). Otherwise the stand-in plays as it
 always did, so the name is safe with no ROM. The names are the Paper Mario decompilation's `SOUND_` names
 (its `include/enums.h`), all listed in `port/include/port/pm64_sound_ids.h` (written by

@@ -54,7 +54,7 @@
  ],
  "log_must": [
   "\\[input\\] where: map 'hei_01'",
-  "\\[remix\\] hei_01: the fight \\S+",
+  "\\[master quest\\] hei_01 \\S+: \\S+",
   "\\[input\\] battle with "
  ],
  "timeout": 600

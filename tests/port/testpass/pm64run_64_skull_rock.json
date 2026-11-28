@@ -37,7 +37,7 @@
   "TTYD_AUTO_TEXT": 1,
   "TTYD_STORY_WATCH": 120,
   "TTYD_GOD_POWER": 4,
-  "TTYD_AUTO_CHOICE": "stg5_muj_93_03_select:2",
+  "TTYD_AUTO_CHOICE": "stg5_muj_93_03_select:2,pc_cj_rows:1",
   "TTYD_WATCHDOG": 60,
   "TTYD_LOAD_SAVE": "{out}/user/start.gci",
   "TTYD_PM64_ROM": "{pm64rom}",

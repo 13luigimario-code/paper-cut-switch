@@ -18,7 +18,8 @@
   "TTYD_FUN_TRACE": "1"
  },
  "input": [
-  "wait 120",
+  "until still 1200",
+  "wait 20",
   "stick 0 -127 6",
   "wait 25",
   "shot front",
@@ -32,7 +33,8 @@
   "shot walking",
   "wait 30",
   "battle 6",
-  "wait 300",
+  "until battle menu 1800",
+  "wait 20",
   "shot battle",
   "end"
  ],

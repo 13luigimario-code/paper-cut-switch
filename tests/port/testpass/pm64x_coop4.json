@@ -41,10 +41,11 @@
   "second_player": 1
  },
  "input": [
-  "wait 160",
+  "wait 160 # timed: TTYD_P2_PRESS,TTYD_P3_PRESS,TTYD_P4_PRESS count frames from the script's first step",
   "shot field",
   "battle",
-  "wait 300",
+  "until battle menu 1800",
+  "wait 20",
   "shot battle",
   "wait 500",
   "shot battle_partner",

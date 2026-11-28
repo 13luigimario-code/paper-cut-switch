@@ -18,7 +18,7 @@
   "TTYD_P4_PRESS": "down@300+30,x@360,l@450"
  },
  "input": [
-  "wait 280",
+  "wait 280 # timed: TTYD_P2_PRESS,TTYD_P3_PRESS,TTYD_P4_PRESS count frames from the script's first step",
   "shot lent_both",
   "wait 250",
   "shot p4_next",

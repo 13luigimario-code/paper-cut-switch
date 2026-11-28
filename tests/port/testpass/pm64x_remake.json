@@ -57,7 +57,6 @@
   "remake_koops_aim": 1,
   "remake_plane_steady": 1,
   "remake_yoshi": 1,
-  "remake_teeter": 1,
   "remake_guard_stance": 1,
   "remake_warp_pipes": 1,
   "remake_shortcut_pipes": 1,
@@ -100,10 +99,11 @@
   "rules_tremor_stagehand": 1
  },
  "input": [
-  "wait 160",
+  "wait 160 # timed: TTYD_WHEEL_TEST holds the Partner wheel 60 frames from the field's first free frame",
   "shot field",
   "battle",
-  "wait 300",
+  "until battle menu 1800",
+  "wait 20",
   "shot battle",
   "wait 500",
   "shot battle_partner",

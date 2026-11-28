@@ -26,12 +26,13 @@
   "TTYD_EXIT_FRAMES": 4000
  },
  "input": [
-  "wait 300",
+  "until still 1200",
+  "wait 20",
   "press a",
   "wait 40",
   "shot quiz_join",
   "press start",
-  "wait 90",
+  "wait 90 # (the quiz's question: no Start menu comes, the press starts it)",
   "shot quiz_question",
   "press a",
   "wait 120",

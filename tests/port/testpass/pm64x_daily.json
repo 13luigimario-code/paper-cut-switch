@@ -35,7 +35,7 @@
   "daily_specials": 1
  },
  "input": [
-  "wait 200",
+  "wait 200 # timed: TTYD_WHEEL_TEST holds the Partner wheel 60 frames from the field's first free frame",
   "shot plaza",
   "hold right 120",
   "wait 60",

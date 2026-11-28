@@ -24,7 +24,7 @@
   "pm64_met_all": 1
  },
  "input": [
-  "wait 150",
+  "wait 150 # timed: TTYD_WHEEL_TEST holds the Partner wheel 40 frames from the field's first free frame",
   "shot quay",
   "goto 100 15 215",
   "wait 30",

@@ -26,10 +26,12 @@
  "input": [
   "wait 300",
   "goto -400 0 220",
-  "wait 90",
+  "until still 900",
+  "wait 20",
   "shot placement_tubba",
   "goto -240 0 440",
-  "wait 90",
+  "until still 900",
+  "wait 20",
   "shot placement_bowser",
   "wait 30",
   "end"

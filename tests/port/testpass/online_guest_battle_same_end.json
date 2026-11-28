@@ -18,7 +18,8 @@
   "TTYD_PARTY": "1",
   "TTYD_EXIT_FRAMES": 7200,
   "TTYD_SYNC_BATTLE_LOG": 1,
-  "TTYD_P1_PRESS": "a@ac"
+  "TTYD_P1_PRESS": "a@ac",
+  "TTYD_LABS": "all"
  },
  "online": {
   "pace": 60,

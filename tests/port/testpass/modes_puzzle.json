@@ -15,7 +15,9 @@
   "TTYD_EXIT_FRAMES": 1500
  },
  "input": [
-  "wait 600",
+  "until still 2400",
+  "wait 20",
+  "wait 400",
   "shot puzzle",
   "end"
  ],

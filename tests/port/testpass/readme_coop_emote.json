@@ -18,8 +18,7 @@
  "input": [
   "wait 60",
   "goto 240 0 20",
-  "wait 234",
-  "wait 2",
+  "wait 234 # timed: TTYD_P3_PRESS count frames from the script's first step",
   "shot emote_000",
   "wait 2",
   "shot emote_001",

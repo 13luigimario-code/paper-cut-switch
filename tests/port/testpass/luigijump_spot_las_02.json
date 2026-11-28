@@ -1,5 +1,5 @@
 {
- "desc": "Luigi's higher jump, a harmless spot: las_02 polySurface284 (up 39.1, across 64.4). Running jumps towards it from a little back (A a little later each try), then back the way he came: he gets up and back down",
+ "desc": "Luigi's higher jump, a harmless spot: las_02 polySurface284 (up 39.1, across 64.4). Running jumps towards it from a little back (A a little later each try), then back the way he came: he gets up and back down. Played through: the way back off the spot a running jump, the stick held through its landing, control and the walk expected back with them still held.",
  "groups": [
   "luigi_jump_routes"
  ],
@@ -68,8 +68,15 @@
   "wait 30",
   "where",
   "shot a4",
-  "stick -127 0 45",
-  "wait 40",
+  "# played through: off the spot with a running jump, the stick held through its landing",
+  "through stick -127 0",
+  "press a",
+  "watch 50",
+  "expect control 20",
+  "expect motion rest 20",
+  "release",
+  "watch 20",
+  "expect control 20",
   "where",
   "end"
  ],
@@ -78,7 +85,8 @@
   "a4"
  ],
  "log_must": [
-  "\\[jump\\] Luigi's higher jump: the top 41\\.8"
+  "\\[jump\\] Luigi's higher jump: the top 41\\.8",
+  "\\[input\\] frame \\d+: expect control: back after"
  ],
  "timeout": 300
 }

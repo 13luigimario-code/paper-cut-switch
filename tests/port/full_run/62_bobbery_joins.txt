@@ -1,7 +1,6 @@
 #start map=muj_04,w_bero story=233 party=1,2,5,4,6 level=13 hp=30 fp=25 coins=150 maxsp=500 sp=500 stars=31 items=ITEM_SUPER_BOOTS,ITEM_SUPER_HAMMER,ITEM_PAPER_CURSE,ITEM_PLANE_CURSE,ITEM_TUBE_CURSE flags=@rogueport_open,@ch2_sewers_cleared
 #end story=237 map=muj_01
 #env TTYD_GOD_POWER=4
-#gap muj_03's climb east to its exit (y 150) was not found: from a generated save at the bridge (muj_04)
 # Full run, segment 62: the bridge (muj_04: Bobbery, the Embers, carried back, 234), the skull rock (muj_05: two
 # Embers, the hammer on his palm from the west, 235), a coconut: Yoshi flutters over the stones in the gorge
 # (S_l_dai_05, pCylinder10, polySurface182; jump just before each edge), the pipe dokan_1 to the palm
@@ -25,11 +24,7 @@ press_until_control a 3000
 walk_to -450 0 900               # back across the bridge
 walk_to -500 145 300
 walk_to -300 160 300             # down the steps at the west end into the gorge
-swap
-wait 40
-swap
-wait 40
-swap
+swap_to 4                        # Yoshi
 wait 40
 walk_to -300 140 200
 press x

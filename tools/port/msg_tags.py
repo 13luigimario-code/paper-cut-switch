@@ -189,8 +189,8 @@ def game_tag_uses(known):
     uses = {}
     for path in sorted(set(sources("aurora") + sources("headless"))):
         rel = os.path.relpath(path, REPO).replace("\\", "/")
-        if not rel.startswith("port/"):
-            continue
+        if not rel.startswith("port/") or rel.endswith("/remake_bridge_keys.inc"):
+            continue  # (that table inventories every release's tags, a JP-less one among them: data, not a message asked for)
         live = strip_comments(open(path, encoding="utf-8", errors="replace").read())
         for m in LITERAL.finditer(live):
             if m.group(1) in known:

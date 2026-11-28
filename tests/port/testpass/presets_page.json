@@ -8,7 +8,7 @@
  "env": {
   "TTYD_NO_LAUNCHER": null,
   "TTYD_LAUNCHER_TAB": "Settings",
-  "TTYD_SETTINGS_TAB": "Gameplay",
+  "TTYD_SETTINGS_TAB": "Helpers",
   "TTYD_LAUNCHER_SHOT": "6:presets_page",
   "TTYD_LAUNCHER_STILL": 1
  },

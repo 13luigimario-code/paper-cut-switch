@@ -78,9 +78,7 @@ stick -127 0 2
 stick -127 0 20 a                # over the water onto mod_03
 wait 10
 walk_to 30 -570 200
-swap                             # Vivian
-wait 40
-swap                             # Bobbery
+swap_to 3                        # Bobbery
 wait 40
 stick -127 0 3
 wait 10
@@ -117,9 +115,7 @@ stick -127 0 4
 stick -127 0 24 a
 walk_to w_bero_3 600             # dou_04
 press_until_control a 3000
-swap                             # Goombella
-wait 40
-swap                             # Koops
+swap_to 2                        # Koops
 wait 40
 walk_to 120 -100 300
 walk_to -150 -100 300

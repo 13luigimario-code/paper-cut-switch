@@ -1,7 +1,7 @@
 # Stereoscopic 3D
 
 The game drawn for two eyes, for a 3D TV or monitor, a phone in a VR viewer, a
-VR headset's virtual screen or coloured 3D glasses. **Graphics > Stereoscopic
+VR headset's virtual screen or coloured 3D glasses. **Graphics > Paper and 3D > Stereoscopic
 3D**, off by default (`stereo_3d=` in `settings.txt`):
 
 | Mode | What comes out | For |
@@ -61,8 +61,8 @@ Each frame the game's cameras draw twice into the same frame
 
 ## Cost and limits
 
-- The scene is drawn twice: about twice the graphics card's work. Ray-traced
-  lighting is off while stereo 3D is on (twice the cost again, and its
+- The scene is drawn twice: about twice the graphics card's work. Soft shadows
+  and bounce light are off while stereo 3D is on (twice the cost again, and its
   screen-locked noise would sit on the screen's plane); everything else stays
   as set.
 - Side by side and Top and bottom halve each eye's resolution in one or both

@@ -1,5 +1,5 @@
 {
- "desc": "The online card's look ($TTYD_PLAYER_MENU_ONLINE: player 2 on one computer gets the guest's buttons): six buttons in two rows (Your screen, Leave the room), down to Your screen, A: its options with the menu's hand, right turns HUD size up and back. Shots: the online home card, Your screen",
+ "desc": "The online card's look ($TTYD_PLAYER_MENU_ONLINE: player 2 on one computer gets the guest's buttons): seven buttons in two rows (Your screen, Multiplayer..., Leave the room), down to Your screen, A: its options with the menu's hand, right turns HUD size up and back. Shots: the online home card, Your screen",
  "groups": [
   "together",
   "coop"
@@ -18,7 +18,7 @@
   "TTYD_EXIT_FRAMES": 1200
  },
  "input": [
-  "wait 350",
+  "wait 350 # timed: TTYD_P2_PRESS count frames from the script's first step",
   "shot online_home",
   "wait 30",
   "shot your_screen",

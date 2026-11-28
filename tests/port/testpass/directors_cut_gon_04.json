@@ -18,7 +18,8 @@
   "TTYD_EXIT_FRAMES": 600
  },
  "input": [
-  "wait 200",
+  "until still 1200",
+  "wait 20",
   "shot room",
   "end"
  ],

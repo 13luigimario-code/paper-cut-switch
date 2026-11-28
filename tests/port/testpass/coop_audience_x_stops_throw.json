@@ -14,6 +14,7 @@
   "audience_players": 1
  },
  "env": {
+  "TTYD_PAD2": 1,
   "TTYD_MAP": "hei_01",
   "TTYD_STORY": 70,
   "TTYD_EXIT_FRAMES": 2600,

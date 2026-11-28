@@ -19,7 +19,8 @@
   "pg_jp_bad_ending": 1
  },
  "input": [
-  "wait 300",
+  "until still 1200",
+  "wait 20",
   "shot scene",
   "wait 600",
   "shot later",

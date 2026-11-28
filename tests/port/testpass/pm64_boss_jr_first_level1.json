@@ -1,5 +1,5 @@
 {
- "desc": "Paper Mario 64 boss list: Jr. Troopa's FIRST fight (the prologue's: plain Jr. Troopa, 5 HP, a Leap for 1, 2 once powered up) asked as a refight (\"First fight\", as Mario is) by a level-1 Mario: scaled against PM64's level 1 (100%), his hits land for 1-2, never more; the auto battler (no god mode) plays",
+ "desc": "Paper Mario 64 bosses: list: Jr. Troopa's FIRST fight (the prologue's: plain Jr. Troopa, 5 HP, a Leap for 1, 2 once powered up) asked as a refight (\"First fight\", as Mario is) by a level-1 Mario: scaled against PM64's level 1 (100%), his hits land for 1-2, never more; the auto battler (no god mode) plays",
  "env": {
   "TTYD_PM64_ROM": "{pm64rom}",
   "TTYD_PM64_LOG": 1,
@@ -20,7 +20,8 @@
  },
  "input": [
   "wait_seq 4 3000",
-  "wait 240",
+  "until battle menu 1800",
+  "wait 20",
   "shot battle",
   "wait_map gor_01 9000",
   "wait 120",

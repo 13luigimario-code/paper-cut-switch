@@ -8,7 +8,7 @@
   "us"
  ],
  "env": {
-  "TTYD_MAP": "las_03",
+  "TTYD_MAP": "las_03,w_bero",
   "TTYD_STORY": 400,
   "TTYD_PM64_ROM": "{pm64rom}",
   "TTYD_EXIT_FRAMES": 3000,

@@ -12,19 +12,28 @@ Paper Cut loads mods from the **mods folder** in the user folder (next to `setti
 | Android | the app's internal storage: **Add a mod...** on the launcher's Mods tab installs a file from the phone |
 | Portable mode | `User/mods` beside the program, when a `portable.txt` is there ([PORTABLE.md](PORTABLE.md)) |
 
-On a computer, **Open the mods folder** (the Mods tab, or Settings > Mods in the Start menu) opens it, and the Mods tab shows its path.
+On a computer, **Open the mods folder** (the launcher's Mods tab, or Settings > Games and mods > **Mods**) opens it, and the Mods page shows its path.
 
 The easiest way in is the **mod manager** (below): drop a mod on Paper Cut's window. The order and switches are kept in `mods/mods.txt`.
 
 ## The mod manager
 
-The launcher's **Mods** tab, and the Mods tab of the settings page (F1) over the game, list every mod in the mods folder, in order, with its icon, name, version, author and what it holds (files, textures, text, data, scripts, Lua, code, a language pack).
+The launcher's **Mods** tab, and the settings page (F1) over the game at Games and mods > Mods (the Mods page), list every mod in the mods folder, in order, with its icon, name, version, author and what it holds (files, textures, text, data, scripts, Lua, code, a language pack).
 
-- **Installing.** Drop a mod on the window, the launcher's or the game's: a `.ttydmod` or `.zip`, a mod's folder, a folder holding several mods, a language pack, a Dolphin texture pack (a folder or zip of `tex1_...` files: it becomes a mod of its own, so it can be turned off and ordered), or a `.lua` file (it becomes a Lua mod). **Add a mod...** and **Add a folder...** do the same with the system's dialog. A mod with the id of one already installed replaces it ("Updated Hello from 1.0 to 1.1"); the one replaced is moved to `mods_old` in the user folder, never deleted. On phones there is no drag and drop: Android's **Add a mod...** picks a file; on iOS **Add a mod...** and **Add a folder...** use the system's document picker (or put the mod in the Files app's Paper Cut folder, Saves > mods, and press **Reload**). Paper Cut only installs your own files: it never downloads mods.
+- **Installing.** Drop a mod on the window, the launcher's or the game's: a `.ttydmod` or `.zip`, a mod's folder, a folder holding several mods, a language pack, a Dolphin texture pack (a folder or zip of `tex1_...` files: it becomes a mod of its own, so it can be turned off and ordered), a `.lua` file (it becomes a Lua mod), or a mod made for Dolphin as an extracted disc's files (a folder or zip with `root/` as GC Rebuilder makes it, `files/` or `DATA/files/` as Dolphin's Extract Entire Disc does, or the disc's own folders such as `a/`, `msg/US/` and `sound/`): it becomes a mod whose `overlay/` holds those files, so there is no disc to rebuild. Its `mod.json` is made for the release its `msg/` folders are for, and its details list any file your disc hasn't (added as a new file). It may be a few folders deep, with a readme around it; when a zip holds more than one tree (a main one and option folders beside it, such as a "Mario Fix" folder), the largest is the mod and each other becomes a mod of its own, off, listed above it so that it wins once turned on. A loose file the disc has by name (`global.txt`, `a_mario`) goes where the disc has it. A Riivolution pack installs its files; the memory patches in its XML aren't applied. **Add a mod...** and **Add a folder...** do the same with the system's dialog. A mod with the id of one already installed replaces it ("Updated Hello from 1.0 to 1.1"); the one replaced is moved to `mods_old` in the user folder, never deleted. On phones there is no drag and drop: Android's **Add a mod...** picks a file; on iOS **Add a mod...** and **Add a folder...** use the system's document picker (or put the mod in the Files app's Paper Cut folder, Saves > mods, and press **Reload**). Paper Cut only installs your own files: it never downloads mods.
 - **On, off and the order.** Each mod's switch turns it on or off; drag a row up or down to change the order (or **Move up** / **Move down**, for a controller). The higher mod wins where two change the same thing; a mod that loses somewhere says "Overlaps another mod", and its page says where and which one wins (see [Order and conflicts](#order-and-conflicts)).
 - **A mod in full.** Click a row: its description, what it changes, its conflicts, its code's and Lua's state, its own settings (`options`), and what online play asks of it. **Remove** moves it to `mods_old` (nothing is deleted); **Show its folder** opens it on desktop.
 - **Safe mode.** When the game closed while starting last time with mods on (a crash, or a hang you closed), the next start offers to start with every mod off: the launcher asks over its stage, and a start that skips the launcher asks in a message box. The mods stay as they are in `mods.txt` and come back at the next start (or with **Restart with mods**). A start counts as done a minute into play, or when you quit. Language packs stay on in safe mode: the launcher shows them before the game starts.
-- **The Start menu.** Settings > Mods in the Start menu lists the mods in the game's own windows: A turns one on or off, and **Mod manager...** opens the full page.
+- **The Start menu.** Settings > Games and mods > **Mods** in the Start menu lists the mods in the game's own windows: A turns one on or off, and **Mod manager...** opens the full page.
+
+### Disc patches and modded discs
+
+Many GameCube mods ship as a whole disc: a patch for your disc image (`.xdelta`, BPS, IPS, PPF) or an already patched image. Paper Cut runs its own build of the game's code, never a disc's `main.dol` or `rel/*.rel`, so such a mod's **code changes don't run** in Paper Cut: its battles, items, enemy stats, scripts and new events play as the original game. Only its other files do: text, art, models, music and maps.
+
+- **As a mod (best).** Drop the patch, or a modded plain `.iso`/`.gcm`, on the window (or **Add a mod...**). Paper Cut compares it with your own disc of the same release (on the Play tab) and keeps only the disc files it changes, as a disc-file mod you can turn off. Changed code files are counted, not kept, and the install says so. A compressed image (`.rvz`, `.ciso`...) must be converted to a plain `.iso` first (in Dolphin: right-click it, Convert File).
+- **On the Play tab.** A modded disc added there plays too. Paper Cut checks its `main.dol` and RELs against the original release's (SHA-1 hashes from the decomp's `config/<id>/build.sha1`, built into Paper Cut; no game data) and, once a disc (with Skip the launcher on too), says on a card that its gameplay changes can't run in Paper Cut while its text, art, music and maps can, with **Make it a mod** (the route above: those files kept as a mod for your own disc, which is chosen in its place), **Play anyway** (this disc as it is) and **Back**. Either way the gameplay changes stay out. The note stays under the disc's picture. The log says `[launcher] disc code <name> (<id>): N of M code files differ`; what was found and answered is kept in `disc_code.txt` in the user folder.
+
+For a mod's code to run, it has to be converted from its source ([Converting a GameCube mod](#converting-a-gamecube-mod)); [MOD_COMPAT.md](MOD_COMPAT.md) lists the big ones.
 
 ### Online
 
@@ -83,21 +92,23 @@ A zip may hold everything in one top-level folder (zipping the mod's folder does
 
 ### overlay/: disc files
 
-A file at `overlay/<path>` replaces the disc's file at `/<path>`, or adds it if the disc has none. Paths are the disc's, case doesn't matter: `overlay/msg/US/global.txt` replaces the US English messages, `overlay/a/...` models, `overlay/rel/...` an area's data, `overlay/sound/...` sounds and music. For music there is also a simpler way that needs no mod: a WAV file (or OGG, MP3, FLAC where the build has their decoders) in the `music` folder in the user folder, named after the track it replaces (`music/tracks.txt` lists the names; Settings > Audio > Soundtrack: Your music). It wins over an overlay's stream for that track.
+A file at `overlay/<path>` replaces the disc's file at `/<path>`, or adds it if the disc has none. Paths are the disc's, case doesn't matter: `overlay/msg/US/global.txt` replaces the US English messages, `overlay/a/...` models, `overlay/rel/...` an area's data, `overlay/sound/...` sounds and music. For music there is also a simpler way that needs no mod: a WAV file (or OGG, MP3, FLAC where the build has their decoders) in the `music` folder in the user folder, named after the track it replaces (`music/tracks.txt` lists the names; Settings > Audio > Soundtrack > Soundtrack: Your music). It wins over an overlay's stream for that track.
 
 The files are in the disc's own formats, as the game reads them. A file the game has already loaded stays until it loads it again: a map's files on the next room, a battle's on the next battle, `global.txt` at the next start.
 
-**Characters** (a model and its animations, `a/<name>`, and its drawings, `a/<texture>-`) have their own tools: the Mods tab's **Export characters** and `tools/port/character_tool.py` take one out of the game into PNGs, JSON and a Blender scene, and build the edited files back into such a mod. See [CHARACTERS.md](CHARACTERS.md).
+**Characters** (a model and its animations, `a/<name>`, and its drawings, `a/<texture>-`) have their own tools: the Mods page's **Export characters** and `tools/port/character_tool.py` take one out of the game into PNGs, JSON and a Blender scene, and build the edited files back into such a mod. See [CHARACTERS.md](CHARACTERS.md).
+
+**Character packs** are a kind of their own: a new look for Play as, a folder with a `character.txt` (no `mod.json`) in the mods folder, chosen on Settings > Games and mods > Mods > **Use a character pack**. Look-only, so they don't count for online play. See [CHARACTER_PACKS.md](CHARACTER_PACKS.md).
 
 ### textures/: texture packs
 
 Replacement textures named as **Dolphin** names them: `tex1_{w}x{h}[_m]_{hash}[_{tlut hash}]_{format}.png` or `.dds`, with `_mip1`, `_mip2`... files for mipmaps and `$` in place of a hash to match any. The hashes are Dolphin's (XXH64 of the GameCube texture data), so a **Dolphin texture pack for this game works as it is**: copy its files into a mod's `textures/` folder, or straight into the user folder's `textures/` folder (any folders inside are fine). Replacements can be larger than the original. DDS can be BC1–BC7 compressed.
 
-To make a pack: turn on **Dump textures** (Mods tab, Texture packs; it takes effect at once, while you play) or set `TTYD_DUMP_TEXTURES=1`, and play. Every texture drawn that has no replacement yet is saved under its replacement name, in `texture_dumps` in the cache folder (the user folder on desktop; "Open the dump folder" on the Mods tab). Edit one, put it in `textures/`, press **Reload the packs**, and it shows at once.
+To make a pack: turn on **Dump textures** (Mods page, Texture packs; it takes effect at once, while you play) or set `TTYD_DUMP_TEXTURES=1`, and play. Every texture drawn that has no replacement yet is saved under its replacement name, in `texture_dumps` in the cache folder (the user folder on desktop; "Open the dump folder" on the Mods page). Edit one, put it in `textures/`, press **Reload the packs**, and it shows at once.
 
 The Texture packs section also shows a pack's **coverage**: how many textures the packs replace, and of the textures in the dump folder (each one the game drew while dumping was on, unreplaced then) how many a pack replaces now. Play a while with dumping on to see more of the game; the count follows as files are added.
 
-A pack's textures load in the background as the game first draws them (the game's own texture shows until each is ready, or a small preview of a DDS's mipmaps), so a large pack doesn't stall the game. **Texture pack memory** (Graphics tab) sets how much graphics memory they may take and how large they load: Low (512 MB, at most 1024 pixels a side), Medium (1 GB, 2048), High (2 GB) and Maximum (4 GB, full size); Auto is Low on phones and tablets, Medium on a Steam Deck and Maximum elsewhere. Past the budget the textures drawn longest ago are let go and load again when next needed; ones on screen are never let go. Larger textures load at a smaller mipmap, so give a DDS its mipmaps (a PNG is halved instead).
+A pack's textures load in the background as the game first draws them (the game's own texture shows until each is ready, or a small preview of a DDS's mipmaps), so a large pack doesn't stall the game. **Texture pack memory** (Games and mods > Mods) sets how much graphics memory they may take and how large they load: Low (512 MB, at most 1024 pixels a side), Medium (1 GB, 2048), High (2 GB) and Maximum (4 GB, full size); Auto is Low on phones and tablets, Medium on a Steam Deck and Maximum elsewhere. Past the budget the textures drawn longest ago are let go and load again when next needed; ones on screen are never let go. Larger textures load at a smaller mipmap, so give a DDS its mipmaps (a PNG is halved instead).
 
 **Name collisions.** A name is the texture's size, format and a hash of its pixels (and palette), as Dolphin makes it, so two files with the same name replace the same texture and only one is used: between mods the one higher in the list, a mod's before the textures folder's, and inside one folder either of them (keep one). The section lists the names given by more than one file and the packs giving them. Textures with the same pixels share a name, so one file replaces every use of them; a name with `$` for a hash covers every texture it stands for.
 
@@ -121,13 +132,13 @@ Replenishes 5 HP.
 Each `[tag]` line starts a message; its text runs to the next tag (the last line break before it isn't part of it). The text uses the game's own control tags, e.g. `<p>` for a new box, `<k>` to wait for A.
 
 - `messages/*.txt`: for every language.
-- `messages/<LANG>/*.txt`: for one: `US`, `DE`, `FR`, `SP`, `IT` on the European build, and on the US build `US` (or, with Language > Text language set to a European language, that language's folder: `DE`, `FR`, `SP` or `IT`); `JP` and `EN` (its English mode) on the JP build.
+- `messages/<LANG>/*.txt`: for one: `US`, `DE`, `FR`, `SP`, `IT` on the European build, and on the US build `US` (or, with General > Language > Text language set to a European language, that language's folder: `DE`, `FR`, `SP` or `IT`); `JP` and `EN` (its English mode) on the JP build.
 
 Write the files in UTF-8. On the US and European builds, accented letters are converted to the game's encoding; characters it has no glyph for become `?`. On the JP build the text is used as it is, so Japanese text must be in Shift-JIS.
 
 Numbers and names the game fills in (`%s`, `%d`, `%04d`...) are kept where the game's own message for that tag has them, in the same order and written the same way; any other `%` is shown as it is. A tag of the mod's own may have one `%s` or `%d`.
 
-The game's message tags can be found in the disc's `msg/` files (tag and text alternate, separated by zero bytes), or all at once with Language > Game text packs, which writes every message of your disc into the mods folder as a template ([DELOCALIZATION.md](DELOCALIZATION.md): text packs, from start to sharing).
+The game's message tags can be found in the disc's `msg/` files (tag and text alternate, separated by zero bytes), or all at once with General > Language > Game text packs, which writes every message of your disc into the mods folder as a template ([DELOCALIZATION.md](DELOCALIZATION.md): text packs, from start to sharing).
 
 ### patches/: game data
 
@@ -146,7 +157,7 @@ itemDataTable[ITEM_MUSHROOM].name = "in_ultra_kinoko"   # text fields take "text
 - **Targets** are the decomp's names: a table, an index, then fields (`.field`, `[index]`), as far down as needed. Indexes are numbers or the decomp's constants (`ITEM_MUSHROOM`). [MOD_DATA.md](MOD_DATA.md) lists every table and field that can be changed: items and badges (`itemDataTable`), every item, badge and move attack (`ItemWeaponData_*`, `marioWeapon_*`, the partners' weapons), and Mario's and the partners' battle units.
 - **Values** are whole numbers (`12`, `-3`, `0x1F`), numbers (`1.5`), constants, `true`/`false`, or `"text"` for text fields (message tags, sound names). A value that doesn't fit the field (300 in a one-byte field) is refused.
 - Pointers other than text can't be changed.
-- A line that can't be applied is skipped; the Mods tab shows the first one, with its file and line.
+- A line that can't be applied is skipped; the Mods page shows the first one, with its file and line.
 
 Patches apply when the game starts and whenever the mods change; turning a mod off puts the original values back. A save state keeps the data as it was when it was made.
 
@@ -190,11 +201,13 @@ EVT_END()
 
 The debug warp reaches a new map (`TTYD_MAP=gor_99`); in the game, a script of a map next to it can send Mario there (the game's `evt_bero` doors and `evt_seq` map changes).
 
-A script that doesn't assemble, or a name that isn't found, is written to the log with its file and line, and on the Mods tab. The tables come from the decomp's headers ([`tools/port/gen_evt_table.py`](../tools/port/gen_evt_table.py), `port/mods/evt_table_gen.h`); the assembler is [`port/mods/evt_asm.cpp`](../port/mods/evt_asm.cpp).
+A script that doesn't assemble, or a name that isn't found, is written to the log with its file and line, and on the Mods page. The tables come from the decomp's headers ([`tools/port/gen_evt_table.py`](../tools/port/gen_evt_table.py), `port/mods/evt_table_gen.h`); the assembler is [`port/mods/evt_asm.cpp`](../port/mods/evt_asm.cpp).
 
 ## Code mods
 
-A mod can carry code: C built against the game's own headers, so it sees the game exactly as the decomp names it (`pouchGetPtr()`, `BattleUnit`, `itemDataTable`). [`examples/mods/hello-native`](../examples/mods/hello-native) is one: it draws a coin counter, halves shop prices, multiplies Mario's damage, and renames the Mushroom.
+A mod can carry code. **New code mods use the mod SDK: [MOD_SDK.md](MOD_SDK.md).** It builds a native mod outside Paper Cut's source, on a stable API that keeps working from one release to the next, with one library for the JP, US and EU games. [`examples/mods/hello-native`](../examples/mods/hello-native) is one: it draws a coin counter, halves shop prices, multiplies Mario's damage, renames the Mushroom and the Fire Flower, and logs rooms, battles and items.
+
+The rest of this section is the **old code-mod API** (`ttyd_mod/ttyd_mod.h`): C built against the game's own headers inside Paper Cut's build, so it sees the game exactly as the decomp names it (`pouchGetPtr()`, `BattleUnit`, `itemDataTable`), one library per game version. Such mods still load in this release, with a note on the Mods page, and stop loading in the next; MOD_SDK.md has a table for moving one over. The hook slots below stay: the SDK's advanced table and ported GameCube mods use them.
 
 ```c
 #include "ttyd_mod/ttyd_mod.h"
@@ -236,7 +249,7 @@ Game functions are called directly. Game **variables** go through `api->find("na
 
 ### Options
 
-`mod.json` can declare options; the Mods tab shows them under the mod, and the code reads them with `optionInt` whenever it needs them (they change while the game runs):
+`mod.json` can declare options; the Mods page shows them under the mod, and the code reads them with `optionInt` whenever it needs them (they change while the game runs):
 
 ```json
 "options": [
@@ -246,7 +259,7 @@ Game functions are called directly. Game **variables** go through `api->find("na
 ]
 ```
 
-Each option may also have a `"note"` (shown under it: what it does) and `"restart": true` (the code reads it only at the game's start, and the tab says "From the next start"). The Mods tab shows a **Default** button beside an option that isn't at its default. They're kept in `mods/options.txt`.
+Each option may also have a `"note"` (shown under it: what it does) and `"restart": true` (the code reads it only at the game's start, and the page says "From the next start"). The Mods tab shows a **Default** button beside an option that isn't at its default. They're kept in `mods/options.txt`.
 
 ### Building one
 
@@ -257,9 +270,9 @@ cmake -S . -B build-pc-us-aurora -DTTYD_LIBRARY_MODS=path/to/mymod
 ```
 
 - **Building:** `ninja -C build-pc-us-aurora` builds `path/to/mymod/src/*.c` and `*.cpp` into `build-pc-us-aurora/mods/mymod.dll` (`.so` on Linux and macOS). A mod folder with its own `CMakeLists.txt` is added as a subdirectory instead, and calls `ttyd_add_mod(<target> <sources>)` itself.
-- **Packaging:** put the library in the mod's `lib/<platform>/`: `windows-x64`, `linux-x64`, `linux-arm64`, `macos`, `android-arm64`.
+- **Packaging:** put the library in the mod's `lib/<platform>/`: `windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64`, `macos` (a universal library, or the arm64 one alone for Apple silicon), `android-arm64`, `android-x64`.
 - **Versions:** a library is built for one version (JP, US or EU), because the versions' structs differ. A mod for more than one ships a build per version (`lib/<platform>/<game ID>/`), or a mod per version.
-- **Starting and stopping:** a mod's code starts when the game starts, and can't be unloaded. Turning a mod with code on or off on the Mods tab takes effect at the next start, and the tab says so.
+- **Starting and stopping:** a mod's code starts when the game starts, and can't be unloaded. Turning a mod with code on or off on the Mods page takes effect at the next start, and the page says so.
 - **Windows:** the game exports every function and variable, and the build writes the import library mods link against beside the game (`ttyd-us.lib`).
 
 **iOS** can't load code at run time, so there mods are built into the app. `-DTTYD_BUILTIN_MODS=path/to/mymod;...` compiles them into the game (the entry point gets the mod's own name). A built-in mod is listed even without a folder in `mods/`; its `mod.json` comes with it. This works on every platform.
@@ -313,26 +326,28 @@ The Practice Codes as converted locally: the menu, its pages and the displays wo
 
 ## Archipelago
 
+Paper Cut can join an Archipelago room by itself, with no seed file and no mod: [ARCHIPELAGO.md](ARCHIPELAGO.md). This section is the older way, with the TTYD AP mod as a code mod, which still works and covers what the built-in game side doesn't.
+
 [Archipelago](https://archipelago.gg) is a multiworld randomizer; TTYD's part is the [TTYD apworld](https://github.com/jamesbrq/ArchipelagoTTYD) (seeds, logic, the client) and the [TTYD AP mod](https://github.com/jamesbrq/TTYDAP) (the game side). On the GameCube its patcher writes a seed into a disc image and its client reads and writes Dolphin's memory. The US build does both itself (Windows, macOS, Linux, Android; iOS has no file chooser yet):
 
 - **The seed** (the `.apttyd` file the apworld generates for a slot) is applied at the game's start, as the patcher applies it to a disc: each location's item goes into the script, table or shop that gives it (721 places; local CI checks the 629 in RELs against the disc), shop prices and sell prices, the seed's options in the low memory the mod reads, and its files (`enemies.bin`, `bosses.bin`, `tracker.bin`, `msg/US/desc.txt`) over the disc's. The mod's own messages (`msg/US/mod.txt`) come from the installed `ttyd.apworld`: `$TTYD_APWORLD_FILE`, beside the seed, or Archipelago's `custom_worlds` folder.
 - **The server.** A built-in client (WebSocket, `ws://` and `wss://`: WinHTTP on Windows, Mbed TLS elsewhere; an address without either, such as `archipelago.gg:38281`, tries `wss://` first) connects to a room: items the slot receives go to the game, a location's check goes out when its flag is set, the goal and DeathLink both ways, and the current room for trackers.
-- **The game side** is the TTYD AP mod, converted as a code mod ([above](#converting-a-gamecube-mod)): it gives the received items, shows who sent them and runs the seed's options. It's GPL, so it isn't part of this repository; build it from its source with the conversion tools and add it to the mods folder. Without it the client still connects, but nothing is sent or received; the Archipelago tab's status says so.
+- **The game side** is the TTYD AP mod, converted as a code mod ([above](#converting-a-gamecube-mod)): it gives the received items, shows who sent them and runs the seed's options. It's GPL, so it isn't part of this repository; build it from its source with the conversion tools and add it to the mods folder. Without it the client still connects, but nothing is sent or received; the Archipelago panel's status says so.
 - **Places that aren't items in the game's own script.** The apworld points a few places at words the mod's reworked scenes read: the partners' joining scenes, troubles that pay coins, the black chests, Whacka and the Excess Express madam. In the game's own script those words are something else (in Goombella's scene, a camera curve), so a seed's item is written only where the word is an item; the others stay as the disc has them, and the log names each.
 
 For a single-player game without a server, the built-in randomizer makes a seed itself and applies it through the same machinery ([RANDOMIZER.md](RANDOMIZER.md)).
 
-The settings page's **Archipelago** tab chooses the seed (it applies at the next start) and holds the server's address, the slot (the seed's player by default) and the password, with Connect and Disconnect; they're kept in `archipelago.json` in the user folder, and the game connects at start once there's a server. `$TTYD_AP_SEED` and `$TTYD_AP_SERVER` override them for a run.
+Settings > Adventure > Randomizer > **Archipelago** chooses the seed (it applies at the next start) and holds the server's address, the slot (the seed's player by default) and the password, with Connect and Disconnect; they're kept in `archipelago.json` in the user folder, and the game connects at start once there's a server. `$TTYD_AP_SEED` and `$TTYD_AP_SERVER` override them for a run.
 
 The data comes from the apworld: [`tools/port/gen_ttyd_ap.py`](../tools/port/gen_ttyd_ap.py) reads its location, item and tattle tables and writes `port/archipelago/ttyd_ap_data.h`, each location's places translated from GameCube file offsets to the PC build's symbols and fields by [`tools/port/gc_offsets.py`](../tools/port/gc_offsets.py) (`--check` with `$TTYD_APWORLD` in local CI keeps it current). `TTYD_AP_VERIFY=1` compares every place with the disc's REL at start. Local CI also plays a session against a stand-in server ([`tests/port/ap_mock_server.py`](../tests/port/ap_mock_server.py), with a seed from [`tests/port/ap_test_seed.py`](../tests/port/ap_test_seed.py)); `TTYD_AP_NO_MOD=1` lets a test run without the mod.
 
 ## Order and conflicts
 
-The first mod in the list wins: where two mods replace the same disc file, texture, message or data field, the higher one's is used. Loose textures in the user folder's `textures/` are below every mod. Changes made on the Mods tab apply at once: textures right away, files and messages the next time the game reads them.
+The first mod in the list wins: where two mods replace the same disc file, texture, message or data field, the higher one's is used. Loose textures in the user folder's `textures/` are below every mod. Changes made on the Mods page apply at once: textures right away, files and messages the next time the game reads them.
 
-The Mods tab (also in the launcher's settings) shows, for each mod, **what it changes** (its files, textures, messages, data changes, the hook slots its code took, its maps) and **where another enabled mod changes the same thing**: "Also changed by B: 3 files (...). Those of B are used (it is higher in the list)." Two mods' pre and post hooks on one slot both run; of two replacements only the higher mod's does. Data changes meet where they write the same place, even under different names (`itemDataTable[*]` and `itemDataTable[ITEM_MUSHROOM]`).
+The Mods page (also the launcher's Mods tab) shows, for each mod, **what it changes** (its files, textures, messages, data changes, the hook slots its code took, its maps) and **where another enabled mod changes the same thing**: "Also changed by B: 3 files (...). Those of B are used (it is higher in the list)." Two mods' pre and post hooks on one slot both run; of two replacements only the higher mod's does. Data changes meet where they write the same place, even under different names (`itemDataTable[*]` and `itemDataTable[ITEM_MUSHROOM]`).
 
-`mods/mods.txt` (written by the Mods tab) is one id per line, in order, with `-` in front of a mod that is off. Mods it doesn't name yet are added at the end, turned on. A language pack without a `mod.json` is named by its folder.
+`mods/mods.txt` (written by the Mods page) is one id per line, in order, with `-` in front of a mod that is off. Mods it doesn't name yet are added at the end, turned on. A language pack without a `mod.json` is named by its folder.
 
 ## Switches
 

@@ -13,6 +13,7 @@
   "rogueport_start": 1
  },
  "env": {
+  "TTYD_RESULTS_PICK": "leave",
   "TTYD_STORY_WATCH": "120"
  },
  "input": [

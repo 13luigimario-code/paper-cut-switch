@@ -12,8 +12,6 @@
   "playable_luigi": 3
  },
  "env": {
-  "TTYD_MAP": "hei_00",
-  "TTYD_STORY": "25",
   "TTYD_EXIT_FRAMES": 2400
  },
  "input": [
@@ -46,5 +44,6 @@
   "has no KPA_A",
   "wait_vfx .* not reached"
  ],
- "timeout": 150
+ "timeout": 150,
+ "start": "hei_00.s25"
 }

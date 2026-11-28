@@ -38,6 +38,6 @@ wait 400
 press b
 press_until_control b 600
 wait 120
-online leave                    # the host leaves: every guest is told at once
+online leave end                # the host ends the room: every guest is told at once (plain leave passes it on)
 wait 1700
 end

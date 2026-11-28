@@ -24,7 +24,7 @@
   "pm64_join": 0
  },
  "input": [
-  "wait 90",
+  "wait 90 # timed: TTYD_WHEEL_TEST holds the Partner wheel 90 frames from the field's first free frame",
   "shot notice_1",
   "wait 240",
   "shot notice_2",

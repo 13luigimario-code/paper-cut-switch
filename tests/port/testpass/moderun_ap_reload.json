@@ -1,5 +1,5 @@
 {
- "desc": "Archipelago offline, part 2 of 2: moderun_ap's card loaded from the title (file 1, gor_01) with the same test seed (the copy in the user folder) and no server: the seed's placements written again as Rogueport links, the found place still found (GSWF 6099 from the save), the plaza walked",
+ "desc": "Archipelago offline, part 2 of 2: moderun_ap's card loaded from the title (file 1, gor_01) with the same test seed (moderun_ap's own file, the path its save names: another path is another run, a restart) and no server: the seed's placements written again as Rogueport links, the found place still found (GSWF 6099 from the save), the plaza walked",
  "groups": [
   "moderun"
  ],
@@ -9,7 +9,7 @@
  "new": true,
  "user_from": "moderun_ap",
  "env": {
-  "TTYD_AP_SEED": "{out}/user/test.apttyd",
+  "TTYD_AP_SEED": "{from_out}/user/test.apttyd",
   "TTYD_AP_NO_MOD": "1",
   "TTYD_AUTO_TEXT": "1"
  },

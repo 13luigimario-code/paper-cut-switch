@@ -34,7 +34,7 @@
      "co-op: player 2 is back: seat 2 again"
     ],
     "log_must_not": [
-     "end: "
+     "\\] f[0-9]+ end: "
     ]
    },
    {

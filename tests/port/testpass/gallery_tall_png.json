@@ -1,5 +1,5 @@
 {
- "desc": "The Journal's Photos with pictures not taken in the game: a 4x4000 strip and a 1080x2400 phone screenshot in the Photos folder (Start, four tabs right, A, up twice to Photos, A); each shown large (A, then right): the strip as a thin upright print (at least 4 wide, never a 0-wide texture), the loader not stuck re-reading it, no validation error",
+ "desc": "The Journal's Photos with pictures not taken in the game: a 4x4000 strip and a 1080x2400 phone screenshot in the Photos folder (Start, four tabs right, A, up four times to Photos (past the story recap, Quests and Records), A); each shown large (A, then right): the strip as a thin upright print (at least 4 wide, never a 0-wide texture), the loader not stuck re-reading it, no validation error",
  "groups": [
   "visual",
   "gallery"
@@ -17,9 +17,11 @@
   "TTYD_EXIT_FRAMES": 3000
  },
  "input": [
-  "wait 90",
+  "until still 1200",
+  "wait 20",
   "press start",
-  "wait 90",
+  "until menu 600",
+  "wait 30",
   "press right",
   "wait 30",
   "press right",
@@ -30,9 +32,7 @@
   "wait 45",
   "press a",
   "wait 40",
-  "press up",
-  "wait 30",
-  "press up",
+  "press_until_log up photos 300",
   "wait 30",
   "shot journal_row",
   "press a",

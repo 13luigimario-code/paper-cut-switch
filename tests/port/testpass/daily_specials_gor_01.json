@@ -1,5 +1,5 @@
 {
- "desc": "Today's specials (daily_specials): Rogueport's shop puts out the day's special",
+ "desc": "Daily shop specials: today's (daily_specials): Rogueport's shop puts out the day's special",
  "groups": [
   "settings",
   "postgame"

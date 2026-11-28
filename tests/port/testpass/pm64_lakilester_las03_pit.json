@@ -1,5 +1,5 @@
 {
- "desc": "Paper Mario 64 partners: \"Paper Mario field abilities: Full\": Lakilester (on Flurrie) out in the Palace of Shadow's spike room (las_03), Mario on his cloud (X), walking into the west pit's spike clusters (A_toge_02): he stops at them unhurt (Lakilester's carry: pm64_field_pc.c), then walks back out to the west (never left anywhere he can't leave). In from the west door: with no way in, Mario drops in at the room's origin, where the partner wheel can't open. pm64_lakilester_las03_pit_like: \"Like their partner\", hurt and put back as with Flurrie",
+ "desc": "Paper Mario 64 partners: \"Field abilities: Full\": Lakilester (on Flurrie) out in the Palace of Shadow's spike room (las_03), Mario on his cloud (X), walking into the west pit's spike clusters (A_toge_02): he stops at them unhurt (Lakilester's carry: pm64_field_pc.c), then walks back out to the west (never left anywhere he can't leave). In from the west door: with no way in, Mario drops in at the room's origin, where the partner wheel can't open. pm64_lakilester_las03_pit_like: \"Like their partner\", hurt and put back as with Flurrie",
  "groups": [
   "pm64",
   "pm64_field"

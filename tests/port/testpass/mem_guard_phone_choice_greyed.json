@@ -28,7 +28,8 @@
   "supersample": 3
  },
  "input": [
-  "wait 400",
+  "until still 1600",
+  "wait 20",
   "shot greyed_choice",
   "end"
  ],

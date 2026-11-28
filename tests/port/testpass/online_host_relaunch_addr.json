@@ -59,7 +59,7 @@
     ],
     "log_must_not": [
      "net: this game is player [34]",
-     "end: "
+     "\\] f[0-9]+ end: "
     ]
    }
   ]

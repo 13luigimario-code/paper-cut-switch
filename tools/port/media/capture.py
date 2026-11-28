@@ -15,15 +15,15 @@ Each capture runs SCENARIO (tests/port/testpass) once on the US Aurora build, of
 then encodes the burst (QOI files, lossless) and deletes it. More settings or game environment: --set K=V, --env K=V
 (repeatable). The burst goes to --scratch (default local-docs/media_burst/<name>), one folder at a time.
 
-Encodings (local-docs/release/SHOT_PLAN_0.5.0.md, section 1.1):
+Encodings:
   gif    Pillow, one palette for the clip (made from frames across it), no dithering (--dither none, menus) or
          Floyd-Steinberg (--dither light, 3D scenes); 80 ms a frame (12.5 fps: one capture every 5 game frames);
          then gifsicle -O3 --lossy=40 (--lossy N)
   mp4    ffmpeg, libx264 High, CRF (--crf; 24-26 for the README tour, 18 for the trailer, 14 for its
          intermediates), yuv420p, +faststart, no sound track; --size scales (Lanczos)
   still  JPEG quality 88 (--quality), scaled to --size when given
-Tools: ffmpeg ($PAPERCUT_FFMPEG, else on PATH, else WinGet's link), gifsicle ($PAPERCUT_GIFSICLE, else on PATH, else
-C:/Users/LT/tools/gifsicle); Pillow in the Python that runs this one.
+Tools: ffmpeg ($PAPERCUT_FFMPEG, else on PATH, else WinGet's link), gifsicle ($PAPERCUT_GIFSICLE, else on
+PATH); Pillow in the Python that runs this one.
 """
 
 import argparse
@@ -34,6 +34,9 @@ import shutil
 import subprocess
 import sys
 import time
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import local_paths  # noqa: E402,F401  (this machine's paths: git-ignored local-docs/paths.env)
+import qoi_read  # noqa: E402  (the burst's QOI pictures through ffmpeg)
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 TESTPASS = os.path.join(REPO, "tools", "port", "testpass.py")
@@ -59,7 +62,7 @@ def ffmpeg():
 
 
 def gifsicle():
-    return tool("gifsicle", "PAPERCUT_GIFSICLE", [r"C:\Users\LT\tools\gifsicle\gifsicle.exe"])
+    return tool("gifsicle", "PAPERCUT_GIFSICLE", [])
 
 
 def size_of(text):
@@ -111,16 +114,14 @@ def run_burst(a, spec, count, folder):
 
 
 def load(path):
-    from PIL import Image
-    im = Image.open(path)
-    im.load()
-    return im.convert("RGB")
+    return qoi_read.open_picture(path).convert("RGB")
 
 
 def encode_gif(files, out, a):
     from PIL import Image
     w, h = size_of(a.size)
-    frames = [load(f).resize((w, h), Image.LANCZOS) for f in files]
+    # (the burst streamed through ffmpeg: Pillow's QOI reader takes ~1.8 s a picture)
+    frames = [im.convert("RGB").resize((w, h), Image.LANCZOS) for im in qoi_read.pictures(files)]
     # one palette for the whole clip: from up to 16 frames across it, side by side
     picks = frames[:: max(1, len(frames) // 16)][:16]
     sheet = Image.new("RGB", (w * len(picks), h))

@@ -24,7 +24,7 @@
   "playable_luigi": 3
  },
  "input": [
-  "wait 200",
+  "wait 200 # timed: TTYD_WHEEL_TEST holds the Partner wheel 40 frames from the field's first free frame",
   "hold down 200",
   "where sea",
   "shot sea",

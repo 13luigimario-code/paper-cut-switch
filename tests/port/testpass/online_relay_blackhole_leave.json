@@ -15,7 +15,7 @@
     "backend": "offscreen",
     "link": false,
     "env": {
-     "TTYD_MAP": "gor_01",
+     "TTYD_MAP": "gor_01,s_bero",
      "TTYD_EXIT_FRAMES": 900,
      "TTYD_ONLINE_RELAY": "ws://127.0.0.1:{relay}",
      "TTYD_SYNC_MENU_HOST_AT": 60,

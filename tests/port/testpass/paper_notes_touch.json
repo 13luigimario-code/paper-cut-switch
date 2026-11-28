@@ -34,7 +34,7 @@
  ],
  "timeout": 240,
  "log_must": [
-  "^\\[notes\\] drawn: .*balloon t0; text 'Hidden a Star Piece\\?'; text '\\+4'; prompt 'Tap: Read'",
+  "^\\[notes\\] drawn: .*balloon t0; text 'A Star Piece hidden here\\?'; text '\\+4'; prompt 'Tap: Read'",
   "^\\[notes\\] read t0 by a tap$",
   "^\\[notes\\] open t0 \\(\\+4\\)$",
   "^\\[notes\\] closed t0 \\(B\\)$"

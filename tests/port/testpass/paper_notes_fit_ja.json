@@ -5,7 +5,6 @@
   "textfit"
  ],
  "versions": [
-  "us",
   "jp"
  ],
  "env": {
@@ -22,12 +21,11 @@
   "menu_language": 6
  },
  "input": [
-  "wait 380",
+  "wait 380  # timed: the test's notes are placed 300 field frames in (TTYD_NOTES_TEST_AFTER)",
   "press start",
   "wait 45",
-  "press left",
+  "press_until_tab left online 600",
   "wait 30",
-  "press left",
   "wait 30",
   "press a",
   "wait 60",

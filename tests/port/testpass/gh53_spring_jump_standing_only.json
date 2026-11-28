@@ -1,5 +1,5 @@
 {
- "desc": "#57: Spring Jump from standing only (spring_jump_standing on): the same input as gh53_spring_jump_landing; he lands instead of springing, then, A still held and the stick still turning, springs from standing",
+ "desc": "#57: Spring Jump from standing only (spring_jump_standing on): the same input as gh53_spring_jump_landing; he lands instead of springing, then, A still held and the stick still turning, springs from standing (A carried by through: the land still, a step of no keys, let it go a frame, and the press after it was a plain jump, fin060b). Played through: the stick held through the Spring Jump's flight and landing, walking on, then a walking jump with A and the stick held through its landing, control and the walk expected back with them still held.",
  "groups": [
   "spring_jump"
  ],
@@ -10,7 +10,7 @@
   "TTYD_MAP": "hei_00",
   "TTYD_STORY": "405",
   "TTYD_JUMP_LOG": "1",
-  "TTYD_EXIT_FRAMES": 2000
+  "TTYD_EXIT_FRAMES": 2600
  },
  "settings": {
   "playable_luigi": 0,
@@ -21,9 +21,11 @@
   "give 0x7",
   "give 0x8",
   "goto -100 27 50",
-  "wait 90",
+  "until still 900",
+  "wait 20",
   "shot stand",
   "stick 0 0 21 a",
+  "through a",
   "stick 100 0 1 a",
   "stick 71 71 1 a",
   "stick 0 100 1 a",
@@ -83,8 +85,28 @@
   "stick 71 -71 1 a",
   "wait 4",
   "shot spring",
-  "wait 120",
+  "through stick 50 0",
+  "watch 150",
+  "expect control 10",
+  "expect motion walk 60",
+  "release",
   "shot after",
+  "# played through: a walking jump, A and the stick held through its landing (0.6.0)",
+  "stick 50 0 10",
+  "through stick 50 0 a",
+  "watch 80",
+  "expect control 20",
+  "expect motion walk 30",
+  "expect motion not:spring 40",
+  "release buttons",
+  "press a",
+  "watch 60",
+  "expect control 30",
+  "expect motion walk 30",
+  "release",
+  "watch 30",
+  "expect control 30",
+  "expect motion stand 30",
   "end"
  ],
  "expect_shots": [
@@ -96,10 +118,11 @@
  "log_must": [
   "\\[jump\\] a jump: the top",
   "\\[jump\\] no Spring Jump out of the landing",
-  "\\[jump\\] a Spring Jump from standing"
+  "\\[jump\\] a Spring Jump from standing",
+  "\\[input\\] frame \\d+: expect control: back after"
  ],
  "log_must_not": [
   "a Spring Jump out of the landing"
  ],
- "timeout": 240
+ "timeout": 300
 }

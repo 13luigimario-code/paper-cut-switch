@@ -22,12 +22,12 @@
   "window_h": 720
  },
  "input": [
-  "wait 300",
+  "until still 1200",
+  "wait 20",
   "press start",
   "wait 45",
-  "press left",
+  "press_until_tab left online 600",
   "wait 30",
-  "press left",
   "wait 30",
   "press a",
   "wait 60",

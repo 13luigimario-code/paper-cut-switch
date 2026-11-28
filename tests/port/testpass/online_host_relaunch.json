@@ -64,7 +64,7 @@
      "co-op: welcome back: seat 2"
     ],
     "log_must_not": [
-     "end: "
+     "\\] f[0-9]+ end: "
     ]
    }
   ]

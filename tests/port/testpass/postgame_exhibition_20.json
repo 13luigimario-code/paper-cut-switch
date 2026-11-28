@@ -15,7 +15,8 @@
   "TTYD_AUTO_BATTLE": "1",
   "TTYD_GOD": "1",
   "TTYD_GOD_POWER": "10",
-  "TTYD_AUTO_TEXT": "1"
+  "TTYD_AUTO_TEXT": "1",
+  "TTYD_RESULTS_PICK": "leave"
  },
  "input": [
   "wait 60",

@@ -1,5 +1,5 @@
 {
- "desc": "Partner move sweep: Watt's (Paper Mario 64, on Ms. Mowz's place) moves that run on a host move or the shared helping script (Power Shock, Turbo Charge), at Ultra rank, action commands Automatic, used through the battle menu in the Rogueport Sewers (tik_01, battle 25), their targets shown with immunities crossed out; no crash, no skipped texture, animation or effect, back to the menu after each. Written by tools/port/gen_partner_moves_all.py",
+ "desc": "Partner move sweep: Watt's (Paper Mario 64, on Ms. Mowz's place) moves that run on a host move or the shared helping script (Power Shock, Turbo Charge), at Ultra rank, action commands Automatic, used through the battle menu in the Rogueport Sewers (tik_01, battle 25), their targets shown with immunities crossed out; no crash, no skipped texture, animation or effect, no sound of a move still playing 5 s after it (story_test_aurora.c's sound watch), back to the menu after each. Written by tools/port/gen_partner_moves_all.py",
  "groups": [
   "partner_moves_all",
   "pm64"
@@ -42,7 +42,9 @@
   "^\\[anim\\] ",
   "\\[eff\\] effect skipped",
   "\\[movesweep\\] .*STUCK",
-  "\\[story\\] STUCK"
+  "\\[story\\] STUCK",
+  "^\\[achelp\\] MISMATCH",
+  "^\\[movesweep\\] .*: a sound left playing: "
  ],
  "timeout": 900
 }

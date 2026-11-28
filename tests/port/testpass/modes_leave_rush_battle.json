@@ -12,7 +12,9 @@
   "TTYD_STORY": "405",
   "TTYD_MODE_TEST": "rush:1",
   "TTYD_AUTO_TEXT": 1,
-  "TTYD_EXIT_FRAMES": 5200
+  "TTYD_EXIT_FRAMES": 5200,
+  "TTYD_RESULTS_PICK": "leave",
+  "TTYD_RESULTS_HOLD": "60"
  },
  "input": [
   "wait 2600",
@@ -21,7 +23,9 @@
   "wait 30",
   "shot leave_ask",
   "press start",
-  "wait 1500",
+  "until results open 6000",
+  "until results closed 900",
+  "wait 30",
   "shot left",
   "end"
  ],

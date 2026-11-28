@@ -43,7 +43,7 @@ These protect the project. A pull request that breaks one can't be merged, howev
 ## Text and translations
 
 - Paper Cut's own text lives in `port/assets/lang/<language>/`, in English and five translations
-  (de, es, fr, it, ja). After editing, run `tools/port/gen_lang.py` and commit `port/settings/lang_tables.inc`.
+  (de, es, fr, it, ja). After editing, run `tools/port/gen_lang.py` to check the files; the build makes the table from them.
 - Use the game's own terms in each language (item, badge and character names as that release of the game says
   them).
 - Text must fit its box in every language; the test pass's text-fit crawls check this.

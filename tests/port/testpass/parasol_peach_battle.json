@@ -17,10 +17,11 @@
  "input": [
   "wait 60",
   "battle 0",
-  "wait 300",
-  "shot t1_menu",
-  "press right",
+  "until battle menu 1800",
   "wait 20",
+  "shot t1_menu",
+  "press_until_holds right battle cursor=hammer 300",
+  "wait 10",
   "shot t1_hammer",
   "press a",
   "wait 30",
@@ -45,5 +46,6 @@
   "t1_windup",
   "t1_swing_b"
  ],
- "timeout": 180
+ "timeout": 180,
+ "transition_exempt": "a battle's Hammer, from its command menu: no field handover (the field's swing and float play through in parasol_peach_field and parasol_peach_float)"
 }

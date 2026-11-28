@@ -23,7 +23,8 @@
   "skip_any_scene": 0
  },
  "input": [
-  "wait 90",
+  "until still 1200",
+  "wait 20",
   "hold start 60",
   "wait_seq 4 2400",
   "where",

@@ -32,4 +32,20 @@ hold a 90
 shot spring
 wait 120
 shot after
+# played through: a walking jump, A and the stick held through its landing (0.6.0)
+stick 50 0 10
+through stick 50 0 a
+watch 80
+expect control 20
+expect motion walk 30
+expect motion not:spring 40
+release buttons
+press a
+watch 60
+expect control 30
+expect motion walk 30
+release
+watch 30
+expect control 30
+expect motion stand 30
 end

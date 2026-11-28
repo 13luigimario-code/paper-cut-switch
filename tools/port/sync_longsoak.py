@@ -189,7 +189,7 @@ def main() -> int:
             "skip_intro=1\nfullscreen=0\ndiscord_status=0\nsettings_hint_shown=1\nupdate_check=0\n", encoding="utf-8")
         (user / "input.txt").write_text(script(role, frames, random.Random(a.seed + i), rejoin), encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if not k.startswith("TTYD_")}
-        env.update({"TTYD_FAST": "1", "TTYD_USER_DIR": str(user), "TTYD_MAP": "hei_03", "TTYD_STORY": "11",
+        env.update({"TTYD_FAST": "1", "TTYD_PAD2": "1", "TTYD_USER_DIR": str(user), "TTYD_MAP": "hei_03", "TTYD_STORY": "11",
                     "TTYD_EXIT_FRAMES": str(frames), "TTYD_WARP_LIMIT": "100000", "TTYD_NO_LAUNCHER": "1",
                     "TTYD_INPUT": str(user / "input.txt"), "TTYD_ONLINE_MODE": "sync", "TTYD_SYNC_LOG": "600",
                     "TTYD_SYNC_NAME": "Soak %s" % role.capitalize(), "TTYD_AUTO_BATTLE": "1", "TTYD_GOD": "1",

@@ -47,7 +47,10 @@ the device tree). On one it:
 
 - draws with **OpenGL ES** (Dawn's compatibility mode). Without X11 or Wayland, as on most
   firmwares, SDL3 draws to the screen itself through KMSDRM, and each frame is read back from
-  the GPU and shown through SDL's own OpenGL ES renderer.
+  the GPU and shown through SDL's own OpenGL ES renderer. The launch script lets SDL try
+  KMSDRM, then Wayland, then X11; where a compositor runs (Sway or labwc on some firmwares) it
+  finds its socket and tries Wayland first. When no driver starts, `log.txt` lists each driver's
+  error, the display libraries found and the devices in `/dev/dri`.
 - uses **smaller graphics buffers**: about 210 MiB rather than 714 MiB of staging and frame
   buffers. Any computer with less than 6 GB gets these too.
 - sets the **Handheld preset** at the first start: 640x480 inside (the screen's own lines),
@@ -82,10 +85,12 @@ ninja -C build-arm64-us ttyd
 python tools/port/portmaster_package.py 0.5.0 --build us=build-arm64-us
 ```
 
-The sysroot holds Debian 11's glibc 2.31, so the executable starts on any firmware with glibc
+The sysroot goes to the shared dependency cache (`~/.papercut-deps/sysroot-arm64`, with its `.deb` files, `tools/port/deps_cache`), made once for every checkout; a checkout's own `build-arm64-sysroot` is used when it has one. The sysroot holds Debian 11's glibc 2.31, so the executable starts on any firmware with glibc
 2.31 or newer. GCC 14's C++ library and runtime come from Debian 13 and are linked in, as are
 SDL3 (built from source with its KMSDRM, Wayland, X11, ALSA and PulseAudio drivers, which load
-their libraries at run time), Dawn and nod. Aurora's zlib is the one shared library beside the
+their libraries at run time by their versioned names, `libdrm.so.2` and so on: the toolchain
+gives SDL each library's versioned file, and `portmaster_package.py` refuses a build that names
+a bare `libdrm.so`, which only development packages install), Dawn and nod. Aurora's zlib is the one shared library beside the
 executable (`papercut/libs/libz.so.1`). On a machine without pkg-config or wayland-scanner
 (Windows), `tools/port/pkg_config.py` and `tools/port/wayland_scanner.py` stand in for them.
 `release.py VERSION --targets portmaster` builds all three versions and writes the package.

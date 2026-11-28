@@ -3,9 +3,13 @@
 Status: steps 1 to 3 done (Aurora backend). An optional setting, off by
 default: Frame rate on the settings page (F1), `framerate=` in
 `settings.txt` in Aurora's user folder (by the memory cards), or
-`$TTYD_FRAMERATE`: `60` (off), `120`, `144`, `240`, ... or
-`display` (the monitor's rate). The rate is shown as the nearest multiple of
-60, at most 8 frames per game frame.
+`$TTYD_FRAMERATE`: `60` (off), `120`, `144`, `165`, `240`, ... or
+`display` (the rate of the display the window is on). The rate is shown as
+set, at most 8 frames per game frame: a rate that isn't a multiple of 60
+gets its share of frames per game frame in turn, the remainder carried
+(144 Hz: 2, 2, 3, 2, 3, ...), each game frame's spaced evenly across it
+(`portInterpFieldBegin`). Before 0.6.0 the rate was rounded to the nearest
+multiple of 60, so 144 and 165 Hz screens got 120.
 
 ## The constraint
 
@@ -32,6 +36,9 @@ second draw). With replay the game's draw code runs exactly once per game frame:
   is paired by place instead. A camera cut, a map change or a jump is drawn as recorded.
 - Stereoscopic 3D: the game draws the right eye; the left is the recording replayed with the
   eye's shift on the 3D cameras' matrices.
+- Split screen (docs/PLAYERS.md): the game's frame holds both views, the second drawn as a
+  redraw that changes nothing into the other half; its draws are tagged apart, so each view's
+  events pair with the same view's in the frame before, and the draw-once check leaves them out.
 - A replay runs no game code, asks for no readbacks, makes its EFB copies into textures of its
   own and defers texture frees until its recording is let go. Port passes inside the frame
   (ray-traced lighting, bloom) are left out of the recording and run again at their place.
@@ -119,6 +126,16 @@ state, which a redraw must not change:
   multiple) and Luigi's pose flip skip in-between frames: the game's own frame
   after them draws the same list again. A frame whose draw makes extdrv's or the Punies' textures gets no in-between
   frames.
+- **Timed play, held**: an in-between frame draws the game frame computed next with its positions and cameras
+  blended back toward the one shown, so anything not blended was drawn as that next frame, up to a frame early.
+  For what a press is timed by, that moved the cue: an action command's gauge, arrow and reticle, a Star
+  Special's game, the slot reels and Fahr Outpost's cannon sight came early and stepped unevenly by the frame
+  rate. Their state is held instead (`portInterpHold(p, size)` at the top of the draw, before what it steps): the
+  game's own draw copies it as the frame shown has it, and each in-between frame draws that copy (put back after),
+  so they move on the game's frames only, as at 60 Hz. One helper covers every command and Star Special
+  (`portBattleAcHold`, battle_ac.c: actionCommands and the special moves' work past it); a command set up since
+  is drawn as it is. The game's logic (the windows, the presses read, the Stylish and Superguard checks) runs once
+  a game frame and never saw the frame rate.
 - **Poses**: the pose table and each drawn pose's keyframe, vertex and world
   buffers are kept and restored (`animPoseInterpBegin/End`, animdrv.c). Pose
   state is only a cache when every real frame draws the pose again, and the
@@ -185,11 +202,23 @@ each game frame and blends them for the in-between frames, then puts them
 back:
 
 - **Effects** (particles, sparkles, smoke, the weather, the battle's dust):
-  each effect's own data, whose layout differs per effect, so every 4-byte
-  word that reads as an ordinary float in both frames (zero, or about 2^-31 to
-  2^31 in size) is blended. Ints read as tiny floats and are left alone, and
-  so is an 8-aligned pair whose high half is a small number (a pointer on
-  every 64-bit host). Blended while the slot holds the same data and callback.
+  each effect's own data, by its layout: only the words its structs declare
+  f32 (f32, Vec, Mtx, and arrays and structs of them). Each effect file ends
+  with a table of them per callback, written from the file's structs by
+  `tools/port/gen_eff_layouts.py` (offsetof, so the compiler places them;
+  `--check` fails on a table out of date, `--report` lists them) and found by
+  the effect's callback (`port/include/port/eff_layout.h`). A packed colour,
+  a flag or an id is drawn as the game frame has it, and an effect the script
+  can't place gets no table and isn't blended. Before 0.6.0 any word that read
+  as an ordinary float in both frames was blended: a colour's bytes (an alpha
+  of 48-79 in its top byte) could pass for one and flash for an in-between
+  frame. Blended while the slot holds the same data and callback.
+  `TTYD_INTERP_CHECK=1` checks every in-between frame: an effect's bytes
+  outside its f32s must be as one of the two game frames has them
+  (`[interp-check] FAIL`), with a count every 600 frames; it also names each
+  word the old guess would have blended (`[interp-check] guess`). The
+  `interp_check` testpass group runs it (Petal Meadows at 144 Hz, Fahr
+  Outpost's snow, a battle's effects).
 - **Items** (position, scale) and **map objects** (position, scale,
   rotation): blocks, switches, platforms that move as objects.
 - **Battle units and their parts**: position, offsets, rotations, centre,

@@ -19,7 +19,8 @@
   "TTYD_REWIND_LOG": 1
  },
  "input": [
-  "wait 120",
+  "until still 1200",
+  "wait 20",
   "hold right 200",
   "hold left 300",
   "wait 100",

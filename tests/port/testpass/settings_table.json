@@ -87,7 +87,6 @@
    "^\\w+\tremake_projectile_hurt\t",
    "^\\w+\tremake_shortcut_pipes\t",
    "^\\w+\tremake_steeple_stairs\t",
-   "^\\w+\tremake_teeter\t",
    "^\\w+\tremake_twilight\t",
    "^\\w+\tremake_warp_pipes\t",
    "^\\w+\tremake_yoshi\t",

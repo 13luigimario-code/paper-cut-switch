@@ -28,7 +28,7 @@
   "TTYD_GOD": 1,
   "TTYD_AUTO_TEXT": 1,
   "TTYD_STORY_WATCH": 120,
-  "TTYD_AUTO_CHOICE": "mac_0_121_02_yesno:1",
+  "TTYD_AUTO_CHOICE": "mac_0_121_02_yesno:1,pc_cj_rows:1",
   "TTYD_WATCHDOG": 60,
   "TTYD_LOAD_SAVE": "{out}/user/start.gci"
  },

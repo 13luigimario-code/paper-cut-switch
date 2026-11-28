@@ -12,7 +12,7 @@
   "TTYD_STORY": 405,
   "TTYD_PARTY": "1,2,3,4,5,6,7",
   "TTYD_PM64_ROM": "{pm64rom}",
-  "TTYD_WHEEL_TEST": "9,90",
+  "TTYD_WHEEL_TEST": "9,40",
   "TTYD_EXIT_FRAMES": 2000,
   "TTYD_PM64_LOG": 1
  },
@@ -22,7 +22,8 @@
   "pm64_met_all": 1
  },
  "input": [
-  "wait 180",
+  "until still 1200",
+  "wait 100",
   "hold x 30",
   "wait 120",
   "shot tattle",

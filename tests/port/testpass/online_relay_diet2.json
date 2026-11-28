@@ -14,7 +14,8 @@
   "TTYD_AUTO_TEXT": 1,
   "TTYD_MAP": "hei_03",
   "TTYD_STORY": 11,
-  "TTYD_EXIT_FRAMES": 9000
+  "TTYD_EXIT_FRAMES": 9000,
+  "TTYD_LABS": "all"
  },
  "online": {
   "pace": 60,

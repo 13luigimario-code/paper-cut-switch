@@ -22,20 +22,11 @@
   "wait 60",
   "press start",
   "wait 45",
-  "press right",
-  "wait 30",
-  "press right",
-  "wait 30",
-  "press right",
-  "wait 30",
-  "press right",
-  "wait 30",
-  "press right",
-  "wait 30",
-  "press right",
+  "press_until_tab right settings 600",
   "wait 30",
   "press a",
-  "wait 60000"
+  "wait 60000",
+  "end"
  ],
  "log_must": [
   "\\[crawl\\] done"

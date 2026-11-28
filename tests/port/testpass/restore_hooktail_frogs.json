@@ -27,7 +27,8 @@
   "wait 60",
   "battle 20",
   "wait_seq 4 1200",
-  "wait 600",
+  "until battle menu 2400",
+  "wait 20",
   "shot fight",
   "wait_seq 2 14000",
   "end"

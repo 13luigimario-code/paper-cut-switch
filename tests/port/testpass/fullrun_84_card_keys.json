@@ -29,7 +29,7 @@
   "TTYD_AUTO_TEXT": 1,
   "TTYD_STORY_WATCH": 120,
   "TTYD_GOD_POWER": 2,
-  "TTYD_AUTO_CHOICE": "stg7_aji_02:0,stg7_aji_07:2,stg7_aji_09:3,stg7_aji_11:1,stg7_aji_13:2,stg7_aji_15:0,stg7_aji_17:2,stg7_aji_19:3,stg7_aji_ele_1_01:1",
+  "TTYD_AUTO_CHOICE": "stg7_aji_02:0,stg7_aji_07:2,stg7_aji_09:3,stg7_aji_11:1,stg7_aji_13:2,stg7_aji_15:0,stg7_aji_17:2,stg7_aji_19:3,stg7_aji_ele_1_01:1,pc_cj_rows:1",
   "TTYD_WATCHDOG": 60,
   "TTYD_LOAD_SAVE": "{out}/user/start.gci"
  },

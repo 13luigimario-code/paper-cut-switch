@@ -1,5 +1,5 @@
 {
- "desc": "Paper Mario 64 partners: \"Paper Mario field abilities: Full\": Parakarry's carry (X held) from the east pillar of the Palace of Shadow entrance hall's north row (las_00); a long carry east toward the low corner pillar is cut short (Mario falls to the hall's floor, y about 0, not onto the pillar at y 217); a long carry west from the same pillar still reaches the west one (y about 238)",
+ "desc": "Paper Mario 64 partners: \"Field abilities: Full\": Parakarry's carry (X held) from the east pillar of the Palace of Shadow entrance hall's north row (las_00); a long carry east toward the low corner pillar is cut short (Mario falls to the hall's floor, y about 0, not onto the pillar at y 217); a long carry west from the same pillar still reaches the west one (y about 238)",
  "groups": [
   "pm64",
   "pm64_field"

@@ -27,7 +27,8 @@
  },
  "input": [
   "wait_seq 4 6000",
-  "wait 300",
+  "until battle menu 1800",
+  "wait 20",
   "shot versus_bowser",
   "press_until_seq a 2 60000",
   "wait 20000",

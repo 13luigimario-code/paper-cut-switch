@@ -12,7 +12,8 @@
   "TTYD_MAP": "gor_01",
   "TTYD_STORY": "405",
   "TTYD_AUTO_TEXT": "1",
-  "TTYD_EXIT_FRAMES": 2400
+  "TTYD_EXIT_FRAMES": 2400,
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [
@@ -22,7 +23,8 @@
      "fast_travel": 1
     },
     "input": [
-     "wait 600",
+     "until still 2400",
+     "wait 20",
      "press start",
      "wait 45",
      "press right",

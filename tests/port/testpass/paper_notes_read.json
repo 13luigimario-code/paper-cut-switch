@@ -26,8 +26,8 @@
  "timeout": 200,
  "log_must": [
   "^\\[notes\\] test: 3 notes placed in gor_00",
-  "^\\[notes\\] near t0: Hidden a Star Piece\\? \\(\\+4\\)",
-  "^\\[notes\\] drawn: .*balloon t0; text 'Hidden a Star Piece\\?'; text '\\+4'"
+  "^\\[notes\\] near t0: A Star Piece hidden here\\? \\(\\+4\\)",
+  "^\\[notes\\] drawn: .*balloon t0; text 'A Star Piece hidden here\\?'; text '\\+4'"
  ],
  "log_must_not": [
   "^\\[notes\\] drawn: .*'!'"

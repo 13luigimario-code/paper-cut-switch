@@ -21,17 +21,7 @@
   "wait 300",
   "press start",
   "wait 60",
-  "press right",
-  "wait 20",
-  "press right",
-  "wait 20",
-  "press right",
-  "wait 20",
-  "press right",
-  "wait 20",
-  "press right",
-  "wait 20",
-  "press right",
+  "press_until_tab right settings 600",
   "wait 20",
   "press a",
   "wait 60",
@@ -51,7 +41,8 @@
   "rush"
  ],
  "log_must": [
-  "\\[modes\\] boss rush started"
+  "\\[modes\\] boss rush started",
+  "\\[pause\\] row 'Modes/Battles/Start the boss rush': the cursor on it"
  ],
  "log_must_not": [
   "\\[modes\\] start refused",

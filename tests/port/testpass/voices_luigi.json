@@ -1,5 +1,5 @@
 {
- "desc": "Play as Luigi: each of Mario's 62 voice clips asked for in turn (as a script's evt_snd_sfxon), 50 frames apart, then Petal Meadows' battle 0 with a jump and the win; TTYD_VOICE_TRACE logs every voice clip that starts ('[voice] CLIP for MARIO_CLIP (pick, pitch, volume, cut)'), the mixed sound in audio.wav (tools/port/voice_wav.py events)",
+ "desc": "Play as Luigi: each of Mario's 62 voice clips asked for in turn (as a script's evt_snd_sfxon), 50 frames apart, then Petal Meadows' battle 0 with a jump and the win; TTYD_VOICE_TRACE logs every voice clip that starts ('[voice] CLIP for MARIO_CLIP (pick, pitch, volume, cut)'), the mixed sound in audio.wav (tools/port/voice_wav.py events); no Super Paper Mario linked, so none of its clips (the pitched fallback)",
  "groups": [
   "voices"
  ],
@@ -143,7 +143,8 @@
   "wait 50",
   "shot field",
   "battle 0",
-  "wait 300",
+  "until battle menu 1800",
+  "wait 20",
   "shot menu",
   "press a",
   "wait 30",
@@ -161,6 +162,7 @@
   "\\[voice\\] SFX_VOICE_MARIO_\\S+ for SFX_VOICE_MARIO_\\S+ \\(pick Luigi, pitch \\+1536, volume 240/256"
  ],
  "log_must_not": [
-  "\\[voice\\] SFX_VOICE_MARIO_\\S+ for \\S+ \\(pick \\w+, pitch \\+0"
+  "\\[voice\\] SFX_VOICE_MARIO_\\S+ for \\S+ \\(pick \\w+, pitch \\+0",
+  "^\\[voice\\] spm "
  ]
 }

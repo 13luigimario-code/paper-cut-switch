@@ -25,21 +25,22 @@ a third online.
      Brothers mode on), players 3 and 4 companions. A friend on the title
      screen or the file menu comes in on a file of their own that is never
      saved, and the host's world takes over.
-   - **Party**: the host's pick from a picture menu: Versus, Raid boss, Boss rush, Quiz party,
+   - **Party** (Experimental): the host's pick from a picture menu: Versus, Raid boss, Boss rush, Quiz party,
      Tattle-card duel, Bingo (on the room, no code of its own) and Dungeon
      master (one of you commands the bosses). No save needed.
 4. **Who's who** shows who plays what. Ask for a seat and its player says yes
    with one button; the host can move anyone. A swap happens at the next calm
    moment (in the field, no scene or battle). A guest can play Mario too.
-5. **Leave the room** any time: each of you goes on alone with everything you
-   have.
+5. **Leave the room** any time: a guest goes on alone with everything they
+   have; in a room on the online service the host's Leave passes the room on to
+   a guest, who hosts from there (or ends it for everyone: the host's pick).
 
 **Team bonus:** in a shared battle, when every player who acts in a turn lands
 their action command (Nice or better), a "Team bonus!" pop-up and a little
-extra Star Power. The host's setting (Multiplayer > Team bonus); the host's
+extra Star Power. The host's setting (Multiplayer > Brothers and teams > Team bonus); the host's
 world gives it.
 
-**Watching:** **Online...**, **Watch...**, a room's code or the host's
+**Watching** (Experimental): **Online...**, **Watch...**, a room's code or the host's
 address: your game follows the host's and shows their battles; you don't play.
 
 **By address:** **Host by address** and **Join by address** work without the
@@ -51,17 +52,26 @@ cleaned before it's shown (at most 31 bytes, no control characters, none of the
 game's or the menus' markup).
 
 Everyone needs the same Paper Cut version and a disc of the same release.
-Save states, fast-forward, frame advance, warps and the Practice tab's editors
+Save states, fast-forward, frame advance, warps and Tools > Edit the file
 are off while playing online.
 
 ## How it works, in short
 
 Each player runs their own game and the games send each other only what
-should be shared, as sm64coopdx does for Super Mario 64. Nothing has to stay
-identical, so nothing drifts and nothing starts again when a player joins or
-comes back after a drop. Up to four play, by address (the host and three
-guests) or in a room on the relay ([ONLINE_RELAY.md](ONLINE_RELAY.md)). The
-layers below are the engine's:
+should be shared, as sm64coopdx does for Super Mario 64. Up to four play, by
+address (the host and three guests) or in a room on the relay
+([ONLINE_RELAY.md](ONLINE_RELAY.md)), where the games talk straight to each
+other over UDP when their networks allow it and through the relay otherwise.
+
+Since 0.6.0 one rule holds while you play the adventure together: **the
+host's game is the only game that changes the world** (the story, the area's
+flags, the pouch, the coins, Mario's stats). Every guest's game shows the
+host's world and plays its own character, and asks the host for anything
+else. Nothing is merged, so nothing can drift: see **The host's world**
+below. What's supported is the adventure together, two to four players, over
+a relay room or by address; everything else online is tagged **Experimental** (below).
+
+The layers below are the engine's:
 
 1. a shared world (the other players drawn as ghosts, the story and the pouch
    shared);
@@ -69,6 +79,47 @@ layers below are the engine's:
 3. battles together (each game runs the battle, the host's world decides, each
    player chooses on their own screen);
 4. scenes together.
+
+## The host's world
+
+Online protocol 6 (Paper Cut 0.6.0; an older game is told which version it
+needs). `statesync_world_pc.inc`, `statesync_handoff_pc.inc`.
+
+- **World deltas.** Each frame the host's game compares its world with the one
+  it last sent and sends what changed as one message: absolute values (an
+  item's count, the coins as they are, a flag's whole word), the revision it
+  makes (one more than the last) and a hash of the whole world after it. Only
+  the host sends them; a guest's game playing together sends no progress at
+  all, and the host takes none from a guest (a newer guest never sends any; one
+  that did is logged and ignored).
+- **The mirror and the pin.** Each guest's game keeps a mirror: the host's
+  world at a revision, changed by the host's deltas alone, in order. At the end
+  of each of its frames the guest's game sets its memory to the mirror wherever
+  they differ, so whatever its own copy of a script wrote is undone in the same
+  frame and never sent (the log names it, once a minute per kind). A frame with
+  nothing new writes nothing.
+- **No healing.** The mirror's hash after a delta is the host's by
+  construction. A difference is a bug, logged `WORLD MISMATCH` (a test's
+  failure), and answered by the host's whole world, never by merging.
+- **Joining and coming back by revision.** A guest says what its mirror holds
+  (a revision and a hash, or nothing). The host answers with the deltas after
+  that revision from its log of the last 4,096 (up to 2 MB), or with its whole
+  world when the log doesn't reach that far. A new guest takes the whole world;
+  one back from a drop or a relaunch takes only what it missed.
+- **Battles.** The host's game is always the one that decides a shared battle.
+  A guest's game holding the host's world never starts one of the story's fights
+  on its own (its copy of a scene or a room's script coming to a fight is the
+  host's to fight; the host's game comes to it and invites everyone).
+- **The host's rules, seats, scenes, saves** as below.
+
+**Supported and Experimental.** The Multiplayer page offers the adventure together:
+two to four players, join from anywhere (the title, the file menu, the field,
+a menu, a scene, a battle), seats, a guest as Mario, shared battles, scenes on
+every screen, co-op save copies, leave, rejoin, reconnect and the host leaving.
+These are tagged Experimental (each off unless turned on, with its own switch where it changes play):
+each player's own game, watching, the party games, the roguelike's online
+runs, race rooms, hub lobbies and passing the room while staying in it. A
+guest whose host plays one of them is told to turn it on to join.
 
 ## Playing together
 
@@ -95,10 +146,11 @@ over.
   switched off behind the menu's picture: a black screen. Should any room
   change come with the menu up, the game now puts the field back and lets
   it run.)
-- **The host's progress.** As the guest joins, the host's whole progress (the
+- **The host's progress.** As the guest joins, the host's whole world (the
   story, the area's flags, the items, coins, Star Pieces and Shine Sprites,
-  Mario's level and the partners) takes the place of what the guest's game
-  had in memory, and the host's changes come as they're made. Nothing of the
+  Mario's level and the partners) becomes its mirror and takes the place of
+  what the guest's game had in memory, and the host's changes come as world
+  deltas as they're made (**The host's world**, above). Nothing of the
   guest's goes the other way.
 - **Seats.** Seat 1 is Mario's, the host's to begin with. Each guest gets the lowest free of
   seats 2 (the partner, or Luigi with Brothers mode on), 3 and 4 (the follower
@@ -132,7 +184,10 @@ over.
   and what its buttons do is the host's game's to decide (below). The host holds
   the character (its game moves it, the guest's draws the host's) while its
   field isn't free: a talk, a scene, a menu, a door or pipe, a battle, the
-  partner's field move or Luigi's swing, Mario's Y, or the guest's word late.
+  partner's field move or Luigi's swing, Mario's Y, or no word from the guest
+  for seconds. A late word only leaves the character standing where its last
+  word had it, and a guest's late controller never takes the seat from it:
+  only the link's end does.
   Each hold starts a new epoch, and the guest's word counts only with the
   current one, so when a hold ends the character starts where the host's game
   has it.
@@ -195,24 +250,73 @@ host again afterwards.
 
 ## Leaving and coming back
 
-- **The host leaves.** When the host picks **Leave the room**, its game tells
-  every guest at once; when its game closes or goes quiet, each guest waits for
-  it: after 3 seconds a window says "Waiting for *Name* to come back..." with
-  the time left (2 minutes; 10 when the host said it stepped away) and **Keep
-  waiting** and **Leave the room**, the world held meanwhile. A host whose game
-  crashed and is opened again within 15 minutes is offered **Open your room
-  again** (below): the same code, so its guests, still waiting, come back to
-  their seats. There's no host migration: the host's game is the world, every
-  guest's hub and a shared battle's decider, and no guest has its world as it
-  stands (a copy of its save is minutes old). Either way the guest's game never
-  just times out: a window
-  says "*Name* left the room. Your copy of the adventure is kept." and offers
-  **Back to your own adventure** (the file the guest played before joining,
-  or the newest on the card, as it was: a guest's game never saves while it
-  plays together, nor makes a quick resume or autosave of the host's world)
-  and **Title screen**. It comes at the next calm moment (the field, no
-  battle or Start menu), with Mario's controls off until then.
+- **The host leaves, in a room on the online service.** With "The
+  room goes on without its host" (Experimental) on in the host's game, the room goes on.
+  (Without it, the host's Leave ends the room, as below by address.) The host's game keeps every guest told who comes after it (the guests in
+  player order) and what taking its place needs (its session and its relay
+  ticket). **Leave the room** asks who takes it (or **End the room for
+  everyone**); a plain Leave passes it to the first. That guest's game hosts
+  on at once from its own game: its world is its mirror of the host's, at the
+  same revision, so the other guests see their host come back (the same
+  session, their seats kept, "*Name* hosts the room now.") and their mirrors
+  are in step with it with nothing to send. A host's game that closes or loses
+  its connection without a word is followed the same way: once the relay says
+  its place is empty, the first guest whose own connection is up takes the room
+  after 15 seconds (the next 10 seconds later, if the room is still without a
+  host); a host that only went silent, after 45. Meanwhile each guest waits
+  with "Waiting for *Name* to come back..." and the world held, as before.
+- **Closing the app** (its window, Quit) leaves the room first, as **Leave the room**
+  does: the others are told at once (a host's room passes on, or ends), never
+  a wait for a game that might come back.
+- **The host leaves, by address.** The host's computer is the room. When the
+  host picks **Leave the room**, its game tells every guest at once; when its
+  game closes or goes quiet, each guest waits for it: after 3 seconds a window
+  says "Waiting for *Name* to come back..." with the time left (2 minutes; 10
+  when the host said it stepped away) and **Keep waiting** and **Leave the
+  room**, the world held meanwhile. The guest's game never just times out: a
+  window says "*Name* left the room. Your copy of the adventure is kept." and
+  offers **Back to your own adventure** (the file the guest played before
+  joining, or the newest on the card, as it was: a guest's game never saves
+  while it plays together, nor makes a quick resume or autosave of the host's
+  world) and **Title screen**. It comes at the next calm moment (the field, no
+  battle or Start menu), with Mario's controls off until then. A host whose
+  game crashed and is opened again within 15 minutes is offered **Open your
+  room again** (below).
 - **A guest leaves.** **Leave the room** asks the same two choices.
+- **Passing the room on** (0.6.0, Experimental: `statesync_handoff_pc.inc`). In a room on
+  the online service, the host's **Pass the room...** (the Multiplayer page)
+  gives the room to a guest playing the adventure; **Leave the room** asks
+  the same (who takes it, or **End the room for everyone**), and a phone's
+  app going to the background (or closed, which goes through the background)
+  passes it to the guest with the best link by itself when it can. It
+  happens at a calm moment (the field, no battle, scene, talk or menu, no
+  seat change waiting; a minute at most, else it's dropped): the host's
+  world is held still, its save as it stands goes to that guest, whose game
+  loads it (through a card slot in memory only, put back at once: never
+  written over a file) and opens the room with the host's session id and
+  relay ticket. The relay gives it the host place at once, closing the old
+  host's connection ("Replaced"): the atomic switch. Every other game sees
+  its host come back, the same session (as after a host's relaunch), and
+  keeps its player number and seat; the old host joins as a guest in the new
+  host's old place (back in its own seat: Mario's if it had it), or leaves
+  (Leave's pick). The new host's saves go to its **Co-op copies** of that
+  adventure, never over its own file. The room plays on the new host's rules
+  from then on (the host's rules always apply: **Rules...** lists the
+  differences). Refusals are plain and change nothing: the guest isn't
+  there, watches, stepped away, plays an older version, or isn't calm (a
+  menu, a scene or a battle). Drops: no answer within 10 seconds, or no take
+  of the place within 12 after the go, and the host goes on (its guests
+  never lost it); the new host gone after it took the place, before the old
+  host is in its room, and the old host hosts again after 20 seconds with
+  its own session and ticket (the others wait as for any host's return:
+  "The room is moving to *Name*..." with **Leave the room**); a late take
+  after that is followed once, never fought over. By address it can't be
+  done (the host's computer is the room). The words are one message type of
+  the party modes' range, between the host and a guest only: no protocol
+  change, and players 3 and 4 on an older version play on (they see their
+  host come back); only the one taking the room needs this version. Tests:
+  `online_handoff_*` (testpass), the `handoff` and `handoff_drop` rows of the
+  online matrix.
 - **Coming back.** A guest that joins the same room code or address again
   (or whose connection comes back by itself) has the same session id, so the
   host gives it the same player number and seat ("Welcome back: you're 2P
@@ -255,7 +359,7 @@ host again afterwards.
 - **Names.** **Your name** (on the Multiplayer page before hosting or joining,
   and the launcher's) starts as the computer's user name, or Player; up to 24
   letters.
-- **Co-op copies.** Settings > Saves > **Co-op copies** lists every copy
+- **Co-op copies.** Settings > Saves > Saving > **Co-op copies** lists every copy
   kept (the host, the room, when, where in the story), with **Keep as a file**
   (into an empty file of the card, from the launcher) and **Delete**.
 
@@ -374,8 +478,9 @@ Either way there are two kinds of message:
   is acknowledged (at most 4 seconds), so a change made just before the end
   isn't lost with the program.
 
-**Direct connection** (Settings, Multiplayer; off by default, and it must be on
-in both games). In a room, a few seconds after a player's hello the host offers
+**Direct connection** (the setting Multiplayer > Online > Direct connection; off by
+default, and it must be on in both games: the other games see your internet address, which the
+relay never shows them; the relay is the fallback). In a room, a few seconds after a player's hello the host offers
 that player a direct way over UDP: ICE (libjuice), with Cloudflare's public
 STUN server to find each side's outside address and no TURN server, the offer,
 the answer and the candidates going through the relay as sealed reliable
@@ -895,9 +1000,40 @@ a scene runs into takes the held guests along.
 ## The Pit and the Paper Tower
 
 Not online games any more: the Pit of 100 Trials, the Paper Tower, chapter
-select and the daily seed are single-player modes (the Modes page). The
+select and the daily seed are single-player modes (the Modes tab). The
 engine's support for a run together stays in the code for tests
 (`TTYD_SYNC_MENU_AT`), with no row on the Multiplayer page.
+
+## Race rooms
+
+Races where each runner plays their own game: **Modes > Runs > Race room** (the page, or the Start menu's
+Multiplayer page by controller or touch, the code typed on its own keyboard page). **Host a race room** makes a
+room on the relay and shows its code; friends **Join a race room** with it. Nothing of anyone's game crosses:
+no place, no progress, no input, only each runner's name, chapter and last split. A strip at the top left
+shows them all over the game; **See the race board** shows the same in the Start menu.
+
+- **The start.** The host's **Start the race** starts every runner's race clock as their game hears it (each
+  counts its own game's frames; again, every clock goes back to 0).
+- **Splits.** A runner's story reaching a new chapter, the end (the last battle won: that runner finished, its
+  clock stops), or a split of their Tools > Timer when it runs.
+- **The room.** One of the relay's rooms, as online play's (a host, a guest and two peers: up to four runners;
+  nothing new on the relay), its messages kinds of their own, so a game of the other kind in it reads none.
+  The host's game keeps the board and sends it on each change and every 15 seconds; a runner sends its
+  split as it changes and every 20 seconds. A runner who drops comes back by the relay's ticket; one who
+  leaves stays on the board, dimmed.
+- Not together with online play (they share the relay's connection).
+
+`port/src/common/race_room_pc.c`, `race_room_game_pc.c`, `port/settings/features/race_room.cpp`. Tests:
+`TTYD_RACE_HOST`/`TTYD_RACE_JOIN` and the rest in `port/include/port/race_room.h`; the scenarios
+`race_room_*` run on the stand-in relay.
+
+## The roguelike
+
+The roguelike plays online ([ROGUELIKE.md](ROGUELIKE.md), "Online"): playing together, the host's run is
+everyone's (the guests follow its floors, the battles shared, the pick Mario's player's); Versus and Race are a
+party game (each player's own run of the same seed, nobody following, `partyModeHold`). Its words are one message
+type of the party modes' range, through the host; a game without it ignores them, so the protocol is unchanged,
+and the host starts no run together until every player's game has said it can.
 
 ## Watchers
 

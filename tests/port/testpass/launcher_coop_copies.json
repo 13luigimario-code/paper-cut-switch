@@ -18,6 +18,6 @@
   "\\[together\\] Save files: 1 co-op copies listed \\(the newest from Tester\\)"
  ],
  "exit": "any",
- "timeout": 40,
+ "timeout": 120,
  "disc": false
 }

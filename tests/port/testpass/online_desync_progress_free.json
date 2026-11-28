@@ -13,7 +13,8 @@
   "TTYD_GOD": 1,
   "TTYD_MAP": "gor_01",
   "TTYD_STORY": 21,
-  "TTYD_EXIT_FRAMES": 3600
+  "TTYD_EXIT_FRAMES": 3600,
+  "TTYD_LABS": "all"
  },
  "online": {
   "players": [

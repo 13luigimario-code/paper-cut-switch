@@ -1,5 +1,5 @@
 {
- "desc": "High refresh: the same battle's in-between frames at 144 Hz (2 frames a game frame, as 120)",
+ "desc": "High refresh: the same battle's in-between frames at 144 Hz (2.4 frames a game frame: 2 and 3 in turn, 144 a second; 120 before 0.6.0)",
  "groups": [
   "platform",
   "interp"
@@ -28,7 +28,7 @@
  "input": "tests/port/input/plat_battle.txt",
  "log_must": [
   "^\\[warp\\] frame \\d+: to hei_01\\b",
-  "^\\[interp\\] 2 frames per game frame \\(120 Hz\\)$",
+  "^\\[interp\\] 2\\.40 frames per game frame \\(144 Hz\\)$",
   "^\\[input\\] end$"
  ]
 }

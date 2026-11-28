@@ -18,7 +18,7 @@
   "TTYD_EXIT_FRAMES": 700
  },
  "input": [
-  "wait 290",
+  "wait 290 # timed: TTYD_P2_PRESS,TTYD_PAD_UNPLUG count frames from the script's first step",
   "shot before",
   "wait 60",
   "shot after",

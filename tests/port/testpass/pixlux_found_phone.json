@@ -1,0 +1,70 @@
+{
+ "desc": "Pixls easy to find on a phone held sideways (touch build, an iPhone's screen): Super Paper Mario linked at start ($PAPERCUT_SPM_DISC; skipped without it), two partners (Goombella out, Koops), the Pixls switch at its default. The notice in the touch words ('tap the Pixls row on the Party tab'); Start, the Party tab, A: the looks row (no {Y} by touch: 'Pixls:' and the names); a finger on Tiptron puts her on, then on Goombella the partner herself again. Stills of the notice and the row each time. Then Koops (right): his three looks (Koops, Thoreau, Barry) on one page, the text never smaller and each tap target at least 9 mm (the arrow's paging: pixlux_remake_phone)",
+ "groups": [
+  "cov_060",
+  "pixlux"
+ ],
+ "versions": [
+  "us"
+ ],
+ "new": true,
+ "build": "touch",
+ "env": {
+  "TTYD_STORY": 405,
+  "TTYD_MAP": "gor_01",
+  "TTYD_PARTY": "1,2",
+  "TTYD_SPM_SOURCE": "{spmdisc}",
+  "TTYD_AUTO_TEXT": 1,
+  "TTYD_TOUCH_DEVICE": "2532x1170@460,141,0,141,63",
+  "TTYD_EXIT_FRAMES": 9000
+ },
+ "settings": {
+  "pm64_partners": 0,
+  "background_input": 1,
+  "settings_subtabs": 1
+ },
+ "input": [
+  "wait_seq 2 3000",
+  "press_until_control b 3000",
+  "until still 900",
+  "wait 150",
+  "shot 01_notice_touch",
+  "wait 400",
+  "press_until_menu start 600",
+  "wait 50",
+  "press_until_tab right 1 600",
+  "wait 40",
+  "press a",
+  "wait 50",
+  "shot 02_party_row",
+  "dev finger hint:look:2",
+  "dev wait 40",
+  "shot 03_tapped_tiptron",
+  "dev finger hint:look:0",
+  "dev wait 40",
+  "shot 04_tapped_goombella",
+  "press right",
+  "wait 50",
+  "shot 05_koops_row",
+  "end"
+ ],
+ "expect_shots": [
+  "01_notice_touch",
+  "02_party_row",
+  "03_tapped_tiptron",
+  "04_tapped_goombella",
+  "05_koops_row"
+ ],
+ "log_must": [
+  "^\\[spm\\] TTYD_SPM_SOURCE: linked",
+  "^\\[pixl\\] notice: the Pixls are here \\(4 with you, touch\\)$",
+  "^\\[pixl\\] Party tab: Tiptron in 1's place \\(the looks row\\)$",
+  "^\\[pixl\\] Party tab: \\S+ in 1's place \\(the looks row\\)$",
+  "^\\[input\\] end$"
+ ],
+ "log_must_not": [
+  "not given to the game",
+  "\\[flows\\] (FAIL|STUCK)"
+ ],
+ "timeout": 600
+}

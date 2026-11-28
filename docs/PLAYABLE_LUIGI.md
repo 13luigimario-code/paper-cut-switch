@@ -1,6 +1,6 @@
 # Playable Luigi
 
-Settings > Enhancements > Characters → **Play as** set to Luigi (setting key `playable_luigi`, Mario by
+Settings > Adventure > Style and hero → **Play as** set to Luigi (setting key `playable_luigi`, Mario by
 default; Peach and Bowser are in [PLAY_AS.md](PLAY_AS.md)) shows Luigi in
 Mario's place. It changes how Mario looks, sounds
 and is called, not what he can do: Luigi uses Mario's moves, stats and
@@ -227,7 +227,7 @@ All of it only while the option is on; `port/src/common/luigi_pc.c` again.
 
 ## His jump
 
-Settings > Enhancements > Characters → **Luigi's higher jump** (setting key `luigi_high_jump`,
+Settings > Adventure > Style and hero → **Luigi's higher jump** (setting key `luigi_high_jump`,
 on by default, shown while Luigi is the pick): his A-button jump in the field
 goes 11.6 % higher (41.8 units to Mario's 37.5) and hangs at the top, four
 frames longer in the air (31 to 27), as in his own games
@@ -285,11 +285,6 @@ the other discs; their maps are the same.
 
 - Every Mario animation has a Luigi version (docs/LUIGI_ANIMS.md) but
   `M_H_12`, the thrown hammer, which looks the same on Mario's model.
-- Known issue: in battle Luigi draws grey
-  (darker than in the field). His model's vertex colours are white like
-  Mario's, so it is in how battle draws him: the light or material state
-  copied from Mario's battle part, or the battle pool (type 1) he is loaded
-  into.
 - In battle the fallback is red Mario: the battle model's colour comes from
   `_mario_super_emblem_anim_set` (unit_mario.c), which only looks at the
   badges.

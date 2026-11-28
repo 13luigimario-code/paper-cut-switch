@@ -29,7 +29,8 @@
   "TTYD_EXIT_FRAMES": 2000
  },
  "input": [
-  "wait 230",
+  "until still 1200",
+  "wait 20",
   "shot duel_pick",
   "press down",
   "wait 12",

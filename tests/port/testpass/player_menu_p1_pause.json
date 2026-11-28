@@ -17,7 +17,7 @@
   "TTYD_P2_PRESS": "start@300"
  },
  "input": [
-  "wait 310",
+  "wait 310 # timed: TTYD_P2_PRESS count frames from the script's first step",
   "stick 60 0 30",
   "shot p2_open_mario_walks",
   "press start",

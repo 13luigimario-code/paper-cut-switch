@@ -2,7 +2,7 @@
 
 The memory card has four files, as on the GameCube. Paper Cut keeps every save beyond those four in a library of its own, and can give each file its own settings. The card stays the GameCube's `.gci`, so it still moves to and from Dolphin. Code: `port/settings/features/save_files.cpp`, `port/src/common/cardsave_pc.c`, `port/src/common/save_info_pc.c`.
 
-## The library (Saves > Save files)
+## The library (Saves > Saving > Save files)
 
 With **Keep every save file** on (the default), each save the game writes into one of the card's files is also copied to the library:
 
@@ -12,7 +12,7 @@ With **Keep every save file** on (the default), each save the game writes into o
 
 The list shows each file's picture, name (the one typed at New Game, or one you give it with **Rename**), chapter, Mario's level, play time, who played it (Mario or Luigi), when and on which map it was saved, and which of the card's files holds it now.
 
-- **Play in that file** puts a library file into the card file chosen in **Play in** (File 1 to 4). Whatever save was there is added to the library first, and the card is backed up as for any change (Saves > Restore a backup). While the game runs, the card is written once the game isn't writing it and the game starts again, as Restore does; on a phone or tablet, from the launcher.
+- **Play in that file** puts a library file into the card file chosen in **Play in** (File 1 to 4). Whatever save was there is added to the library first, and the card is backed up as for any change (Saves > Backups and sync > Restore a backup). While the game runs, the card is written once the game isn't writing it and the game starts again, as Restore does; on a phone or tablet, from the launcher.
 - **Add the card's saves to the library** copies in the card's saves the library doesn't have yet (a card from Dolphin, say).
 - **Delete** (pressed twice) removes a file from the library only; a save that is also on the card stays there.
 
@@ -23,7 +23,8 @@ The file's id is what ties a card file to its library entry: a file loaded and s
 With **Settings per save file** on (the default), these are saved with each file at each save and set again when that file is loaded:
 
 - the difficulty and its custom enemy HP and attack, the action-command assists, Retry on Game Over;
-- the Enhancements' settings and the Remake page's Remake balance, Bag size, Skip scenes, Coins up to 9,999, Use healing items when the bag is full and Level-ups heal every partner, but not Play as (it stays the player's);
+- many of the Helpers tab's settings (Fast travel, Storage at every Save Block, Battle pop-ups, Partners never at 0 HP, Badge loadouts and the like), Stat caps, Coins and Star Points from battles, New Game+, and every rule on Adventure > Remake rules;
+- Play as, Mirror mode and Director's Cut (what a new file is started with);
 - the challenge rules and the Remix rules.
 
 Display, sound, controls and everything else stay the same for every file. A file saved before this, or saved on a GameCube or in Dolphin, has none: loading it leaves the settings as they are. A save put in place without the card (quick resume, the save warps) keeps the settings as they are, too.

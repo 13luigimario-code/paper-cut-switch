@@ -55,13 +55,9 @@ walk_to 208 0 60
 stick -127 0 3
 stick -127 0 30 a
 wait 15
-swap                             # Yoshi
+swap_to 4                        # Yoshi, whoever the start save has out (70 ends with Bobbery now)
 wait 40
-swap
-wait 40
-swap
-wait 40
-press x                          # on his back
+press x                         # on his back
 wait 40
 walk_to 140 0 60
 stick -127 0 26                  # to pCube3's west edge
@@ -69,8 +65,10 @@ stick -127 0 60 a                # a flutter west onto the revealed block (top 1
 stick -127 0 3
 stick -127 0 70 a                # and on west onto pCube2 (top 120)
 wait 10
-swap                             # off his back (Vivian out): the rest on foot
+where
+swap                             # off his back (Vivian out): the rest on foot (ridden, no control: not swap_to)
 wait 40
+where
 stick -127 0 50
 stick -127 0 20 a                # up its west step (150)
 wait 15

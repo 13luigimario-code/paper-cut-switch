@@ -17,7 +17,8 @@
   "stereo_screen": 200
  },
  "input": [
-  "wait 200",
+  "until still 1200",
+  "wait 20",
   "shot field",
   "wait 700",
   "shot hud",

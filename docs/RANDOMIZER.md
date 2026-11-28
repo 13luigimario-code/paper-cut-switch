@@ -6,15 +6,15 @@ It works on **every version** (JP, US and EU). Where each item lies in the game,
 
 ## Playing a seed
 
-1. Open the settings page (F1, a controller's Back, or a three-finger tap) and go to the **Randomizer** tab. In the game, the Start menu's Settings tab has the same settings under **Randomizer** (the seed typed on the game's own text page).
+1. Open the settings page (F1, a controller's Back, or a three-finger tap) and go to Adventure > Randomizer > **Built-in randomizer**. In the game, the Start menu's Settings tab has the same settings on the same page (the seed typed on the game's own text page).
 2. Turn on **Randomize the game from the next start**.
 3. Type a seed, or press **New seed** for a random one. Leave it empty and one is made at the start and kept.
 4. Choose what is shuffled (below). **Check this seed** makes the seed then and there and says how many places take part and how many items moved, without changing anything.
 5. Start the game (or restart it, if it is running) and begin a **new file**.
 
-The seed applies to the whole run, so any file played while the randomizer is on gets its items. Start a new file for it, and turn the randomizer off again before going back to your other files. The tab shows what this run was given: the seed, what moved and where the spoiler log went.
+The seed applies to the whole run, so any file played while the randomizer is on gets its items. Start a new file for it, and turn the randomizer off again before going back to your other files. The page shows what this run was given: the seed, what moved and where the spoiler log went.
 
-An Archipelago seed chosen on the Archipelago tab takes precedence. The Randomizer tab says so and offers to clear it.
+An Archipelago seed chosen in the **Archipelago** row (the same page) takes precedence. The Randomizer page says so and offers to clear it.
 
 The settings are kept in `randomizer.json` in the user folder.
 
@@ -29,7 +29,7 @@ Online, the host's settings are the session's: they travel with its setup (a see
 - **Key items**: keys and story items, and in the open world also the partners, the curses, the hammer and the boots. This needs the TTYD AP mod (below).
 
 - **Trouble rewards**: the troubles that hand over an item take part like the other places (in the game's own story, only with items nothing needs; in an open world they never hold a key item, since nothing counts on a trouble). The many troubles that pay coins stay as they are: their word is a coin count, not an item.
-- **Shop stock**: the shops' items swap shelves among all the shops, each shelf priced at its new item's own price (the item table's). Badges in shops stay out: a shop sells its shelves again and again. Off in the TTYD AP mod's open world, whose mod runs the shops.
+- **Shop stock**: the shops' items swap shelves among all the shops, each shelf priced at its new item's own price (the item table's). Badges in shops stay out: a shop sells its shelves again and again. Three shelves the story buys from keep their items: Rogueport's Mushroom (the same slot sells the Contact Lens Zess T. waits for) and the Westside shop's Dried Shroom and Dizzy Dial (bought in that order, they are the Pianta Parlor's password). Off in the TTYD AP mod's open world, whose mod runs the shops.
 - **Mystery items**: an item lying in a place (one with its own saved flag) shows as a Mystery until it is picked up; what it is shows when Mario gets it.
 
 Merlee's gifts aren't a pool: the one gift of hers the apworld names is her trouble's reward, which pays coins.
@@ -62,7 +62,7 @@ So shuffling key items means playing the mod's open world. The randomizer then w
 - intermissions and cutscenes skipped and fast travel on;
 - every item this player's own, given where it lies, so no server is involved.
 
-The mod is GPL and isn't part of Paper Cut. It is built from its source with the conversion tools and added as a code mod (see [MODDING.md](MODDING.md#archipelago)). The tab warns when no enabled code mod looks like it. Its messages come from an installed `ttyd.apworld`, as for Archipelago seeds. The randomizer also looks for one in the user folder.
+The mod is GPL and isn't part of Paper Cut. It is built from its source with the conversion tools and added as a code mod (see [MODDING.md](MODDING.md#archipelago)). The page warns when no enabled code mod looks like it. Its messages come from an installed `ttyd.apworld`, as for Archipelago seeds. The randomizer also looks for one in the user folder.
 
 The key items, partners, curses, hammer and boots are always shuffled together in the open world, because the apworld never keeps them where the game has them: there they would lock each other away. Goombella stays at the start. At least one of badges, items or Star Pieces must be shuffled with them, since the key items' own places are too few early on for all of them.
 
@@ -76,7 +76,7 @@ Whichever order they are found in, each item's place opens before that item is n
 
 ### Paper Cut's open world (chapters 1 to 8, no mod)
 
-**Paper Cut's open world** on the Randomizer tab is an open world of Paper Cut's own: no mod, written from the game's own map scripts. It covers Rogueport and both sides of its sewers, and all eight chapters. After the prologue (the game's own), each chapter opens by what its way in needs, in whatever order the items allow:
+**Paper Cut's open world** on the Randomizer page is an open world of Paper Cut's own: no mod, written from the game's own map scripts. It covers Rogueport and both sides of its sewers, and all eight chapters. After the prologue (the game's own), each chapter opens by what its way in needs, in whatever order the items allow:
 
 | Chapter | Way in | Needs |
 |---|---|---|
@@ -109,7 +109,7 @@ How it works:
 - **What Mario holds** is counted the same way by the logic's checks in the game (the trips above, the tracker) and by the tests: a key item as the most of the copies he carries and the copies the places found gave him (the keys the doors took still count, their doors stay open), anything else only while he carries it (it may have been eaten or sold), the partners in the party and the Crystal Stars.
 - **Items a player can eat or sell stay put when a rule needs them.** The apworld's rules ask for a Coconut on Keelhaul Key (Flavio's Chuckola Cola, the Grotto's Skull Gem). The two Coconuts on the jungle's bridge keep their places, so the ship's trip always finds them on the way; anything else a rule names that isn't a key item does the same.
 - **The logic's version** is kept in the file. A file started with an older version keeps the placements it was made with: version 0 had no one-way trips, version 1 had them but moved the Coconuts, and let the JP disc draw differently. From each version on the same seed gives other placements than before, and the spoiler log's "Logic version" line says which one made it.
-- **A seed that can't be made** (no placement found, possible with doors or ways mixed) starts the game's own story on the new file, and a notice says so; the Randomizer tab's "This run" line has the reason.
+- **A seed that can't be made** (no placement found, possible with doors or ways mixed) starts the game's own story on the new file, and a notice says so; the Randomizer page's "This run" line has the reason.
 
 ## Logic levels and tricks
 
@@ -127,7 +127,7 @@ A glitchless seed places as before; a trick or another level gives other placeme
 
 ## Permalinks and presets
 
-A **permalink** is one text for the seed and every choice that makes the game: `PC1-<settings>-<seed>`, the settings as seven hex digits (what is shuffled, the open world and its goal, the logic level and tricks, the more pools, the music and sound shuffles, the entrance shuffle's four choices). The Randomizer tab shows it with **Copy the permalink**, and **Paste a permalink** takes one in; the Start menu's form shows it too and types one in on the game's text page. The spoiler log's first line is the permalink. The same permalink gives the same placements on every version (see above).
+A **permalink** is one text for the seed and every choice that makes the game: `PC1-<settings>-<seed>`, the settings as seven hex digits (what is shuffled, the open world and its goal, the logic level and tricks, the more pools, the music and sound shuffles, the entrance shuffle's four choices). The Randomizer page shows it with **Copy the permalink**, and **Paste a permalink** takes one in; the Start menu's form shows it too and types one in on the game's text page. The spoiler log's first line is the permalink. The same permalink gives the same placements on every version (see above).
 
 **Presets** are named sets of those choices without the seed, so applying one keeps the seed: **Casual** (the game's own story), **Open world**, **Short open world** (three Crystal Stars), **Speedrunner** (every trick, shops shuffled) and **Chaos** (no logic, the gates, shops, troubles, mystery items, music and sounds). **Save as a preset** keeps the current choices under a name in `randomizer.json`; a player's preset can be deleted.
 
@@ -158,13 +158,13 @@ Known limits (not played yet): a mixed way can bring Mario into a chapter's room
 
 Both come from the seed while the randomizer is on, apply at once, and change only what is heard: online each player hears their own.
 
-The **Sound editor** (the Randomizer tab) replaces any piece of music or sound effect with another of the game's, by name: pick one in the list (with a filter), **Replace this**, pick its replacement, **With this**, **Add**. The choices are kept in `sound_editor.json` in the user folder, apply at once and at every start, and win over the shuffle. Game side: `port/src/common/sound_shuffle_pc.c`, asked by `pmario_sound.c` for each music and sound it is about to play.
+The **Sound editor** (the Randomizer page) replaces any piece of music or sound effect with another of the game's, by name: pick one in the list (with a filter), **Replace this**, pick its replacement, **With this**, **Add**. The choices are kept in `sound_editor.json` in the user folder, apply at once and at every start, and win over the shuffle. Game side: `port/src/common/sound_shuffle_pc.c`, asked by `pmario_sound.c` for each music and sound it is about to play.
 
 ## The tracker
 
-While a seed is played (an open-world file, or a run the randomizer applied), the **Journal** has a **Tracker** entry after Records. Its first pages count the places per area: found of all, and with a logic (either open world) how many more can be reached now with what Mario holds. Then each area's places, one row each: grey found, green reachable now, red not yet. **A** switches between every place, the ones reachable now and the ones not found yet; **L** and **R** turn the pages. The second screen's menu is the game's own pause menu, so the Tracker is there too.
+While a seed is played (an open-world file, or a run the randomizer applied), the **Journal**'s Notes book has a **Tracker** entry. Its first pages count the places per area: found of all, and with a logic (either open world) how many more can be reached now with what Mario holds. Then each area's places, one row each: grey found, green reachable now, red not yet. **A** switches between every place, the ones reachable now and the ones not found yet; **L** and **R** turn the pages. The second screen's menu is the game's own pause menu, so the Tracker is there too.
 
-On the settings page, the Randomizer tab's **Tracker** (in game) lists the same by area with a **Search** box (a place, its room or its area) and **Reachable now only**.
+On the settings page, the Randomizer page's **Tracker** (in game) lists the same by area with a **Search** box (a place, its room or its area) and **Reachable now only**.
 
 "Found" is the place's own flag (the apworld's, as Archipelago's client checks it); "reachable now" is the generator's logic run from what is in hand, nothing more collected (`rando_gen.cpp`'s `track`). In the game's own story, and with no logic, every place counts as reachable. Place and area names are the apworld's, in English.
 
@@ -178,7 +178,7 @@ With **Write a spoiler log** on (the default), the start writes `randomizer/spoi
 - `port/archipelago/ttyd_rando_logic.h` is generated by [`tools/port/gen_ttyd_rando.py`](../tools/port/gen_ttyd_rando.py) from the apworld. It holds each place's region, tags (shop, trouble, Star Piece...), game item and rule from `json/rules.json`. It also holds the regions and the rules between them from `Regions.py`, with the functions of `StateLogic.py` written out as rules, and every item's name for the log. A rule is a small tree: has an item (a number of times), all of, any of, at least n of, can reach a place or a region. The apworld is read, not run. Regenerate it from the same apworld version as `ttyd_ap_data.h` (`gen_ttyd_ap.py`): places are matched by id, and the generator refuses a mismatch.
 - `port/archipelago/ttyd_rando.cpp` keeps the settings, makes the seed at the game's start and writes the spoiler log.
 - `ttyd_ap.cpp`, the Archipelago support, applies the seed. With no `.apttyd` chosen and the randomizer on, the placements become the loaded seed's, as if read from a seed file. Each item is written where the game gives it: in the DOL's tables at start, and in an area's scripts as its REL is linked. In the open world the options block is written too.
-- `port/settings/features/randomizer.cpp` is the Randomizer tab.
+- `port/settings/features/randomizer.cpp` is the Randomizer page.
 - `port/settings/features/randomizer_menu.cpp` is the same settings as a Start menu form (`port/include/port/pause_forms.h`). An on/off is one line in its `kToggles` (a `PortRandoSettings` field, and when it is shown); another kind of row is an id with a case in its `rows` and `act`.
 - Paper Cut's open world: `port/archipelago/pc_world.h` is its world, stage by stage (regions, the ways between them, the story's conditions, the places the prologue keeps, the goal). The generator's `kPaperCut` logic places by it. `port/src/common/open_world_pc.c` is the game side: the file's stamp (GSW 1920 on, which the game never uses: the stage, the seed, the goal, each chapter's story), each chapter's own story and Rogueport's stretches behind GSW 0 (`swByteGet`/`swByteSet`), the partners' items, the keys counted as one, the partners' own scenes (at `CALL_CHILD`), the party a scene sends away (`evt_pouch_party_left`/`_join`), the lines a joining scene leaves out (`evt_msg.c`), the black chests (`portEvtOpenChest`, called from their scenes), the stars the door and the pedestal show (`tik_05.c`) and the Star Power maximum (`pouchGetStarStone`). `port/archipelago/open_world.cpp` makes the file's placements again from its seed and writes them into each area's scripts as the area is linked, and puts those words back for a file that isn't an open-world one.
 

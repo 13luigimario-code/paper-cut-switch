@@ -1,0 +1,36 @@
+{
+ "desc": "OBS overlay (0.6.0): the overlay's server on this computer (127.0.0.1:18934) and, as OBS would, the game asks it for the page, the splits panel's page and /state.json ($TTYD_OBS_TEST): the page, and the state with the input, timer, splits, run and roguelike parts, the speedrun timer running",
+ "groups": [
+  "tools",
+  "platform"
+ ],
+ "versions": [
+  "us"
+ ],
+ "new": true,
+ "settings": {
+  "obs_overlay": 1,
+  "speedrun_timer": 1
+ },
+ "env": {
+  "TTYD_MAP": "gor_01",
+  "TTYD_EXIT_FRAMES": 2000,
+  "TTYD_OBS_TEST": 1200,
+  "TTYD_STORY": "405"
+ },
+ "log_must": [
+  "\\[obs\\] overlay at http://127\\.0\\.0\\.1:18934/",
+  "\\[obs\\] test: / ok, \\d+ bytes, the overlay page",
+  "\\[obs\\] test: /splits ok, \\d+ bytes, the overlay page",
+  "\\[obs\\] test: /state\\.json ok, \\d+ bytes: timer yes, input yes, splits yes, run yes, rogue yes"
+ ],
+ "timeout": 240,
+ "clip": {
+  "from": 120,
+  "frames": 900,
+  "step": 4,
+  "width": 480,
+  "feature": "OBS overlay",
+  "shows": "fifteen seconds from its start"
+ }
+}

@@ -4,7 +4,7 @@ Mario and his partners against Luigi and his, two players on one screen, online,
 
 ## Starting one
 
-With a file in play, in the field: the Start menu's Settings tab, Modes → **Versus battle**. The set-up is a page in the game's windows, Mario's side on the left and Luigi's on the right:
+With a file in play, in the field: the Start menu's Modes tab, Party → **Versus battle**. The set-up is a page in the game's windows, Mario's side on the left and Luigi's on the right:
 
 | Row | |
 |---|---|
@@ -59,7 +59,7 @@ Showstopper: in the story it knocks out each enemy by chance (50% with no round 
 
 Stop: Luigi's side acts in the enemies' phase, after which the turn's statuses count down, so a stop from his side (Clock Out, a Stopwatch) lasts one turn longer than the move says: a 1-turn stop costs Mario's side one turn, as Mario's 1-turn stop costs Luigi's side one.
 
-The Gameplay tab's difficulty doesn't scale Luigi's hits, and the Accessibility tab's command help is the same for both players.
+Adventure > Difficulty and battle rules doesn't scale Luigi's hits, and the Accessibility tab's command help is the same for both players.
 
 ## Against the computer
 
@@ -109,7 +109,7 @@ On the Multiplayer page ([PLAYERS.md](PLAYERS.md)), the host picks **Party**, th
 `port/src/aurora/versus_aurora.c`, `versus_setup_aurora.c` (the page), `port/include/port/versus.h`.
 
 - **The map:** a map of the fight's own for each stage, added to the mods' new maps with the files of a room of the stage's area (so the area's REL), as the modes' maps do ([MODES.md](MODES.md)): `tou_m2` with `tou_03`'s (the Glitz Pit), `hei_v0` with `hei_01`'s, `gon_v0` with `gon_02`'s, `win_v0` with `win_00`'s, `jin_v0` with `jin_00`'s, `muj_v0` with `muj_02`'s, `las_v0` with `las_17`'s, `tik_v0` with `tik_01`'s (`kStages` in `versus_aurora.c`). Its script starts the battle from a hidden stand-in NPC with a battle setup of its own: one of the area's battles' (a battle in that room; the Glitz Pit's first match), for its stage, audience and music, and no enemies. The stage is in the set-up's text (`stage=`), so an online session's games all fight on the host's.
-- **Luigi's side** is the enemy side made of player units: after the game enters Mario's side (`Btl_UnitSetup`), a second Mario unit and Luigi's first partner are entered on the right, from Luigi's pouch. Units of the enemy side face left by themselves. The Mario unit on the enemy side is drawn as Luigi (the playable Luigi's model and animations, whatever Settings > Enhancements > Characters → **Play as** says).
+- **Luigi's side** is the enemy side made of player units: after the game enters Mario's side (`Btl_UnitSetup`), a second Mario unit and Luigi's first partner are entered on the right, from Luigi's pouch. Units of the enemy side face left by themselves. The Mario unit on the enemy side is drawn as Luigi (the playable Luigi's model and animations, whatever Settings > Adventure > Style and hero → **Play as** says).
 - **The side acting:** the turn's phases decide it (Mario's in the player phase, Luigi's from the phase after it through the enemy phase). While Luigi's side acts, `BattleGetMarioPtr` and `BattleGetPartyPtr` give his units, the pouch is his (the two pouches are swapped), and the controllers are swapped, so the game's command menu, action commands, Star Power and partner swaps work for him as they do for Mario. A unit for the player's side entered then (a partner swapped in, Bobbery's bombs, Koops's shell) goes to Luigi's side. The game's HUD stays Mario's.
 - **Guards:** before each hit from the other side (`BattleCheckDamage`), the defender's guard is judged as an enemy's attack script judges Mario's (`BattleActionCommandCheckDefence`), on the defender's controller's record.
 - **The computer** (`versus_cpu_aurora.c`): while its side chooses (`BattleCommandInput`), it lists what the menu would offer as the menu does (`_btlcmd_MakeSelectWeaponTable`'s lists, the partner's own move list), samples each move's targets as the menu does (`BattleSamplingEnemy`), and puts its pick where the menu keeps one: the list's row and cursor, the targets and the chosen one, and the menu's last state, whose step sets the attack (`_btlcmd_SetAttackEvent`) as an A press on the target would. Its guards are a `BattleActionCommandCheckDefence` hook for its units; its action commands run as with the Auto Command badge when their roll (at `BattleActionCommandStart`) came up, and with no input otherwise. The first controller reads nothing while it acts, but for its own presses and stick in a Star Power's game (`portVersusCpuSacPad`), from what each game wants now (`portShowstopperWants`, `portEarthTremorWants` and the like in `src/battle/sac/`, read-only). It also stops the BINGO! reels when the slot spins at the end of its own act: they stop only on A, read from its side's controller then, so the fight would otherwise wait forever.

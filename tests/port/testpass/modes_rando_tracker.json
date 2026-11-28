@@ -1,5 +1,5 @@
 {
- "desc": "The randomizer's Tracker in the Journal on an open-world file (Start, four tabs right, A, up to the last entry): its first pages, R's next page, A's filters (reachable now, not found yet)",
+ "desc": "The randomizer's Tracker in the Journal on an open-world file (Start, four tabs right, A, up three times to the Tracker (past the story recap and Quests)): its first pages, R's next page, A's filters (reachable now, not found yet)",
  "groups": [
   "modes",
   "rando"
@@ -13,9 +13,11 @@
   "TTYD_EXIT_FRAMES": 3000
  },
  "input": [
-  "wait 90",
+  "until still 1200",
+  "wait 20",
   "press start",
-  "wait 90",
+  "until menu 600",
+  "wait 30",
   "press right",
   "wait 30",
   "press right",
@@ -28,6 +30,10 @@
   "press a",
   "wait 40",
   "shot journal_list",
+  "press up",
+  "wait 30",
+  "press up",
+  "wait 30",
   "press up",
   "wait 30",
   "shot journal_row",

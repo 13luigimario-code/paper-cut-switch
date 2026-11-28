@@ -1,7 +1,7 @@
 # Replays
 
 A replay is a run's controller input, recorded to a small file and played
-back exactly. Practice tab > Replays.
+back exactly. Settings > Tools > Practice states > **Replays**.
 
 ## How it plays out the same
 
@@ -25,7 +25,7 @@ what the game itself gets. Controllers 1 and 2 are kept; 3 and 4 are "none"
 in both the recording and the playback.
 
 While recording or playing, what would change this game outside the pad's
-input is off: save states, save warps, the Practice tab's edits, fast travel,
+input is off: save states, save warps, Tools > Edit the file, fast travel,
 crowd control, photo mode, autosave, and taps or clicks on the game's lists (the
 mouse's B and wheel go through the pad, so they stay). Fast-forward is off
 while recording (the clock is virtual); a playback can fast-forward (its
@@ -51,12 +51,19 @@ save, its clock and its input. The player can't control it; **Esc** or **B**
 stops it, and the game starts again as it was before (quick resume's save).
 The label shows the frame and the length.
 
+**Delete** removes the picked file (and a `<file>.ghost` kept beside it)
+after asking: **Keep it** is the first answer, so a stray press of A or
+Enter keeps the file. It is greyed during a replay, a race or a recording.
+
 A replay from another release's disc (its ID) is refused. One from another
 Paper Cut version, or with other mods, is played with a warning, as it may
 go out of step; if it does, the label says which version made it. A build
-that isn't a release names its version with its commit (`dev+1a2b3c4d5`,
+that isn't a release names its version with its commit (`dev+<commit>`,
 cmake/build_id.cmake), since two such builds can play differently while
 both saying `dev`; online play compares the same.
+
+**Export video** saves the picked replay as an MP4 (720p or 1080p) to share, with the system's own encoder:
+see [VIDEO_EXPORT.md](VIDEO_EXPORT.md).
 
 ## Checking a playback is right
 
@@ -69,7 +76,11 @@ the label ("Out of step since frame N").
 
 ## Ghost races
 
-A recording also keeps where Mario was every other frame: the room, his place, his facing and his animation (`port/src/aurora/ghost_aurora.c`; it only reads him, so the game is unchanged). A replay that has it shows **Race its ghost**: the game starts again from the replay's start, as for a playback (its settings, card, start save and clock), but with the player in control. The replay's Mario is drawn see-through, a pose of the game's own Mario animations, in the same room at the same time from the start; each room entered says how far ahead or behind the ghost was there (the ghost's first time in that room since the last one matched). **Stop the race** (or Shift+Esc) starts the game again as it was before. Quick resume writes nothing during a race. Local only for now.
+A recording also keeps where Mario was every other frame: the room, his place, his facing and his animation (`port/src/aurora/ghost_aurora.c`; it only reads him, so the game is unchanged). A replay that has it shows **Race its ghost**: the game starts again from the replay's start, as for a playback (its settings, card, start save and clock), but with the player in control. The replay's Mario is drawn see-through, a pose of the game's own Mario animations, in the same room at the same time from the start; each room entered says how far ahead or behind the ghost was there (the ghost's first time in that room since the last one matched). **Stop the race** (or Shift+Esc) starts the game again as it was before. Quick resume writes nothing during a race.
+
+Each room matched is a split: the box at the top right keeps the last one ("Split 5: 1.20 s ahead of the ghost"), bright for a few seconds after each room, and says when the ghost's run ended; racing a leaderboard run, it also says how far ahead or behind the run's own time you finished. **Modes > Runs > Ghost races** (and the Start menu's Modes page, by controller or touch) lists every replay that can be raced, the leaderboard runs downloaded among them, with **Stop the race** while one runs.
+
+Any replay can be raced. One without a track of its own (made before ghost tracks, or a leaderboard run sent without one) gets one by being played to its end once, in step: the playback keeps its Mario as a recording does and writes `<file>.ghost` beside it (the same `GHST` bytes), which the race takes when the file has none. Leaderboard runs are sent with their track when it fits the relay's size ([LEADERBOARDS.md](LEADERBOARDS.md)), so **Race its ghost** on a board's entry (the daily seed's best among them) downloads it and races it at once.
 
 A hardcore run recorded from the Modes tab is saved at its Game Over, so it can be raced too.
 
@@ -94,9 +105,31 @@ Little-endian; "bytes" is a u32 length and then them.
 | then (optional) | a leaderboard run's trailer ([LEADERBOARDS.md](LEADERBOARDS.md)): `MODE`, u32 6, u8 the board (0 boss rush mid-game, 1 late game, 2 Pit of 100 Trials), u8 finished, u32 the run's time in frames. Read after the ghost track (whose length its counts give); builds before it take it as the ghost track's end and skip it. |
 | then (optional) | Master Quest's set: `MQST`, bytes its text ("" the curated one). The playback plays that set, whatever the player's `master_quest_sets.txt` has (the settings only name it by its hash). Builds before it stop at it. |
 | then (optional) | The built-in randomizer's settings: `RAND`, bytes their JSON (as `randomizer.json`, the seed filled in). The playback takes them before the game starts, so the classic randomizer applies the recording's seed and the open world stamps a new file with it, whatever the player's `randomizer.json` has. A replay without it never stamps a new file with the open world. Builds before it stop at it. |
+| then (from 0.6.0) | The file's format and game logic: `VERS`, u32 8, u32 format, u32 game logic ([Across versions](#across-versions)). Builds before it stop at it. |
 
 A run from a save holds the card (about 72 KB a file) and the save (72 KB);
 the input itself is a few KB for minutes of play.
+
+## Across versions
+
+A replay is input, so it plays back only on game code that does the same with it. Each file names its
+**format** (how it is laid out) and its **game logic** (which game code made it) in its `VERS` trailer
+(`port/include/port/replay_compat.h`). The game logic is a number bumped with any change that makes the
+same input play differently, and only then, so builds with another version string but the same game
+code (a dev build of a release's code, a later release with no such change) play each other's replays in
+step.
+
+| The file | Here |
+| --- | --- |
+| the same game logic | plays |
+| an earlier release's game (0.3.0, 0.4.0, 0.4.1, 0.5.0, 0.5.1: no `VERS`, placed by its version string) | can't be played: "Made with Paper Cut X, whose game plays differently from this version: it can't be played here. Paper Cut X plays it." Its ghost can still be raced. |
+| a later release's game or format (a `VERS` that says so, or a magic after `PCRPLAY2`) | can't be played: "Made with a newer Paper Cut (X): update to play it." |
+| a dev build's from before 0.6.0 (no `VERS`, a version string no release had) | plays, with the word that it may go out of step (as before) |
+
+The formats that shipped are read as they are: 0.3.0's (`PCRPLAY1`, input and checks only) and
+0.4.x/0.5.x's (`PCRPLAY2` for four controllers, the trailers); a two-controller file gets controllers 3 and 4
+as none, and a setting that came later and is on by default is off in it (`kOnSince`), as it played then.
+Leaderboards list a finished run of the same game logic, whatever its build's version string.
 
 ## Tests
 
@@ -106,7 +139,11 @@ the input itself is a few KB for minutes of play.
   after N frames.
 - `TTYD_REPLAY_PLAY=<file>`: play it.
 - `TTYD_REPLAY_EXIT`: the program ends once the recording is saved, or the
-  playback is over (exit 3 if it went out of step).
+  playback is over (exit 3 if it went out of step; 5 if it couldn't begin,
+  another version's game included).
+- Across versions: `tests/port/replay_compat_test.c` (which versions play where), and the testpass group
+  `replay_versions`: `replay_slash_record`'s recording rewritten as another version's
+  (`tools/port/replay_tool.py`: its version string, its `VERS` trailer, its magic) and played.
 - With `TTYD_FINGERPRINT=<file>` on both, the two files must be the same
   line for line over the replay's frames.
 

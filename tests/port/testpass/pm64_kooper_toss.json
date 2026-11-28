@@ -26,6 +26,7 @@
   "wait 200",
   "goto 400 0 245",
   "hold right 3",
+  "wait 90",
   "wait 20",
   "shot k_00",
   "wait 3",

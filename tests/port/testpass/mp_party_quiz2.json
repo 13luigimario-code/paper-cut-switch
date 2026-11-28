@@ -1,5 +1,5 @@
 {
- "desc": "A party game from a co-op session (Aurora, no window): the host of a relay room plays the full run's segment 3 checkpoint with a co-op guest, they walk together, then the host picks Quiz party on the Multiplayer page (its Party... pick); both join with A and the host starts it with Start (it waited for ever on its join screen for a Start nobody pressed), the host answers B and the guest A through its ten questions, the host's B on the results ends it, the room goes back to the adventure and both games agree again (same room, story, partner, Mario's place, settled)",
+ "desc": "A party game from a co-op session (Aurora, no window): the host of a relay room plays the full run's segment 3 checkpoint with a co-op guest, they walk together, then the host picks Quiz party on the Multiplayer page (its Party... pick); both join with A and the host starts it with Start (it waited for ever on its join screen for a Start nobody pressed), the host answers B and the guest A through its eight questions, the host's B on the results ends it, the room goes back to the adventure and both games agree again (same room, story, partner, Mario's place, settled)",
  "groups": [
   "mpparty"
  ],
@@ -60,7 +60,7 @@
     "log_must": [
      "\\[input\\] together quiz .*: done",
      "\\[together\\] pick 13 ",
-     "\\[quiz\\] 10: ",
+     "\\[quiz\\] 8: ",
      "\\[quiz\\] over",
      "\\[together\\] the party game is over: back to the adventure",
      "\\[mp\\] where: map 'gor_02' .* \\| settled$"

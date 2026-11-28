@@ -18,13 +18,15 @@
  },
  "settings": {
   "pm64_enemies": 1,
+  "pm64_enemies_mix": 3,
   "pm64_mario_look": 1
  },
  "input": [
   "wait 20",
   "shot floor",
   "battle",
-  "wait 300",
+  "until battle menu 1800",
+  "wait 20",
   "shot battle",
   "wait 200",
   "shot battle_later",

@@ -15,7 +15,8 @@
   "TTYD_EXIT_FRAMES": 700
  },
  "input": [
-  "wait 400",
+  "until still 1600",
+  "wait 20",
   "key F2",
   "wait 60",
   "shot back_f2_tab",

@@ -4,7 +4,7 @@ Things to do once you know the way around, and the record of what you've done.
 
 ## Area maps
 
-Settings → Enhancements → Field → **Area map** (while a game runs) draws a map of the area Mario is
+Settings → Helpers → Travel and maps → **Area map** (while a game runs) draws a map of the area Mario is
 in, or any other area you pick, made from the game's own room data: every
 room the game has in that area, and the ways between them.
 
@@ -14,7 +14,7 @@ room the game has in that area, and the ways between them.
   taken yet is dashed. A way out of the area ends in an arrow with the area
   it leads to.
 - The gold diamonds and suns on a card are the Star Pieces and Shine Sprites
-  still to find in that room (the same table as the Enhancements' tracker).
+  still to find in that room (the same table as Helpers > Travel and maps' Star Piece and Shine Sprite tracker).
   Hover over a card for the counts and the exits not taken.
 
 A room's place on the map comes from its exits: each one's name says which way
@@ -32,7 +32,7 @@ game started in the slot starts a new map.
 
 ### Fast travel (0.5.0)
 
-Settings → Enhancements → **Fast travel** (off by default; off, the game is
+Settings → Helpers → Travel and maps → **Fast travel** (off by default; off, the game is
 exactly the original). In the Start menu's Journal, on the **Map**, pick a
 place and press A (or click or tap a place already picked): its area opens
 with the rooms Mario has been in on this file, then a room's ways in he has
@@ -60,8 +60,8 @@ change.
 
 ## The trophy room
 
-Modes > **Trophy room** > *Visit the trophy room* (or the same row on the
-Start menu's Settings tab, under Modes) takes Mario to a room under Rogueport
+Modes > Story > **Trophy room** > *Visit the trophy room* (or the same row on the
+Start menu's Modes tab) takes Mario to a room under Rogueport
 that fills as the file plays:
 
 - the Crystal Stars the file has, turning on the pedestals they stood on when
@@ -80,14 +80,14 @@ Paper Cut's own: none of that room's story scenes run, and the Door itself
 stays shut. Its two side ways lead where the real room's do, into Rogueport's
 underground, so you walk out like from any other room. Visiting changes
 nothing in the save; it isn't offered during a replay. Online, visit it from
-the Start menu's Settings tab (Modes → Trophy room), which every game of the
+the Start menu's Modes tab (Story → Trophy room), which every game of the
 session runs together, so everyone goes in the same frame; the room is the
 host's file's (its stars and bosses), and the plaques over the picture are each
 player's own achievements.
 
 ## The Paper Tower
 
-Once a file has finished the game, Modes > **The Paper Tower** > *Climb the
+Once a file has finished the game, Modes > Runs > **The Paper Tower** > *Climb the
 Paper Tower* (or the Start menu's row) starts a climb of 30 floors, each one
 of the game's own corridor rooms (Petal Meadows to the Palace of Shadow) with
 only its ground: no people, enemies or story. Mario comes in by one road and
@@ -111,7 +111,7 @@ The floor, the time and the floor's gates show in the top right corner. *Leave
 the tower* takes Mario back to the room he started from; so does finishing.
 A Game Over ends the climb as it would anywhere.
 
-**Seed.** Modes > *Paper Tower seed* picks the rooms, their order, the gates and
+**Seed.** Modes > Runs > *Paper Tower seed* picks the rooms, their order, the gates and
 the battles: 0 (the default) is the day's climb, the same for everyone that
 day (by the UTC date; online, the host's, and in a replay the recording's); any other number is that climb every time, to share.
 
@@ -127,14 +127,14 @@ runs together, from the host's seed or day.
 
 ## Daily shop specials
 
-With Modes > **Daily shop specials** on, five shops (Rogueport's, Petalburg's,
+With Modes > Daily > **Daily shop specials** on, five shops (Rogueport's, Petalburg's,
 Glitzville's, Twilight Town's and Fahr Outpost's) each put one rare item on a
 shelf at 30% off: an Ultra Shroom, a Life Shroom, a Jammin' Jelly, a Shooting
 Star, a Repel Cape and the like. Each day brings different ones, the same for
 everyone that day (by the UTC date; online, the host's, and in a replay the recording's). The special takes one shelf's place for
 the day; that shelf's own item is back the next day, or with the setting off.
 Walking into one of those shops shows the day's special for a few seconds, and
-Modes > *Today's specials* lists them all.
+Modes > Daily > *Daily shop specials: today's* lists them all.
 
 The day's seed is `port/include/port/date_seed.h`, shared with the Paper
 Tower's day climb. The specials change what a shop sells, so they're off in
@@ -143,7 +143,7 @@ game of the session sells the same.
 
 ## More achievements
 
-With Achievements on (the Achievements tab), 35 more come with the new
+With Achievements on (the Journal's Progress page), 35 more come with the new
 places and modes: the 31 below, and four with the raid boss
 ([RAID.md](RAID.md#rewards)). Each has the usual pop-up when earned and a
 plaque in the trophy room:
@@ -168,7 +168,7 @@ plaque in the trophy room:
 As before they're kept per save file beside the memory cards
 (`<user folder>/Achievements/<game id>/file<N>.txt`), now with the modes'
 counts as `c <counter> <value>` lines, and none is given or counted after the
-Practice tab has changed the game, until a file is loaded again.
+Tools tab has changed the game, until a file is loaded again.
 
 **Adding one** (for a mode of your own, say): a row in the list in
 `port/src/common/achievements_pc.c` (`{id, name, note, K_COUNTER, goal,
@@ -181,7 +181,7 @@ tells its page, so their own files didn't change.
 
 ## More after the story (0.5.0)
 
-Each of these is off until its setting is on (Modes tab, unless noted) or it
+Each of these is off until its setting is on (Settings > Extras or the Modes tab) or it
 is started; the ones that change play are locked by Console-accurate and don't
 run online or in a replay. What a file has done is kept in the save itself.
 
@@ -201,7 +201,7 @@ run online or in a replay. What a file has done is kept in the save itself.
   model in night's colours, with Bonetail's sleepy breath) in the Palace.
 - **Gold Medal.** Every Tattle, badge and recipe: a plaque in the trophy
   room and a gold look for Mario and Luigi in the Wardrobe's looks.
-- **Gallery.** On the Start menu (Settings, Modes, Gallery): the disc's enemy
+- **Gallery.** On the Start menu (Modes, Story, Gallery): the disc's enemy
   and boss models turning round, chapter by chapter, named in the game's own
   text. A chapter opens once its story is done and half the Star Pieces of its
   areas are found. Your own pictures stay in the Journal's Photos book.
@@ -210,10 +210,10 @@ run online or in a replay. What a file has done is kept in the save itself.
   **crane game prizes** in the X-Naut Fortress after the story (a new batch
   each visit), and a Pianta who **sells Pianta tokens** (50 for 150 coins, or
   250 and 500 at once).
-- **From the Japanese release** (Gameplay tab): the Thunder Rage and Thunder
+- **From the Japanese release** (Extras > Restored content): the Thunder Rage and Thunder
   Bolt recipe for a Trial Stew, the bad ending in which Mario stays at the
   Shadow Queen's side, and Hooktail's fear of frogs (Attack FX R's croak).
-  Zess T.'s own new dishes gain a Hottest Dog (a Hot Dog and a Fire Flower).
+  Zess T.'s own new dishes (Extras > New badges and dishes) gain a Hottest Dog (a Hot Dog and a Fire Flower).
 - **Audio tab:** talk blips (a voice for each kind of speaker, from the
   game's own message sounds) and the usual battle music chosen area by area
   from the disc's battle tracks.

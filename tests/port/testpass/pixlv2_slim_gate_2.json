@@ -1,0 +1,48 @@
+{
+ "desc": "Pixls v2: Slim's gate 2 in tou_06: placement survey (the room's shot and where; then the gate's coordinates go in kGates)",
+ "groups": [
+  "pixl_v2",
+  "pixlv2_slim"
+ ],
+ "versions": [
+  "us"
+ ],
+ "new": true,
+ "env": {
+  "TTYD_STORY": 405,
+  "TTYD_LABS": "spm_link,spm_pixl_party",
+  "TTYD_SPM_SOURCE": "{spmdisc}",
+  "TTYD_AUTO_TEXT": 1,
+  "TTYD_EXIT_FRAMES": 6000,
+  "TTYD_MAP": "tou_06",
+  "TTYD_PARTY": "6,1,2,3,4,5,7",
+  "TTYD_AUTO_BATTLE": 1,
+  "TTYD_GOD": 1
+ },
+ "settings": {
+  "pm64_partners": 0,
+  "spm_pixl_on_6": 1
+ },
+ "input": [
+  "wait 120",
+  "press_until_control b 1500",
+  "wait 30",
+  "shot room",
+  "where here",
+  "end"
+ ],
+ "log_must": [
+  "where: map 'tou_06'"
+ ],
+ "log_must_not": [
+  "\\[tex\\] draw skipped",
+  "^\\[anim\\] ",
+  "\\[eff\\] effect skipped",
+  "\\[story\\] STUCK",
+  "not given to the game",
+  "^\\[spm\\] Pixl \\S+: .* \\(no alias: the fallback\\)$",
+  "^\\[spm\\] Pixl drawn-model change: ",
+  "drawn-model change"
+ ],
+ "timeout": 420
+}

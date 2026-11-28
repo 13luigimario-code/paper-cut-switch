@@ -18,7 +18,8 @@
   "pm64_spin": 1
  },
  "input": [
-  "wait 160",
+  "until still 1200",
+  "wait 20",
   "stick 127 0 30",
   "stick 127 0 2 l",
   "wait 62",

@@ -1,5 +1,5 @@
 {
- "desc": "Paper Mario 64 story bosses' badges with \"Win Paper Mario partners from their bosses\" off (pm64_join 0): the bosses stand in the plaza, no badge over any of them",
+ "desc": "Paper Mario 64 story bosses' badges with \"Win partners from their bosses\" off (pm64_join 0): the bosses stand in the plaza, no badge over any of them",
  "env": {
   "TTYD_PM64_ROM": "{pm64rom}",
   "TTYD_PM64_LOG": 1,

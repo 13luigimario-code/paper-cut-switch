@@ -30,7 +30,7 @@ play on the keyboard).
   (over the title, back to its buttons); Back goes back to the page's front.
 - **Team bonus:** with two players or more, when everyone who acts in a turn
   lands their action command (Nice or better), a "Team bonus!" pop-up and a
-  quarter of a Star Power bar. Off by default (Multiplayer > Team bonus turns it on);
+  quarter of a Star Power bar. Off by default (Multiplayer > Brothers and teams > Team bonus turns it on);
   online it's the host's setting and the host's world gives it.
 
 **From the launcher:** plain **Play** (or **New adventure** when you have no
@@ -86,7 +86,7 @@ The table below is what each seat plays:
 | Player | Plays | In the field | In battle |
 |---|---|---|---|
 | 1 | Mario | as always | Mario's turns and guards |
-| 2 | the partner | its stick walks the partner (Multiplayer → **Co-op (up to 4 players)**); before Mario has one, a lent partner | the partner's turns and guards |
+| 2 | the partner | its stick walks the partner (Multiplayer → Co-op → **Co-op (up to 4 players)**); before Mario has one, a lent partner | the partner's turns and guards |
 | 3 | the follower | the story's follower when there is one (Flavio, Frankly...), else a **companion** | the partner's, when it's their companion's partner |
 | 4 | a companion | a companion of their own | likewise |
 
@@ -100,7 +100,7 @@ leaves the stick alone, as player 2's partner does. Mario's player calls them
 all back with Y. "3P" (green) and "4P" (yellow) show over them, beside "1P"
 and "2P".
 
-**The camera and how far they go.** With Multiplayer → **Co-op camera** on **Fit
+**The camera and how far they go.** With Multiplayer → Co-op → **Co-op camera** on **Fit
 everyone** (the default), the field camera pans toward the group and pulls
 back a little (at most a quarter further) so everyone stays in the picture,
 easing in and out. It stays inside each room's own camera limits (the room's
@@ -114,6 +114,23 @@ Mario's floor, seconds in the air), gets stuck walking back, when a scene
 starts (a talk or a menu leaves it where it is) or the room changes. **Follow
 Mario** keeps the camera on Mario as in one player's game; the edge holds the
 same way.
+
+**Split screen.** Multiplayer → Co-op → **Split screen** (off by default; off online,
+where every player has their own screen): when the players walk too far apart
+for one picture, the screen splits in two, side by side on a picture wider than
+4:3 and top and bottom otherwise. Player 1's view follows Mario, the other view
+the characters players 2 to 4 walk; each is the room's own camera moved to its
+players, so the angle stays the room's. The split eases in (the second view
+slides from the shared picture to its players and a line fades in between) and
+merges back the same way when they come close again or a scene starts; a
+battle (one shared view, as always) or a room change brings back one picture
+at once. Each
+player's tag shows in their own view, and each view has its players' HP at its
+top. While it is on, players 2 to 4 are not held at the picture's edge: only a
+long way from Mario walks them back. The second view is the frame drawn again
+into the other half, without what can be shared (the shadow and render-to-texture
+passes, bloom once over both); soft shadows and bounce light are off while the screen is
+split.
 
 Every player always has someone. When none of Mario's partners is free (early
 in the game, before he has met them), players 3 and 4 get a **lent partner**:
@@ -154,7 +171,7 @@ audience (below).
 
 ## In the audience
 
-With Multiplayer → **Idle players join the audience** (off by default; it only
+With Multiplayer → Brothers and teams → **Idle players in the crowd** (off by default; it only
 does anything in co-op), a player with no character in the battle (player 3
 or 4 whose companion isn't the partner fighting, player 2 while the partner
 is player 3's or 4's, anyone when no partner is out) gets a Toad of their own
@@ -182,7 +199,7 @@ The crowd's own random throws stay off in a shared battle.
 
 ## With Brothers mode
 
-With Multiplayer → **Brothers mode** on ([BROTHERS.md](BROTHERS.md)), player 2 plays Luigi instead of
+With Multiplayer → Brothers and teams → **Brothers mode** on ([BROTHERS.md](BROTHERS.md)), player 2 plays Luigi instead of
 the partner, and the others keep their parts:
 
 | Player | In the field | In battle |
@@ -229,11 +246,24 @@ D-pad) choose, A does it, B goes back, Start closes it.
   on-screen controls' layout too).
 - **Your screen** (online): HUD size, message size, less screen shake, less
   flashing, for their own picture only.
+- **Multiplayer...** (online): the Start menu's Multiplayer page, with only
+  its Multiplayer and Settings tabs (the room's code and invite link, See-through
+  players, Copy diagnostics, Leave the room); nothing of the bag or the party.
 - **Leave the room** (online, A twice).
+- **Badges** (with Helpers → Partners and badges → **Co-op players' own badges** on, on one
+  screen, for a player who plays a partner): their badge set, one of the
+  file's badge loadouts or Mario's. Left and right (A, a tap) step it. In
+  battle the partner they play wears that set instead of Mario's badges. TTYD
+  has one bag and one BP pool, so the set is paid from the BP Mario leaves
+  free and uses copies he isn't wearing. A set that doesn't fit isn't worn
+  (Mario's are, as the game has it), and the card says so. Kept per file
+  beside the save. Not online yet: there the host's world would need each
+  guest's set in its state.
 
 There are no items here: the bag stays player 1's. A card closes by itself on a room change, a scene, a battle or player
 1's Start menu. Online, a co-op guest's Start opens this menu in their own game
-in place of the full Start menu. An emote travels in the player's controller
+in place of the full Start menu (its Multiplayer... button opens the Start menu's
+Multiplayer page). An emote travels in the player's controller
 input, as a ping does: replays show it, and online the host's game shows a
 guest's (`port/src/common/player_menu_pc.c`).
 
@@ -275,14 +305,13 @@ unseated controller's Start never opens player 1's.
 A controller is never a player only for being there. SDL puts every controller
 that connects in the next free port: the first (a handheld's built-in controls,
 the first controller paired with a phone or tablet) is player 1's, and the next
-ones wait in theirs as nobody until their Start, whatever Multiplayer →
-**Co-op (up to 4 players)** says. A player's seat can also be given on purpose:
+ones wait in theirs as nobody until their Start, whatever Multiplayer → Co-op → **Co-op (up to 4 players)** says. A player's seat can also be given on purpose:
 Players lists all four players (who each plays, and their controller; online, a
 guest's seat as "online: their name") and has **Choose player N's controller**
 for players 2, 3 and 4 (any controller but the one player 1 plays on; while
 player 1 plays on the keyboard or the touch screen, that one too; a controller
 chosen from another seat leaves that seat), or a controller's player on
-Controls → Controllers. **Let player N go** and **Not playing** free the seat at
+Controls → Controllers → Controllers. **Let player N go** and **Not playing** free the seat at
 once. A player who leaves takes their
 companion away. Tests script controllers 2 to 4 with `TTYD_P2_PRESS`,
 `TTYD_P3_PRESS` and `TTYD_P4_PRESS` ([TECHNICAL.md](TECHNICAL.md)), which play with
@@ -317,7 +346,7 @@ on one computer and friends online mix. Any player can ask for another seat
 
 ## Co-op pings
 
-Multiplayer → **Co-op pings** (on by default) lets players 1 and 2 mark a
+Multiplayer → Notes and echoes → **Co-op pings** (on by default) lets players 1 and 2 mark a
 spot or an enemy with a paper arrow both see, on one computer or online. Hold
 **Ping** (Bindings) and aim with the C-stick, then let go; a quick press
 marks the nearest enemy, else where the character stands. A click on the picture (a middle

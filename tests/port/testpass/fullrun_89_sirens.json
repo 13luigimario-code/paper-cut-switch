@@ -1,5 +1,5 @@
 {
- "desc": "The full run, segment 89_sirens (tests/port/full_run/89_sirens.txt), from its checkpoint (a gap in the chain: the way from the riddle tower's top (390, segment 88's end) down and back across the garden to its east side is not played; from a generated save at the garden's east door): its script played to its end and its save at story 391 map las_09; written by tools/port/gen_fullrun_scenarios.py",
+ "desc": "The full run, segment 89_sirens (tests/port/full_run/89_sirens.txt), from its checkpoint: its script played to its end and its save at story 391 map las_09; written by tools/port/gen_fullrun_scenarios.py",
  "groups": [
   "fullrun"
  ],
@@ -30,6 +30,7 @@
   "TTYD_STORY_WATCH": 120,
   "TTYD_GOD_POWER": 3,
   "TTYD_PAD_UNPLUG": "2@0,3@0,4@0",
+  "TTYD_AUTO_CHOICE": "pc_cj_rows:1",
   "TTYD_WATCHDOG": 60,
   "TTYD_LOAD_SAVE": "{out}/user/start.gci"
  },

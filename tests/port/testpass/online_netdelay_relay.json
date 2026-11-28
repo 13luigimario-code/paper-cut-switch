@@ -10,7 +10,7 @@
  ],
  "backend": "headless",
  "env": {
-  "TTYD_MAP": "gor_01",
+  "TTYD_MAP": "gor_01,s_bero",
   "TTYD_STORY": "21",
   "TTYD_PARTY": "1",
   "TTYD_EXIT_FRAMES": 3300,

@@ -1,5 +1,5 @@
 {
- "desc": "Paper Mario 64 partners: \"Paper Mario field abilities: Full\": Lakilester (on Flurrie) picked on the wheel in Rogueport's plaza, X: Mario rides his cloud (PM64's ride, not Flurrie's Gale Force), rides both ways on it sitting still on the cloud's top (the ride pose, never walking or running; Lakilester under him, facing where they go), X again: off, Mario standing and in control; \"Like their partner\" keeps Gale Force (pm64_lakilester_gale_like)",
+ "desc": "Paper Mario 64 partners: \"Field abilities: Full\": Lakilester (on Flurrie) picked on the wheel in Rogueport's plaza, X: Mario rides his cloud (PM64's ride, not Flurrie's Gale Force), rides both ways on it sitting still on the cloud's top (the ride pose, never walking or running; Lakilester under him, facing where they go), X again: off, Mario standing and in control; \"Like their partner\" keeps Gale Force (pm64_lakilester_gale_like) (The wheel test holds the ring open 40 frames from when the field is free; X on an open ring turns to the next set (0.6.0), so the X waits it out.)",
  "groups": [
   "pm64",
   "pm64_field"
@@ -25,7 +25,8 @@
   "pm64_field": 0
  },
  "input": [
-  "wait 150",
+  "until still 1200",
+  "wait 100",
   "shot out",
   "press x",
   "wait 30",

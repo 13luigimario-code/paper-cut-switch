@@ -1,5 +1,5 @@
 {
- "desc": "Twitch chat drives the audience, with the test chat (TTYD_CROWD_TEST: a viewer sends each command in turn): the harmful ones refused, a 5 s cooldown; controller haptics on (their default): the jump's attack cue logged (TTYD_HAPTICS_LOG). Enemies at 5x HP so the fight lasts",
+ "desc": "Chat drives the audience (Twitch), with the test chat (TTYD_CROWD_TEST: a viewer sends each command in turn): the harmful ones refused, a 5 s cooldown; controller haptics on (their default): the jump's attack cue logged (TTYD_HAPTICS_LOG). Enemies at 5x HP so the fight lasts",
  "groups": [
   "settings",
   "battle",

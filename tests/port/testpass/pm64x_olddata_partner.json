@@ -54,7 +54,5 @@
   "DRIFT"
  ],
  "timeout": 300,
- "user_files": [
-  "local-docs/testpass/old041/olddata_make_2/{version}/user/"
- ]
+ "user_from": "olddata_make_2"
 }

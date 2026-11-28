@@ -20,7 +20,7 @@
  "input": [
   "wait 60",
   "goto 240 0 20",
-  "wait 260",
+  "wait 260 # timed: TTYD_P2_PRESS,TTYD_P3_PRESS,TTYD_P4_PRESS count frames from the script's first step",
   "shot cards_home",
   "wait 96",
   "shot cards_pages",

@@ -17,7 +17,7 @@
   "TTYD_P3_PRESS": "up@300+30"
  },
  "input": [
-  "wait 280",
+  "wait 280 # timed: TTYD_P2_PRESS,TTYD_P3_PRESS count frames from the script's first step",
   "shot lent",
   "join 2",
   "wait 120",
