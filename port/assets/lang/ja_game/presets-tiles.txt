@@ -72,8 +72,8 @@ Every setting that changes play at its default, as on the console.
 The original rules, with quick-swap, faster text and menus, and skippable scenes.
 もとの　ルールに　なかまの　すぐ　こうたい　はやい　テキストと　メニュー　シーンの　スキップ
 
-Every change the Switch remake made: bag sizes, coins, balance, hints and more.
-Switchばん　リメイクの　かわった　ところ　すべて：バッグ　コイン　バランス　ヒント　など
+Every change the remake made: bag sizes, coins, balance, hints and more.
+リメイクの　かわった　ところ　すべて：バッグ　コイン　バランス　ヒント　など
 
 Vanilla+ and the remake's rules, plus fast travel, a bigger bag and retries.
 バニラ＋と　リメイクの　ルールに　ファストトラベル　大きい　バッグ　やりなおし

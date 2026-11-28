@@ -9,8 +9,8 @@ Chaque sauvegarde écrite par le jeu est aussi gardée dans la bibliothèque ci-
 Settings per save file
 Paramètres par sauvegarde
 
-The difficulty, the Enhancements and the challenge rules are saved with each file and come back when it is loaded. Display, sound and controls stay the same for every file.
-La difficulté, les Améliorations et les règles de défi sont enregistrées avec chaque fichier et reviennent quand on le charge. L'affichage, le son et les commandes restent les mêmes pour tous.
+The difficulty, the helpers and the challenge rules are saved with each file and come back when it is loaded. Display, sound and controls stay the same for every file.
+La difficulté, les aides et les règles de défi sont enregistrées avec chaque fichier et reviennent quand on le charge. L'affichage, le son et les commandes restent les mêmes pour tous.
 
 Save files
 Fichiers de sauvegarde

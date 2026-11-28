@@ -125,3 +125,6 @@ Le relais gratuit est très demandé aujourd'hui : de nouveaux salons peuvent ê
 
 The room is full: trying again...
 Le salon est plein : nouvel essai...
+
+Copied for your report. Nothing was sent.
+Copié pour ton rapport. Rien n'a été envoyé.

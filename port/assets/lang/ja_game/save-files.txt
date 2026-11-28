@@ -9,7 +9,7 @@ Each save the game writes is also kept in the library below, with a picture of w
 Settings per save file
 ファイルごとの　せってい
 
-The difficulty, the Enhancements and the challenge rules are saved with each file and come back when it is loaded. Display, sound and controls stay the same for every file.
+The difficulty, the helpers and the challenge rules are saved with each file and come back when it is loaded. Display, sound and controls stay the same for every file.
 むずかしさや　チャレンジの　ルールは　ファイルごとに　セーブされ　ロードすると　もどります　がめんと　おとと　そうさは　きょうつうです
 
 Save files

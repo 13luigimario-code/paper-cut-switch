@@ -26,6 +26,9 @@ int portPresetShown(int k);
 int portPresetInPicker(int i);
 /* It can be applied now (Paper Mario 64: a ROM linked; none while Console-accurate mode is on). */
 int portPresetAvailable(int i);
+/* Why it can't be applied now (English: Console-accurate mode, Paper Mario 64's ROM or Super Paper Mario not
+ * linked), or NULL when it can. */
+const char* portPresetWhyNot(int i);
 /* The preset the settings match now, or -1 (Custom): then *nearest is the nearest and *differ how many
  * settings differ from it (either may be NULL). */
 int portPresetNow(int* nearest, int* differ);

@@ -2,9 +2,11 @@
 // on the Gameplay tab, beside Text speed, and the ring drawn over the game while
 // START is held in a scene (it fills) and while the scene is skipped (it turns).
 #include "port/button_markup.h"
+#include "port/text_scale.h"
 #include "port/scene_skip.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -16,75 +18,68 @@ namespace {
 
 constexpr float kPi = 3.14159265f;
 
-// the ring at the bottom right: its track, the part held so far (or a turning
-// arc while skipping) and the words beside it
+// the ring at the bottom right, in the game's look (port/ui_kit.h; 2D units, y up): a small game window with
+// the words (the {START} and {B} button pictures) and a ring of dots that fills while START is held, or turns
+// while the scene is skipped
 void drawRing(int pageOpen) {
   float fill = 0.f;
   const int state = portSceneSkipRing(&fill);
   if (state == 0 || pageOpen) {
     return;
   }
-  const ImVec2 display = ImGui::GetIO().DisplaySize;
-  const float u = std::max(1.f, std::min(display.x, display.y) / 480.f); // scale with the window
-  const float r = 14.f * u, th = 4.f * u;
-  const ImVec2 c(display.x - 28.f * u, display.y - 28.f * u);
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
+  int lit0 = 0, lit = 0; // the dots lit: lit of them from lit0, round from the top
+  constexpr int kDots = 16;
+  const char* text;
   if (state == 3) {
-    // the first skippable scene's hint (once per install): the empty ring and its words, fading in and out,
-    // a sweep round the ring now and then to say "hold"
+    // the first skippable scene's hint (once per install): the empty ring and its words for 300 frames, a
+    // sweep round the ring now and then to say "hold"
     const float frames = fill;
-    const float a = std::clamp(std::min(frames / 20.f, (300.f - frames) / 30.f), 0.f, 1.f);
-    const int al = static_cast<int>(a * 255.f);
-    dl->AddCircleFilled(c, r + th, IM_COL32(20, 20, 24, al * 170 / 255), 32);
-    dl->AddCircle(c, r, IM_COL32(255, 255, 255, al * 90 / 255), 32, th);
-    const float sweep = std::fmod(frames, 90.f) / 45.f; // (0..1 fills, then a rest)
-    if (sweep < 1.f) {
-      const float a0 = -kPi * 0.5f;
-      dl->PathArcTo(c, r, a0, a0 + 2.f * kPi * sweep, 32);
-      dl->PathStroke(IM_COL32(255, 255, 255, al * 200 / 255), 0, th);
+    if (frames > 290.f) {
+      return; // (closes as the game's windows do)
     }
-    const char* hint = portButtonsUi(portTr("Hold {START} to skip, {B} to stop"));
-    ImFont* hintFont = ImGui::GetFont();
-    const float hfs = 15.f * u;
-    const ImVec2 hs = hintFont->CalcTextSizeA(hfs, FLT_MAX, 0.f, hint);
-    const ImVec2 hat(c.x - r - th - 8.f * u - hs.x, c.y - hs.y * 0.5f);
-    dl->AddRectFilled(ImVec2(hat.x - 6.f * u, hat.y - 3.f * u), ImVec2(hat.x + hs.x + 6.f * u, hat.y + hs.y + 3.f * u),
-                      IM_COL32(20, 20, 24, al * 170 / 255), 6.f * u);
-    dl->AddText(hintFont, hfs, hat, IM_COL32(255, 255, 255, al * 235 / 255), hint);
-    return;
-  }
-  dl->AddCircleFilled(c, r + th, IM_COL32(20, 20, 24, 170), 32);
-  dl->AddCircle(c, r, IM_COL32(255, 255, 255, 60), 32, th);
-  const ImU32 fg = IM_COL32(255, 255, 255, 235);
-  if (state == 1) {
-    const float a0 = -kPi * 0.5f;
-    dl->PathArcTo(c, r, a0, a0 + 2.f * kPi * std::clamp(fill, 0.f, 1.f), 32);
-    dl->PathStroke(fg, 0, th);
+    const float sweep = std::fmod(frames, 90.f) / 45.f;
+    lit = sweep < 1.f ? static_cast<int>(sweep * kDots) : 0;
+    text = portUiGameText("Hold {START} to skip, {B} to stop"); // (Automatic has no hint: it skips by itself)
+  } else if (state == 1) {
+    lit = static_cast<int>(std::clamp(fill, 0.f, 1.f) * kDots + 0.5f);
+    text = portUiGameText("Hold {START} to skip, {B} to stop");
   } else {
-    const float a0 = static_cast<float>(SDL_GetTicks() % 1000) / 1000.f * 2.f * kPi;
-    dl->PathArcTo(c, r, a0, a0 + kPi * 0.6f, 12);
-    dl->PathStroke(fg, 0, th);
+    lit0 = static_cast<int>(SDL_GetTicks() % 1000 * kDots / 1000);
+    lit = 5;
+    text = portUiGameText("Skipping... {B} to stop"); // (B stops a skip under way: scene_skip_pc.c)
   }
-  // (B stops a skip under way: scene_skip_pc.c)
-  const char* text = portButtonsUi(state == 1 ? portTr("Hold {START} to skip, {B} to stop")
-                                              : portTr("Skipping... {B} to stop"));
-  ImFont* font = ImGui::GetFont();
-  const float fs = 15.f * u;
-  const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.f, text);
-  const ImVec2 at(c.x - r - th - 8.f * u - ts.x, c.y - ts.y * 0.5f);
-  dl->AddRectFilled(ImVec2(at.x - 6.f * u, at.y - 3.f * u), ImVec2(at.x + ts.x + 6.f * u, at.y + ts.y + 3.f * u),
-                    IM_COL32(20, 20, 24, 170), 6.f * u);
-  dl->AddText(font, fs, at, fg, text);
+  constexpr float kScale = 0.62f, kR = 11.f, kDot = 5.f;
+  const float tw = portUiMeasure(text, kScale);
+  const float h = 36.f, w = tw + 2.f * kR + 46.f;
+  // (above a cutscene's black bar, not across its edge: the pill straddled the picture's foot)
+  const float right = portUiSafeHalfWidth() - 14.f,
+              bottom = std::max(portUiSafeBottom() + 16.f, portUiLetterboxFoot() + 8.f);
+  const float x = right - w, top = bottom + h;
+  portUiPostWindow("sceneskip", x, top, w, h, PORT_UI_WHITE);
+  portUiPostText("sceneskip", x + 14.f, top - (h - 24.f * kScale) * 0.5f + 1.f, kScale, PORT_UI_INK, PORT_UI_LEFT,
+                 0.f, text);
+  const float cx = right - 14.f - kR, cy = bottom + h * 0.5f;
+  for (int i = 0; i < kDots; i++) {
+    const float a = kPi * 0.5f - 2.f * kPi * float(i) / float(kDots); // (from the top, clockwise)
+    const bool on = (i - lit0 + kDots) % kDots < lit;
+    portUiPostFlat("sceneskip", cx + std::cos(a) * kR - kDot * 0.5f, cy + std::sin(a) * kR + kDot * 0.5f, kDot, kDot,
+                   on ? PORT_UI_TAB : 0xD0D0D0FFu, kDot * 0.5f);
+  }
 }
 
 struct SceneSkipSettings {
   SceneSkipSettings() {
-    portSettingsDeclare("skip_any_scene", 1, 0, 1); // (on: it acts only while Start is held in a scene)
+    // 0 off, 1 Hold Start, 2 Automatic (the switch's on of old is Hold Start: saved settings mean the same)
+    portSettingsDeclare("skip_any_scene", 1, 0, 2); // (Hold Start acts only while Start is held in a scene)
     portSettingsDeclare("text_hold_skip", 0, 0, 1);
-    portSettingsAddToggle("Gameplay", "Skip any scene",
-                          "During a scene, hold {START} until the ring fills to jump to its end; whatever it gives "
-                          "or changes still happens, and it stops at choices and battles. Not online.",
-                          0, "skip_any_scene", "skip cutscene scene hold start any fast story");
+    static constexpr const char* kSkipChoices[] = {"Off", "Hold Start", "Automatic"};
+    portSettingsAddChoice("Gameplay", "Skip any scene",
+                          "Hold Start: during a scene, hold {START} until the ring fills to jump to its end. "
+                          "Automatic: skips every scene that can be skipped, as soon as it starts. Whatever a scene "
+                          "gives or changes still happens; it stops at choices and battles, and {B} stops it. Not "
+                          "online.",
+                          0, "skip_any_scene", kSkipChoices, 3,
+                          "skip cutscene scene hold start auto automatic any fast story speedrun tas");
     portSettingsAddToggle("Gameplay", "Fly through text",
                           "Hold {B} in a conversation to race through its pages, up to the next choice; a tap of {B} "
                           "works as usual.",

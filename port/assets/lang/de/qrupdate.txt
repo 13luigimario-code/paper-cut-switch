@@ -87,8 +87,8 @@ Empfangen: die bisherigen Spielstände sind als Sicherungen erhalten.
 Updated to Paper Cut %s.
 Auf Paper Cut %s aktualisiert.
 
-Flathub updates this copy: your software centre, or flatpak update.
-Flathub aktualisiert diese Kopie: deine Software-Verwaltung, oder flatpak update.
+Download the new .flatpak from the release page and install it the same way.
+Lade die neue .flatpak von der Release-Seite herunter und installiere sie wie zuvor.
 
 Update the AppImage with AppImageUpdate, or download the new one.
 Aktualisiere das AppImage mit AppImageUpdate, oder lade das neue herunter.

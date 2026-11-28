@@ -291,11 +291,11 @@ Con Buscar actualizaciones al iniciar activado, al arrancar.
 A newer Paper Cut is out. {A}: open its release page.
 Hay un Paper Cut más nuevo. {A}: abrir su página.
 
-Flathub updates this copy
-Flathub actualiza esta copia
+Update the Flatpak
+Actualizar el Flatpak
 
-Your software centre, or flatpak update.
-Tu centro de software, o flatpak update.
+Download the new .flatpak from the release page.
+Descarga el nuevo .flatpak de la página de la versión.
 
 Update the AppImage
 Actualiza el AppImage
@@ -368,3 +368,12 @@ Listo
 
 {A} types the key, {B} rubs out a letter (on none, it goes back), {START} is Done.
 {A} escribe la tecla, {B} borra una letra (si no queda ninguna, vuelve), {START} es Listo.
+
+Type on the keyboard: Enter is Done, Esc goes back.
+Escribe con el teclado: Intro es Listo, Esc vuelve.
+
+Enter: keep this text. Esc: leave it as it was.
+Intro: conservar este texto. Esc: dejarlo como estaba.
+
+Ctrl+V: the text you copied, typed here.
+Ctrl+V: el texto copiado, escrito aquí.

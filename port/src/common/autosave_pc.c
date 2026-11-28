@@ -48,6 +48,7 @@
 #include "mario/mariost.h"
 #include "port/cardsave_pc.h"
 #include "port/statesync.h"
+#include "port/special_places.h"
 #include "port/practice.h"
 #include "port/replay.h"
 #include "port/resume.h"
@@ -63,6 +64,7 @@
 #endif
 
 BOOL portCardSnapshot(void* image);                     /* cardmgr.c */
+const char* portCardSnapshotHeld(void);                 /* cardmgr.c: Mario in a state a save can't carry */
 BOOL portCardLoadSlotImage(s32 slot, const void* image); /* cardmgr.c */
 
 static uint8_t sImage[PORT_CARD_SLOT_SIZE];
@@ -88,7 +90,7 @@ static unsigned long long nowMs(void) {
 
 int portAutosaveOn(void) {
     if (sMode == NULL) {
-        sMode = portSettingsDeclare("autosave", 0, 0, 4);
+        sMode = portSettingsDeclare("autosave", PORT_AUTOSAVE_DEFAULT, 0, 4);
     }
     return *sMode != 0;
 }
@@ -160,7 +162,8 @@ void portAutosaveFrame(void) {
         memcpy(sRoom, gp->currentMapName, sizeof(sRoom));
         sRoom[sizeof(sRoom) - 1] = '\0';
     }
-    if (!sPending || !safe() || cardIsExec()) {
+    if (!sPending || !safe() || cardIsExec() ||
+        portCardSnapshotHeld() != NULL) { /* (in the background, a boat ...: saved once he's back, cardmgr.c) */
         return;
     }
     if (
@@ -169,6 +172,7 @@ void portAutosaveFrame(void) {
         portTitleTempFile() || /* (nor the title menu's file for the modes, never saved: title_menu.h) */
 #endif
         portPracticeTainted() ||
+        portSpecialLending() || /* (a special place's visit, every build: port/special_places.h) */
         portStateSyncCopyHeld() || /* (nor online the host's world, a co-op guest's: port/statesync.h) */
         portReplayActive()) { /* (this game alone: see the top) */
         sPending = 0;

@@ -4,11 +4,14 @@
 // Controls (what each key and button does, from the bindings table). The
 // "Remake rules" preset (enhancement_presets.cpp, remake_rules.inc) turns
 // the changes on together.
+#include "../settings_ui.h"
 #include "port/bindings.h"
 #include "port/companion.h"
 #include "port/companion_menu.h"
+#include "port/font_ext.h" // portTextLead
 #include "port/pause_forms.h"
 #include "port/practice.h"
+#include "port/rules.h"
 #include "port/settings.h"
 #include "port/tr.h"
 
@@ -30,17 +33,15 @@ namespace {
 constexpr const char* kTab = "Enhancements";
 constexpr unsigned kPlay = PORT_SETTING_CHANGES_PLAY;
 
-// The game's text cut to a row's field (snprintf): on the Japanese release, in Shift-JIS, a cut
-// can leave a letter's first byte alone at the end, which the font shows as another letter
-// with the terminator's byte: such a byte is taken off.
+// The game's text cut to a row's field (snprintf): a cut can leave a two-byte letter's first byte
+// alone at the end (the JP release's Shift-JIS, or Paper Cut's own letters on every release,
+// font_ext.h), which the font shows as another letter with the terminator's byte: such a byte is
+// taken off.
 void fit(char* text) {
-  if (PORT_GAME_ID[3] != 'J') {
-    return;
-  }
   const size_t n = std::strlen(text);
   for (size_t i = 0; i < n;) {
     const unsigned char c = static_cast<unsigned char>(text[i]);
-    if ((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC)) {
+    if (portTextLead(c)) {
       if (i + 1 >= n) {
         text[i] = '\0';
         return;
@@ -245,7 +246,7 @@ void drawRows(int (*rows)(PortPauseRow*, int), bool gameText) {
       value = sValue;
     }
     if (row.flags & PORT_PAUSE_ROW_HEADING) {
-      ImGui::SeparatorText(text);
+      portui::dottedHeading(text);
     } else if (value[0] != '\0') {
       ImGui::Text("%s: %s", text, value);
     } else if (row.flags & PORT_PAUSE_ROW_DIM) {
@@ -325,7 +326,7 @@ struct Register {
                           "the items' two columns).",
                           0, "list_lr_scroll", "scroll page list items badges left right remake");
     portSettingsAddToggle(kTab, "Retry in Bowser's stages",
-                          "In Bowser's side-scrolling stages, Y on the pause screen plays the stage again from its "
+                          "In Bowser's side-scrolling stages, {Y} on the pause screen plays the stage again from its "
                           "start (a save state taken as it begins). From the next stage.",
                           kPlay, "bowser_retry", "bowser retry restart stage intermission pause remake");
     static const char* const kJukebox[] = {"Heard on this file", "Remake: a share per Shine Sprite found",
@@ -380,6 +381,8 @@ int portQolJournalRows(PortPauseRow* out, int n, int max) {
   if (sCoinHintFile != portPracticeFileLoads()) {
     sCoinHint[0] = '\0';
   }
+  portRuleTrace("coin_hints", portQol("coin_hints"), "the Journal: %s",
+                portQol("coin_hints") ? "a hint for coins row" : "no hint row");
   if (!portQol("coin_hints") || n + 2 > max) {
     return n;
   }

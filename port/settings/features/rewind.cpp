@@ -4,6 +4,7 @@
 // there. Off by default; the length 5 to 60 seconds. Save states have no
 // controller button, so neither has this until one is chosen.
 #include "port/overlay_place.h"
+#include "port/text_scale.h"
 #include "port/bindings.h"
 #include "port/rewind.h"
 #include "port/pause_forms.h"
@@ -11,8 +12,7 @@
 #include "port/savestate.h"
 #include "port/settings.h"
 #include "port/tr.h"
-
-#include "../launcher_style.h"
+#include "port/ui_kit.h"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -27,25 +27,27 @@ bool sDown;
 
 void update() { portRewindHold(sDown); }
 
-// the "<< Rewind" badge while stepping back
+// the settings page open lets go of a hold
 void tick(int pageOpen) {
   sPageOpen = pageOpen != 0;
   if (sPageOpen && sDown) {
     sDown = false; // the page took over
     update();
   }
-  if (!portRewindActive() || pageOpen) {
+}
+
+// the "<< Rewind" badge while stepping back: the game's edged text top-left, under the HUD's rows (port/ui_kit.h;
+// posted in the game's frame)
+void badge() {
+  if (!portRewindActive() || sPageOpen) {
     return;
   }
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
   char text[64];
   std::snprintf(text, sizeof(text), portTr("<< Rewind  %.1f s"), portRewindSeconds());
-  const ImVec2 ts = ImGui::CalcTextSize(text);
-  const ImVec2 display = ImGui::GetIO().DisplaySize;
-  const ImVec2 at(18.f, portOverlayTopClear(18.f, display.x, display.y, 12.f)); // (under the HUD's rows)
-  dl->AddRectFilled(ImVec2(at.x - 10.f, at.y - 6.f), ImVec2(at.x + ts.x + 10.f, at.y + ts.y + 6.f),
-                    IM_COL32(20, 16, 30, 190), 8.f);
-  dl->AddText(at, kPaper, text);
+  // (bigger on a small screen and with Large text: the kit's read scale; narrowed to the screen's width past it)
+  portUiPostText("rewind", -portUiSafeHalfWidth() + 16.f, portUiTopClearCorner(1, 8.f * portUiReadScale()), 0.8f * portUiReadScale(), PORT_UI_WHITE,
+                 PORT_UI_EDGE | PORT_UI_SQUEEZE, portUiSafeHalfWidth() * 2.f - 32.f,
+                 portUiGameTextMade(text)); // (made from its translated format: never looked up again)
 }
 
 // the Rewind binding held (Bindings): down, then up
@@ -54,7 +56,7 @@ int hold(int down, int) {
     return 0;
   }
   if (down && !*sOn) {
-    portSaveStateNotice("Rewind is off: turn it on in Settings, Gameplay.");
+    portSaveStateNotice("Rewind is off: turn it on in Settings, Helpers, Skip and rewind.");
     return 0;
   }
   if (down && !sDown && !portRewindSupported()) {
@@ -120,6 +122,7 @@ const bool sAdded = [] {
                         "rewind length seconds memory");
   portSettingsAddSection("Gameplay", "Rewind key", nullptr, 0, section, "rewind key keyboard backspace");
   portSettingsAddOverlay(tick, nullptr);
+  portUiAddPoster(badge);
   portBindingsSetHandler(PORT_BIND_REWIND, hold);
   return true;
 }();

@@ -6,9 +6,10 @@
 // names). Applying one puts each of those at the preset's value, or its default where the preset
 // names none, so any preset can follow any other, both ways, and Vanilla is the way back from all.
 // Controls, looks, sound, video and accessibility are outside that set: no preset touches them,
-// except a preset's extras (Accessible's accessibility settings, Paper Mario 64's sounds), which only
-// it sets and the others leave as they are. The list marks the preset the settings match now, or
-// Custom with how many settings differ from the nearest one.
+// except a preset's extras (Accessible's accessibility settings, Paper Mario 64's sounds, who plays in
+// Brothers, Super Paper Mario's Pixls and music), which only it sets and the others leave as they are. The
+// list marks the preset the settings match now, or Custom with how many settings differ from the nearest one.
+// (0.6.0: Enhanced and Story are one, Story; settings that were Enhanced's become Story's at start: migrate.)
 //
 // Remake rules is remake_rules.inc: one REMAKE_RULE("key", value) line per remake change, appended
 // to by each feature that adds one. The Remake page opens with the same list as one switch: Play it
@@ -18,6 +19,7 @@
 // differs from the defaults after, the gameplay settings no preset resets, and the Paper Mario 64
 // switch on and off ("[presets] ..."), then puts the settings back as they were.
 #include "port/cosmetics.h"
+#include "../settings_ui.h"
 #include "port/pause_forms.h"
 #include "port/settings.h"
 #include "port/tr.h"
@@ -44,6 +46,7 @@ extern "C" {
 #include "port/qol.h"
 #include "port/toggles.h"
 }
+#include "port/spm.h"
 
 bool portCosmeticsDecode(const PortTexInfo& t, std::vector<uint8_t>& out); // cosmetics.cpp
 
@@ -79,11 +82,11 @@ const char* const kGameplay[] = {
     "no_stage_hazards", "no_audience_throws", "auto_win_weak", "glitz_pit_kind", "coin_multiplier",
     "exp_multiplier", "pit_plus",
     // Characters
-    "quick_swap", "partner_revive", "heal_all_partners",
+    "quick_swap", "partner_revive", "heal_all_partners", "shared_partner_hp",
     // Items and badges
     "sell_helper", "pc_recipes", "badge_loadouts", "pc_badges",
     // Story
-    "skip_interludes", "pace_trims", "new_game_plus",
+    "skip_interludes", "pace_trims", "new_game_plus", "stat_caps",
     // Restorations: the one that changes play (the others are looks and text)
     "pg_jp_recipes",
     // Paper Mario 64 (with a ROM linked)
@@ -97,11 +100,11 @@ const char* const kGameplay[] = {
     // Audio's Jukebox (a Paper Cut helper)
     "jukebox",
     // Multiplayer's rules (who plays is the players' own)
-    "duo_moves", "team_bonus", "audience_players",
+    "duo_moves", "team_bonus", "audience_players", "bros_attacks",
     // Modes: the switches that change the story's play
     "mirror_mode", "master_quest", "directors_cut", "remix_enemies", "remix_badge_draft", "chaos_mode",
     "fun_moon_gravity", "daily_specials", "pg_pit_whacka", "pg_second_tattles", "pg_boo_quiz", "pg_newsletter",
-    "pg_crane_prizes", "pg_buy_tokens",
+    "pg_crane_prizes", "pg_buy_tokens", "remix2_fights", "remix2_traits", "remix2_bosses", // (remix2.cpp)
     // Challenges
     "challenge_ohko", "challenge_guard", "challenge_commands", "challenge_no_battle_items", "enemy_variants",
     // Practice and streaming
@@ -110,10 +113,16 @@ const char* const kGameplay[] = {
 
 // changes play, but the player's own: never reset by a preset (the test's check names any other)
 const char* const kOwn[] = {
-    "playable_luigi", "luigi_high_jump", "second_player", "brothers_mode", "dungeon_master",
+    "playable_luigi", "luigi_high_jump", "second_player", "brothers_mode", "brothers_luigi_partner", "dungeon_master",
     "difficulty_enemy_hp", "difficulty_enemy_attack", "walk_boost_speed", "new_game_plus_from", "remix_seed",
     "paper_tower_seed", "ac_attack_assist", "ac_guard_assist", "slow_speed", "slow_speed_battle", "hold_to_mash",
-    "crowd_harmful", "page_turn", "settings_per_file", "console_accurate",
+    "crowd_harmful", "page_turn", "settings_per_file", "console_accurate", "pm64_enemies_mix",
+    // (0.6.0's: modes' own rules and seeds, co-op and online's own, practice and developer tools, and switches
+    // that change saves; left as the player has them, as before they were named here)
+    "shared_storage", "rules_legend_rank", "coop_own_badges", "pg_hide_toadsworth", "split_screen", "lab_online_own",
+    "lab_lua_party", "practice_lag", "lab_lottery_practice", "dev_view", "story_mode", "lab_versus_sets",
+    "glitz_career_difficulty", "pit1000_seed", "lab_exhibition_medals", "rogue_difficulty", "rogue_floors",
+    "rogue_seed", "rogue_unlocks", "rogue_pm64", "rogue_encore", "lab_chapters2", "player_troubles",
 };
 
 // comforts only: nothing a battle or the story feels
@@ -125,19 +134,21 @@ const Value kVanillaPlus[] = {
     {"battle_fp_preview", 1}, {"battle_sp_grey", 1},
 };
 
-// over Vanilla+ and the remake's: the port's own helpers
-const Value kEnhanced[] = {
+// 0.5.0 to 0.6.0's Enhanced, over Vanilla+ and the remake's: the port's own helpers (now in Story; kept to know
+// an Enhanced setup at start: migrate)
+const Value kEnhancedOld[] = {
     {"bigger_bag", 1},  {"heal_all_partners", 1}, {"partner_revive", 1}, {"fast_travel", 1},
     {"storage_anywhere", 1}, {"walk_boost", 1},   {"free_tattle", 1},    {"gameover_retry", 1},
     {"sell_helper", 1}, {"jukebox", 1},
 };
 
-// over Vanilla+: easier battles, generous helpers
+// over Vanilla+ and the remake's: every helper Enhanced had, and easier battles (Enhanced and Story merged, 0.6.0)
 const Value kStory[] = {
-    {"difficulty", 1},        {"partner_revive", 1},   {"heal_all_partners", 1}, {"levelup_heal_party", 1},
-    {"gameover_retry", 1},    {"free_tattle", 1},      {"full_bag_use", 1},      {"bigger_bag", 1},
-    {"battle_speed", 1},      {"auto_win_weak", 1},    {"rules_flee_coins", 1},  {"coin_hints", 1},
-    {"skip_interludes", 1},
+    {"bigger_bag", 1},        {"heal_all_partners", 1}, {"partner_revive", 1},   {"fast_travel", 1},
+    {"storage_anywhere", 1},  {"walk_boost", 1},        {"free_tattle", 1},      {"gameover_retry", 1},
+    {"sell_helper", 1},       {"jukebox", 1},           {"difficulty", 1},       {"levelup_heal_party", 1},
+    {"full_bag_use", 1},      {"battle_speed", 1},      {"auto_win_weak", 1},    {"rules_flee_coins", 1},
+    {"coin_hints", 1},        {"skip_interludes", 1},
 };
 
 // over Vanilla+: harder rules, no helpers
@@ -167,6 +178,17 @@ const Value kCouch[] = {
     {"duo_moves", 1},      {"team_bonus", 1},     {"audience_players", 1},
 };
 const Value kCouchExtras[] = {{"second_player", 1}};
+
+// over Vanilla+: Mario and Luigi, the Bros. Attacks through the story and the duo moves (always: alone too)
+const Value kBrothers[] = {{"duo_moves", 2}, {"bros_attacks", 1}};
+// who plays (the player's own, outside the gameplay set): Mario, with Luigi beside him as player 2
+const Value kBrothersExtras[] = {
+    {"brothers_mode", 1}, {"brothers_luigi_partner", 0}, {"second_player", 1}, {"playable_luigi", 0},
+};
+
+// Super Paper Mario (linked): nothing over Vanilla+ that changes play; its Pixls as the partners, in the field
+// and in battle, and its music (outside the gameplay set: only this preset sets them)
+const Value kSpmExtras[] = {{"pixls", 1}, {"spm_music", 1}};
 
 // over Vanilla+: fewer ways to fail
 const Value kAccessible[] = {{"gameover_retry", 1}, {"partner_revive", 1}, {"free_tattle", 1}};
@@ -206,6 +228,7 @@ struct Part {
 enum : unsigned {
   kPicker = 1, // in the first-run picker
   kNeedsRom = 2, // Paper Mario 64: only with a ROM linked
+  kNeedsSpm = 4, // Super Paper Mario: only with it linked
 };
 
 enum Group { kClassic, kHelpful, kHarder, kSpecial, kGroups };
@@ -231,16 +254,13 @@ const Preset kPresets[] = {
     {"Vanilla+", "Original, with comforts",
      "The original rules, with quick-swap, faster text and menus, and skippable scenes.",
      {PART(kVanillaPlus)}, {}, kPicker, kClassic, 0x95 /* Super Shroom */, "vanilla_plus"},
-    {"Remake rules", "Play it like the Switch remake",
-     "Every change the Switch remake made: bag sizes, coins, balance, hints and more.",
+    {"Remake rules", "Play it like the remake",
+     "Every change the remake made: bag sizes, coins, balance, hints and more.",
      {PART(kRemake)}, {}, kPicker, kClassic, 0x57 /* Shine Sprite */, "remake"},
-    {"Enhanced", "Every helper on",
-     "Vanilla+ and the remake's rules, plus fast travel, a bigger bag and retries.",
-     {PART(kVanillaPlus), PART(kRemake), PART(kEnhanced)}, {}, kPicker, kHelpful, 0x96 /* Ultra Shroom */,
-     "enhanced"},
+    // (Enhanced, 0.5.0 to 0.6.0, is in this one now)
     {"Story", "Relaxed, for the story",
-     "Easy battles, partners never knocked out, healing for all, retry on Game Over.",
-     {PART(kVanillaPlus), PART(kStory)}, {}, kPicker, kHelpful, 0x8A /* Sleepy Sheep */, "story"},
+     "Easy battles and every helper: the remake's rules, fast travel, a bigger bag, revives and retries.",
+     {PART(kVanillaPlus), PART(kRemake), PART(kStory)}, {}, kPicker, kHelpful, 0x8A /* Sleepy Sheep */, "story"},
     {"Challenge", "Tougher fights",
      "Hard difficulty, enemies at Mario's level, narrower attack commands, no helpers.",
      {PART(kVanillaPlus), PART(kChallenge)}, {}, kPicker, kHarder, 0x8B /* POW Block */, "challenge"},
@@ -253,6 +273,10 @@ const Preset kPresets[] = {
     {"Couch party", "Together on one screen",
      "Second player on, duo moves, the team bonus and gentler battles.",
      {PART(kVanillaPlus), PART(kCouch)}, PART(kCouchExtras), 0, kSpecial, 0xDB /* Couple's Cake */, "couch"},
+    {"Brothers", "Mario and Luigi together",
+     "Brothers mode: Luigi beside Mario as player 2, with the Bros. Attacks and duo moves.",
+     {PART(kVanillaPlus), PART(kBrothers)}, PART(kBrothersExtras), 0, kSpecial, 0x96 /* Ultra Shroom: Luigi's green */,
+     "enhanced" /* (the launcher's Ultra Shroom: Enhanced's, before it went into Story) */},
     {"Accessible", "Easier to see and play",
      "Retry on Game Over, bigger text, captions, wider timing, less flashing and shake.",
      {PART(kVanillaPlus), PART(kAccessible)}, PART(kAccessibleExtras), 0, kHelpful, 0x97 /* Life Shroom */,
@@ -261,6 +285,9 @@ const Preset kPresets[] = {
      "Your linked Paper Mario 64's partners, enemies, bosses, badges, recipes, music and sounds.",
      {PART(kVanillaPlus), PART(kPm64)}, PART(kPm64Extras), kPicker | kNeedsRom, kSpecial, 0 /* Mario's head */,
      "pm64"},
+    {"Super Paper Mario", "The Pixls by your side",
+     "Your linked Super Paper Mario's Pixls as your partners, in the field and in battle, and its music.",
+     {PART(kVanillaPlus)}, PART(kSpmExtras), kNeedsSpm, kSpecial, 0x7B /* Heart (its Pure Hearts) */, "spm"},
     {"Randomizer", "Helpers for a shuffled world",
      "Vanilla+ with fast travel, a bigger bag and storage anywhere; the seed is on Randomizer.",
      {PART(kVanillaPlus), PART(kRandomizer)}, {}, 0, kSpecial, 0xA3 /* Mystery */, "randomizer"},
@@ -285,8 +312,11 @@ const std::vector<int>& shownOrder() {
   return order;
 }
 
-constexpr const char kNeedRom[] = "Link your Paper Mario ROM first: Enhancements, Paper Mario 64, Link Paper Mario 64.";
+constexpr const char kNeedRom[] = "Link your Paper Mario ROM first: Settings, Games and mods, Link Paper Mario 64.";
+constexpr const char kNeedSpm[] = "Link your Super Paper Mario first: Settings, Games and mods, Your games.";
 constexpr const char kLocked[] = "Console-accurate mode is on: these stay as on the console until it is off.";
+
+int sLastApplied = -1; // this run's last preset put in place (of two that match, the one shown)
 
 // a setting's value by key: a declared one, or the backend's field (Run speed)
 int* find(const char* key) {
@@ -382,12 +412,23 @@ int differences(int p) {
   return n;
 }
 
-// the preset the settings match now (-1: Custom), and the nearest one with its count of differences
+// how many settings preset p names: its gameplay values away from the defaults, and its extras
+int named(int p) {
+  Table& t = table();
+  int n = kPresets[p].extras.count;
+  for (size_t k = 0; k < t.keys.size(); k++) {
+    n += t.keys[k].at != nullptr && t.wanted[p][k] != t.keys[k].def;
+  }
+  return n;
+}
+
+// the preset the settings match now (-1: Custom), and the nearest one with its count of differences. Of two
+// as near (Super Paper Mario is Vanilla+ and its extras), the one last put in place, else the one naming more.
 int current(int* nearest = nullptr, int* differ = nullptr) {
   int best = -1, bestN = 1 << 30;
   for (int p = 0; p < kCount; p++) {
     const int n = differences(p);
-    if (n < bestN) {
+    if (n < bestN || (n == bestN && best != sLastApplied && (p == sLastApplied || named(p) > named(best)))) {
       best = p;
       bestN = n;
     }
@@ -402,7 +443,22 @@ int current(int* nearest = nullptr, int* differ = nullptr) {
 }
 
 bool available(int p) {
-  return portConsoleAccurate() == 0 && ((kPresets[p].flags & kNeedsRom) == 0 || portPm64Linked() != PM64_NONE);
+  return portConsoleAccurate() == 0 && ((kPresets[p].flags & kNeedsRom) == 0 || portPm64Linked() != PM64_NONE) &&
+         ((kPresets[p].flags & kNeedsSpm) == 0 || portSpmLinked() != 0);
+}
+
+// why preset p can't be put in place now (English), or NULL
+const char* whyNot(int p) {
+  if (portConsoleAccurate() != 0) {
+    return kLocked;
+  }
+  if ((kPresets[p].flags & kNeedsRom) != 0 && portPm64Linked() == PM64_NONE) {
+    return kNeedRom;
+  }
+  if ((kPresets[p].flags & kNeedsSpm) != 0 && portSpmLinked() == 0) {
+    return kNeedSpm;
+  }
+  return nullptr;
 }
 
 void apply(int p) {
@@ -418,6 +474,7 @@ void apply(int p) {
       *at = x.values[i].value;
     }
   }
+  sLastApplied = p;
   std::printf("[presets] %s applied\n", kPresets[p].name);
   std::fflush(stdout);
   portSettingsSave();
@@ -645,10 +702,8 @@ void section(int) {
   // the detail: its name and one sentence, why it can't be used now, and what it changes in full
   const int d = sDetail >= 0 ? sDetail : now >= 0 ? now : nearest;
   ImGui::TextWrapped("%s: %s", portTr(kPresets[d].name), portTr(kPresets[d].about));
-  if (portConsoleAccurate() != 0) {
-    muted(portTr(kLocked));
-  } else if ((kPresets[d].flags & kNeedsRom) != 0 && portPm64Linked() == PM64_NONE) {
-    muted(portTr(kNeedRom));
+  if (const char* why = whyNot(d)) {
+    muted(portTr(why));
   }
   if (ImGui::TreeNode(portTrLabel("What it changes##preset_changes"))) {
     const std::string changes = changesOf(d);
@@ -715,9 +770,9 @@ void setSwitch(const Switch& s, bool on) {
 // --- The Remake page's: Play it like the Switch remake
 
 constexpr const char* kRemakeTab = "Remake";
-constexpr const char* kRemakeLabel = "Play it like the Switch remake";
+constexpr const char* kRemakeLabel = "Play it like the remake";
 constexpr const char kRemakeNote[] =
-    "Every change the Switch remake made that Paper Cut has, on or off together: the remake's field moves, "
+    "Every change the remake made that Paper Cut has, on or off together: the remake's field moves, "
     "battle rules, maps, items and comforts. Each one is also below, to change on its own.";
 const Switch kRemakeSwitch = {kRemake, int(sizeof(kRemake) / sizeof(kRemake[0]))};
 
@@ -761,6 +816,11 @@ const char* remakeAct(int, int) {
     return kLocked;
   }
   setSwitch(kRemakeSwitch, switchOn(kRemakeSwitch, &total) != total); // (A, left or right: all on, or all off once all are)
+  {
+    const int on = switchOn(kRemakeSwitch, &total);
+    std::printf("[presets] play it like the remake: %d of %d on\n", on, total); // (tests: the row's proof)
+    std::fflush(stdout);
+  }
   return nullptr;
 }
 
@@ -809,7 +869,7 @@ void pm64Section(int) {
     if (sFocus++ == 0) {
       ImGui::SetItemDefaultFocus(); // (Yes highlighted)
     }
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("No##pm64_ask_no"));
     if (ImGui::Button(portTrLabel("No##pm64_ask_no"))) {
       pm64Answer(false);
     }
@@ -877,7 +937,7 @@ const PortPauseForm kPm64Form = {kTab, kPm64Label, pm64Rows, pm64Act};
 
 constexpr const char* kRestoreLabel = "Restore everything";
 constexpr const char kRestoreNote[] =
-    "Everything the Japanese release had that Paper Cut puts back, on or off together: the chalk outline, the "
+    "Not a reset: the Japanese release's content, on or off together: the chalk outline, the "
     "Parlor Boo's bunny ears, the screen flashes (warning: rapid flashing light), the 1000 X-Nauts, the bad "
     "ending, Hooktail's frogs and the Trial Stew. Each one is also below, to change on its own.";
 const Value kRestoreAll[] = {
@@ -963,7 +1023,7 @@ const char* const kNewSince041[] = {
     "pm64_star_spirits", "pm64_story_enemies", "remake_ambushes", "remake_blocks", "remake_chapter_shortcuts",
     "remake_express_skip", "remake_field_hammer", "remake_guard_stance", "remake_keelhaul", "remake_koops_aim",
     "remake_merchants", "remake_notice_range", "remake_pipe_a", "remake_plane_steady", "remake_projectile_hurt",
-    "remake_shortcut_pipes", "remake_steeple_stairs", "remake_teeter", "remake_twilight", "remake_warp_pipes",
+    "remake_shortcut_pipes", "remake_steeple_stairs", "remake_twilight", "remake_warp_pipes",
     "remake_yoshi", "rogueport_start", "rules_audience_pause", "rules_bandit_returns", "rules_bomb_no_sp",
     "rules_boss_coins", "rules_buzzy_blast", "rules_chomp_still", "rules_deep_sleep", "rules_doopliss",
     "rules_doopliss_shed", "rules_flee_coins", "rules_flower_fuzzy", "rules_glitz_conditions",
@@ -983,12 +1043,7 @@ bool newSince041(const char* key) {
   return false;
 }
 
-void migrate() {
-  static bool done = false;
-  if (done) {
-    return;
-  }
-  done = true;
+void migrate041() {
   int* mark = portSettingsFind("preset_migrated");
   if (mark == nullptr || *mark != 0) {
     return;
@@ -1047,6 +1102,51 @@ void migrate() {
   }
   std::fflush(stdout);
   portSettingsSave();
+}
+
+// Enhanced (0.5.0 to 0.6.0's previews) is in Story now: settings that are Enhanced's exactly (Vanilla+, the
+// remake's rules and its helpers, every other setting of the gameplay set at its default) become Story's, which
+// adds only the easier battles. Anything else is left as it is (shown as Story, Custom or the preset it is).
+void mergeEnhanced() {
+  if (!portSettingsFileFound() || portConsoleAccurate() != 0) {
+    return;
+  }
+  const Part parts[] = {PART(kVanillaPlus), PART(kRemake), PART(kEnhancedOld)};
+  Table& t = table();
+  for (const Entry& e : t.keys) {
+    if (e.at == nullptr) {
+      continue;
+    }
+    int want = e.def;
+    for (const Part& part : parts) {
+      for (int i = 0; i < part.count; i++) {
+        if (std::strcmp(part.values[i].key, e.key) == 0) {
+          want = part.values[i].value;
+        }
+      }
+    }
+    if (*e.at != want) {
+      return;
+    }
+  }
+  for (int p = 0; p < kCount; p++) {
+    if (std::strcmp(kPresets[p].name, "Story") == 0) {
+      std::printf("[presets] Enhanced's settings: Story put in place (Enhanced is in Story now)\n");
+      apply(p);
+      std::fflush(stdout);
+      return;
+    }
+  }
+}
+
+void migrate() {
+  static bool done = false;
+  if (done) {
+    return;
+  }
+  done = true;
+  migrate041();
+  mergeEnhanced();
 }
 
 // --- Tests ($TTYD_PRESETS_TEST=1): once the game draws; =show: the preset shown and every setting of the
@@ -1165,6 +1265,24 @@ void selfTest(int) {
       std::printf("[presets] assists after %s: attack %d, guard %d, hold to mash %d\n", kPresets[p].name, v[0],
                   v[1], v[2]);
     }
+    {
+      // what it set (each setting away from its default, and its extras), and whether a player can choose it now
+      std::string line;
+      for (size_t k = 0; k < t.keys.size(); k++) {
+        if (t.keys[k].at != nullptr && *t.keys[k].at != t.keys[k].def) {
+          line += std::string(" ") + t.keys[k].key + "=" + std::to_string(*t.keys[k].at);
+        }
+      }
+      const Part& x = kPresets[p].extras;
+      for (int i = 0; i < x.count; i++) {
+        if (const int* at = find(x.values[i].key)) {
+          line += std::string(" +") + x.values[i].key + "=" + std::to_string(*at);
+        }
+      }
+      std::printf("[presets] %s sets:%s\n", kPresets[p].name, line.c_str());
+      const char* why = whyNot(p);
+      std::printf("[presets] %s can be chosen: %s\n", kPresets[p].name, why == nullptr ? "yes" : why);
+    }
     const int now = current();
     std::printf("[presets] %s: shown as %s, %d differ from it\n", kPresets[p].name,
                 now >= 0 ? kPresets[now].name : "Custom", differences(p));
@@ -1176,8 +1294,26 @@ void selfTest(int) {
     const std::string d = diff(vanilla, &count);
     std::printf("[presets] %s then Vanilla: %d settings differ from Vanilla's:%s\n", kPresets[p].name, count,
                 d.c_str());
-    // (only the preset's extras may stay: they are outside the gameplay set)
-    if (count > kPresets[p].extras.count) {
+    // (only the preset's extras may stay: they are outside the gameplay set. Counted over what a preset writes, the
+    // gameplay set and the extras: a setting held by another (Remake look's parts, remake_look.cpp) may move by itself)
+    int written = 0;
+    for (const Saved& e : vanilla) {
+      const int* at = find(e.key.c_str());
+      if (at == nullptr || *at == e.value) {
+        continue;
+      }
+      bool ours = false;
+      for (const Entry& k : t.keys) {
+        ours = ours || e.key == k.key;
+      }
+      for (int q = 0; q < kCount && !ours; q++) {
+        for (int i = 0; i < kPresets[q].extras.count; i++) {
+          ours = ours || e.key == kPresets[q].extras.values[i].key;
+        }
+      }
+      written += ours;
+    }
+    if (written > kPresets[p].extras.count) {
       bad++;
     }
     restore(vanilla);
@@ -1241,7 +1377,8 @@ struct Register {
     portSettingsDeclare("preset_migrated", 0, 0, 1);
     portSettingsAddSection(kTab, "Presets", nullptr, 0, section,
                            "preset vanilla remake rules enhanced story relaxed easy challenge hard explorer "
-                           "completionist couch party accessible paper mario 64 randomizer speedrun one click");
+                           "completionist couch party brothers luigi bros accessible paper mario 64 super paper "
+                           "mario spm pixls randomizer speedrun one click");
     portSettingsAddSection(kRemakeTab, kRemakeLabel, nullptr, 0, remakeSection,
                            "remake switch 2024 nintendo switch all rules preset one");
     portSettingsAddSection(kTab, kPm64Label, nullptr, 0, pm64Section,
@@ -1265,8 +1402,8 @@ struct Register {
 const char* const kPresetPm64Ask = "Turn on all Paper Mario 64 content?";
 const char* const kPresetPm64AskNote =
     "Its partners, its enemies in the story, its bosses with their music, Rowf's badges, Tayce T.'s recipes, its "
-    "sounds and the Star Spirits: the Everything Paper Mario 64 switch (Enhancements, Paper Mario 64). Each can "
-    "be changed on its own after.";
+    "sounds and the Star Spirits: the Everything Paper Mario 64 switch (Games and mods > Paper Mario 64: link and "
+    "partners). Each can be changed on its own after.";
 
 void portPresetPm64Linked() {
   int total = 0;
@@ -1294,15 +1431,14 @@ void portPresetApply(int i) {
   }
 }
 
+const char* portPresetWhyNot(int i) { return i >= 0 && i < kCount ? whyNot(i) : nullptr; }
+
 const char* portPresetUse(int i) {
   if (i < 0 || i >= kCount) {
     return nullptr;
   }
-  if (portConsoleAccurate() != 0) {
-    return kLocked;
-  }
-  if (!available(i)) {
-    return kNeedRom;
+  if (const char* why = whyNot(i)) {
+    return why;
   }
   apply(i);
   portSettingsApply();
@@ -1366,3 +1502,6 @@ void portPresetPickerDone() {
   }
   portSettingsSave();
 }
+
+// Your games' checklist (Settings Plan 2, G5): how many of the remake's rule changes are on, of total
+int portRemakeRulesOn(int* total) { return switchOn(kRemakeSwitch, total); }

@@ -54,8 +54,8 @@ Riavvia e registra
 Not during online co-op.
 Non durante la cooperativa online.
 
-Recording starts the game again (as Restart now), from quick resume's save or the title, so that the replay plays out exactly. Save states, warps, fast-forward and the Practice tab's edits are off while recording.
-La registrazione riavvia il gioco (come Riavvia ora), dal salvataggio della ripresa rapida o dalla schermata del titolo, perché il replay si svolga identico. Stati salvati, teletrasporti, avanzamento veloce e le modifiche della scheda Allenamento sono disattivati durante la registrazione.
+Recording starts the game again (as Restart now), from quick resume's save or the title, so that the replay plays out exactly. Save states, warps, fast-forward and the Tools tab's edits are off while recording.
+La registrazione riavvia il gioco (come Riavvia ora), dal salvataggio della ripresa rapida o dalla schermata del titolo, perché il replay si svolga identico. Stati salvati, teletrasporti, avanzamento veloce e le modifiche della scheda Strumenti sono disattivati durante la registrazione.
 
 Your replays
 I tuoi replay

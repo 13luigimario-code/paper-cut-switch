@@ -157,3 +157,9 @@ Noch ein Controller: Drücke dort {PADSTART}, um mitzuspielen.
 
 {PADSTART} to join
 {PADSTART} zum Mitspielen
+
+Multiplayer...
+Mehrspieler...
+
+Player 1's Start menu has the Multiplayer page.
+Das Startmenü von Spieler 1 hat die Mehrspieler-Seite.

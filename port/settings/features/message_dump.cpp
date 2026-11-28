@@ -190,14 +190,14 @@ void section(int inGame) {
     }
   }
   if (sConfirm) {
-    ImGui::SameLine();
+    portui::sameLineOrSmallButton(portTrLabel("Cancel##msgdump"));
     if (ImGui::SmallButton(portTrLabel("Cancel##msgdump"))) {
       sConfirm = false;
     }
   }
   const std::string now = result();
   if (!now.empty()) {
-    portui::hint(now.c_str());
+    portui::hintText(now.c_str());
   }
 }
 

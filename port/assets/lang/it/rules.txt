@@ -189,12 +189,6 @@ PV, PV max e grado di ogni compagno.
 Warp to a room
 Salta a una stanza
 
-Warp to any room
-Salta a qualsiasi stanza
-
-Every room in the game, by area or room id.
-Tutte le stanze del gioco, per zona o id della stanza.
-
 GUARD!
 DIFESA!
 

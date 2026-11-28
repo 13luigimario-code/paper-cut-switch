@@ -1,0 +1,26 @@
+# DRAFT, review: pending. Machine-assisted Simplified Chinese for Paper Cut's own menus: every line below needs a native speaker's review (docs/TRANSLATING.md, zh-hans/GLOSSARY.md).
+# The Multiplayer page's Brothers mode and Multiplayer settings... (port/src/aurora/pause_online_aurora.c)
+
+Player 2 plays Luigi beside Mario.
+玩家 2 在马力欧身边扮演路易吉。
+
+Multiplayer settings...
+多人设置...
+
+Second player, players, colours, the camera, Brothers mode, duo moves and more.
+第二玩家、玩家、颜色、镜头、兄弟模式、双人招式等。
+
+Online, the host's world decides: only the host can turn Brothers mode on or off.
+联机时由房主的世界决定：只有房主可以开关兄弟模式。
+
+Brothers mode is off: Luigi leaves, and player 2 plays the partner again.
+兄弟模式已关闭：路易吉离开，玩家 2 重新操作同伴。
+
+Brothers mode is on: Luigi is at Mario's side once the adventure starts.
+兄弟模式已开启：冒险开始后路易吉会在马力欧身边。
+
+Brothers mode is on: Luigi joins Mario, in everyone's game in the room.
+兄弟模式已开启：路易吉加入马力欧，房间内所有人的游戏中都是。
+
+Brothers mode is on: Luigi joins Mario. Player 2 plays him; alone, he follows Mario.
+兄弟模式已开启：路易吉加入马力欧。由玩家 2 操作；无人操作时他跟随马力欧。

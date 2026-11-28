@@ -26,7 +26,10 @@ typedef struct Extra {
     int declared;
     int toDefault; /* at its default once declared (portSettingsExtraToDefault) */
     int savedAs, savedValue; /* settings.txt gets savedValue meanwhile (portSettingsExtraSaveAs) */
+    int runSet, runValue; /* a hold for the run (portSettingsExtraHoldRun, $TTYD_SET_<key>): the run's value. The
+                             player changing it from that makes theirs again, saved (as the fixed fields' are) */
     int runOnly; /* only an online host's so far: the player has no value of their own, nothing saved */
+    int set; /* given a value by key (settings.txt's line, a preset, a host's): portSettingsExtraWasSet */
 } Extra;
 
 static Extra sExtra[EXTRA_MAX];
@@ -151,6 +154,31 @@ static Extra* addRead(const char* key, int runOnly) {
     return e;
 }
 
+static int clampValue(const Extra* e, int v) {
+    return v < e->min ? e->min : v > e->max ? e->max : v;
+}
+
+/* a run's hold the player changed since (a settings row, the launcher's page): their value now, saved. Before
+   this, a setting the memory guard, the graphics watchdog or Safe graphics held on a phone kept its old value in
+   settings.txt whatever the player chose ("settings don't persist") */
+static void heldCheck(Extra* e) {
+    if (e->savedAs == 1 && e->runSet && e->value != e->runValue) {
+        e->savedAs = 0;
+        e->runSet = 0;
+    }
+}
+
+/* a hold for the run: savedValue kept for settings.txt, the run's value in memory */
+static void holdRun(Extra* e, int fileValue, int runValue) {
+    if (e->savedAs == 0) { /* (held already, the first hold's value is the player's; 2: an online rule's) */
+        e->savedAs = 1;
+        e->savedValue = fileValue;
+    }
+    e->value = e->declared ? clampValue(e, runValue) : runValue;
+    e->runSet = 1;
+    e->runValue = e->value;
+}
+
 static void ownValue(Extra* e) {
     if (e->runOnly) {
         e->runOnly = 0;
@@ -203,7 +231,7 @@ const char* portSettingsRunOverride(const char* key) {
 }
 
 static int clamp(const Extra* e, int v) {
-    return v < e->min ? e->min : v > e->max ? e->max : v;
+    return clampValue(e, v);
 }
 
 int* portSettingsDeclare(const char* key, int def, int min, int max) {
@@ -229,10 +257,16 @@ int* portSettingsDeclare(const char* key, int def, int min, int max) {
         ownValue(e); /* (a host's value that ended with its session: the player's own default from here) */
     }
     (void)env;
-    if ((over = portSettingsRunOverride(key)) != NULL) {
-        e->value = atoi(over);
-    }
     e->value = clamp(e, e->value);
+    if (e->savedAs == 1) {
+        e->savedValue = clamp(e, e->savedValue);
+    }
+    if ((over = portSettingsRunOverride(key)) != NULL) {
+        /* this run's ($TTYD_SET_<key>, a clean frame's): settings.txt keeps the player's, as the fixed fields */
+        holdRun(e, e->savedAs == 1 ? e->savedValue : e->value, atoi(over));
+    } else if (e->runSet) {
+        e->runValue = e->value = clamp(e, e->value);
+    }
     return &e->value;
 }
 
@@ -259,6 +293,13 @@ int portSettingsExtraRaw(const char* key, int* value) {
     return 1;
 }
 
+/* 1 when the key was given a value by key since start (portSettingsExtraSet: settings.txt's own line, a preset):
+   a default changed in a release keeps an older file's untouched value (portDefaultsCarryOver) */
+int portSettingsExtraWasSet(const char* key) {
+    const Extra* e = find(key);
+    return e != NULL && e->set;
+}
+
 /* a declared setting's default (settings presets); 0 when it isn't declared */
 int portSettingsExtraDefault(const char* key, int* value) {
     const Extra* e = find(key);
@@ -276,12 +317,22 @@ int portSettingsExtraSet(const char* key, const char* value) {
         return 0;
     }
     (void)env;
+    const char* over;
     ownValue(e); /* (the player's own now: saved) */
     e->toDefault = 0; /* (a value set since: it wins) */
-    if (portSettingsRunOverride(key) == NULL) { /* the run's override stays */
+    e->set = 1;
+    if ((over = portSettingsRunOverride(key)) != NULL) {
+        /* the run's override stays; the value set is the one settings.txt keeps */
+        holdRun(e, e->declared ? clamp(e, atoi(value)) : atoi(value), atoi(over));
+        e->savedValue = e->declared ? clamp(e, atoi(value)) : atoi(value);
+    } else {
         e->value = atoi(value);
         if (e->declared) {
             e->value = clamp(e, e->value);
+        }
+        if (e->savedAs == 1 && e->runSet) {
+            e->savedAs = 0; /* (set by key: a preset, a file's own: the player's, no longer the run's hold) */
+            e->runSet = 0;
         }
     }
     return 1;
@@ -309,6 +360,7 @@ int portSettingsExtraToDefault(const char* key) {
     if (e == NULL) {
         return 0;
     }
+    e->set = 0; /* (at its default now, not a value given by key: portSettingsExtraWasSet) */
     if (e->declared) {
         e->value = e->def;
         ownValue(e); /* (the host's value is gone: what the player changes it to from here is saved) */
@@ -323,12 +375,35 @@ void portSettingsExtraSaveAs(const char* key, int on, int value) {
     if (e != NULL) {
         e->savedAs = on;
         e->savedValue = value;
+        e->runSet = 0;
+    }
+}
+
+void portSettingsExtraHoldRun(const char* key, int value) {
+    Extra* e = find(key);
+    if (e != NULL) {
+        heldCheck(e);
+        holdRun(e, e->value, value);
     }
 }
 
 int portSettingsExtraHeld(const char* key) {
-    const Extra* e = find(key);
+    Extra* e = find(key);
+    if (e != NULL) {
+        heldCheck(e);
+    }
     return e != NULL && e->savedAs;
+}
+
+/* every declared setting's value now, hashed (FNV-1a) on h: the Start menu's Settings build their rows again only
+   when it (or the fixed fields') changes (pause_settings_aurora.c) */
+unsigned portSettingsValuesHash(unsigned h) {
+    int k;
+    for (k = 0; k < sCount; k++) {
+        h = (h ^ (unsigned)sExtra[k].value) * 16777619u;
+        h = (h ^ (unsigned)sExtra[k].declared) * 16777619u;
+    }
+    return (h ^ (unsigned)sCount) * 16777619u;
 }
 
 int portSettingsExtraCount(void) {
@@ -339,6 +414,7 @@ const char* portSettingsExtraAt(int i, int* value) {
     if (i < 0 || i >= sCount) {
         return NULL;
     }
+    heldCheck(&sExtra[i]);
     *value = sExtra[i].savedAs ? sExtra[i].savedValue : sExtra[i].value;
     return sExtra[i].key;
 }
@@ -349,6 +425,7 @@ int portSettingsExtraWritten(int i) {
         return 0;
     }
     e = &sExtra[i];
+    heldCheck(&sExtra[i]);
     if (e->savedAs == 2) {
         return 0; /* (held for a session, and the player has no value of their own: left out, so their default) */
     }

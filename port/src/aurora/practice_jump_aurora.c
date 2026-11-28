@@ -28,7 +28,9 @@ static int jp(void) {
 }
 
 static const char* tx(const char* english) {
-    return jp() ? portTrGame(english) : portTr(english);
+    /* (the pick's name is put in once, by msgSearch as the message is looked up; portTr's would be
+     * swapped back there) */
+    return jp() ? portTrGameNoPlayAs(english) : portTrNoPlayAs(english);
 }
 
 /* text with its one "%s" or "%d" replaced by what (a language pack's text is no format) */
@@ -55,7 +57,7 @@ static void setTexts(int point) {
           name);
     /* (the JP text is written broken, as the game's own; the others laid out at 30 columns, 3 lines a page) */
     portModsSetMessage("pc_jump_ask", jp() ? ask : portGameLayout(ask, 30, 3));
-    snprintf(rows, sizeof(rows), "<select 0 1 %d 140>\n%s\n%s", 60 + 13 * 6, tx("Yes"), tx("No"));
+    snprintf(rows, sizeof(rows), "<select 0 1 %d 999>\n%s\n%s", 60 + 13 * 6, tx("Yes"), tx("No"));
     portModsSetMessage("pc_jump_yesno", rows);
 }
 

@@ -157,3 +157,9 @@ Another controller: press {PADSTART} on it to join.
 
 {PADSTART} to join
 {PADSTART}で参加
+
+Multiplayer...
+みんなであそぶ...
+
+Player 1's Start menu has the Multiplayer page.
+1Pのスタートメニューに「みんなであそぶ」があります。

@@ -35,3 +35,15 @@ Nadie aloja todavía esa sala: comprueba el código o pide al anfitrión que la 
 
 The relay can't do that yet (it needs an update): use the host's address instead.
 El relé aún no puede hacer eso (necesita una actualización): usa la dirección del anfitrión.
+
+{A} type   {B} rub out, back when empty   {START} OK   {L}{R} move. Or type it.
+{A} escribir   {B} borrar, si está vacío atrás   {START} OK   {L}{R} mover. O escríbelo.
+
+{A} type   {B} rub out, back when empty   {Y} space   {START} OK   {L}{R} move. Or type it.
+{A} escribir   {B} borrar, si está vacío atrás   {Y} espacio   {START} OK   {L}{R} mover. O escríbelo.
+
+{A} type   {B} rub out, back when empty   {X} paste   {START} OK   {L}{R} move. Or type it.
+{A} escribir   {B} borrar, si está vacío atrás   {X} pegar   {START} OK   {L}{R} mover. O escríbelo.
+
+Type on the keyboard: Enter is OK, Esc goes back.
+Escribe con el teclado: Intro es OK, Esc vuelve.

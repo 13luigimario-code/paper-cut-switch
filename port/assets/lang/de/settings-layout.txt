@@ -149,3 +149,9 @@ Jede Taste und jeder Controller-Knopf: die des Spiels und Paper Cuts eigene Kurz
 
 Settings tab
 Optionen
+
+Multiplayer tab
+Multi
+
+Wardrobe tab
+Kleider

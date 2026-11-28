@@ -161,6 +161,9 @@ enum {
     POUCH_BADGES = 0x1FA,
     POUCH_EQUIPPED = 0x38A,
     COIN_MAX = 999,
+    BASE_HP_MAX = 200, /* the level-up's caps (battle_seq_end.c) */
+    BASE_FP_MAX = 200,
+    BP_MAX = 99,
 };
 
 static int be16(const uint8_t* p) {
@@ -200,6 +203,12 @@ static int clampTo(int v, int max) {
     return v > max ? max : v;
 }
 
+/* Mario's base HP, FP or BP past the GameCube's level-up caps (Higher stat caps, gameplus_pc.c) */
+static int statsOver(const uint8_t* p) {
+    return be16(p + POUCH_BASE_MAX_HP) > BASE_HP_MAX || be16(p + POUCH_BASE_MAX_FP) > BASE_FP_MAX ||
+           be16(p + POUCH_MAX_BP) > BP_MAX;
+}
+
 /* One slot: the port's items sold, the stats worked out again as the game does
  * (pouchReviseMarioParam, pouchRevisePartyParam) when one was worn. */
 static int sellSlot(uint8_t* s, const Layout* l, int* paid) {
@@ -227,14 +236,34 @@ static int sellSlot(uint8_t* s, const Layout* l, int* paid) {
         put16(p + POUCH_BADGES + kept * 2, 0);
         put16(p + POUCH_EQUIPPED + kept * 2, 0);
     }
+    /* (Higher stat caps (gameplus_pc.c): HP, FP or BP past the GameCube's level-up caps, held at them) */
+    worn |= statsOver(p);
     /* (coins over 999, Coins up to 9,999 (qol_pc.c): the GameCube's cap) */
     if (sold == 0 && !worn && be16(p + POUCH_COINS) <= COIN_MAX) {
         return 0;
     }
     put16(p + POUCH_COINS, clampTo(be16(p + POUCH_COINS) + coins, COIN_MAX));
     if (worn) {
-        int hp = be16(p + POUCH_BASE_MAX_HP), fp = be16(p + POUCH_BASE_MAX_FP), bp = be16(p + POUCH_MAX_BP);
-        int partyPlus = 0;
+        int hp, fp, bp;
+        int partyPlus = 0, cost = 0;
+        put16(p + POUCH_BASE_MAX_HP, clampTo(be16(p + POUCH_BASE_MAX_HP), BASE_HP_MAX));
+        put16(p + POUCH_BASE_MAX_FP, clampTo(be16(p + POUCH_BASE_MAX_FP), BASE_FP_MAX));
+        put16(p + POUCH_MAX_BP, clampTo(be16(p + POUCH_MAX_BP), BP_MAX));
+        hp = be16(p + POUCH_BASE_MAX_HP);
+        fp = be16(p + POUCH_BASE_MAX_FP);
+        bp = be16(p + POUCH_MAX_BP);
+        /* worn badges past what the (held) BP pays for: taken off, the last worn first */
+        for (i = 0; i < MAX_BADGES; i++) {
+            const int on = be16(p + POUCH_EQUIPPED + i * 2);
+            cost += on > 0 && on < ITEM_TYPE_MAX ? itemDataTable[on].bp_cost : 0;
+        }
+        for (i = MAX_BADGES - 1; i >= 0 && cost > bp; i--) {
+            const int on = be16(p + POUCH_EQUIPPED + i * 2);
+            if (on > 0 && on < ITEM_TYPE_MAX) {
+                cost -= itemDataTable[on].bp_cost;
+                put16(p + POUCH_EQUIPPED + i * 2, 0);
+            }
+        }
         for (i = 0; i < MAX_BADGES; i++) {
             const int on = be16(p + POUCH_EQUIPPED + i * 2);
             if (on <= 0 || on >= ITEM_TYPE_MAX) {
@@ -294,6 +323,9 @@ int portSaveHasPortItems(const uint8_t* gci, size_t size) {
     }
     for (i = 0; i < SLOT_COUNT; i++) {
         const uint8_t* p = gci + GCI_HEADER + META_SIZE + (size_t)i * SLOT_SIZE + POUCH;
+        if (statsOver(p)) {
+            return 1; /* (Higher stat caps: held at the GameCube's in the copy) */
+        }
         for (k = 0; k < MAX_HELD_ITEMS + MAX_STORED_ITEMS; k++) { /* (held, then stored: one after the other) */
             if (portItem(be16(p + POUCH_HELD + k * 2))) {
                 return 1;

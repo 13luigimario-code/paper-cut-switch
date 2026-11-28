@@ -27,8 +27,12 @@ G = 0x8  # GlobalWork in a slot (GameCube layout)
 GW = {"gsw0": 0x174, "gswf": 0x178, "gsw": 0x578, "lswf": 0xD78, "lsw": 0xDB8, "map": 0x12C, "area": 0x13C,
       "saveCount": 0x11F0, "saveTime": 0x11E8, "savePos": 0x11D4, "party": 0x11E0, "name": 0x11BC}
 P = 0x13E0  # PouchData in a slot
-# Left out unless --all: the time and counters, and where Mario stood when saving.
-DEFAULT_IGNORE = {"saveCount", "saveTime", "savePos", "playtime", "deadInfo"}
+# Left out unless --all: the time and counters, and where Mario stood when saving; and Your TTYD Wrapped's
+# lifetime counters (GSW 1550-1687, port/include/port/save_words.h's WRAPPED, named "wrapped.GSW(i)"): play
+# counts, not story, so a skipped opening's file (Start in Rogueport) has none of the played one's battle with
+# Lord Crump (quickstart_rogueport: GSW(1566) None | 1)
+WRAPPED_GSW = range(1550, 1688)
+DEFAULT_IGNORE = {"saveCount", "saveTime", "savePos", "playtime", "deadInfo", "wrapped."}
 
 
 def enum_names(header, prefix):
@@ -74,7 +78,7 @@ def fields(s):
     for i in range(0x800):
         v = s[G + GW["gsw"] + i]
         if v and i != 0:
-            out[f"GSW({i}) {gsw_names.get(i, '')}".rstrip()] = v
+            out[f"{'wrapped.' if i in WRAPPED_GSW else ''}GSW({i}) {gsw_names.get(i, '')}".rstrip()] = v
     for i in range(0x10 * 32):
         if s[G + GW["lswf"] + (i // 32) * 4 + 3 - (i % 32) // 8] >> (i % 8) & 1:
             out[f"LSWF({i})"] = 1

@@ -4,8 +4,14 @@
 Paper notes
 かみのメモ
 
-Notes other players left on the ground, from set phrases, and yours for them: the Start menu's Online tab leaves and rates them. Off, none are fetched or shown.
-ほかのプレイヤーが決まった言葉で地面に残したメモと、あなたが残すメモ。スタートメニューのオンラインタブで残したり評価したりします。オフにすると、取得も表示もしません。
+Notes other players left on the ground, from set phrases, and yours for them: stand by one and press L to read and rate it, hold L elsewhere for a quick wheel of notes to leave, or use the Start menu's Online tab. Off, none are fetched or shown.
+ほかのプレイヤーが決まった言葉で地面に残したメモと、あなたが残すメモ。メモのそばでLを押すと読んだり評価したりでき、ほかの場所でLを長押しすると残すメモのホイールが出ます。スタートメニューのオンラインタブでも使えます。オフにすると、取得も表示もしません。
+
+Read paper notes with A
+Aでかみのメモを読む
+
+Face a note and press A to read it, as when talking to someone, the game's "!" over it. Off, A jumps by a note, and L or a tap on the note reads it.
+メモのほうを向いてAを押すと、話しかけるときのように読めます。ゲームの「！」がメモの上に出ます。オフにすると、メモのそばでもAはジャンプで、Lかメモをタップすると読めます。
 
 # The Start menu's notes page (pause_notes_aurora.c): as the JP release's font has them (ja_game/notes.txt).
 
@@ -135,8 +141,8 @@ If only I had %s...
 Use %s here
 ここで　%sを　つかえ
 
-Hidden %s?
-かくれた　%s？
+%s hidden here?
+ここに　%sが　かくれてる？
 
 Praise %s!
 %s　ばんざい！
@@ -307,8 +313,8 @@ this room
 Tap: Read
 タップ：読む
 
-Read a paper note
-かみのメモを読む
+Paper notes (tap: read; hold: wheel)
+かみのメモ（おす：読む／長押し：ホイール）
 
 # 0.5.1: a note of one's own taken back
 

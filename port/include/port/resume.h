@@ -17,6 +17,9 @@ void portResumeFrame(void);
  * retrace, after portResumeFrame. gPortAutosaveAt: when the last one finished
  * writing (SDL ms, 0 none), gPortAutosaveFailed: it didn't. */
 void portAutosaveFrame(void);
+/* Gameplay > Autosave's default: "At a room change, every 5 minutes" since 0.6.0 (owner, Settings Plan 1 T8; Off
+ * before). A settings.txt from before keeps Off when it never set the row (portDefaultsCarryOver) */
+#define PORT_AUTOSAVE_DEFAULT 3
 /* Gameplay > Autosave is on (any choice but Off) */
 int portAutosaveOn(void);
 /* the "Saved" mark, now (ok 0: "Autosave failed"): a mode's own progress kept (its floor, its round) */

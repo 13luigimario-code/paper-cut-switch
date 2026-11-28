@@ -130,8 +130,8 @@ Widest picture
 The widest the picture gets; past it, wider screens show bars at the sides.
 画面の　いちばん　ひろい　はば　これより　ひろいと　りょうはしに　おびが　出ます
 
-The status bar, message windows and battle menus, larger or smaller than the game's.
-ステータスバー　メッセージ　バトルメニューの　大きさ
+The status bar, message windows and battle menus, larger or smaller than the game's. The status bar grows only while it fits the screen's width (little in 4:3). The Start menu keeps its size.
+ステータスバー　メッセージ　バトルメニューの　大きさ　ステータスバーは　がめんの　はばまで　スタートメニューは　そのまま
 
 Off (the game's)
 オフ（ゲームのまま）
@@ -217,8 +217,8 @@ Set up a controller
 Mouse in menus
 メニューで　マウスを　使う
 
-Lists, battle commands, the file select and the pause menu: the pointer picks, a click chooses, a right click goes back, the wheel scrolls.
-リスト　バトルコマンド　ファイルせんたく　ポーズメニューで　マウスが　使えます
+Lists, battle commands, the file select and the pause menu: the pointer picks, a click chooses, a right click goes back (in the field it opens the Start menu), the wheel scrolls. A number: click - or +, or drag its bar.
+リスト　バトルコマンド　ファイルせんたく　ポーズメニューで　マウスが　使えます　右クリックで　もどり　フィールドでは　スタートメニューを　ひらきます　かずは　－か＋か　バーで
 
 Second player
 ふたりめの　プレイヤー
@@ -484,7 +484,7 @@ Chat
 Partner quick-swap
 なかまの　はやがえ
 
-Switches to the next partner in the field without the pause menu: {SWAP}, or the on-screen swap button.
+Changes to the next partner in the field without the pause menu: {SWAP}, or the on-screen swap button.
 ポーズメニューを　使わずに　つぎの　なかまに　かえます：{SWAP}　画面の　ボタン
 
 Save Blocks save at once
@@ -508,10 +508,10 @@ After a battle, a partner who fell is back at 1 HP.
 Level up with the D-pad
 じゅうじボタンで　レベルアップ
 
-The level-up screen (HP, FP, BP) also takes the {DPAD}.
+On the level-up screen, the {DPAD} moves between HP, FP and BP, as the stick does.
 レベルアップの　画面で　{DPAD}も　使えます
 
-Healing items heal every partner
+Items heal every partner
 かいふくアイテムで　なかま　ぜんいんを　かいふく
 
 In the field, healing one partner heals all of them.
@@ -550,7 +550,7 @@ Keeps a save state of each room and battle as you enter it; on the Game Over scr
 Remake balance
 リメイクばんの　バランス
 
-Star Power as the remake gives it (more from the crowd, less from commands, Danger and BINGO), Power Bounce's timing narrowing twice as fast, First Attack at 0 BP, Hammer Throw a fixed 2 damage through defense.
+The remake's battle numbers: Star Power fills as it does there (more from the crowd; less from commands, Danger and BINGO), Power Bounce's timing narrows twice as fast, First Attack costs 0 BP, and Hammer Throw always does 2 damage, through defense.
 スターパワーが　リメイクと　おなじ　レンゾクジャンプが　むずかしく　ヤッツケアタックが　ＢＰ0　ハンマーナゲールが　ぼうぎょを　むしして　いつも　2ダメージ
 
 Pit of 100 Trials extras
@@ -568,7 +568,7 @@ A lost match costs no rank, and a match's bonus condition stays at the top of th
 Play as Luigi
 ルイージで　あそぶ
 
-A new file starts with what you choose here, taken from the file New Game+ from file names. Choose before starting the new file.
+A new file starts with what you choose here, copied from the save file picked in New Game+ from file, the next setting. Choose before starting the new file.
 あたらしい　ファイルに　えらんだものを　ひきつぐ
 
 New Game+ from file
@@ -580,17 +580,14 @@ Travel to
 Journal
 きろく
 
-This file's progress.
-この　ファイルの　すすみぐあい
+How much this file has found and done of everything, each counted against all there is.
+この　ファイルで　みつけたものと　おえたことの　かずと　ぜんぶの　かず
 
 Badge loadouts
 バッジの　セット
 
-Store the badges worn as one of four named sets and wear a set again from the settings page (All settings, Loadouts), in the field (only when Mario's BP covers it). Kept beside the save, not in it.
-つけている　バッジを　4つの　セットに　ほぞんして　すべての　せっていから　また　つけられます
-
-Loadouts
-セット
+Store the badges worn as one of four named sets and wear a set again from the list under this row, in the field (only when Mario's BP covers it). Kept beside the save, not in it.
+つけている　バッジを　4つの　セットに　ほぞんして　このしたの　リストから　また　つけられます
 
 Storage at every Save Block
 すべての　セーブブロックで　あずける
@@ -712,8 +709,8 @@ A blurred copy of the picture instead of black bars beside it.
 How sharp the 3D picture is: higher is crisper but works the graphics card harder. Auto matches the window.
 3Dの　えの　くっきりさ　たかいほど　きれいですが　おもく　なります
 
-Smooth as the game draws them, or sharp pixels.
-ゲームの　とおり　なめらかに　または　くっきりした　ドットで
+The game's textures up close: smooth, as the game draws them, or sharp pixels.
+ちかくで　みた　ゲームの　テクスチャ：ゲームの　とおり　なめらかに　または　くっきりした　ドットで
 
 New things wait for their graphics instead of popping in.
 あたらしい　ものは　グラフィックを　まちます
@@ -745,8 +742,8 @@ Silent while another window has the focus.
 Mute in the background
 バックグラウンドで　音を　けす
 
-The controller's rumble.
-コントローラーの　しんどう
+The controller vibrates when the game calls for it: hits, quakes and the like. Off: never.
+ゲームが　もとめる　ときに（ダメージや　じしんなど）　コントローラーが　しんどうします　オフ：しんどうしません
 
 How strongly the controller vibrates.
 コントローラーの　しんどうの　つよさ
@@ -982,3 +979,9 @@ File %d
 
 Auto
 じどう
+
+Shared partner HP
+なかまの　ＨＰを　きょうゆう
+
+A partner, its Paper Mario 64 partner and its Pixls share one HP. Off: each has its own.
+なかまと　その　マリオストーリーの　なかまと　フェアリンは　ＨＰを　きょうゆうします　オフ：それぞれ　じぶんの　ＨＰ

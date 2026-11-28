@@ -118,8 +118,8 @@ Breitestes Bild
 The widest the picture gets; past it, wider screens show bars at the sides.
 Das breiteste Bild; darüber hinaus zeigen breitere Bildschirme Balken an den Seiten.
 
-The status bar, message windows and battle menus, larger or smaller than the game's.
-Statusleiste, Textfenster und Kampfmenüs größer/kleiner.
+The status bar, message windows and battle menus, larger or smaller than the game's. The status bar grows only while it fits the screen's width (little in 4:3). The Start menu keeps its size.
+Statusleiste, Textfenster und Kampfmenüs größer/kleiner. Die Statusleiste wächst nur, solange sie in die Bildbreite passt (in 4:3 kaum). Das Startmenü behält seine Größe.
 
 Off (the game's)
 Aus (wie im Spiel)
@@ -146,7 +146,7 @@ Picture filter
 Bildfilter
 
 Variable refresh rate (G-Sync, FreeSync)
-Variable Bildwiederholrate (G-Sync, FreeSync)
+Variable Wiederholrate (G-Sync, FreeSync)
 
 For G-Sync and FreeSync screens: each frame shows as soon as it's ready, for less delay. Other screens may tear. Best with Frame rate on the display's rate.
 Für G-Sync- und FreeSync-Bildschirme: Jedes Bild erscheint, sobald es fertig ist, mit weniger Verzögerung. Andere Bildschirme können reißen. Am besten mit Bildrate: die des Bildschirms.
@@ -202,8 +202,8 @@ Einen Controller einrichten
 Mouse in menus
 Maus in Menüs
 
-Lists, battle commands, the file select and the pause menu: the pointer picks, a click chooses, a right click goes back, the wheel scrolls.
-Listen, Kampfbefehle, Dateiauswahl und Pausenmenü: der Zeiger wählt aus, ein Klick bestätigt, ein Rechtsklick geht zurück, das Mausrad scrollt.
+Lists, battle commands, the file select and the pause menu: the pointer picks, a click chooses, a right click goes back (in the field it opens the Start menu), the wheel scrolls. A number: click - or +, or drag its bar.
+Listen, Kampfbefehle, Dateiauswahl und Pausenmenü: der Zeiger wählt aus, ein Klick bestätigt, ein Rechtsklick geht zurück (im Feld öffnet er das Startmenü), das Mausrad scrollt. Eine Zahl: - oder + klicken oder ihren Balken ziehen.
 
 Second player
 Zweiter Spieler
@@ -457,7 +457,7 @@ Die schädlichen erlauben
 Partner quick-swap
 Partner schnell wechseln
 
-Switches to the next partner in the field without the pause menu: {SWAP}, or the on-screen swap button.
+Changes to the next partner in the field without the pause menu: {SWAP}, or the on-screen swap button.
 Wechselt im Feld ohne Pausenmenü zum nächsten Partner: {SWAP} oder die Wechsel-Taste auf dem Bildschirm.
 
 Save Blocks save at once
@@ -481,10 +481,10 @@ Nach dem Kampf hat ein besiegter Partner wieder 1 KP.
 Level up with the D-pad
 Aufsteigen mit dem Steuerkreuz
 
-The level-up screen (HP, FP, BP) also takes the {DPAD}.
+On the level-up screen, the {DPAD} moves between HP, FP and BP, as the stick does.
 Der Bildschirm beim Aufsteigen (KP, BP oder OP) nimmt auch das {DPAD}, nicht nur den Stick.
 
-Healing items heal every partner
+Items heal every partner
 Heil-Items heilen alle Partner
 
 In the field, healing one partner heals all of them.
@@ -523,7 +523,7 @@ Hält einen Speicherzustand von jedem Raum und Kampf beim Betreten; auf dem Game
 Remake balance
 Remake-Balance
 
-Star Power as the remake gives it (more from the crowd, less from commands, Danger and BINGO), Power Bounce's timing narrowing twice as fast, First Attack at 0 BP, Hammer Throw a fixed 2 damage through defense.
+The remake's battle numbers: Star Power fills as it does there (more from the crowd; less from commands, Danger and BINGO), Power Bounce's timing narrows twice as fast, First Attack costs 0 BP, and Hammer Throw always does 2 damage, through defense.
 Sternen-Energie wie im Remake (mehr vom Publikum, weniger aus Kommandos, Gefahr und BINGO), das Timing des Power-Dauz wird doppelt so schnell enger, Erstangriff für 0 OP, Hammerwurf macht immer 2 Schaden durch die Verteidigung.
 
 Pit of 100 Trials extras
@@ -541,7 +541,7 @@ Ein verlorener Kampf kostet keinen Rang, und die Bonusbedingung eines Kampfes bl
 Play as Luigi
 Als Luigi spielen
 
-A new file starts with what you choose here, taken from the file New Game+ from file names. Choose before starting the new file.
+A new file starts with what you choose here, copied from the save file picked in New Game+ from file, the next setting. Choose before starting the new file.
 Eine neue Datei beginnt mit dem, was du hier wählst, übernommen aus der Datei, die New Game+ aus Datei nennt. Wähle es, bevor du die neue Datei beginnst.
 
 New Game+ from file
@@ -553,17 +553,14 @@ Reisen nach
 Journal
 Tagebuch
 
-This file's progress.
-Der Fortschritt dieser Datei.
+How much this file has found and done of everything, each counted against all there is.
+Wie viel diese Datei von allem gefunden und erledigt hat, jeweils gegen die Gesamtzahl gezählt.
 
 Badge loadouts
 Orden-Sets
 
-Store the badges worn as one of four named sets and wear a set again from the settings page (All settings, Loadouts), in the field (only when Mario's BP covers it). Kept beside the save, not in it.
-Speichere die getragenen Orden als eines von vier benannten Sets und lege ein Set auf der Einstellungsseite (Alle Einstellungen, Sets) wieder an, im Feld (nur wenn Marios OP reichen). Neben dem Spielstand aufbewahrt, nicht darin.
-
-Loadouts
-Sets
+Store the badges worn as one of four named sets and wear a set again from the list under this row, in the field (only when Mario's BP covers it). Kept beside the save, not in it.
+Speichere die getragenen Orden als eines von vier benannten Sets und lege ein Set aus der Liste unter dieser Zeile wieder an, im Feld (nur wenn Marios OP reichen). Neben dem Spielstand aufbewahrt, nicht darin.
 
 Storage at every Save Block
 Lager an jedem Speicherblock
@@ -685,8 +682,8 @@ Eine unscharfe Kopie des Bildes statt schwarzer Balken daneben.
 How sharp the 3D picture is: higher is crisper but works the graphics card harder. Auto matches the window.
 Wie scharf das 3D-Bild ist: höher ist klarer, fordert aber die Grafikkarte mehr. Auto passt sich dem Fenster an.
 
-Smooth as the game draws them, or sharp pixels.
-Weich, wie das Spiel sie zeichnet, oder scharfe Pixel.
+The game's textures up close: smooth, as the game draws them, or sharp pixels.
+Die Texturen des Spiels aus der Nähe: weich, wie das Spiel sie zeichnet, oder scharfe Pixel.
 
 New things wait for their graphics instead of popping in.
 Neues wartet auf seine Grafik, statt verspätet aufzutauchen.
@@ -718,8 +715,8 @@ Stumm, während ein anderes Fenster aktiv ist.
 Mute in the background
 Im Hintergrund stumm
 
-The controller's rumble.
-Die Vibration des Controllers.
+The controller vibrates when the game calls for it: hits, quakes and the like. Off: never.
+Der Controller vibriert, wenn das Spiel es verlangt: bei Treffern, Beben und Ähnlichem. Aus: nie.
 
 How strongly the controller vibrates.
 Wie stark der Controller vibriert.
@@ -1092,8 +1089,8 @@ Keine Einstellung passt.
 Load a save file to keep its achievements.
 Lade einen Spielstand, um seine Erfolge zu sammeln.
 
-The Practice tab changed this game: none are given until a file is loaded again.
-Der Training-Reiter hat dieses Spiel verändert: bis eine Datei wieder geladen wird, gibt es keine.
+The Tools tab changed this game: none are given until a file is loaded again.
+Der Werkzeuge-Reiter hat dieses Spiel verändert: bis eine Datei wieder geladen wird, gibt es keine.
 
 Now: %s
 Jetzt: %s
@@ -1247,9 +1244,6 @@ Lexikon: %d von %d
 
 Star Pieces held: %d    Shine Sprites held: %d
 Sternsplitter: %d    Insignien: %d
-
-Turn on Badge loadouts above to use them.
-Schalte oben Orden-Sets ein, um sie zu nutzen.
 
 Shown while a game is being played.
 Wird angezeigt, während ein Spiel läuft.
@@ -1845,3 +1839,9 @@ Wo die Kulisse eines Raums oder Kampfes vor den Rändern eines Breitbilds endet,
 
 File %d
 Datei %d
+
+Shared partner HP
+Gemeinsame Partner-KP
+
+A partner, its Paper Mario 64 partner and its Pixls share one HP. Off: each has its own.
+Ein Partner, sein Paper-Mario-64-Partner und seine Pixls teilen sich KP. Aus: Jeder hat eigene.

@@ -3,7 +3,7 @@
 Enemies match your level
 敵のレベルをマリオに合わせる
 
-Enemies weaker than Mario are raised to his level, so fights stay a challenge and pay full Star Points. Post-game and New Game+: only after the credits or when Mario is far ahead of the chapter.
+Enemies weaker than Mario are raised to his level: more HP, harder hits, and at least 3 Star Points each (4 in a group of 5), as a fight at his level pays. Post-game and New Game+: only after the credits or when Mario is far ahead of the chapter. Off in Console-accurate mode.
 マリオより弱い敵がマリオのレベルまで強くなり、バトルが手ごたえのあるまま、スターポイントも満額もらえます。クリア後と強くてニューゲーム：エンディングの後か、マリオがその章よりずっと強いときだけ。
 
 Post-game and New Game+
@@ -23,18 +23,6 @@ Moon gravity
 
 Mario jumps and walks as on the Moon, everywhere.
 マリオがどこでも、月の上のようにジャンプして歩きます。
-
-Paper-thin from every side
-どこから見ても紙のうすさ
-
-Everyone a sliver of paper, even seen from the front.
-正面から見ても、みんな細い紙きれになります。
-
-Luigi's voice for Mario
-マリオにルイージの声
-
-Mario's steps, jumps and landings sound as Luigi's.
-マリオの足音、ジャンプ、着地の音がルイージのものになります。
 
 Spinning paper
 くるくる紙

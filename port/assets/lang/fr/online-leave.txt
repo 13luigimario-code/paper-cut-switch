@@ -167,3 +167,6 @@ Gardez-en une comme fichier depuis le lanceur, avant de lancer le jeu.
 
 No empty file on the memory card: delete one first.
 Aucun fichier vide sur la carte mémoire : supprimez-en un d'abord.
+
+Your copy of the adventure is kept: the launcher offers to put it in a file of your own.
+Votre copie de l'aventure est conservée : le lanceur propose de la mettre dans un fichier à vous.

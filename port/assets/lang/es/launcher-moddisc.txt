@@ -1,0 +1,14 @@
+# A modded disc on the launcher's Play tab (port/settings/launcher_ui.cpp: its gameplay changes don't run), in Español: an English line, then its translation, then a blank line.
+
+This disc is modded. Its gameplay changes can't run in Paper Cut; its text, art, music and maps can.
+Este disco está modificado. Sus cambios de jugabilidad no funcionan en Paper Cut; sus textos, gráficos, música y mapas, sí.
+
+Make it a mod: keeps those as a mod for your own disc. Play anyway: plays this disc as it is. Either way, the gameplay changes stay out.
+Hacer un mod: los guarda como mod para tu propio disco. Jugar igualmente: juega este disco tal cual. En ambos casos, los cambios de jugabilidad se quedan fuera.
+
+Make it a mod
+Hacer un mod
+
+Play anyway
+Jugar igualmente
+

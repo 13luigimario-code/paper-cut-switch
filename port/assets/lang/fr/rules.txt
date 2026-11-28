@@ -189,12 +189,6 @@ Les PC, les PC max et le rang de chaque partenaire.
 Warp to a room
 Se téléporter dans une salle
 
-Warp to any room
-Se téléporter dans n'importe quelle salle
-
-Every room in the game, by area or room id.
-Toutes les salles du jeu, par zone ou id de salle.
-
 GUARD!
 BLOQUE!
 

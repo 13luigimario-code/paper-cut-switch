@@ -167,3 +167,6 @@ Keep one as a file from the launcher, before the game starts.
 
 No empty file on the memory card: delete one first.
 メモリーカードに空きファイルがありません:先に1つ消してください。
+
+Your copy of the adventure is kept: the launcher offers to put it in a file of your own.
+冒険のコピーは残っています。ランチャーで自分のファイルに入れられます。

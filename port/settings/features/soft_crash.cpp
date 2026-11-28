@@ -391,7 +391,7 @@ bool portSettingsUndoRows() {
   if (u.frames == 0) {
     ImGui::SetItemDefaultFocus(); // (the first place for a controller and the keyboard: the question first)
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Keep##undo"));
   if (ImGui::Button(portTrLabel("Keep##undo"))) {
     press = 2;
   }

@@ -33,11 +33,11 @@ Rythme
 Battle rules
 Règles de combat
 
-Play it like the Switch remake
-Jouer comme le remake Switch
+Play it like the remake
+Jouer comme le remake
 
-Every change the Switch remake made that Paper Cut has, on or off together: the remake's field moves, battle rules, maps, items and comforts. Each one is also below, to change on its own.
-Tous les changements du remake Switch que Paper Cut a, activés ou désactivés ensemble : déplacements, règles de combat, cartes, objets et confort du remake. Chacun est aussi plus bas, à changer seul.
+Every change the remake made that Paper Cut has, on or off together: the remake's field moves, battle rules, maps, items and comforts. Each one is also below, to change on its own.
+Tous les changements du remake que Paper Cut a, activés ou désactivés ensemble : déplacements, règles de combat, cartes, objets et confort du remake. Chacun est aussi plus bas, à changer seul.
 
 %d of the remake's %d changes are on.
 %d des %d changements du remake sont activés.
@@ -69,8 +69,8 @@ Listes
 The original rules with the comfort changes: quick-swap, faster menus and text, scenes skipped once seen, hints, prompts.
 Les règles d'origine avec les changements de confort : changement rapide, menus et textes plus rapides, scènes déjà vues passées, indices, repères.
 
-Every change the Switch remake made that Paper Cut has: bag sizes, coins, balance, hints and the rest.
-Tous les changements du remake Switch que Paper Cut a : taille du sac, pièces, équilibrage, indices et le reste.
+Every change the remake made that Paper Cut has: bag sizes, coins, balance, hints and the rest.
+Tous les changements du remake que Paper Cut a : taille du sac, pièces, équilibrage, indices et le reste.
 
 Vanilla+ with fast travel, a bigger bag and storage anywhere. Pick the seed on the Randomizer tab.
 Vanilla+ avec le voyage rapide, un sac plus grand et la réserve partout. Choisissez la graine dans l'onglet Randomizer.

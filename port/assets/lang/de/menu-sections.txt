@@ -291,11 +291,11 @@ Geprüft, wenn Beim Start nach Updates suchen an ist.
 A newer Paper Cut is out. {A}: open its release page.
 Ein neueres Paper Cut ist da. {A}: seine Seite öffnen.
 
-Flathub updates this copy
-Flathub aktualisiert diese Kopie
+Update the Flatpak
+Flatpak aktualisieren
 
-Your software centre, or flatpak update.
-Deine Softwareverwaltung, oder flatpak update.
+Download the new .flatpak from the release page.
+Lade die neue .flatpak von der Release-Seite herunter.
 
 Update the AppImage
 Das AppImage aktualisieren
@@ -352,7 +352,7 @@ Colour
 Farbe
 
 Space
-Leerzeichen
+Leer
 
 Delete
 Löschen
@@ -368,3 +368,12 @@ Fertig
 
 {A} types the key, {B} rubs out a letter (on none, it goes back), {START} is Done.
 {A} tippt die Taste, {B} löscht ein Zeichen (ohne Zeichen geht es zurück), {START} ist Fertig.
+
+Type on the keyboard: Enter is Done, Esc goes back.
+Tippe auf der Tastatur: Enter ist Fertig, Esc geht zurück.
+
+Enter: keep this text. Esc: leave it as it was.
+Enter: Text übernehmen. Esc: so lassen, wie er war.
+
+Ctrl+V: the text you copied, typed here.
+Strg+V: der kopierte Text, hier eingegeben.

@@ -7,7 +7,10 @@
 #include "version.h"
 #ifdef TARGET_PC
 #include "port/brothers.h"
+#include "port/look_hp.h"
 #include "port/open_world.h"
+#include "port/spm.h"
+#include "port/ap_native.h"
 #endif
 
 typedef s32 (*GetFn)(void);
@@ -52,7 +55,23 @@ SETTER(evt_pouch_get_starstone, pouchGetStarStone)
  */
 USER_FUNC(evt_pouch_add_item) {
     EvtWord* args = event->args;
+#ifdef TARGET_PC
+    /* a seed's item where the game sells or gives one anew (a stall's Hot Dog): once, then the
+       game's own (GitHub #106) */
+    s32 once = -1;
+    const s32 given = portApOnceItem(&args[0], evtGetValue(event, args[0]), 1, &once);
+    if (pouchGetItem(given) == 1) {
+        if (once != -1) {
+            evtSetValue(event, once, 1); /* (the place's GSWF) */
+        }
+        if (given == ITEM_COIN && (portOpenTenCoinsWord(&args[0]) || portOpenTenCoinsNext())) {
+            pouchAddCoin(9); /* (Paper Cut's open world: the apworld's "10 Coins" given here, the game's coin) */
+            printf("[open] a coin worth 10 (the apworld's 10 Coins)\n");
+            fflush(stdout);
+        }
+#else
     if (pouchGetItem(evtGetValue(event, args[0])) == 1) {
+#endif
         evtSetValue(event, args[1], 0);
     } else {
         evtSetValue(event, args[1], -1);
@@ -153,6 +172,7 @@ SETTER(evt_pouch_set_ap, RAW_SET(pouchSetAP))
  * was there, not partners not found yet (port/include/port/open_world.h) */
 USER_FUNC(evt_pouch_party_join) {
     const s32 partner = GET_ARG0;
+    portSpmPixlJustJoined(partner); /* (itself through its join and primer, never its Pixl: port/spm.h) */
     if (!portOpenPartyJoin(partner)) {
         partyJoin(partner);
     }
@@ -187,6 +207,9 @@ USER_FUNC(evt_pouch_all_party_recovery) {
     for (i = 0; i < 8; i++) {
         pouch->partyData[i].currentHP = pouch->partyData[i].maximumHP;
     }
+#ifdef TARGET_PC
+    portLookHpHeal(0); /* every partner's own HP (port/look_hp.h) */
+#endif
     return EVT_RETURN_DONE;
 }
 

@@ -87,8 +87,8 @@ Recibido: las partidas de antes se guardan como copias.
 Updated to Paper Cut %s.
 Actualizado a Paper Cut %s.
 
-Flathub updates this copy: your software centre, or flatpak update.
-Flathub actualiza esta copia: tu centro de software, o flatpak update.
+Download the new .flatpak from the release page and install it the same way.
+Descarga el nuevo .flatpak de la página de la versión e instálalo igual que antes.
 
 Update the AppImage with AppImageUpdate, or download the new one.
 Actualiza la AppImage con AppImageUpdate, o descarga la nueva.

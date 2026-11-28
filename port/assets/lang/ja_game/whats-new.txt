@@ -117,3 +117,44 @@ Paper Mario 64 enemies act out every battle state.
 
 Fixes and features for 15 reported issues.
 ほうこくされた　15けんの　もんだいを　なおしました
+
+# 0.6.0
+
+Super Paper Mario's Pixls join your party (from your own copy).
+スーパーペーパーマリオの　フェアリンが　なかまに
+
+Paper Mario 64's bosses wait in their own chapters, with refights in Star Haven (from your own copy).
+マリオストーリーの　ボスは　チャプターごとに　スターヘイブンで　さいせん
+
+Paper Mario 64's partners in TTYD's paper style (from your own copy).
+マリオストーリーの　なかまが　ペーパーマリオRPGふうに
+
+Remake characters, menus and soundtrack (from your own copy).
+リメイクの　キャラ　メニュー　おんがく
+
+New modes: a Roguelike, the Pit of 1000 and more.
+しんモード：ローグライク　1000かいダンジョン　ほか
+
+Brothers mode gets seven new Bros. Attacks, and Luigi as a partner.
+ブラザーズアタックが　7つ　ふえて　ルイージも　なかまに
+
+Better duo moves: Mario and a partner attack together, played like the Bros. Attacks.
+よりよい　デュオわざ：マリオと　なかまが　いっしょに　こうげき
+
+HD textures made from your own disc.
+じぶんの　ディスクから　つくる　HDテクスチャ
+
+A new launcher, with mods by drag and drop.
+あたらしい　ランチャーと　ドラッグ＆ドロップの　MOD
+
+Settings regrouped into 13 tabs, with search.
+せっていを　13の　タブに　せいり　けんさくも
+
+Each save file keeps its own hero, rules and randomizer seed.
+セーブファイルごとに　しゅじんこう　ルール　シードを　ほぞん
+
+Menus in 11 languages, or your own language pack.
+11の　げんごの　メニューと　じぶんの　げんごパック
+
+Fixes for 17 reported issues.
+ほうこくされた　17けんの　もんだいを　しゅうせい

@@ -3,7 +3,7 @@
 Enemies match your level
 Enemigos a tu nivel
 
-Enemies weaker than Mario are raised to his level, so fights stay a challenge and pay full Star Points. Post-game and New Game+: only after the credits or when Mario is far ahead of the chapter.
+Enemies weaker than Mario are raised to his level: more HP, harder hits, and at least 3 Star Points each (4 in a group of 5), as a fight at his level pays. Post-game and New Game+: only after the credits or when Mario is far ahead of the chapter. Off in Console-accurate mode.
 Los enemigos más débiles que Mario suben a su nivel: los combates siguen siendo un reto y dan todos los Puntos Estrella. Tras el final y New Game+: solo después de los créditos o cuando Mario va muy por delante del capítulo.
 
 Post-game and New Game+
@@ -23,18 +23,6 @@ Gravedad lunar
 
 Mario jumps and walks as on the Moon, everywhere.
 Mario salta y camina como en la Luna, en todas partes.
-
-Paper-thin from every side
-Fino como el papel por todos lados
-
-Everyone a sliver of paper, even seen from the front.
-Todos son una tira de papel, incluso de frente.
-
-Luigi's voice for Mario
-La voz de Luigi para Mario
-
-Mario's steps, jumps and landings sound as Luigi's.
-Pasos, saltos y aterrizajes de Mario con sonido de Luigi.
 
 Spinning paper
 Papel que gira

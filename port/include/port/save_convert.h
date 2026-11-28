@@ -34,7 +34,8 @@ void portSaveFileName(char release, char* out, size_t cap);
  * were sold (coins, when not NULL: what they paid), -1 when gci isn't a save
  * of this game. */
 int portSaveDolphinSafe(uint8_t* gci, size_t size, int* coins);
-/* 1 when a slot of gci holds one of Paper Cut's own items. */
+/* 1 when a slot of gci holds one of Paper Cut's own items, or HP, FP or BP past the GameCube's caps (Higher
+ * stat caps: held at 200, 200 and 99 in the copy, worn badges past the BP taken off). */
 int portSaveHasPortItems(const uint8_t* gci, size_t size);
 
 #ifdef __cplusplus

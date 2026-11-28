@@ -613,8 +613,8 @@ Online rebuilt: a bad connection no longer drops you.
 Paper Mario 64's partners, bosses and more, from your own ROM.
 自分のROMから、マリオストーリーのなかま、ボスなど。
 
-The Switch remake's changes, with one switch for all.
-Switch版リメイクの変更を、1つのスイッチでまとめて。
+The remake's changes, with one switch for all.
+リメイクの変更を、1つのスイッチでまとめて。
 
 Presets, with a picker on your first start.
 プリセット。初めての起動で選べます。

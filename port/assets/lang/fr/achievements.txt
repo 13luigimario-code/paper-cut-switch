@@ -312,8 +312,8 @@ Terminer le chapitre 1 sur une partie hardcore (une seule vie).
 Remixed
 Remixé
 
-Finish a chapter with Remix: enemies on.
-Terminer un chapitre avec Remix : ennemis activé.
+Finish a chapter with remixed fights.
+Terminer un chapitre avec des combats remixés.
 
 Green Thunder
 Tonnerre vert

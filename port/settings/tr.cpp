@@ -4,11 +4,14 @@
 // menu language (Language > Menu language), and the lookups.
 #include "port/file_pc.h"
 #include "port/tr.h"
+#include "port/dual_text.h" // portDualTextChoiceOff
+#include "port/font_ext.h"  // the bundled fonts' letters in the game's windows
 #include "port/button_markup.h"
 #include "port/settings.h"
 #include "port/mods.h" // portModsFolderOff: a pack turned off in the mod manager
 #include "port/port_text.h"
 #include "port/text_fit.h"
+#include "port/translations.h"
 #include "file_util.h"
 
 #include <SDL3/SDL.h>
@@ -16,6 +19,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -30,6 +34,42 @@
 #include <vector>
 
 extern "C" void portPlayAsPronounTest(void); // luigi_pc.c
+extern "C" const char* portTrUsSpelling(const char* english); // (below)
+
+namespace {
+// $TTYD_US_SPELLING_TEST (tests): the English shown in US spellings, words inside others and nouns left, and the
+// settings still found by their keys (the British labels and ids: TTYD_PAUSE_ROW, settings.txt)
+void usSpellingTest() {
+  static const char* const kCases[][2] = {
+      {"Colour-blind filter", "Color-blind filter"},
+      {"Shifts the colours your eyes mix up", "Shifts the colors your eyes mix up"},
+      {"Magnus's hits lower your defence!", "Magnus's hits lower your defense!"},
+      {"The light's colour", "The light's color"},
+      {"Centred, greyed out, COLOUR", "Centered, grayed out, COLOR"},
+      {"Favourite partner", "Favorite partner"},
+      {"Customise the theatre", "Customize the theater"},
+      {"emphasis on a greyhound's recognisable armour", "emphasis on a greyhound's recognizable armor"},
+      {"Cancelled. Organisation: %d", "Canceled. Organization: %d"},
+      {"Paper Cut", "Paper Cut"},
+  };
+  int bad = 0;
+  for (const auto& c : kCases) {
+    const char* got = portTrUsSpelling(c[0]);
+    if (std::strcmp(got, c[1]) != 0) {
+      std::printf("[tr] us spelling: '%s' gave '%s', not '%s'\n", c[0], got, c[1]);
+      bad++;
+    }
+  }
+  for (const char* key : {"colorblind", "colorblind_strength", "menu_language"}) {
+    if (portSettingsFind(key) == nullptr) {
+      std::printf("[tr] us spelling: setting '%s' not found by its key\n", key);
+      bad++;
+    }
+  }
+  std::printf("[tr] us spelling: %s (%d cases)\n", bad == 0 ? "ok" : "FAIL", (int)(sizeof(kCases) / sizeof(kCases[0])));
+  std::fflush(stdout);
+}
+} // namespace
 
 namespace {
 
@@ -43,7 +83,7 @@ struct TrJaFontChar {
   unsigned short cp, sjis; // a character of the JP release's font (gen_lang.py's JA_FONT) and its Shift-JIS
 };
 
-#include "lang_tables.inc"
+#include "lang_tables_gen.inc" // made at build time: tools/port/gen_lang.py (CMakeLists.txt)
 
 struct Lang {
   const char* code;
@@ -54,13 +94,38 @@ struct Lang {
 const Lang kLangs[] = {
     {"en", nullptr, 0},           {"de", kTr_de, kTrCount_de}, {"fr", kTr_fr, kTrCount_fr},
     {"es", kTr_es, kTrCount_es}, {"it", kTr_it, kTrCount_it}, {"ja", kTr_ja, kTrCount_ja},
+    {"pt-br", kTr_pt_br, kTrCount_pt_br},
+    // 0.6.0: written in letters the disc's font hasn't (but Dutch): the bundled Noto fonts draw them, on the
+    // settings page (portTrMergeFonts) and in the game's windows (port/include/port/font_ext.h)
+    {"ru", kTr_ru, kTrCount_ru},  {"pl", kTr_pl, kTrCount_pl}, {"nl", kTr_nl, kTrCount_nl},
+    {"zh-hans", kTr_zh_hans, kTrCount_zh_hans}, {"ko", kTr_ko, kTrCount_ko},
 };
-constexpr int kLangCount = 6;
+constexpr int kLangCount = 12;
 constexpr int kJapanese = 5;
+constexpr int kPortugueseBr = 6;
+constexpr int kChineseHans = 10;
+// the built-in languages' letters past Latin-1 (gen_lang.py), for the settings page's fonts; Japanese's are
+// kTrJaGlyphs
+const ImWchar* const kLangGlyphs[kLangCount] = {nullptr,          kTrGlyphs_de, kTrGlyphs_fr,      kTrGlyphs_es,
+                                                kTrGlyphs_it,     nullptr,      kTrGlyphs_pt_br,   kTrGlyphs_ru,
+                                                kTrGlyphs_pl,     kTrGlyphs_nl, kTrGlyphs_zh_hans, kTrGlyphs_ko};
+// Paper Cut's own text in these is drawn whole in the bundled fonts in the game's windows (gen_lang.py's
+// EXT_LANGS): never part in the disc's letters and part in Noto's
+bool extScript(int lang) {
+  return lang >= 0 && lang < kLangCount &&
+         (std::strcmp(kLangs[lang].code, "ru") == 0 || std::strcmp(kLangs[lang].code, "pl") == 0 ||
+          std::strcmp(kLangs[lang].code, "zh-hans") == 0 || std::strcmp(kLangs[lang].code, "ko") == 0);
+}
+// the built-in languages before Português do Brasil (0.6.0): a pack language chosen then was saved as the
+// number pt-BR has now (remap moves it on, by its code; and on past the five languages that came after it)
+constexpr int kLangCountBeforePtBr = 6;
 constexpr int kMaxPackLangs = 32; // languages packs can add
 
-// the choice's names: Auto, then each language in its own words (then the packs')
-constexpr const char* kChoices[] = {"Auto", "English", "Deutsch", "Français", "Español", "Italiano", "日本語"};
+// the choice's names: Auto, then each language in its own words, its own script (then the packs')
+constexpr const char* kChoices[] = {"Auto",     "English",  "Deutsch", "Français", "Español",
+                                    "Italiano", "日本語",   "Português (Brasil)",  "Русский", "Polski",
+                                    "Nederlands", "简体中文", "한국어"};
+static_assert(sizeof(kChoices) / sizeof(kChoices[0]) == 1 + kLangCount, "a name for every language");
 
 int* sChoice;
 int* sPackKey; // the pack language chosen, by its code's hash (packs are numbered by folder: this keeps the choice)
@@ -131,10 +196,11 @@ size_t tagLen(const unsigned char* p) {
 }
 
 // the Latin-1 letters the US and EU releases' font lacks (papermarioset_US/_EU.bfn's MAP1 blocks), as
-// it can show them (gen_lang.py's LATIN_LACKS the same)
+// it can show them (gen_lang.py's LATIN_LACKS the same). Not Portuguese's ã õ Ã Õ: fontmgr.c makes them
+// from the font's own n, ñ and the base letter (portTildeMake), so they're kept; nor the no-break space
+// (French's before ? ! ; :), which fontmgr.c draws as its space, so a wrap never breaks there
 const char* latinLack(unsigned cp) {
   switch (cp) {
-    case 0xA0: return " ";
     case 0xA2: return "c";
     case 0xA3: return "L";
     case 0xA5: return "Y";
@@ -154,16 +220,12 @@ const char* latinLack(unsigned cp) {
     case 0xB7: return "-";
     case 0xB8: return ",";
     case 0xB9: return "1";
-    case 0xC3: return "A";
     case 0xC5: return "A";
     case 0xC6: return "AE";
-    case 0xD5: return "O";
     case 0xDD: return "Y";
-    case 0xE3: return "a";
     case 0xE5: return "a";
     case 0xE6: return "ae";
     case 0xF0: return "d";
-    case 0xF5: return "o";
     case 0xF7: return "/";
     case 0xF8: return "o";
     case 0xFD: return "y";
@@ -238,6 +300,8 @@ std::string asciiFold(const char* text) {
     const unsigned cp = nextChar(p);
     if (cp < 0x80) {
       out += static_cast<char>(cp);
+    } else if (cp == 0xA0) { // (French's no-break space: a space)
+      out += ' ';
     } else if (cp == 0xDF) {
       out += "ss";
     } else if (cp >= 0xC0 && cp <= 0xFF) {
@@ -258,7 +322,12 @@ std::string asciiFold(const char* text) {
 // tag (<p>, <k>, <col ...>) and a line break are copied as they are: they aren't
 // drawn as letters (gen_lang.py checks the same text with its tags left out); a
 // stray '<' or '>' (tagLen) is the font's ← or →
-std::string jaFont(const char* text) {
+static std::string jaFontForm(const char* text, bool loose);
+std::string jaFont(const char* text) { return jaFontForm(text, false); }
+// the same with a '?' for each letter the font lacks (the last resort: portTextForGame)
+static std::string jaFontLoose(const char* text) { return jaFontForm(text, true); }
+
+static std::string jaFontForm(const char* text, bool loose) {
   std::string out;
   for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p != '\0';) {
     if (const size_t tag = tagLen(p); tag > 0) {
@@ -284,6 +353,10 @@ std::string jaFont(const char* text) {
     const auto* end = kTrJaFontMap + sizeof(kTrJaFontMap) / sizeof(kTrJaFontMap[0]);
     const auto* it = std::lower_bound(kTrJaFontMap, end, cp, [](const TrJaFontChar& c, unsigned v) { return c.cp < v; });
     if (it == end || it->cp != cp) {
+      if (loose) {
+        out += '?';
+        continue;
+      }
       return "";
     }
     out += static_cast<char>(it->sjis >> 8);
@@ -296,6 +369,65 @@ bool isJpRelease() { return std::strcmp(PORT_GAME_ID, "G8MJ01") == 0; }
 
 // the text in the game's encoding, or "" when the release's font can't show it
 std::string gameForm(const char* text) { return isJpRelease() ? jaFont(text) : latin1(text); }
+
+// The text whole in the bundled Noto fonts' letters (port/include/port/font_ext.h), for the game's windows: each
+// character a two-byte code, but what isn't a letter drawn: a space, a line break, a message tag, a printf
+// conversion (filled in later: "%d", "%-12s") and a button's {TOKEN} (port/include/port/button_markup.h) stay
+// as they are. "" when a character can't be had (the fonts lack it, or every slot is used).
+std::string extForm(const char* text) {
+  std::string out;
+  const unsigned char* p = reinterpret_cast<const unsigned char*>(text);
+  while (*p != '\0') {
+    if (const size_t tag = tagLen(p); tag > 0) {
+      out.append(reinterpret_cast<const char*>(p), tag);
+      p += tag;
+      continue;
+    }
+    if (*p == ' ' || *p == '\n' || *p == '\t') {
+      out += static_cast<char>(*p++);
+      continue;
+    }
+    if (*p == '%') {
+      const unsigned char* q = p + 1;
+      while (*q != '\0' && std::strchr("0123456789.-+# 'hlLqjztI*$", *q) != nullptr) {
+        q++;
+      }
+      if (*q != '\0' && (*q == '%' || std::strchr("diouxXeEfFgGaAcspn", *q) != nullptr)) {
+        out.append(reinterpret_cast<const char*>(p), static_cast<size_t>(q + 1 - p));
+        p = q + 1;
+        continue;
+      }
+    }
+    if (*p == '{') {
+      const unsigned char* q = p + 1;
+      while ((*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9') || *q == '_' || *q == '-') {
+        q++;
+      }
+      if (*q == '}' && q > p + 1) {
+        out.append(reinterpret_cast<const char*>(p), static_cast<size_t>(q + 1 - p));
+        p = q + 1;
+        continue;
+      }
+    }
+    const unsigned cp = nextChar(p);
+    char code[2];
+    if (!portFontExtEncode(cp, code)) {
+      return "";
+    }
+    out.append(code, 2);
+  }
+  return out;
+}
+
+// a character past Latin-1 in the text (outside its tags)
+bool pastLatin1(const char* text) {
+  for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p != '\0';) {
+    if (nextChar(p) > 0xFF) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // --- The file format (tools/port/gen_lang.py's read(), the same rules) ---
 // UTF-8 (a BOM is skipped); lines end in \n, \r\n or \r; a line starting with
@@ -329,7 +461,12 @@ std::string unescape(const std::string& s) {
 // part of the code (MSVC's printf doesn't take them, so they never match English),
 // and a % that doesn't start a whole conversion (a lone or trailing %, "%y") is a
 // code of its own, "?", so it can't slip past either.
-std::string formatCodes(const std::string& s) {
+//
+// prose: a percent sign as prose writes it ("40% and 75% of", "Any% at", "75%," "Any% —", "5%" at the end:
+// a % before a space, a mark, a letter past ASCII or the end) is left out, not a code. Only for a text that
+// is no format at all (sameCodes, below): printf reads "40% and" as %a, so the English of such a text had
+// codes no translation could match ("40% и 75%" in Russian, "40 % und" in German), and it was never used.
+std::string formatCodes(const std::string& s, bool prose = false) {
   std::string codes;
   const size_t n = s.size();
   auto in = [&](const char* set, size_t j) { return j < n && s[j] != '\0' && std::strchr(set, s[j]) != nullptr; };
@@ -355,6 +492,10 @@ std::string formatCodes(const std::string& s) {
     if (j < n && s[j] == '%') {
       i = j;
       continue;
+    }
+    if (prose && (j >= n || s[j] == ' ' || static_cast<unsigned char>(s[j]) >= 0x80 ||
+                  std::strchr(",.;:!?)]}\"'/\n", s[j]) != nullptr)) {
+      continue; // (a percent sign in prose)
     }
     std::string code;
     position(j, code);
@@ -428,7 +569,8 @@ Parsed parseLang(const std::string& text, const std::string& name, TextMap& pair
     }
     const std::string tr = unescape(lines[i + 1]);
     i += 2;
-    if (formatCodes(tr) != formatCodes(en)) {
+    // (the same codes; or a text that is no format, its percent signs prose in both: formatCodes)
+    if (formatCodes(tr) != formatCodes(en) && !(formatCodes(en, true).empty() && formatCodes(tr, true).empty())) {
       problems += name + ": \"" + en + "\": its % codes differ from the English (not used)\n";
       continue;
     }
@@ -616,7 +758,7 @@ void readPack(Packs& ps, const std::string& folder, const std::string& dir) {
           }
         }
         if (lang->fallback < 0) {
-          pack.problems += "pack.txt: fallback=" + fallback + ": not one of en de fr es it ja\n";
+          pack.problems += "pack.txt: fallback=" + fallback + ": not one of en de fr es it ja pt-br ru pl nl zh-hans ko\n";
         }
       }
       if (!font.empty() && lang->font.empty()) {
@@ -717,8 +859,23 @@ int sLocale = -1; // Auto's language from the computer's (-1: not looked yet)
 // the packs read now in use; the menu language kept across them (a pack's by its code)
 // the menu language kept on a pack's language: by its code (wanted), or else by
 // settings.txt's menu_language_pack; Auto when that pack is gone
-void remap(const Packs* ps, const std::string& wanted) {
+void remap(const Packs* ps, const std::string& wanted, bool fromSettings = false) {
   int* c = choice();
+  if (fromSettings && *sPackKey != 0 && *c >= 1 + kLangCountBeforePtBr && *c < 1 + kLangCount) {
+    // (a pack's language, saved before pt-BR or the 0.6.0 languages took its number: settings.txt's
+    // menu_language_pack is set only for a pack's, and names it by its code, below)
+    *c = 1 + kLangCount;
+  }
+  if (fromSettings && *sPackKey != 0 && *c >= 1 + kLangCount) {
+    // (a pack for a language that is built in now, 0.5.1's Russian pack say: the built-in language, by its
+    // code; menu_language_pack stays, so 0.5.1 again still finds its pack)
+    for (int i = 0; i < kLangCount; i++) {
+      if (codeKey(kLangs[i].code) == *sPackKey) {
+        *c = 1 + i;
+        return;
+      }
+    }
+  }
   if (*c < 1 + kLangCount) {
     return;
   }
@@ -775,7 +932,7 @@ Packs* packs() {
     p = sPacks.load();
   }
   if (!sSettingsSeen && settingsRead()) {
-    remap(p, std::string());
+    remap(p, std::string(), true);
     sSettingsSeen = true;
   }
   return p;
@@ -791,6 +948,16 @@ const char* languageCode(const Packs* p, int lang) {
 // computer's when that is), else the computer's (SDL's preferred locales;
 // the packs' languages too, "pt-br" before "pt")
 int detect(const Packs* p) {
+  // the player's translation (port/include/port/translations.h): its language's menus ("pt-br"), English if
+  // Paper Cut has none in it (never the language whose place it takes in the game)
+  if (const char* code = portTranslationMenuLanguage()) {
+    for (int k = 1; k < languageCount(p); k++) {
+      if (std::strcmp(code, languageCode(p, k)) == 0) {
+        return k;
+      }
+    }
+    return 0;
+  }
   if (isJpRelease()) {
     return kJapanese;
   }
@@ -820,9 +987,27 @@ int detect(const Packs* p) {
                        [](char ch) { return ch >= 'A' && ch <= 'Z' ? char(ch - 'A' + 'a') : ch; });
         for (const std::string& want : {full, std::string(language)}) {
           for (int k = 1; k < languageCount(p) && found == 0; k++) {
-            if (want == languageCode(p, k)) {
+            if (want == languageCode(p, k) && (k != kJapanese || isJpRelease())) { // (ja: the JP release's only)
               found = k;
             }
+          }
+        }
+        if (found == 0 && std::strcmp(language, "pt") == 0) {
+          found = kPortugueseBr; // (Portugal's Portuguese too, without a pack of its own: the nearest there is)
+        }
+        if (found == 0 && std::strcmp(language, "zh") == 0) {
+          // Chinese by its script: Taiwan's, Hong Kong's and Macau's Traditional (a pack's "zh-hant", until
+          // Paper Cut has its own; else English), the rest Simplified
+          const char* country = locales[i]->country != nullptr ? locales[i]->country : "";
+          const bool traditional = std::strcmp(country, "TW") == 0 || std::strcmp(country, "HK") == 0 ||
+                                   std::strcmp(country, "MO") == 0;
+          for (int k = 1; k < languageCount(p) && traditional && found == 0; k++) {
+            if (std::strcmp(languageCode(p, k), "zh-hant") == 0) {
+              found = k;
+            }
+          }
+          if (!traditional) {
+            found = kChineseHans;
           }
         }
       }
@@ -897,10 +1082,31 @@ void dump(const char* english) {
 // $TTYD_TR_MISS=<file>: each text a built-in language has no translation for, once a language and
 // kind: "<code>\t<kind>\t<English>" (kind: page, the settings page's; game, the game font's; font,
 // translated but not in the game font's letters). The list to translate (tests: tools/port/testpass.py).
+// a text with a word to translate: two letters in a row outside a button's {TOKEN} ("F1", "%s", "{START}",
+// "2P" have none: a key's name, a bare format, a button's picture, the same in every language)
+bool hasWords(const char* text) {
+  int run = 0;
+  bool inToken = false;
+  unsigned char was = 0;
+  for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p != '\0'; was = *p, p++) {
+    if (*p == '{' || *p == '}') {
+      inToken = *p == '{';
+      run = 0;
+      continue;
+    }
+    const bool alpha = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || *p >= 0x80;
+    run = !inToken && alpha && was != '%' ? run + 1 : 0; // (a format's %s is no letter)
+    if (run >= 2) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void miss(int lang, const char* kind, const char* english) {
   static const char* sPath = SDL_getenv("TTYD_TR_MISS");
   static std::unordered_set<std::string> sMissed;
-  if (sPath == nullptr || english[0] == '\0' || lang <= 0 || lang >= kLangCount) {
+  if (sPath == nullptr || english[0] == '\0' || lang <= 0 || lang >= kLangCount || !hasWords(english)) {
     return;
   }
   std::string line = std::string(kLangs[lang].code) + "\t" + kind + "\t";
@@ -920,10 +1126,14 @@ void miss(int lang, const char* kind, const char* english) {
 struct Register {
   Register() {
     choice();
+    // (the menus only: the game's own story and dialogue are never translated here, and stay the disc's or a
+    // translation patch's, docs/TRANSLATIONS.md)
     portSettingsAddChoice("Language", "Menu language",
-                          "Paper Cut's own menus. Auto: the Japanese release's Japanese, the European release's "
-                          "text language, otherwise the computer's. The game's own text follows the disc.",
-                          0, "menu_language", kChoices, 7, "language translate english deutsch french spanish italian japanese");
+                          "Paper Cut's menus and settings. The game's own story and dialogue stay in your disc's "
+                          "language; a fan translation patch can be added on the Play page.",
+                          0, "menu_language", kChoices, 1 + kLangCount,
+                          "language translate english deutsch french spanish italian japanese portuguese russian "
+                          "polish dutch chinese korean");
     // $TTYD_PLAY_AS_PRONOUN_TEST=1: Play as's pronouns checked once the game draws (luigi_pc.c)
     portSettingsAddOverlay(
         [](int) {
@@ -931,6 +1141,12 @@ struct Register {
           if (!sDone && SDL_getenv("TTYD_PLAY_AS_PRONOUN_TEST") != nullptr) {
             sDone = true;
             portPlayAsPronounTest();
+          }
+          // $TTYD_US_SPELLING_TEST=1: the English shown in US spellings, the keys and settings as they were
+          static bool sUsDone = false;
+          if (!sUsDone && SDL_getenv("TTYD_US_SPELLING_TEST") != nullptr) {
+            sUsDone = true;
+            usSpellingTest();
           }
         },
         nullptr);
@@ -992,14 +1208,130 @@ ImFont* portTrMergeJapaneseRanges(float px, const ImWchar* ranges) {
   return f;
 }
 
+extern "C" {
+extern const unsigned char portFontNoto[];
+extern const unsigned int portFontNoto_size;
+extern const unsigned char portFontNotoKr[];
+extern const unsigned int portFontNotoKr_size;
+extern const unsigned char portFontNotoSc[];
+extern const unsigned int portFontNotoSc_size;
+const char* portTrUserDir(void); // (below)
+}
+
+namespace {
+// the bundled Noto fonts (port/assets/fonts/*-pc.*, docs/THIRD_PARTY.md) merged into the font just added for
+// these characters: Noto Sans (Latin past Fredoka's, Cyrillic, Greek), then Noto Sans CJK SC (Chinese) and KR
+// (Korean); each gives only the ones before it lack (Dear ImGui keeps a merged font's first glyph)
+void mergeBundled(float px, const ImWchar* ranges) {
+  if (ranges == nullptr || ranges[0] == 0) {
+    return;
+  }
+  const struct {
+    const unsigned char* data;
+    unsigned int size;
+  } kFonts[] = {{portFontNoto, portFontNoto_size}, {portFontNotoSc, portFontNotoSc_size},
+                {portFontNotoKr, portFontNotoKr_size}};
+  for (const auto& f : kFonts) {
+    ImFontConfig cfg;
+    cfg.MergeMode = true;
+    cfg.FontDataOwnedByAtlas = false;
+    cfg.OversampleH = 1; // (as the system's Japanese: Chinese and Korean are many glyphs, atlas memory on a phone)
+    cfg.OversampleV = 1;
+    cfg.PixelSnapH = true;
+    ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(f.data), static_cast<int>(f.size), px, &cfg,
+                                               ranges);
+  }
+}
+
+// a UTF-8 text's characters past Latin-1, into chars
+void charsOf(const char* text, std::set<ImWchar>& chars) {
+  for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p != '\0';) {
+    if (const unsigned cp = nextChar(p); cp > 0xFF && cp <= 0xFFFF) {
+      chars.insert(static_cast<ImWchar>(cp));
+    }
+  }
+}
+
+// a set of characters as Dear ImGui's ranges (0-ended), kept as long as the atlas may read them
+const ImWchar* rangesOf(const std::set<ImWchar>& chars) {
+  static std::vector<std::unique_ptr<std::vector<ImWchar>>> sKept;
+  auto r = std::make_unique<std::vector<ImWchar>>();
+  for (ImWchar c : chars) {
+    if (!r->empty() && r->back() == c - 1) {
+      r->back() = c;
+    } else {
+      r->push_back(c);
+      r->push_back(c);
+    }
+  }
+  r->push_back(0);
+  sKept.push_back(std::move(r));
+  return sKept.back()->data();
+}
+
+void rangeChars(const ImWchar* ranges, std::set<ImWchar>& chars) {
+  for (const ImWchar* r = ranges; r != nullptr && r[0] != 0; r += 2) {
+    for (unsigned c = r[0]; c <= r[1]; c++) {
+      chars.insert(static_cast<ImWchar>(c));
+    }
+  }
+}
+
+int languageIn(const Packs* p);
+
+// the menu language the page's fonts are made for: the one in use, or, before settings.txt is read (the
+// launcher's fonts are made first), its line (a pack's language: -1, its letters come with the packs')
+int fontsLanguage(const Packs* p) {
+  if (settingsRead()) {
+    return languageIn(p);
+  }
+  const char* user = portTrUserDir();
+  if (user == nullptr || user[0] == '\0') {
+    return 0;
+  }
+  if (portSettingsPeek(user, "menu_language_pack", 0) != 0) {
+    return -1;
+  }
+  const int c = portSettingsPeek(user, "menu_language", 0);
+  return c == 0 ? detect(p) : c >= 1 && c <= kLangCount ? c - 1 : 0;
+}
+} // namespace
+
 // The page's fonts for the font just added (Fredoka, data): the system's
-// Japanese (above), then each language pack's characters past Latin-1, from
-// Fredoka where it has them, else the pack's own font= (that language's
-// characters only), else the system's CJK font (which has Cyrillic and Greek too).
+// Japanese (above); the language choice's names, each in its own script, and
+// the menu language's letters Fredoka lacks (Russian's, Korean's...), from the
+// bundled Noto fonts (that language's only: a restart gives another's); then
+// each language pack's characters past Latin-1, from Fredoka where it has
+// them, else the pack's own font= (that language's characters only), else the
+// bundled fonts, else the system's CJK font (which has Cyrillic and Greek too).
 void portTrMergeFonts(const unsigned char* data, unsigned int size, float px) {
-  portTrMergeJapanese(px);
   Packs* p = packs();
   sFontsBuilt = true;
+  {
+    std::set<ImWchar> chars;
+    for (const char* name : kChoices) {
+      charsOf(name, chars);
+    }
+    const int lang = fontsLanguage(p);
+    const int base = lang >= kLangCount ? baseOf(p, lang) : lang;
+    if (base > 0 && base < kLangCount && kLangGlyphs[base] != nullptr) {
+      rangeChars(kLangGlyphs[base], chars);
+    }
+    sAtlasChars.insert(chars.begin(), chars.end());
+    // Chinese and Korean menus: their Hanzi all from the bundled Noto CJK, before the system's Japanese (a
+    // merged font's first glyph wins): Japanese first gave the Hanzi Japanese shares Yu Gothic's size and the
+    // rest Noto's, two sizes in one line (r64_fonts2). Every other language keeps the system's Japanese first
+    // (Japanese text never part in Noto SC)
+    const bool cjkFirst =
+        base == kChineseHans || (base > 0 && base < kLangCount && std::strcmp(kLangs[base].code, "ko") == 0);
+    if (!cjkFirst) {
+      portTrMergeJapanese(px);
+    }
+    mergeBundled(px, rangesOf(chars));
+    if (cjkFirst) {
+      portTrMergeJapanese(px);
+    }
+  }
   if (p == nullptr) {
     return;
   }
@@ -1028,6 +1360,7 @@ void portTrMergeFonts(const unsigned char* data, unsigned int size, float px) {
       ImGui::GetIO().Fonts->AddFontFromMemoryTTF(l->fontData, static_cast<int>(l->fontSize), px, &own,
                                                  l->ranges.data());
     }
+    mergeBundled(px, l->ranges.data());
     portTrMergeJapaneseRanges(px, l->ranges.data());
   }
 }
@@ -1036,15 +1369,31 @@ namespace {
 // the menu language within one generation of the packs (a reload can swap them
 // between two loads: a lookup reads them once and works out its language from that)
 int languageIn(const Packs* p) {
-  const int c = *choice();
-  if (c == 0) {
+  int* c = choice();
+  if (*c == 1 + kJapanese && !isJpRelease()) {
+    *c = 0; // (Japanese chosen before it was greyed out here: Auto, which is never Japanese on this release)
+  }
+  if (*c == 0) {
     return detect(p);
   }
-  return c >= 1 && c - 1 < languageCount(p) ? c - 1 : 0;
+  return *c >= 1 && *c - 1 < languageCount(p) ? *c - 1 : 0;
 }
 } // namespace
 
 extern "C" int portTrLanguage(void) { return languageIn(packs()); }
+
+// Japanese menus need the Japanese release: the Start menu is drawn with the game's font, and the US and EU
+// releases' has no Japanese letters (their discs carry the Japanese font too, but the game holds one font at a
+// time). Rather than a choice that shows English, it's greyed out there.
+extern "C" const char* portSettingChoiceOff(const int* value, int pick) {
+  if (const char* why = portDualTextChoiceOff(value, pick)) {
+    return why; // (the second language under the text: the same font)
+  }
+  if (value == choice() && pick == 1 + kJapanese && !isJpRelease()) {
+    return "Japanese release only: this release's font has no Japanese letters.";
+  }
+  return nullptr;
+}
 
 // --- Play as (docs/PLAY_AS.md): the pick's name for Mario's in these texts too ---
 
@@ -1053,6 +1402,7 @@ int portPlayAsText(void);                                              // luigi_
 int portPlayAsHasName(const char* text, int chr);                      // luigi_pc.c
 void portPlayAsSwapText(const char* text, char* out, int chr, int enc); // luigi_pc.c
 int portPlayAsKeepsMario(const char* english);                         // luigi_pc.c
+int portPickCount(void);                                               // play_as_picks_pc.c
 }
 
 namespace {
@@ -1071,13 +1421,16 @@ bool keepsMario(const char* english) { return portPlayAsKeepsMario(english) != 0
 // for as long as the game runs
 const char* playAs(const char* shown, const char* english, int enc) {
   const int chr = portPlayAsText();
-  if (chr <= 0 || chr > 3 || shown == nullptr || !portPlayAsHasName(shown, chr) || keepsMario(english)) {
+  if (chr <= 0 || chr >= portPickCount() || enc < 0 || enc > kEncUtf8 || shown == nullptr ||
+      !portPlayAsHasName(shown, chr) || keepsMario(english)) {
     return shown;
   }
   static std::mutex sSwapMutex;
-  static std::unordered_map<std::string, std::string> sSwapped[4][4];
+  // one cache per pick and encoding, keyed: the picks are the built-in seven and any character packs (a fixed
+  // [4][4] read past its end for Goombella, Yoshi, Vivian and every pack)
+  static std::unordered_map<int, std::unordered_map<std::string, std::string>> sSwapped;
   std::lock_guard<std::mutex> lock(sSwapMutex);
-  auto& cache = sSwapped[chr][enc];
+  auto& cache = sSwapped[chr * (kEncUtf8 + 1) + enc];
   auto it = cache.find(shown);
   if (it != cache.end()) {
     return it->second.c_str();
@@ -1107,6 +1460,162 @@ const char* playAs(const char* shown, const char* english, int enc) {
 
 } // namespace
 
+// --- US spelling for the English shown (0.6.0) ---
+// The English texts are the tables' keys and the settings' names, written with British spellings ("colour",
+// "defence"); the menus show US English. Keys stay as they are (the lang files, tests and settings find texts by
+// them): only what English shows is changed, word by word (a word inside another is left: "greyhound").
+namespace {
+
+bool isLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+
+// whole words (any suffix taken by the list itself)
+constexpr const char* kUsWords[][2] = {
+    {"defence", "defense"},       {"defences", "defenses"},     {"offence", "offense"},
+    {"offences", "offenses"},     {"centre", "center"},         {"centres", "centers"},
+    {"centred", "centered"},      {"centring", "centering"},    {"grey", "gray"},
+    {"greys", "grays"},           {"greyed", "grayed"},         {"greyish", "grayish"},
+    {"licence", "license"},       {"licences", "licenses"},     {"theatre", "theater"},
+    {"theatres", "theaters"},     {"metre", "meter"},           {"metres", "meters"},
+    {"kilometre", "kilometer"},   {"kilometres", "kilometers"}, {"centimetre", "centimeter"},
+    {"centimetres", "centimeters"}, {"fibre", "fiber"},         {"fibres", "fibers"},
+    {"cancelled", "canceled"},    {"cancelling", "canceling"},  {"travelled", "traveled"},
+    {"travelling", "traveling"},  {"levelled", "leveled"},      {"levelling", "leveling"},
+    {"labelled", "labeled"},      {"labelling", "labeling"},    {"modelled", "modeled"},
+    {"modelling", "modeling"},    {"signalled", "signaled"},    {"fuelled", "fueled"},
+    {"catalogue", "catalog"},     {"catalogues", "catalogs"},   {"programme", "program"},
+    {"programmes", "programs"},   {"amongst", "among"},         {"learnt", "learned"},
+    {"spelt", "spelled"},         {"manoeuvre", "maneuver"},    {"manoeuvres", "maneuvers"},
+    {"jewellery", "jewelry"},     {"aluminium", "aluminum"},    {"analyse", "analyze"},
+    {"analysed", "analyzed"},     {"analysing", "analyzing"},   {"paralyse", "paralyze"},
+    {"paralysed", "paralyzed"},   {"practise", "practice"},     {"practised", "practiced"},
+    {"practising", "practicing"}, {"judgement", "judgment"},    {"ageing", "aging"},
+    {"sabre", "saber"},           {"sabres", "sabers"},         {"spectre", "specter"},
+};
+// stems with any ending: the -our words ("colours", "coloured", "colourful", "favourite")
+constexpr const char* kUsStems[][2] = {
+    {"colour", "color"},     {"favourit", "favorit"}, {"behaviour", "behavior"}, {"honour", "honor"},
+    {"neighbour", "neighbor"}, {"harbour", "harbor"}, {"armour", "armor"},       {"rumour", "rumor"},
+    {"flavour", "flavor"},   {"vapour", "vapor"},     {"odour", "odor"},         {"labour", "labor"},
+    {"humour", "humor"},     {"splendour", "splendor"}, {"valour", "valor"},     {"rigour", "rigor"},
+};
+// -ise verbs: the stem before "is" + e / ed / es / ing / er / ers / ation / ations
+constexpr const char* kUsIse[] = {
+    "recogn", "real", "organ", "custom", "minim", "maxim", "priorit", "synchron", "optim", "initial",
+    "normal", "visual", "summar", "categor", "personal", "author", "final", "util", "memor", "apolog",
+    "local", "special", "standard", "random", "stabil", "capital", "familiar", "emphas", "character",
+};
+constexpr const char* kIseEnds[] = {"ations", "ation", "ers", "er", "ing", "ed", "es", "e", "able"};
+
+// the UK word at s (a word's start) as US, into out; its length, 0 when it isn't one
+size_t usWord(const char* s, std::string& out) {
+  size_t n = 0;
+  while (isLetter(s[n])) {
+    n++;
+  }
+  if (n < 4 || n > 31) {
+    return 0;
+  }
+  // (no allocation for the words that aren't one: this runs on every English text drawn)
+  char buf[32];
+  for (size_t i = 0; i < n; i++) {
+    buf[i] = static_cast<char>(s[i] >= 'A' && s[i] <= 'Z' ? s[i] - 'A' + 'a' : s[i]);
+  }
+  const std::string_view low(buf, n);
+  std::string us;
+  for (const auto& w : kUsWords) {
+    if (low == w[0]) {
+      us = w[1];
+    }
+  }
+  for (const auto& st : kUsStems) {
+    const std::string_view stem(st[0]);
+    if (us.empty() && low.substr(0, stem.size()) == stem) {
+      us = std::string(st[1]) + std::string(low.substr(stem.size()));
+    }
+  }
+  for (const char* stemText : kUsIse) {
+    const std::string_view stem(stemText);
+    if (!us.empty() || low.size() < stem.size() + 2 || low.substr(0, stem.size()) != stem ||
+        low.substr(stem.size(), 2) != "is") {
+      continue;
+    }
+    const std::string_view end = low.substr(stem.size() + 2);
+    for (const char* e : kIseEnds) {
+      if (end == e) {
+        us = std::string(stem) + "iz" + std::string(end);
+        break;
+      }
+    }
+  }
+  if (us.empty()) {
+    return 0;
+  }
+  // the case as written: a capital first letter, or every letter capital
+  bool allCaps = n > 1;
+  for (size_t i = 0; i < n; i++) {
+    allCaps = allCaps && !(s[i] >= 'a' && s[i] <= 'z');
+  }
+  for (size_t i = 0; i < us.size(); i++) {
+    if (allCaps || (i == 0 && s[0] >= 'A' && s[0] <= 'Z')) {
+      us[i] = static_cast<char>(us[i] >= 'a' && us[i] <= 'z' ? us[i] - 'a' + 'A' : us[i]);
+    }
+  }
+  out += us;
+  return n;
+}
+
+// english with US spellings: itself when it has none, else a copy kept for good (a text made as it is shown, a
+// count, past 4096 in a ring), so callers may hold it as they hold a table's text
+const char* usSpelling(const char* english) {
+  if (english == nullptr || english[0] == '\0') {
+    return english;
+  }
+  std::string out; // (made only from the first changed word on)
+  bool changed = false;
+  const char* copied = english; // the text up to here not yet in out
+  for (const char* p = english; *p != '\0';) {
+    if (!isLetter(*p)) {
+      p++;
+      continue;
+    }
+    std::string us;
+    if (const size_t n = usWord(p, us); n > 0) {
+      out.append(copied, static_cast<size_t>(p - copied));
+      out += us;
+      p += n;
+      copied = p;
+      changed = true;
+      continue;
+    }
+    while (isLetter(*p)) {
+      p++;
+    }
+  }
+  if (!changed) {
+    return english;
+  }
+  out += copied;
+  static std::mutex sUsMutex;
+  static std::unordered_map<std::string, std::string> sUs;
+  std::lock_guard<std::mutex> lock(sUsMutex);
+  if (auto it = sUs.find(std::string(english)); it != sUs.end()) {
+    return it->second.c_str();
+  }
+  if (sUs.size() < 4096) {
+    return sUs.emplace(std::string(english), std::move(out)).first->second.c_str();
+  }
+  static std::string sRing[64];
+  static unsigned sAt;
+  std::string& slot = sRing[sAt++ % 64];
+  slot = std::move(out);
+  return slot.c_str();
+}
+
+} // namespace
+
+// (tests: the settings' and texts' keys untouched by it; port/include/port/tr.h)
+extern "C" const char* portTrUsSpelling(const char* english) { return usSpelling(english); }
+
 static const char* trNoPlayAs(const char* english);
 
 extern "C" const char* portTr(const char* english) {
@@ -1134,13 +1643,13 @@ static const char* trNoPlayAs(const char* english) {
   }
   const int base = p != nullptr ? baseOf(p, lang) : lang;
   if (base == 0 || (base == kJapanese && !sJapaneseFont)) {
-    return english;
+    return usSpelling(english); // (the English shown: US spellings, usSpelling)
   }
   const TrEntry* e = find(base, english);
   if (e == nullptr) {
     miss(base, "page", english);
   }
-  return e != nullptr ? e->tr : english;
+  return e != nullptr ? e->tr : usSpelling(english);
 }
 
 extern "C" const char* portTrLabel(const char* label) {
@@ -1204,6 +1713,214 @@ extern "C" const char* portTrGame(const char* english) {
 
 static const char* trGame(const char* english);
 
+// the ja table backwards: a Japanese translation's entry (its English key, its ja_game font form)
+static const std::unordered_map<std::string, const TrEntry*>& jaBack() {
+  static const std::unordered_map<std::string, const TrEntry*> sBack = [] {
+    std::unordered_map<std::string, const TrEntry*> m;
+    const Lang& l = kLangs[kJapanese];
+    for (size_t i = 0; i < l.count; i++) {
+      if (l.table[i].tr != nullptr) {
+        m.emplace(l.table[i].tr, &l.table[i]);
+      }
+    }
+    return m;
+  }();
+  return sBack;
+}
+
+// A filled-in Japanese format (portTr("Par %s") then snprintf: "パー 0:16") the JP font can't show: the ja format it
+// was made from found by matching, and the same arguments put into that entry's font form (ja_game), else into
+// its English. Each argument goes through jpLine too (a name, a mode's word). "" when no format matches.
+namespace {
+struct JaFormat {
+  std::vector<std::string> lits; // the literal text around the conversions (one more than convs)
+  std::vector<char> convs;       // each conversion's letter: s, d, f, c, x...
+  const TrEntry* entry;
+};
+
+// fmt cut at its conversions ("%%" a literal '%'); false when it has none
+bool splitFormat(const char* fmt, std::vector<std::string>& lits, std::vector<char>& convs) {
+  lits.assign(1, std::string());
+  convs.clear();
+  for (const char* p = fmt; *p != '\0'; p++) {
+    if (*p != '%') {
+      lits.back() += *p;
+      continue;
+    }
+    if (p[1] == '%') {
+      lits.back() += '%';
+      p++;
+      continue;
+    }
+    const char* q = p + 1;
+    while (*q != '\0' && std::strchr("-+ #0123456789.*hlLqjzt", *q) != nullptr) {
+      q++;
+    }
+    if (*q == '\0') {
+      break;
+    }
+    convs.push_back(*q);
+    lits.emplace_back();
+    p = q;
+  }
+  return !convs.empty();
+}
+
+bool argFits(char conv, const std::string& a) {
+  if (a.empty()) {
+    return conv == 's';
+  }
+  if (conv == 's') {
+    return true;
+  }
+  size_t i = (a[0] == '-' || a[0] == '+') ? 1 : 0;
+  if (i >= a.size()) {
+    return false;
+  }
+  for (; i < a.size(); i++) {
+    const unsigned char c = static_cast<unsigned char>(a[i]);
+    const bool ok = conv == 'f' ? (std::isdigit(c) || c == '.') : conv == 'x' || conv == 'X' ? std::isxdigit(c) != 0
+                                                                                          : std::isdigit(c) != 0;
+    if (conv == 'c') {
+      return true;
+    }
+    if (!ok) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool matchAt(const JaFormat& f, size_t k, const std::string& s, size_t pos, std::vector<std::string>& args) {
+  const std::string& lit = f.lits[k];
+  if (s.compare(pos, lit.size(), lit) != 0) {
+    return false;
+  }
+  pos += lit.size();
+  if (k == f.convs.size()) {
+    return pos == s.size();
+  }
+  for (size_t end = pos; end <= s.size(); end++) {
+    const std::string a = s.substr(pos, end - pos);
+    if (!argFits(f.convs[k], a)) {
+      if (f.convs[k] != 's' && !a.empty()) {
+        return false; // (a number's digits ran out)
+      }
+      continue;
+    }
+    args.push_back(a);
+    if (matchAt(f, k + 1, s, end, args)) {
+      return true;
+    }
+    args.pop_back();
+  }
+  return false;
+}
+} // namespace
+
+static std::string jpLine(const std::string& line);
+
+static std::string jaFormatFill(const std::string& line) {
+  static const std::vector<JaFormat> sFormats = [] {
+    std::vector<JaFormat> v;
+    const Lang& l = kLangs[kJapanese];
+    for (size_t i = 0; i < l.count; i++) {
+      JaFormat f;
+      if (l.table[i].tr != nullptr && std::strchr(l.table[i].tr, '%') != nullptr &&
+          splitFormat(l.table[i].tr, f.lits, f.convs)) {
+        f.entry = &l.table[i];
+        v.push_back(std::move(f));
+      }
+    }
+    return v;
+  }();
+  for (const JaFormat& f : sFormats) {
+    std::vector<std::string> args;
+    if (!matchAt(f, 0, line, 0, args)) {
+      continue;
+    }
+    // the same arguments into the font's form of the format (or its English)
+    const char* to = f.entry->game != nullptr ? f.entry->game : f.entry->en;
+    std::vector<std::string> lits;
+    std::vector<char> convs;
+    splitFormat(to, lits, convs);
+    if (convs.size() != args.size()) {
+      continue;
+    }
+    std::string out = f.entry->game != nullptr ? lits[0] : asciiFold(lits[0].c_str());
+    for (size_t k = 0; k < args.size(); k++) {
+      out += jpLine(args[k]);
+      out += f.entry->game != nullptr ? lits[k + 1] : asciiFold(lits[k + 1].c_str());
+    }
+    return out;
+  }
+  return std::string();
+}
+
+// one line of UTF-8 for the JP release's font: its own letters, a translation's font form or English, a filled-in
+// format's, else a '?' for each letter the font lacks
+static std::string jpLine(const std::string& line) {
+  std::string form = jaFont(line.c_str());
+  if (!form.empty() || line.empty()) {
+    return form;
+  }
+  if (const auto it = jaBack().find(line); it != jaBack().end()) {
+    portTextFitEnglish(it->second->en, 1);
+    return it->second->game != nullptr ? std::string(it->second->game) : asciiFold(it->second->en);
+  }
+  static std::unordered_map<std::string, std::string> sMade; // (a HUD's row asks every frame)
+  if (const auto it = sMade.find(line); it != sMade.end()) {
+    return it->second;
+  }
+  form = jaFormatFill(line);
+  // translations joined by " + " or two spaces (the tower's title card "A + B", a HUD's "X  Y"): each part
+  for (const char* sep : {" + ", "  "}) {
+    if (!form.empty()) {
+      break;
+    }
+    const size_t at = line.find(sep);
+    if (at != std::string::npos && at > 0) {
+      const std::string a = jpLine(line.substr(0, at)), b = jpLine(line.substr(at + std::strlen(sep)));
+      form = a + sep + b;
+    }
+  }
+  if (form.empty()) {
+    form = jaFontLoose(line.c_str());
+  }
+  if (sMade.size() > 512) {
+    sMade.clear();
+  }
+  sMade.emplace(line, form);
+  return form;
+}
+
+// UTF-8 Japanese as the game's own Shift-JIS (the encoding its tables' names are compiled in on every release:
+// an NPC's, a tribe's), or "" for a letter the JP font map lacks (port/include/port/tr.h)
+extern "C" void portTextSjis(const char* utf8, char* out, size_t size) {
+  if (out == nullptr || size == 0) {
+    return;
+  }
+  const std::string sjis = jaFont(utf8 != nullptr ? utf8 : "");
+  std::snprintf(out, size, "%s", sjis.c_str());
+}
+
+// well-formed UTF-8 (ASCII alone is too)
+static bool utf8Valid(const char* s) {
+  for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p != '\0';) {
+    int n = *p < 0x80 ? 0 : (*p & 0xE0) == 0xC0 && *p >= 0xC2 ? 1 : (*p & 0xF0) == 0xE0 ? 2 : (*p & 0xF8) == 0xF0 && *p <= 0xF4 ? 3 : -1;
+    if (n < 0) {
+      return false;
+    }
+    p++;
+    for (; n > 0; n--, p++) {
+      if ((*p & 0xC0) != 0x80) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 // Paper Cut's text, wherever the game's font draws it: the game's random numbers put back after
 // (port/include/port/port_text.h)
 extern "C" void portTextForGame(const char* utf8, char* out, size_t size) {
@@ -1211,21 +1928,95 @@ extern "C" void portTextForGame(const char* utf8, char* out, size_t size) {
     return;
   }
   const char* text = utf8 != nullptr ? utf8 : "";
-  std::string shown = gameForm(text);
+  std::string shown;
+  if (!utf8Valid(text)) {
+    // (not UTF-8: text already in the game's encoding, portTrGame's (Shift-JIS on the JP release, Latin-1 or a
+    // bundled font's pairs on the others) handed on as it is. Read as UTF-8 it came out "???????(?h?@???G": the
+    // Tattle cards' results subtitle on the JP release, J1 cards2_lang_ja)
+    shown = text;
+  }
+  // menus in a language the font can't write (Russian, Korean...): Paper Cut's text there whole in the bundled
+  // fonts (font_ext.h), as its translations are; else the font's own letters where it has them all, else the
+  // bundled fonts' (a name in Cyrillic), else plain ASCII
+  if (shown.empty()) {
+    const Packs* p = packs();
+    if (extScript(p != nullptr ? baseOf(p, languageIn(p)) : languageIn(p)) && hasWords(text)) {
+      shown = extForm(text);
+    }
+  }
+  if (shown.empty()) {
+    shown = gameForm(text);
+  }
+  if (shown.empty() && pastLatin1(text)) {
+    shown = extForm(text);
+  }
+  if (shown.empty() && isJpRelease() && pastLatin1(text)) {
+    // the JP release: a Japanese translation with a kanji its font lacks (portTr's UTF-8 handed to the game's font:
+    // a HUD row, a notice) would be all '?'. Its English key instead, by the ja table backwards: that key's own
+    // font form when ja_game has one, else the English, which the font shows (J2 r59_rerunja tattle_room_ja's
+    // "Stand on the pedestal..." came out "????????")
+    if (const auto it = jaBack().find(text); it != jaBack().end()) {
+      shown = it->second->game != nullptr ? std::string(it->second->game) : asciiFold(it->second->en);
+      portTextFitEnglish(it->second->en, 1); // (tests: the font lacks its letters: fit.txt's font-lacks list)
+    }
+  }
+  if (shown.empty() && isJpRelease() && pastLatin1(text)) {
+    // (text made of several translations, a notice's lines: each line on its own as above, so one kanji the font
+    // lacks costs that line its Japanese, not the whole text (J1 lab_this_week_look_ja: the daily puzzle's notice
+    // was all "???"); a filled-in format by its own font form (jpLine: paper_tower2's "Par 0:16" was "?? 0:16");
+    // within a line, only the letters the font lacks are '?')
+    std::string lines;
+    for (const char* at = text;;) {
+      const char* nl = std::strchr(at, '\n');
+      const std::string line = nl != nullptr ? std::string(at, static_cast<size_t>(nl - at)) : std::string(at);
+      lines += jpLine(line);
+      if (nl == nullptr) {
+        break;
+      }
+      lines += '\n';
+      at = nl + 1;
+    }
+    shown = lines;
+  }
   if (shown.empty()) {
     shown = asciiFold(text);
   }
   size_t n = 0;
   for (size_t i = 0; i < shown.size() && n + 1 < size; i++) {
     const char c = shown[i];
-    // (a Shift-JIS pair is never cut in half)
-    if (isJpRelease() && (static_cast<unsigned char>(c) >= 0x81) && i + 1 < shown.size()) {
+    // (a Shift-JIS pair, or a bundled font's letter's, is never cut in half)
+    if (((isJpRelease() && static_cast<unsigned char>(c) >= 0x81) || portFontExtLead(static_cast<unsigned char>(c))) &&
+        i + 1 < shown.size()) {
       if (n + 2 >= size) {
         break;
       }
       out[n++] = c;
       out[n++] = shown[++i];
       continue;
+    }
+    if (c == '{') { // (a button's {TOKEN}, button_markup.h: its '_' is a name's, kept)
+      size_t j = i + 1;
+      while (j < shown.size() && ((shown[j] >= 'A' && shown[j] <= 'Z') || (shown[j] >= '0' && shown[j] <= '9') ||
+                                  shown[j] == '_' || shown[j] == '-')) {
+        j++;
+      }
+      if (j < shown.size() && shown[j] == '}' && j > i + 1 && n + (j - i) + 1 < size) {
+        for (; i <= j; i++) {
+          out[n++] = shown[i];
+        }
+        i--;
+        continue;
+      }
+    }
+    if (c == '_') {
+      // the game's font has no underscore (it drew a space: a folder "grad_remake_music" read "grad remake music",
+      // J1 #3 g1c): the bundled fonts' (font_ext.h), a two-byte letter; '_' as before when there is no slot
+      char ext[2];
+      if (n + 2 < size && portFontExtEncode('_', ext) != 0) {
+        out[n++] = ext[0];
+        out[n++] = ext[1];
+        continue;
+      }
     }
     out[n++] = c == '<' ? '(' : c == '>' ? ')' : c;
   }
@@ -1241,11 +2032,20 @@ extern "C" void portTextFromGame(const char* game, char* out, size_t size) {
   for (const unsigned char* p = reinterpret_cast<const unsigned char*>(game != nullptr ? game : ""); *p != '\0'; p++) {
     const unsigned c = *p;
     unsigned cp = c;
-    if (c >= 0x80 && jp) {
+    if (c >= 0x80 && !jp && portFontExtLead(c) && p[1] != '\0') {
+      // a bundled font's letter (font_ext.h): the character it is
+      const int slot = portFontExtSlot(c << 8 | p[1]);
+      p++;
+      cp = slot >= 0 ? portFontExtCodepoint(slot) : '?';
+      cp = cp != 0 ? cp : '?';
+    } else if (c >= 0x80 && jp) {
       cp = '?';
       if (((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC)) && p[1] != '\0') {
         const unsigned sjis = c << 8 | p[1];
         p++;
+        if (const int slot = portFontExtSlot(sjis); slot >= 0 && portFontExtCodepoint(slot) != 0) {
+          cp = portFontExtCodepoint(slot); // (a bundled font's letter)
+        }
         for (const TrJaFontChar& f : kTrJaFontMap) { // (the font's few hundred: by its Shift-JIS)
           if (f.sjis == sjis) {
             cp = f.cp;
@@ -1275,6 +2075,66 @@ extern "C" void portTextFromGame(const char* game, char* out, size_t size) {
   std::memcpy(out, utf8.c_str(), utf8.size() + 1);
 }
 
+// A game message's text (port/include/port/tr.h): the release's font form as UTF-8
+extern "C" const char* portTrMessage(const char* english) {
+  if (english == nullptr) {
+    return nullptr;
+  }
+  const char* game = portTrGameNoPlayAs(english);
+  thread_local std::string sRing[64];
+  thread_local unsigned sAt;
+  std::string& slot = sRing[sAt++ % 64];
+  slot.assign(std::strlen(game) * 2 + 1, '\0'); // (a Latin-1 byte is two in UTF-8; a Shift-JIS pair three)
+  portTextFromGame(game, slot.data(), slot.size());
+  slot.resize(std::strlen(slot.c_str()));
+  return slot.c_str();
+}
+
+// A game message's UTF-8 in the JP release's Shift-JIS (port/mods/mods.cpp's toGameText): ASCII as it is
+// (the message's tags with it), a letter of the JP font as its pair, any other as asciiFold makes it (a
+// Latin letter without its accent, else '?')
+std::string portTrJaMessage(const std::string& utf8) {
+  std::string out;
+  for (const unsigned char* p = reinterpret_cast<const unsigned char*>(utf8.c_str()); *p != '\0';) {
+    if (*p < 0x80) {
+      out += static_cast<char>(*p++);
+      continue;
+    }
+    const unsigned char* start = p;
+    const unsigned cp = nextChar(p);
+    const auto* end = kTrJaFontMap + sizeof(kTrJaFontMap) / sizeof(kTrJaFontMap[0]);
+    const auto* it = std::lower_bound(kTrJaFontMap, end, cp, [](const TrJaFontChar& c, unsigned v) { return c.cp < v; });
+    char code[2];
+    if (it != end && it->cp == cp) {
+      out += static_cast<char>(it->sjis >> 8);
+      out += static_cast<char>(it->sjis & 0xFF);
+    } else if (cp > 0xFF && portFontExtEncode(cp, code)) {
+      out.append(code, 2); // (a letter past Latin-1 the font lacks, Cyrillic or Hangul: the bundled fonts')
+    } else {
+      out += asciiFold(std::string(reinterpret_cast<const char*>(start), size_t(p - start)).c_str());
+    }
+  }
+  return out;
+}
+
+// The same on the US and EU releases (port/mods/mods.cpp's toGameText there): Latin-1, a letter past it the
+// bundled fonts' (font_ext.h), else '?'
+std::string portTrUsMessage(const std::string& utf8) {
+  std::string out;
+  for (const unsigned char* p = reinterpret_cast<const unsigned char*>(utf8.c_str()); *p != '\0';) {
+    const unsigned cp = nextChar(p);
+    char code[2];
+    if (cp < 0x100) {
+      out += static_cast<char>(cp);
+    } else if (portFontExtEncode(cp, code)) {
+      out.append(code, 2);
+    } else {
+      out += '?';
+    }
+  }
+  return out;
+}
+
 extern "C" const char* portTrGameNoPlayAs(const char* english) {
   if (english == nullptr) {
     return nullptr;
@@ -1284,47 +2144,165 @@ extern "C" const char* portTrGameNoPlayAs(const char* english) {
   return shown;
 }
 
+namespace {
+std::mutex sExtMutex;
+
+// every letter a language's translations use given its slot at once (font_ext.h), the first time one of its
+// texts is drawn in the bundled fonts: the pages are made once, not a few letters at a time
+void extEnsure(int lang, const PackLang* pack) {
+  static bool sDone[kLangCount + kMaxPackLangs];
+  if (lang < 0 || lang >= kLangCount + kMaxPackLangs || sDone[lang]) {
+    return;
+  }
+  sDone[lang] = true;
+  std::set<unsigned> cps;
+  const auto add = [&](const char* text) {
+    for (const unsigned char* q = reinterpret_cast<const unsigned char*>(text); *q != '\0';) {
+      if (const unsigned cp = nextChar(q); cp > ' ') {
+        cps.insert(cp);
+      }
+    }
+  };
+  if (lang < kLangCount) {
+    for (size_t i = 0; i < kLangs[lang].count; i++) {
+      add(kLangs[lang].table[i].tr);
+    }
+  }
+  if (pack != nullptr) {
+    for (const auto& [en, tr] : pack->tr) {
+      add(tr.c_str());
+    }
+  }
+  char code[2];
+  for (unsigned cp : cps) {
+    portFontExtEncode(cp, code); // (a letter the fonts lack, or past the slots: its texts stay English)
+  }
+}
+
+// english's translation tr (language lang's, a pack's or built in) whole in the bundled fonts' letters, kept for
+// good (a language's texts are a known number); NULL when it can't be (English is shown)
+const char* extKept(int lang, const char* english, const std::string& tr, const PackLang* pack) {
+  std::lock_guard<std::mutex> lock(sExtMutex);
+  static std::unordered_map<std::string, std::string> sKept[kLangCount + kMaxPackLangs];
+  if (lang < 0 || lang >= kLangCount + kMaxPackLangs) {
+    return nullptr;
+  }
+  auto& kept = sKept[lang];
+  auto it = kept.find(english);
+  if (it == kept.end()) {
+    extEnsure(lang, pack);
+    it = kept.emplace(english, extForm(tr.c_str())).first;
+  }
+  return it->second.empty() ? nullptr : it->second.c_str();
+}
+
+// a non-Japanese translation on the JP release where its font has every letter (plain ASCII), kept
+const char* jpLatinKept(int lang, const char* english, const char* tr) {
+  std::lock_guard<std::mutex> lock(sExtMutex);
+  static std::unordered_map<std::string, std::string> sKept[kLangCount];
+  auto& kept = sKept[lang];
+  auto it = kept.find(english);
+  if (it == kept.end()) {
+    it = kept.emplace(english, jaFont(tr)).first;
+  }
+  return it->second.empty() ? nullptr : it->second.c_str();
+}
+} // namespace
+
 static const char* trGame(const char* english) {
   dump(english);
   const bool jp = isJpRelease();
   const Packs* p = packs();
   const int lang = languageIn(p);
+  const int base = p != nullptr ? baseOf(p, lang) : lang;
   if (p != nullptr && p->forLang[lang] != nullptr) {
-    // a pack's text, where the release's font has every character of it
-    const TextMap& game = p->forLang[lang]->game;
-    if (auto it = game.find(std::string_view(english)); it != game.end()) {
+    const PackLang* pack = p->forLang[lang];
+    // a pack's text, where the release's font has every character of it (a Latin language's)
+    const TextMap& game = pack->game;
+    if (auto it = game.find(std::string_view(english)); it != game.end() && !extScript(base)) {
       return it->second.c_str();
     }
+    // else the bundled fonts' (a pack's Russian or Korean, or one of the 0.6.0 languages changed by a pack)
+    if (auto it = pack->tr.find(std::string_view(english)); it != pack->tr.end()) {
+      if (const char* s = extKept(lang, english, it->second, pack)) {
+        return s;
+      }
+    }
   }
-  const int base = p != nullptr ? baseOf(p, lang) : lang;
-  // the JP release's font: Shift-JIS (Japanese or plain English); the others': Latin-1
-  if (base != 0 && (base == kJapanese) == jp) {
+  // the JP release's font: Shift-JIS (Japanese or plain English); the others': Latin-1; a language the font
+  // can't write (Russian, Korean...), or a Latin one on the JP release: the bundled fonts' (font_ext.h)
+  if (base != 0 && base != kJapanese) {
+    const TrEntry* e = find(base, english);
+    if (e != nullptr) {
+      if (!extScript(base) && !jp && e->game != nullptr) {
+        return e->game;
+      }
+      if (!extScript(base) && jp) {
+        if (const char* s = jpLatinKept(base, english, e->tr)) {
+          return s;
+        }
+      }
+      if (const char* s = extKept(base, english, e->tr, p != nullptr ? p->forLang[base] : nullptr)) {
+        return s;
+      }
+    }
+    if (hasWords(english)) {
+      portTextFitEnglish(english, e != nullptr); // (tests: no translation, or none its font shows)
+    }
+    miss(base, e != nullptr ? "font" : "game", english);
+  } else if (base == kJapanese && jp) {
     if (const TrEntry* e = find(base, english); e != nullptr && e->game != nullptr) {
       return e->game;
     }
     const bool translated = find(base, english) != nullptr;
-    portTextFitEnglish(english, translated); // (tests: no translation, or none its font shows)
+    if (hasWords(english)) {
+      portTextFitEnglish(english, translated); // (tests: no translation, or none its font shows)
+    }
     if (std::strcmp(english, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E") != 0) { // (made the font's below)
       miss(base, translated ? "font" : "game", english);
     }
   }
   // the English (or a text with no table entry), made the font's once: Latin-1, or on the JP release
-  // ASCII (its font has no accented letters: the language names' are written without, as "Francais")
+  // its font's Shift-JIS where it has every letter (a name typed in Japanese), else ASCII (its font has
+  // no accented letters: the language names' are written without, as "Francais"). Kept by the text, not
+  // by its pointer: a caller's buffer (a row label made from a count or a name) holds a new text each
+  // time, and a cache by pointer gave its first one back for good (0.6.0). Node-based, so a text given
+  // out stays where it is; one made as it is shown (a count) past 4096 goes to a ring instead.
   std::lock_guard<std::mutex> lock(sMutex);
-  static std::unordered_map<const char*, std::string> sCache;
-  auto it = sCache.find(english);
-  if (it == sCache.end()) {
-    std::string l;
-    if (std::strcmp(english, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E") == 0) { // "Japanese" in Japanese (the language choice)
-      l = jp ? "\x82\xC9\x82\xD9\x82\xF1\x82\xB2" : "Japanese"; // (its third kanji isn't in the JP font: in kana)
-    } else if (jp) {
-      l = asciiFold(english);
-    } else {
-      l = latin1(english);
-    }
-    it = sCache.emplace(english, l.empty() ? std::string(english) : l).first;
+  static std::unordered_map<std::string, std::string> sCache;
+  auto it = sCache.find(std::string(english));
+  if (it != sCache.end()) {
+    return it->second.c_str();
   }
-  return it->second.c_str();
+  std::string l;
+  if (std::strcmp(english, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E") == 0) { // "Japanese" in Japanese (the language choice)
+    l = jp ? "\x82\xC9\x82\xD9\x82\xF1\x82\xB2" : "Japanese"; // (its third kanji isn't in the JP font: in kana)
+  } else if (jp) {
+    l = jaFont(usSpelling(english)); // (the English shown: US spellings; the cache stays by the key)
+    if (l.empty() && pastLatin1(english)) {
+      l = extForm(english); // (a name in its own script, the language choice's "Русский": the bundled fonts')
+    }
+    if (l.empty()) {
+      l = asciiFold(usSpelling(english));
+    }
+  } else {
+    l = latin1(usSpelling(english));
+    if (l.empty()) {
+      l = extForm(english);
+    }
+  }
+  if (l.empty()) {
+    l = english;
+  }
+  constexpr size_t kCacheCap = 4096;
+  if (sCache.size() < kCacheCap) {
+    return sCache.emplace(std::string(english), std::move(l)).first->second.c_str();
+  }
+  static std::string sRing[64];
+  static unsigned sAt;
+  std::string& slot = sRing[sAt++ % 64];
+  slot = std::move(l);
+  return slot.c_str();
 }
 
 // --- Language packs: the Mods tab's part (port/settings/features/lang_packs.cpp) ---
@@ -1333,6 +2311,11 @@ extern "C" void portTrInit(const char* userPath) {
   if (userPath != nullptr) {
     sUserDir = userPath;
   }
+}
+
+// the user folder portTrInit was given ("" before): launcher_style.cpp's look at settings.txt
+extern "C" const char* portTrUserDir(void) {
+  return sUserDir.c_str();
 }
 
 extern "C" int portTrPackCount(void) {
@@ -1355,6 +2338,16 @@ extern "C" int portTrPacksNeedRestart(void) {
   if (p == nullptr || !sFontsBuilt) {
     return 0;
   }
+  // the menu language chosen since the fonts were made: its letters (Korean's, Russian's) from the next start
+  if (const int base = baseOf(p, languageIn(p)); base > 0 && base < kLangCount && kLangGlyphs[base] != nullptr) {
+    for (const ImWchar* r = kLangGlyphs[base]; r[0] != 0; r += 2) {
+      for (unsigned c = r[0]; c <= r[1]; c++) {
+        if (sAtlasChars.count(static_cast<ImWchar>(c)) == 0) {
+          return 1;
+        }
+      }
+    }
+  }
   for (const auto& l : p->langs) {
     for (ImWchar c : l->chars) {
       if (sAtlasChars.count(c) == 0) {
@@ -1363,6 +2356,12 @@ extern "C" int portTrPacksNeedRestart(void) {
     }
   }
   return 0;
+}
+
+// the page's fonts cleared to be made again while running (launcher_style.cpp's portUiFontsFrame): the letters
+// they were given are counted again as portTrMergeFonts gives them
+void portTrFontsCleared() {
+  sAtlasChars.clear();
 }
 
 extern "C" void portTrSettingsSync(void) {
@@ -1376,6 +2375,8 @@ extern "C" void portTrSettingsSync(void) {
     key = codeKey(p->forLang[c - 1]->code);
   } else if (p == nullptr && c >= 1 + kLangCount) {
     key = *sPackKey; // packs not read yet: as it was
+  } else if (c >= 1 && c <= kLangCount && *sPackKey != 0 && codeKey(kLangs[c - 1].code) == *sPackKey) {
+    key = *sPackKey; // a built-in language a pack named before (0.5.1's): kept, so 0.5.1 again finds its pack
   }
   *sPackKey = key;
 }
@@ -1462,12 +2463,14 @@ extern "C" const char* portTrWriteTemplate(int* added) {
       const char* text = "# A language pack (docs/LANGUAGE_PACKS.md)\n"
                          "# name: the language in its own words, as the Menu language list shows it\n"
                          "name=My language\n"
-                         "# code: the language's code (pt, pt-br, ko...); a built-in one (de, fr, es, it, ja, en)\n"
+                         "# code: the language's code (pt, uk, el...); a built-in one (en, de, fr, es, it, ja,\n"
+                         "# pt-br, ru, pl, nl, zh-hans, ko)\n"
                          "# changes that language's texts instead\n"
                          "code=xx\n"
                          "for=menus\n"
                          "# fallback=es: a text this pack lacks shown in that built-in language, not English\n"
-                         "# font=myfont.ttf: a font in this folder for letters Fredoka lacks (Cyrillic, Greek, Korean...)\n";
+                         "# font=myfont.ttf: a font in this folder for letters Paper Cut's fonts lack (they have Latin,\n"
+                         "# Cyrillic, Greek, Korean and Chinese)\n";
       SDL_WriteIO(h, text, std::strlen(text));
       SDL_CloseIO(h);
     }

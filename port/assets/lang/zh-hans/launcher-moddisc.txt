@@ -1,0 +1,14 @@
+# A modded disc on the launcher's Play tab (port/settings/launcher_ui.cpp: its gameplay changes don't run), in 简体中文: an English line, then its translation, then a blank line.
+
+This disc is modded. Its gameplay changes can't run in Paper Cut; its text, art, music and maps can.
+这张光盘是改版。它的玩法改动无法在 Paper Cut 中运行；文本、美术、音乐和地图可以。
+
+Make it a mod: keeps those as a mod for your own disc. Play anyway: plays this disc as it is. Either way, the gameplay changes stay out.
+做成模组：把这些保留为你自己光盘的模组。仍然游玩：按原样游玩这张光盘。无论哪种，玩法改动都不会生效。
+
+Make it a mod
+做成模组
+
+Play anyway
+仍然游玩
+

@@ -87,8 +87,8 @@ Ricevuto: i salvataggi di prima sono conservati come copie.
 Updated to Paper Cut %s.
 Aggiornato a Paper Cut %s.
 
-Flathub updates this copy: your software centre, or flatpak update.
-Flathub aggiorna questa copia: il tuo gestore software, o flatpak update.
+Download the new .flatpak from the release page and install it the same way.
+Scarica il nuovo .flatpak dalla pagina della versione e installalo come prima.
 
 Update the AppImage with AppImageUpdate, or download the new one.
 Aggiorna l'AppImage con AppImageUpdate, o scarica quella nuova.

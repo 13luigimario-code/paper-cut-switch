@@ -33,11 +33,11 @@ Ritmo
 Battle rules
 Reglas de combate
 
-Play it like the Switch remake
-Jugar como en el remake de Switch
+Play it like the remake
+Jugar como en el remake
 
-Every change the Switch remake made that Paper Cut has, on or off together: the remake's field moves, battle rules, maps, items and comforts. Each one is also below, to change on its own.
-Todos los cambios del remake de Switch que tiene Paper Cut, activados o desactivados a la vez: movimientos en el mapa, reglas de combate, mapas, objetos y comodidades del remake. Cada uno está también debajo, para cambiarlo por separado.
+Every change the remake made that Paper Cut has, on or off together: the remake's field moves, battle rules, maps, items and comforts. Each one is also below, to change on its own.
+Todos los cambios del remake que tiene Paper Cut, activados o desactivados a la vez: movimientos en el mapa, reglas de combate, mapas, objetos y comodidades del remake. Cada uno está también debajo, para cambiarlo por separado.
 
 %d of the remake's %d changes are on.
 %d de los %d cambios del remake están activados.
@@ -69,8 +69,8 @@ Listas
 The original rules with the comfort changes: quick-swap, faster menus and text, scenes skipped once seen, hints, prompts.
 Las reglas originales con los cambios de comodidad: cambio rápido, menús y textos más rápidos, escenas ya vistas saltadas, pistas, avisos.
 
-Every change the Switch remake made that Paper Cut has: bag sizes, coins, balance, hints and the rest.
-Todos los cambios del remake de Switch que tiene Paper Cut: tamaño de la bolsa, monedas, equilibrio, pistas y el resto.
+Every change the remake made that Paper Cut has: bag sizes, coins, balance, hints and the rest.
+Todos los cambios del remake que tiene Paper Cut: tamaño de la bolsa, monedas, equilibrio, pistas y el resto.
 
 Vanilla+ with fast travel, a bigger bag and storage anywhere. Pick the seed on the Randomizer tab.
 Vanilla+ con viaje rápido, una bolsa más grande y almacén en todas partes. Elige la semilla en la pestaña Randomizer.

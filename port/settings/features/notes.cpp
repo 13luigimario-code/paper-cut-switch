@@ -36,9 +36,17 @@ extern "C" const char* msgSearch(const char* tag); // the game's text (msgdrv.c)
 namespace {
 
 // "paper_notes": its one declaration (the Multiplayer page's toggle and portNotesOn both take it here). On by
-// default (0.5.1 had it off a while; the owner wants others' notes seen from the start).
+// default (0.5.1 had it off a while; others' notes are seen from the start).
 int* notesSetting() {
   static int* sOn = portSettingsDeclare("paper_notes", 1, 0, 1);
+  return sOn;
+}
+
+// "notes_read_a": A opens the note Mario faces, the game's "!" over it, as an NPC talks (0.6.0's way). Off by
+// default ("I don't like A for interacting with notes"): as in 0.5.1, A is never a note's
+// (it jumps by one), the notes' button (C, LB / L1, the game's L) opens the near one, a tap on it too.
+int* readByASetting() {
+  static int* sOn = portSettingsDeclare("notes_read_a", 0, 0, 1);
   return sOn;
 }
 
@@ -49,7 +57,7 @@ int* notesSetting() {
 // A phrase with no %s takes no word (the page hides it, the note keeps 0).
 constexpr const char* kPhrases[] = {
     "%s ahead",       "Try %s",          "Look out for %s", "%s here!",           "Don't forget %s",
-    "No %s here",     "If only I had %s...", "Use %s here", "Hidden %s?",         "Praise %s!",
+    "No %s here",     "If only I had %s...", "Use %s here", "%s hidden here?",   "Praise %s!",
     "Be wary of %s",  "Time for %s",
     // 0.5.0, the second batch
     "Thank you!",     "I did it!",       "Don't give up!",  "Check behind %s",    "Remember %s",
@@ -622,10 +630,28 @@ void post(const char* map, const std::string& body, Kind kind, const std::string
 struct Register {
   Register() {
     notesSetting();
-    portSettingsAddToggle("Multiplayer", "Paper notes",
-                          "Notes other players left on the ground, from set phrases, and yours for them: the Start "
-                          "menu's Online tab leaves and rates them. Off, none are fetched or shown.",
-                          0, "paper_notes", "notes messages hints paper online community rate take back");
+    readByASetting();
+    // Paper notes and Read paper notes with A, one choice (settings merge 14); both keys stay as saved
+    static const char* const kNotes[] = {"Off", "On, read with L", "On, read with A"};
+    portSettingsAddChoiceOf("Multiplayer", "Paper notes",
+                            "Notes other players left on the ground, from set phrases, and yours for them: stand by one "
+                            "and press L to read and rate it, hold L elsewhere for a quick wheel of notes to leave, or "
+                            "use the Start menu's Online tab. Off, none are fetched or shown.",
+                            0, "paper_notes_choice",
+                            [] {
+                              const int* on = portSettingsFind("paper_notes");
+                              const int* byA = portSettingsFind("notes_read_a");
+                              return on == nullptr || *on == 0 ? 0 : byA != nullptr && *byA != 0 ? 2 : 1;
+                            },
+                            [](int v) {
+                              if (int* on = portSettingsFind("paper_notes")) {
+                                *on = v > 0 ? 1 : 0;
+                              }
+                              if (int* byA = portSettingsFind("notes_read_a"); byA != nullptr && v > 0) {
+                                *byA = v == 2 ? 1 : 0;
+                              }
+                            },
+                            kNotes, 3, "notes messages hints paper online community rate take back read a button");
   }
 } sRegister;
 
@@ -712,6 +738,11 @@ extern "C" int portNotesOn(void) {
     return 1;
   }
   return relayHttps().empty() ? 0 : 1;
+}
+
+extern "C" int portNotesReadByA(void) {
+  const int* sOn = readByASetting();
+  return sOn != nullptr && *sOn != 0 ? 1 : 0;
 }
 
 extern "C" void portNotesTestAnchor(const char* map, float x, float y, float z) {

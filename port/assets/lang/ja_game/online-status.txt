@@ -128,3 +128,6 @@ The free relay is busy today: new rooms may be turned away. Yours plays on.
 
 The room is full: trying again...
 ルームが いっぱいです：もういちど ためしています...
+
+Copied for your report. Nothing was sent.
+ほうこくように　コピーしました　なにも　おくっていません

@@ -114,3 +114,44 @@ Paper Mario 64 enemies act out every battle state.
 
 Fixes and features for 15 reported issues.
 報告された15件の問題の修正と追加。
+
+# 0.6.0
+
+Super Paper Mario's Pixls join your party (from your own copy).
+スーパーペーパーマリオのフェアリンが仲間に（自分のディスクから）。
+
+Paper Mario 64's bosses wait in their own chapters, with refights in Star Haven (from your own copy).
+マリオストーリーのボスは各チャプターで待機、スターヘイブンで再戦も（自分のROMから）。
+
+Paper Mario 64's partners in TTYD's paper style (from your own copy).
+マリオストーリーの仲間をペーパーマリオRPG風の紙の見た目で（自分のROMから）。
+
+Remake characters, menus and soundtrack (from your own copy).
+リメイクのキャラクター、メニュー、サウンドトラック（自分のコピーから）。
+
+New modes: a Roguelike, the Pit of 1000 and more.
+新モード：ローグライク、1000階ダンジョンなど。
+
+Brothers mode gets seven new Bros. Attacks, and Luigi as a partner.
+ブラザーズモードに新しいブラザーズアタック7つと、仲間のルイージ。
+
+Better duo moves: Mario and a partner attack together, played like the Bros. Attacks.
+よりよいデュオわざ：マリオと仲間がいっしょに攻撃、ブラザーズアタックのように遊べます。
+
+HD textures made from your own disc.
+自分のディスクから作るHDテクスチャ。
+
+A new launcher, with mods by drag and drop.
+新しいランチャー、ドラッグ＆ドロップでMOD。
+
+Settings regrouped into 13 tabs, with search.
+設定を13のタブに整理、検索つき。
+
+Each save file keeps its own hero, rules and randomizer seed.
+セーブファイルごとに、主人公・ルール・ランダマイザーのシードを保存。
+
+Menus in 11 languages, or your own language pack.
+11の言語のメニュー、または自作の言語パック。
+
+Fixes for 17 reported issues.
+報告された17件の問題を修正。

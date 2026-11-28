@@ -1,0 +1,7 @@
+# 0.6.0's About tab credits: the Archipelago apworld and SDL_GameControllerDB.
+
+The Archipelago randomizer's data comes from the TTYD apworld, ArchipelagoTTYD, by jamesbrq (MIT).
+Les données du randomizer Archipelago viennent de l'apworld TTYD, ArchipelagoTTYD, de jamesbrq (MIT).
+
+Controller mappings are from SDL_GameControllerDB, by its contributors (zlib).
+Les affectations de manettes viennent de SDL_GameControllerDB, par ses contributeurs (zlib).

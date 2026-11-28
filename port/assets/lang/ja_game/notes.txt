@@ -133,8 +133,8 @@ If only I had %s...
 Use %s here
 ここで　%sを　つかえ
 
-Hidden %s?
-かくれた　%s？
+%s hidden here?
+ここに　%sが　かくれてる？
 
 Praise %s!
 %s　ばんざい！
@@ -305,8 +305,8 @@ this room
 Tap: Read
 タップ：よむ
 
-Read a paper note
-かみの　メモを　よむ
+Paper notes (tap: read; hold: wheel)
+かみの　メモ（おす：よむ／ながおし：ホイール）
 
 # 0.5.1: a note of one's own taken back
 

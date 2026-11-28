@@ -30,6 +30,8 @@
 #include "port/directors_cut.h"
 #include "port/ac_cue.h"
 #include "port/toggles.h"
+#include "port/practice_states.h"
+#include "port/turn_replay.h"
 #include "port/tr.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -109,11 +111,13 @@ typedef struct Slot {
     char info[96];
 } Slot;
 
-static Slot sSlots[PORT_SAVE_STATE_SLOTS + 1]; /* the player's, then the retry slot */
+static Slot sSlots[PORT_SAVE_STATE_ALL]; /* the player's, the retry slot, then the practice library's */
 static int sQuiet; /* the retry slot's saves: no message on screen */
+static int sDone;  /* the last save or load went through (the practice library's are told: practice_states.h) */
 static int sRequestSlot = -1;
 static int sRequestLoad;
 static char sStatus[256];
+static char sStatusEnglish[256]; /* the same in English (the game's font where it can't show the menu language) */
 static Uint64 sStatusTime;
 
 #if defined(__APPLE__)
@@ -249,6 +253,27 @@ static void unpackChunk(uint8_t* dst, size_t n, const uint8_t* src, size_t packe
 #endif
 
 /* english: a format, the log's in English, the one shown in the menu language (port/tr.h) */
+/* the notice the player sees leaves out the size and time ("Saved state 1 (19 MiB, 141 ms)": the log keeps
+ * them): a closing "(... ms)" dropped, in any language (the Japanese one's full-width brackets too) */
+static void dropTechnical(char* text) {
+    size_t n = strlen(text);
+    char* open = NULL;
+    char* p;
+    if (n >= 3 && strcmp(text + n - 3, "ms)") == 0) {
+        open = strrchr(text, '(');
+    } else if (n >= 5 && strcmp(text + n - 5, "ms\xEF\xBC\x89") == 0) { /* "ms" and a full-width ")" */
+        for (p = text; (p = strstr(p, "\xEF\xBC\x88")) != NULL; p++) { /* the last full-width "(" */
+            open = p;
+        }
+    }
+    if (open != NULL && open > text) {
+        while (open > text && open[-1] == ' ') {
+            open--;
+        }
+        *open = '\0';
+    }
+}
+
 static void status(const char* english, ...) {
     char text[256];
     va_list args, again;
@@ -259,6 +284,9 @@ static void status(const char* english, ...) {
     fprintf(stdout, "[savestate] %s\n", text);
     if (!sQuiet) {
         vsnprintf(sStatus, sizeof(sStatus), portTr(english), again);
+        snprintf(sStatusEnglish, sizeof(sStatusEnglish), "%s", text);
+        dropTechnical(sStatus);
+        dropTechnical(sStatusEnglish);
         sStatusTime = SDL_GetTicks();
     }
     va_end(again);
@@ -462,6 +490,7 @@ static void save(Slot* s) {
     int n, i;
     uint8_t* blob = NULL;
     const Uint64 t0 = SDL_GetTicks();
+    sDone = 0;
     portSnapHeapExtent(&heap, &heapSize);
     n = regions(r, 512, heapSize);
     for (i = 0; i < n; i++) {
@@ -522,8 +551,13 @@ static void save(Slot* s) {
                  gp != NULL ? gp->currentMapName : "?");
     }
     s->used = 1;
-    status("Saved state %d (%zu MiB, %llu ms)", (int)(s - sSlots) + 1, used >> 20,
-           (unsigned long long)(SDL_GetTicks() - t0));
+    sDone = 1;
+    if (s - sSlots >= PORT_SAVE_STATE_LIBRARY) {
+        status("Practice state saved (%zu MiB, %llu ms)", used >> 20, (unsigned long long)(SDL_GetTicks() - t0));
+    } else {
+        status("Saved state %d (%zu MiB, %llu ms)", (int)(s - sSlots) + 1, used >> 20,
+               (unsigned long long)(SDL_GetTicks() - t0));
+    }
 }
 
 static void load(Slot* s) {
@@ -531,6 +565,7 @@ static void load(Slot* s) {
     int n, i;
     const uint8_t* p = s->blob;
     const Uint64 t0 = SDL_GetTicks();
+    sDone = 0;
     if (!portSnapHeapCommit(s->meta.heapTop)) { /* before anything is written back */
         status("Not enough memory to load the state");
         return;
@@ -554,11 +589,16 @@ static void load(Slot* s) {
     }
     portSnapMetaPut(&s->meta);
     portLuaSnapPut(s->meta.lua, PORT_LUA_STATE_SLOT);
-    status("Loaded state %d (%llu ms)", (int)(s - sSlots) + 1, (unsigned long long)(SDL_GetTicks() - t0));
+    sDone = 1;
+    if (s - sSlots >= PORT_SAVE_STATE_LIBRARY) {
+        status("Practice state loaded (%llu ms)", (unsigned long long)(SDL_GetTicks() - t0));
+    } else {
+        status("Loaded state %d (%llu ms)", (int)(s - sSlots) + 1, (unsigned long long)(SDL_GetTicks() - t0));
+    }
 }
 
 void portSaveStateRequest(int slot, int load) {
-    if (slot < 0 || slot > PORT_SAVE_STATE_RETRY) {
+    if (slot < 0 || slot >= PORT_SAVE_STATE_ALL) {
         return;
     }
     if (portStateSyncSharedBattle() || portReplayActive()) {
@@ -566,6 +606,13 @@ void portSaveStateRequest(int slot, int load) {
            player's own keys and buttons are told why (the retry slot's own saves at each room stay quiet) */
         if (slot != PORT_SAVE_STATE_RETRY || load) {
             status(portReplayActive() ? "Save states: not in a replay." : "Save states: not in a shared battle.");
+        }
+        return;
+    }
+    if (portTurnReplayPlaying()) {
+        /* a turn's instant replay: the game it returns to is kept apart, and put back at its end */
+        if (slot != PORT_SAVE_STATE_RETRY || load) {
+            status("Save states: not while a turn replay plays.");
         }
         return;
     }
@@ -590,6 +637,8 @@ void portSaveStateRequest(int slot, int load) {
 void portSaveStateFrame(void) {
     const char* why = "";
     int slot;
+    portPracticeStatesFrame(); /* the practice library's saves and loads asked for (they ask here) */
+    portTurnReplayFrame();     /* a stylish turn's instant replay: its start kept, its end, its playback */
     {
         /* $TTYD_STATE_TEST=<save frame>:<load frame> (tests): slot 1 saved,
          * then loaded, at those retrace counts */
@@ -624,10 +673,15 @@ void portSaveStateFrame(void) {
         sWaited = 0;
     }
     sRequestSlot = -1;
-    sQuiet = slot == PORT_SAVE_STATE_RETRY && !sRequestLoad;
+    /* (the time trials' own slots are quiet too: their start and Try again say nothing over the course) */
+    sQuiet = (slot == PORT_SAVE_STATE_RETRY && !sRequestLoad) || slot >= PORT_SAVE_STATE_COURSE;
+    sDone = 0;
     if (!allowed(&why, slot == PORT_SAVE_STATE_RETRY && sRequestLoad)) {
         status("Save states: %s", portTr(why));
         sQuiet = 0;
+        if (slot >= PORT_SAVE_STATE_LIBRARY && slot < PORT_SAVE_STATE_COURSE) {
+            portPracticeStateDone(slot - PORT_SAVE_STATE_LIBRARY, sRequestLoad, 0);
+        }
         return;
     }
     portSnapQuiesce(1);
@@ -636,16 +690,35 @@ void portSaveStateFrame(void) {
     } else {
         save(&sSlots[slot]);
     }
+    if (slot >= PORT_SAVE_STATE_LIBRARY && slot < PORT_SAVE_STATE_COURSE) {
+        /* the library's file written with it (its portable part read now, the game still held) */
+        portPracticeStateDone(slot - PORT_SAVE_STATE_LIBRARY, sRequestLoad, sDone);
+    }
     portSnapResume(1);
     sQuiet = 0;
 }
 
+int portSaveStatePending(void) {
+    return sRequestSlot >= 0;
+}
+
+int portSaveStateLastDone(void) {
+    return sDone;
+}
+
 int portSaveStateHas(int slot) {
-    return slot >= 0 && slot <= PORT_SAVE_STATE_RETRY && sSlots[slot].used;
+    return slot >= 0 && slot < PORT_SAVE_STATE_ALL && sSlots[slot].used;
 }
 
 void portSaveStateNotice(const char* text) {
     snprintf(sStatus, sizeof(sStatus), "%s", text);
+    snprintf(sStatusEnglish, sizeof(sStatusEnglish), "%s", text); /* (English, or already in the menu's) */
+    sStatusTime = SDL_GetTicks();
+}
+
+void portSaveStateNoticeMade(const char* shown, const char* english) {
+    snprintf(sStatus, sizeof(sStatus), "%s", shown);
+    snprintf(sStatusEnglish, sizeof(sStatusEnglish), "%s", english);
     sStatusTime = SDL_GetTicks();
 }
 
@@ -664,6 +737,10 @@ const char* portSaveStateStatus(void) {
     return sStatus[0] != '\0' && SDL_GetTicks() - sStatusTime < 3000 ? sStatus : NULL;
 }
 
+const char* portSaveStateStatusEnglish(void) {
+    return portSaveStateStatus() != NULL ? sStatusEnglish : NULL;
+}
+
 #else
 
 void portSaveStateRequest(int slot, int load) {
@@ -671,7 +748,9 @@ void portSaveStateRequest(int slot, int load) {
     (void)load;
 }
 
-void portSaveStateFrame(void) {}
+void portSaveStateFrame(void) {
+    portPracticeStatesFrame(); /* (the library's portable states work without save states) */
+}
 
 int portSaveStateSupported(void) {
     return 0;
@@ -686,6 +765,10 @@ const char* portSaveStateStatus(void) {
     return NULL;
 }
 
+const char* portSaveStateStatusEnglish(void) {
+    return NULL;
+}
+
 int portSaveStateHas(int slot) {
     (void)slot;
     return 0;
@@ -693,6 +776,19 @@ int portSaveStateHas(int slot) {
 
 void portSaveStateNotice(const char* text) {
     (void)text;
+}
+
+void portSaveStateNoticeMade(const char* shown, const char* english) {
+    (void)shown;
+    (void)english;
+}
+
+int portSaveStatePending(void) {
+    return 0;
+}
+
+int portSaveStateLastDone(void) {
+    return 0;
 }
 
 #endif

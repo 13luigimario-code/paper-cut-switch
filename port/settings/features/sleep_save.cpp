@@ -30,13 +30,15 @@ std::atomic<int> sSleeping{0}; // 1: the system is about to sleep; 2: woke up
 SDL_Thread* sReader;
 
 void takeLock() {
-  if (sLock != nullptr) {
+  static bool sNoInhibit; // (no systemd-inhibit: not tried again each frame)
+  if (sLock != nullptr || sNoInhibit) {
     return;
   }
   const char* args[] = {"systemd-inhibit", "--what=sleep", "--mode=delay", "--who=Paper Cut",
                         "--why=Saving where you are", "cat", nullptr};
   // (cat on a pipe from here: if Paper Cut ends, its input ends, and the lock with it)
   sLock = SDL_CreateProcess(args, true);
+  sNoInhibit = sLock == nullptr;
 }
 
 void dropLock() {
@@ -81,24 +83,31 @@ void start() {
   takeLock();
 }
 
-// each presented frame (the game's thread)
+// each presented frame (the game's thread): turned on or off while playing, the watch starts or the lock goes
+// at once (the watch, once started, stays: off, a sleep it hears of is let by without a save)
 void tick(int) {
-  static bool sStarted;
-  if (!sStarted) {
-    sStarted = true;
-    if (*sOn) {
-      start();
-    }
+  static bool sTried, sGoingToSleep;
+  if (*sOn && !sTried) {
+    sTried = true; // (once: no gdbus here is said once, not each frame)
+    start();
     return;
   }
   const int state = sSleeping.exchange(0);
   if (state == 1) {
-    portResumeFlush(); // where the player is
-    portSettingsSave();
-    SDL_Log("save before sleep: saved");
+    sGoingToSleep = true;
+    if (*sOn) {
+      portResumeFlush(); // where the player is
+      portSettingsSave();
+      SDL_Log("save before sleep: saved");
+    }
     dropLock(); // the system may sleep now
-  } else if (state == 2 && *sOn) {
-    takeLock();
+  } else if (state == 2) {
+    sGoingToSleep = false;
+  }
+  if (!*sOn) {
+    dropLock();
+  } else if (sMonitor != nullptr && !sGoingToSleep) {
+    takeLock(); // (on again, or awake again: nothing when it is held)
   }
 }
 
@@ -107,7 +116,7 @@ const bool sAdded = [] {
   portSettingsAddToggle("Saves", "Save before sleep",
                         "Linux and the Steam Deck: before the system sleeps, where you are is saved for quick "
                         "resume, so a battery that runs out in its sleep loses nothing.",
-                        PORT_SETTING_NEXT_START, "save_before_sleep",
+                        0, "save_before_sleep",
                         "steam deck suspend sleep battery power button save resume");
   portSettingsAddOverlay(tick, nullptr);
   return true;

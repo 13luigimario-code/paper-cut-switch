@@ -14,6 +14,8 @@
 #include <dolphin/vi.h>
 #include "mario/mario_pouch.h"
 #include "mario/mariost.h"
+#include "mario/mario.h"        /* (marioGetPtr: a boat room's warp) */
+#include "mario/mario_motion.h" /* (marioChgShipMotion) */
 #include "data/item_data.h"
 #include "driver/msgdrv.h"
 #include "driver/seqdrv.h"
@@ -21,6 +23,7 @@
 #include "battle/battle_unit.h"
 #include "version.h"
 #include "port/special_places.h"
+#include "win/win_main.h"
 
 /* --- #13: a badge given and worn --- */
 
@@ -216,12 +219,31 @@ const char* portRoomWarpArea(int i) {
     return name != NULL ? name : "";
 }
 
+/* Ways in only Mario's boat takes: on foot, the entrance walk goes out over the water and he sinks with no
+ * control, for good (dou_11's w_bero, the channel from dou_10: Mario at -850 -162 on 'a11_sui01'). Never a
+ * warp's entrance; its e_bero and n_bero come up in control (gw11 probe, story 405). */
+static int boatOnlyWayIn(const char* map, const char* hit) {
+    static const char* const kBoat[][2] = {
+        {"dou_11", "w_bero"},
+    };
+    size_t i;
+    if (map == NULL || hit == NULL) {
+        return 0;
+    }
+    for (i = 0; i < sizeof(kBoat) / sizeof(kBoat[0]); i++) {
+        if (strcmp(map, kBoat[i][0]) == 0 && strcmp(hit, kBoat[i][1]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int portRoomWarpEntrances(const char* map, const char** out, int max) {
     int i, n = 0;
     for (i = 0; i < portAreaExitCount && n < max; i++) {
         const PortAreaExit* e = &portAreaExits[i];
         if (e->room >= 0 && e->room < portAreaRoomCount && strcmp(portAreaRooms[e->room].map, map) == 0 &&
-            e->hit != NULL) {
+            e->hit != NULL && !boatOnlyWayIn(map, e->hit)) {
             out[n++] = e->hit;
         }
     }
@@ -230,9 +252,66 @@ int portRoomWarpEntrances(const char* map, const char** out, int max) {
 
 static char sWarpMap[16], sWarpEntrance[32];
 static int sWarping;
+static int sWarpWait; /* frames the warp has waited on a raised system level with no window up */
+static int sBoatArrive; /* frames since a warp into or out of a boat room was sent (0: none) */
+static int sBoatLeft;   /* that warp was sent with Mario as the boat */
+
+/* Rooms with no floor for Mario on foot, only the channel's water (Pirate's Grotto's boat channels): warped in
+ * on foot he stood on the water ('a09_sui01', 'a10_sui01') and took its damage over and over, HP 10 down to 4
+ * in two warps (gw11's ship row). He comes in as the boat, as by the channel itself. */
+static int boatRoom(const char* map) {
+    return strcmp(map, "dou_09") == 0 || strcmp(map, "dou_10") == 0;
+}
+
+static void boatArriveFrame(void) {
+    MarioWork* mario;
+    if (sBoatArrive == 0) {
+        return;
+    }
+    if (++sBoatArrive > 1200) {
+        sBoatArrive = 0; /* (never came: a battle, the title) */
+        return;
+    }
+    if (seqGetSeq() != SEQ_GAME || seqCheckSeq() || gp == NULL || strcmp(gp->currentMapName, sWarpMap) != 0) {
+        return; /* (the map change still running) */
+    }
+    sBoatArrive = 0;
+    mario = marioGetPtr();
+    if (boatRoom(sWarpMap)) {
+        if (mario->currMotionId != MARIO_MOTION_SHIP) {
+            marioChgShipMotion();
+            printf("[practice] warp: %s is the boat's: Mario comes in as the boat\n", sWarpMap);
+            fflush(stdout);
+        }
+    } else if (sBoatLeft && mario->currMotionId == MARIO_MOTION_SHIP) {
+        /* (warped out of the boat: the motion went along, a boat on dry land in dou_11; on foot again. A room
+           that makes its own boat, yuu_01's game, does so itself: sBoatLeft only for a boat taken along) */
+        marioChgMot(MARIO_MOTION_STAY);
+        printf("[practice] warp: %s on foot again (out of the boat)\n", sWarpMap);
+        fflush(stdout);
+    }
+    sBoatLeft = 0;
+}
+
+/* one reason, not "Only in the field, and not online or in a replay." for all three (GitHub #79, #94: refusals
+   read as "warp not working") */
+const char* portRoomWarpRefusal(void) {
+    if (portReplayActive()) {
+        return "Not while a replay records or plays.";
+    }
+    if (portStateSyncOn()) {
+        return "Not while playing online.";
+    }
+    if (!portPracticeInGame() || seqGetSeq() != SEQ_GAME) {
+        return "Only in the field.";
+    }
+    return portPracticeModeRefusal();
+}
 
 int portRoomWarpRequest(const char* map, const char* entrance) {
     if (!portPracticeCanEdit() || seqGetSeq() != SEQ_GAME || map == NULL || map[0] == '\0') {
+        printf("[practice] warp refused: %s\n", portRoomWarpRefusal() != NULL ? portRoomWarpRefusal() : "no room");
+        fflush(stdout);
         return 0;
     }
     if (portPracticeModeRefusal() != NULL) {
@@ -242,14 +321,19 @@ int portRoomWarpRequest(const char* map, const char* entrance) {
         fflush(stdout);
         return 0;
     }
-    snprintf(sWarpMap, sizeof(sWarpMap), "%s", map);
-    /* a room the area maps keep by six letters whose map has a part letter (rsh_03 is rsh_03_a ...) */
-    if (strncmp(sWarpMap, "rsh_", 4) == 0 && strlen(sWarpMap) == 6) {
-        snprintf(sWarpMap + 6, sizeof(sWarpMap) - 6, "_a");
+    /* a room the area maps keep by six letters whose map has a part letter: the part the game would load now
+       (rsh_03 is rsh_03_a, _b or _c by the Excess Express's day and hour; port/include/port/area_maps.h) */
+    if (portAreaRoomMapName(map, sWarpMap, sizeof(sWarpMap))[0] == '\0') {
+        snprintf(sWarpMap, sizeof(sWarpMap), "%s", map); /* (no map by that name: as asked, as before) */
     }
     /* the safe spawn: the room's first way in, where the game itself puts Mario
      * (the map's origin, with no entrance, is inside the Glitzville ticket booth
      * or over Petal Meadows' void); the origin only for a room with none */
+    if (entrance != NULL && boatOnlyWayIn(map, entrance)) {
+        printf("[practice] warp: %s %s is the boat's way in: the room's first way in on foot instead\n", map, entrance);
+        fflush(stdout);
+        entrance = NULL;
+    }
     if (entrance == NULL) {
         const char* ways[1];
         if (portRoomWarpEntrances(map, ways, 1) > 0) {
@@ -262,6 +346,7 @@ int portRoomWarpRequest(const char* map, const char* entrance) {
 }
 
 void portRoomWarpFrame(void) {
+    boatArriveFrame();
     if (!sWarping) {
         return;
     }
@@ -269,15 +354,33 @@ void portRoomWarpFrame(void) {
         sWarping = 0; /* a battle or the title: dropped */
         return;
     }
-    if (seqCheckSeq() || marioStGetSystemLevel() != 0) {
-        return; /* a scene or a menu: wait for it */
+    if (seqCheckSeq()) {
+        return; /* a scene changing the map: wait for it */
     }
+    if (marioStGetSystemLevel() != 0) {
+        /* a scene or a menu: wait for it, but not for good: a level nothing will lower (its event or block gone,
+           the field left with doors, blocks and the Start menu shut) is dropped once no game window is up for
+           two seconds, as the map change then leaves no event of the room to lower it (glacial_turks' ch7 report) */
+        if (winCheck() || ++sWarpWait < 120) {
+            if (winCheck()) {
+                sWarpWait = 0;
+            }
+            return;
+        }
+        printf("[practice] warp: the system level %u held for 2 s with no window up: lowered\n",
+               (unsigned)marioStGetSystemLevel());
+        marioStSystemLevel(0);
+    }
+    sWarpWait = 0;
     sWarping = 0;
     portPracticeTaint();
     portSpecialLeaving(); /* (from a special place: this warp, not the way back) */
     printf("[practice] warp: %s %s\n", sWarpMap, sWarpEntrance[0] != '\0' ? sWarpEntrance : "(safe spawn)");
     fflush(stdout);
+    marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
     seqSetSeq(SEQ_MAP_CHANGE, sWarpMap, sWarpEntrance[0] != '\0' ? sWarpEntrance : NULL);
+    sBoatLeft = marioGetPtr()->currMotionId == MARIO_MOTION_SHIP;
+    sBoatArrive = boatRoom(sWarpMap) || sBoatLeft ? 1 : 0;
 }
 
 /* the full settings page's Map (port/include/port/warp_map.h): the Start menu opens on the map

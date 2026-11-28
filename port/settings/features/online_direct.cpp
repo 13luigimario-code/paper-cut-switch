@@ -1,5 +1,6 @@
 // Online play's direct connection (port/include/port/online_ice.h, port/src/common/online_ice_pc.c): the
-// setting online_direct, each player's own. Off by default: a direct connection shows the other games
+// setting online_direct, each player's own, off by default; a plain setting, as 0.5.1 shipped it (an
+// upgrader keeps it). A direct connection shows the other games
 // this one's internet address, which the relay never does.
 #include "port/online_ice.h"
 #include "port/settings.h"

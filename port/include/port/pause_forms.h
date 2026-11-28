@@ -37,6 +37,10 @@ enum {
     PORT_PAUSE_ROW_CONFIRM = 1, /* A twice: "Press A again to ..." in between */
     PORT_PAUSE_ROW_HEADING = 2, /* a heading over the rows after it (not selectable) */
     PORT_PAUSE_ROW_DIM = 4,     /* shown, but not available now (act still says why) */
+    PORT_PAUSE_ROW_NOTE_MADE = 8, /* the note made already in the menu language (UTF-8, from portTrf: a count or a
+                                     name in it), shown as it is, never looked up */
+    PORT_PAUSE_ROW_EXPERIMENTAL = 16, /* tagged Experimental itself (port/labs.h): a row of a form whose own feature
+                                         isn't (Your games' Flip to 3D) */
 };
 
 typedef struct PortPauseRow {
@@ -89,11 +93,18 @@ typedef struct PortPausePage {
 
 /* page shown over the Settings or Wardrobe tab, arg for its open */
 void portPauseOpenPage(const PortPausePage* page, int arg);
+/* back to a page already open under another (the text page's opener: no open() again, its state kept) */
+void portPauseResumePage(const PortPausePage* page);
 /* the page shown, or NULL (pause_settings_aurora.c, wardrobe_aurora.c) */
 const PortPausePage* portPausePage(void);
 /* to the page shown: the pad (0 or -1, as its main) and the help box */
 int portPausePageMain(struct WindowWork* wp);
 void portPausePageDisp(struct WindowWork* wp, float x, float y);
+/* A page's panel over a tab's sheet (the Badges and Gear pages' loadouts, builder and Find): the sheet's whole
+ * inset, as the Settings and medal pages' (winKirinukiGX at x - 270, y + PORT_PAGE_PANEL_TOP, 540 wide), so every
+ * page ends at the same line over the help box. The tab's own windows are not drawn under it (win_badge.c). */
+#define PORT_PAGE_PANEL_TOP 144.0f
+#define PORT_PAGE_PANEL_H 270.0f
 
 /* The Wardrobe's colour picker (pause_picker_aurora.c), on a cosmetics slot
  * (port/include/port/cosmetics.h); the slot it shows now, for the stage. */
@@ -113,6 +124,8 @@ void portPauseTextOpen(const char* title, const char* text, int max, const char*
                        void (*done)(const char* text));
 #define PORT_PAUSE_CHARS_ADDRESS "0123456789abcdefghijklmnopqrstuvwxyz.:/-_"
 #define PORT_PAUSE_CHARS_NAME "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .-'!?&+"
+/* the same, and on the JP release hiragana and katakana pages first (the game's own names: Find) */
+#define PORT_PAUSE_CHARS_FIND "\x01" PORT_PAUSE_CHARS_NAME
 /* A page of lines (a log, a QR code and its address, a wizard's step): up
  * and down scroll it when there are more than fit; A, X and Y go to button()
  * ('A', 'X', 'Y'), which returns -1 to close it (-2: the whole Start menu,

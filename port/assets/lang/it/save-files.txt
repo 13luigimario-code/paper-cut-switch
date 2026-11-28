@@ -9,8 +9,8 @@ Ogni salvataggio scritto dal gioco viene conservato anche nella libreria qui sot
 Settings per save file
 Impostazioni per salvataggio
 
-The difficulty, the Enhancements and the challenge rules are saved with each file and come back when it is loaded. Display, sound and controls stay the same for every file.
-La difficoltà, i Miglioramenti e le regole delle sfide vengono salvati con ogni file e tornano quando lo carichi. Schermo, audio e comandi restano uguali per tutti i file.
+The difficulty, the helpers and the challenge rules are saved with each file and come back when it is loaded. Display, sound and controls stay the same for every file.
+La difficoltà, gli aiuti e le regole delle sfide vengono salvati con ogni file e tornano quando lo carichi. Schermo, audio e comandi restano uguali per tutti i file.
 
 Save files
 File di salvataggio

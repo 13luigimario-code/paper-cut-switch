@@ -22,7 +22,9 @@
 
 static PortLayout sLayout;
 static int sValid;
+static float sInset[4]; /* portLayoutSafeInsets: left, top, right, bottom */
 static float sArea[4] = {0.f, 0.f, 1.f, 1.f};
+static float sSafe[4]; /* portLayoutSafeRect: x, y, w, h in window points */
 
 /* the largest rect of this aspect in (x, y, w, h), centered */
 static void fit(float x, float y, float w, float h, float aspect, PortLayout* l) {
@@ -356,8 +358,35 @@ void portLayoutFrame(void) {
         sArea[2] = area[2];
         sArea[3] = area[3];
     }
+    /* how much of the picture lies outside the safe area on each side (a notch over a full-window picture) */
+    sInset[0] = l.picW > 0.f ? fmaxf(0.f, (float)safe.x - l.picX) / l.picW : 0.f;
+    sInset[1] = l.picH > 0.f ? fmaxf(0.f, (float)safe.y - l.picY) / l.picH : 0.f;
+    sInset[2] = l.picW > 0.f ? fmaxf(0.f, l.picX + l.picW - (float)(safe.x + safe.w)) / l.picW : 0.f;
+    sInset[3] = l.picH > 0.f ? fmaxf(0.f, l.picY + l.picH - (float)(safe.y + safe.h)) / l.picH : 0.f;
+    sSafe[0] = (float)safe.x;
+    sSafe[1] = (float)safe.y;
+    sSafe[2] = (float)safe.w;
+    sSafe[3] = (float)safe.h;
     sLayout = l;
     sValid = 1;
+}
+
+void portLayoutSafeInsets(float out[4]) {
+    int i;
+    for (i = 0; i < 4; i++) {
+        out[i] = sValid ? sInset[i] : 0.f;
+    }
+}
+
+int portLayoutSafeRect(float out[4]) {
+    int i;
+    if (!sValid) {
+        portLayoutFrame();
+    }
+    for (i = 0; i < 4 && sValid; i++) {
+        out[i] = sSafe[i];
+    }
+    return sValid;
 }
 
 int portLayoutGet(PortLayout* out) {

@@ -312,8 +312,8 @@ Finish chapter 1 on a hardcore (one-life) file.
 Remixed
 リミックス
 
-Finish a chapter with Remix: enemies on.
-「リミックス: 敵」をオンにしてチャプターをクリアする。
+Finish a chapter with remixed fights.
+リミックスのバトルでチャプターをクリアする。
 
 Green Thunder
 緑の稲妻

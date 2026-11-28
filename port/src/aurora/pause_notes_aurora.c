@@ -13,6 +13,7 @@
  * session's menus stay the same in every game. */
 #define PORT_SECTION_MENU
 #include "port/companion_section.h"
+#include "port/text_scale.h"
 #include "port/button_markup.h"
 #include "port/text_fit.h"
 #include "port/menu_tap.h"
@@ -20,6 +21,7 @@
 #include "port/notes.h"
 #include "port/pause_notes.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "driver/icondrv.h"
 #include "driver/seqdrv.h"
 #include "icon_ids.h"
@@ -42,8 +44,10 @@
 #define ROW_X (-236.0f)
 #define VALUE_X 236.0f
 #define NOTE_X (ROW_X + 30.0f) /* a listed note's text, after its letter */
-#define ROW_STEP 24.0f
-#define VISIBLE 6
+#define ROW_STEP (24.0f * GROW)
+/* (Large text and a phone's floor: bigger letters, taller rows, fewer a view; port/include/port/text_scale.h) */
+#define GROW portUiPageGrow()
+#define VISIBLE ((int)(6.0f / GROW + 0.001f))
 #define ROWS_TOP 52.0f
 #define ROW_Y0 42.0f
 #define ROWS_H (VISIBLE * ROW_STEP + 22.0f)
@@ -98,6 +102,7 @@ static PortNote sListed[NOTES_LISTED];
 static int sListedCount;
 
 static f32 fitText(f32 x, f32 y, f32 w, f32 s, GXColor c, const char* text, int right) {
+    s *= GROW; /* (Large text, a phone's floor) */
     const f32 textWas = portButtonsGameTextScale(s); /* (a {A} in it: centred on the letters at s, button_markup.h) */
     const f32 full = (f32)FontGetMessageWidth(text);
     const f32 k = full * s > w ? w / full : s;
@@ -152,8 +157,9 @@ static f32 rowY(int i) {
 }
 
 /* Tests ($TTYD_TEXT_FIT): every phrase with every word it takes measured as the balloon draws it
- * (notes_aurora.c's balloonDraw: 0.8 of the font, shrunk past 400), as the page opens; the longest
- * printed. A note that has to shrink under 0.8 of that is written to the fit log as squeezed. */
+ * (notes_aurora.c's balloonDraw: 0.8 of the font, broken between words past 420, the balloon sized round
+ * it), as the page opens; the longest printed. A word too long for the line (narrowed) or a note past two
+ * lines is written to the fit log. */
 static void fitEveryNote(void) {
     static int sDone = -1;
     char text[200], longest[200] = "";
@@ -166,9 +172,11 @@ static void fitEveryNote(void) {
     for (p = 0; p < portNotePhraseCount(); p++) {
         for (w = 0; w < (portNotePhraseTakesWord(p) ? portNoteWordCount() : 1); w++) {
             f32 width;
+            int lines = 1;
             portNoteText(p, w, 1, text, sizeof(text));
             width = (f32)FontGetMessageWidth(text) * 0.8f;
-            portTextFit("notes-balloon", text, width, 400.0f, 1);
+            portTextFit("notes-balloon", text, portUiTextWidest(0.8f, 420.0f, text, &lines), 420.0f, 1);
+            portTextFitLines("notes-balloon", text, lines, 2);
             if (width > most) {
                 most = width;
                 snprintf(longest, sizeof(longest), "%s", text);
@@ -176,7 +184,7 @@ static void fitEveryNote(void) {
         }
     }
     portTextFromGame(longest, text, sizeof(text));
-    printf("[notes] fit: the longest note %.0f wide (the balloon 400): %s\n", most, text);
+    printf("[notes] fit: the longest note %.0f wide (the balloon's line 420, wrapped past it): %s\n", most, text);
     fflush(stdout);
 }
 

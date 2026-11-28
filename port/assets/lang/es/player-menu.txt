@@ -157,3 +157,9 @@ Otro mando: pulsa {PADSTART} en él para unirte.
 
 {PADSTART} to join
 {PADSTART} para unirte
+
+Multiplayer...
+Multijugador...
+
+Player 1's Start menu has the Multiplayer page.
+El menú Start del jugador 1 tiene la página Multijugador.

@@ -9,8 +9,8 @@ Jeder Spielstand, den das Spiel schreibt, wird auch in der Bibliothek unten beha
 Settings per save file
 Einstellungen pro Spielstand
 
-The difficulty, the Enhancements and the challenge rules are saved with each file and come back when it is loaded. Display, sound and controls stay the same for every file.
-Schwierigkeit, Verbesserungen und Herausforderungsregeln werden mit jeder Datei gespeichert und kehren beim Laden zurück. Bild, Ton und Steuerung bleiben für alle Dateien gleich.
+The difficulty, the helpers and the challenge rules are saved with each file and come back when it is loaded. Display, sound and controls stay the same for every file.
+Schwierigkeit, Hilfen und Herausforderungsregeln werden mit jeder Datei gespeichert und kehren beim Laden zurück. Bild, Ton und Steuerung bleiben für alle Dateien gleich.
 
 Save files
 Spielstände

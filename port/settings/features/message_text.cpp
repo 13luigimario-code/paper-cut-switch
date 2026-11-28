@@ -6,6 +6,7 @@
 #include "../message_text.h"
 #include "port/companion.h"
 #include "port/speech.h"
+#include "port/dual_text.h"
 #include "port/button_markup.h"
 
 #include <algorithm>
@@ -96,16 +97,19 @@ void listen(PageFn page, ClosedFn closed) { listeners().push_back(Listener{page,
 using namespace msgtext;
 
 extern "C" void portSpeechMessage(const void* window, const char* text) {
+  portDualTextMessage(window, text); // (a second language under it: port/include/port/dual_text.h)
   Window w;
   addPages(w, text);
   sWindows[window] = std::move(w);
 }
 
 extern "C" void portSpeechAppend(const void* window, const char* text) {
+  portDualTextAppend(window, text);
   addPages(sWindows[window], text);
 }
 
 extern "C" void portSpeechPage(const void* window, int page, const char* speaker) {
+  portDualTextPage(window, page);
   auto it = sWindows.find(window);
   if (it == sWindows.end() || page == it->second.shown || page < 0 || page >= int(it->second.pages.size())) {
     return;
@@ -126,6 +130,7 @@ extern "C" void portSpeechPage(const void* window, int page, const char* speaker
 }
 
 extern "C" void portSpeechClosed(const void* window) {
+  portDualTextClosed(window);
   if (sWindows.erase(window) == 0) {
     return;
   }

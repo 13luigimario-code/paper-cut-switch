@@ -29,6 +29,7 @@
 #define NOMINMAX
 #endif
 #include "port/detach.h"
+#include "../settings_ui.h"
 #include "port/online_sock.h"
 #include "port/lan_http.h"
 #include "port/online.h"
@@ -394,7 +395,7 @@ void sendSection(int) {
     if (ImGui::SmallButton(portTrLabel("Copy the address"))) {
       SDL_SetClipboardText(url.c_str());
     }
-    ImGui::SameLine();
+    portui::sameLineOrSmallButton(portTrLabel("Stop##send"));
     if (ImGui::SmallButton(portTrLabel("Stop##send"))) {
       sSend.stop = true;
     }
@@ -566,7 +567,7 @@ void receiveSection(int inGame) {
     ImGui::TextWrapped("%s", portTr("The address the other device shows under Send saves to another device."));
     ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, 26.f * ImGui::GetFontSize()));
     ImGui::InputTextWithHint("##address", "http://192.168.1.20:50123/...", sReceive.url, sizeof(sReceive.url));
-    ImGui::SameLine();
+    portui::sameLineOrSmallButton(portTrLabel("Paste"));
     if (ImGui::SmallButton(portTrLabel("Paste")) && SDL_HasClipboardText()) {
       char* text = SDL_GetClipboardText();
       std::snprintf(sReceive.url, sizeof(sReceive.url), "%s", text != nullptr ? text : "");
@@ -606,7 +607,7 @@ void receiveSection(int inGame) {
       applyChosen(inGame);
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Cancel##receive"));
     if (ImGui::Button(portTrLabel("Cancel##receive"))) {
       sReceive.files.clear();
       sReceive.state = 0;

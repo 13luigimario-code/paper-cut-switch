@@ -312,8 +312,8 @@ Completa el capítulo 1 en una partida Extremo (una sola vida).
 Remixed
 Remezclado
 
-Finish a chapter with Remix: enemies on.
-Completa un capítulo con Remix: enemigos activado.
+Finish a chapter with remixed fights.
+Completa un capítulo con combates remezclados.
 
 Green Thunder
 Trueno verde

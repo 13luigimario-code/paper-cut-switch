@@ -130,8 +130,8 @@ Widest picture
 The widest the picture gets; past it, wider screens show bars at the sides.
 画面の最大の横幅。これより広い画面では、両端に帯が出ます。
 
-The status bar, message windows and battle menus, larger or smaller than the game's.
-ステータスバー、メッセージウィンドウ、バトルメニューを、ゲームより大きく、または小さくします。
+The status bar, message windows and battle menus, larger or smaller than the game's. The status bar grows only while it fits the screen's width (little in 4:3). The Start menu keeps its size.
+ステータスバー、メッセージウィンドウ、バトルメニューを、ゲームより大きく、または小さくします。ステータスバーは画面の幅に収まる分だけ大きくなります（4:3ではわずか）。スタートメニューの大きさは変わりません。
 
 Off (the game's)
 オフ（ゲームのまま）
@@ -217,8 +217,8 @@ Set up a controller
 Mouse in menus
 メニューでマウスを使う
 
-Lists, battle commands, the file select and the pause menu: the pointer picks, a click chooses, a right click goes back, the wheel scrolls.
-リスト、バトルコマンド、ファイル選択、ポーズメニュー：ポインターで選び、クリックで決定、右クリックで戻り、ホイールでスクロールします。
+Lists, battle commands, the file select and the pause menu: the pointer picks, a click chooses, a right click goes back (in the field it opens the Start menu), the wheel scrolls. A number: click - or +, or drag its bar.
+リスト、バトルコマンド、ファイル選択、ポーズメニュー：ポインターで選び、クリックで決定、右クリックで戻り（フィールドではスタートメニューを開きます）、ホイールでスクロールします。数値は－か＋をクリックするか、バーをドラッグします。
 
 Second player
 2人目のプレイヤー
@@ -484,7 +484,7 @@ Chat
 Partner quick-swap
 なかまの早替え
 
-Switches to the next partner in the field without the pause menu: {SWAP}, or the on-screen swap button.
+Changes to the next partner in the field without the pause menu: {SWAP}, or the on-screen swap button.
 ポーズメニューを使わずに、フィールドで次のなかまに替えます：{SWAP}、または画面の切り替えボタン。
 
 Save Blocks save at once
@@ -508,10 +508,10 @@ After a battle, a partner who fell is back at 1 HP.
 Level up with the D-pad
 十字ボタンでレベルアップ
 
-The level-up screen (HP, FP, BP) also takes the {DPAD}.
+On the level-up screen, the {DPAD} moves between HP, FP and BP, as the stick does.
 レベルアップの画面（ＨＰ、ＦＰ、ＢＰ）で、スティックだけでなく{DPAD}も使えます。
 
-Healing items heal every partner
+Items heal every partner
 回復アイテムでなかま全員を回復
 
 In the field, healing one partner heals all of them.
@@ -550,7 +550,7 @@ Keeps a save state of each room and battle as you enter it; on the Game Over scr
 Remake balance
 リメイク版のバランス
 
-Star Power as the remake gives it (more from the crowd, less from commands, Danger and BINGO), Power Bounce's timing narrowing twice as fast, First Attack at 0 BP, Hammer Throw a fixed 2 damage through defense.
+The remake's battle numbers: Star Power fills as it does there (more from the crowd; less from commands, Danger and BINGO), Power Bounce's timing narrows twice as fast, First Attack costs 0 BP, and Hammer Throw always does 2 damage, through defense.
 スターパワーの増え方がリメイク版と同じ（観客からは多く、アクションコマンド・ピンチ・ビンゴからは少なく）、レンゾクジャンプのタイミングがせまくなる速さが2倍、ヤッツケアタックがＢＰ0、ハンマーナゲールが防御力を無視して固定2ダメージ。
 
 Pit of 100 Trials extras
@@ -568,7 +568,7 @@ A lost match costs no rank, and a match's bonus condition stays at the top of th
 Play as Luigi
 ルイージで遊ぶ
 
-A new file starts with what you choose here, taken from the file New Game+ from file names. Choose before starting the new file.
+A new file starts with what you choose here, copied from the save file picked in New Game+ from file, the next setting. Choose before starting the new file.
 新しいファイルを、ここで選んだものを「引き継ぐファイル」のファイルから引き継いで始めます。新しいファイルを始める前に選んでください。
 
 New Game+ from file
@@ -580,17 +580,14 @@ Travel to
 Journal
 きろく
 
-This file's progress.
-このファイルの進み具合。
+How much this file has found and done of everything, each counted against all there is.
+このファイルで見つけたもの・終えたことの数と、それぞれの全体の数。
 
 Badge loadouts
 バッジのセット
 
-Store the badges worn as one of four named sets and wear a set again from the settings page (All settings, Loadouts), in the field (only when Mario's BP covers it). Kept beside the save, not in it.
-つけているバッジを名前つきの4つのセットのどれかに保存し、設定ページ（すべての設定の「セット」）からフィールドでまたつけられます（マリオのＢＰが足りる時だけ）。セーブの中ではなく隣に保存されます。
-
-Loadouts
-セット
+Store the badges worn as one of four named sets and wear a set again from the list under this row, in the field (only when Mario's BP covers it). Kept beside the save, not in it.
+つけているバッジを名前つきの4つのセットのどれかに保存し、この行の下のリストからフィールドでまたつけられます（マリオのＢＰが足りる時だけ）。セーブの中ではなく隣に保存されます。
 
 Storage at every Save Block
 すべてのセーブブロックであずける
@@ -712,8 +709,8 @@ A blurred copy of the picture instead of black bars beside it.
 How sharp the 3D picture is: higher is crisper but works the graphics card harder. Auto matches the window.
 3Dの映像のくっきりさ。高いほどきれいですが、グラフィックカードの負担が増えます。「自動」はウィンドウに合わせます。
 
-Smooth as the game draws them, or sharp pixels.
-ゲームのとおりなめらかに、またはくっきりしたドットで。
+The game's textures up close: smooth, as the game draws them, or sharp pixels.
+近くで見たゲームのテクスチャ：ゲームのとおりなめらかに、またはくっきりしたドットで。
 
 New things wait for their graphics instead of popping in.
 新しいものはグラフィックを待ってから出ます。
@@ -745,8 +742,8 @@ Silent while another window has the focus.
 Mute in the background
 バックグラウンドで消音
 
-The controller's rumble.
-コントローラーの振動。
+The controller vibrates when the game calls for it: hits, quakes and the like. Off: never.
+ゲームが求めるとき（ダメージや地震など）にコントローラーが振動します。オフ：振動しません。
 
 How strongly the controller vibrates.
 コントローラーの振動の強さ。
@@ -1125,8 +1122,8 @@ No setting matches.
 Load a save file to keep its achievements.
 実績を記録するにはセーブファイルをロードしてください。
 
-The Practice tab changed this game: none are given until a file is loaded again.
-練習タブがこのゲームを変えました：ファイルをもう一度ロードするまで実績はもらえません。
+The Tools tab changed this game: none are given until a file is loaded again.
+ツールタブがこのゲームを変えました：ファイルをもう一度ロードするまで実績はもらえません。
 
 Now: %s
 現在：%s
@@ -1280,9 +1277,6 @@ Tattle Log: %d of %d
 
 Star Pieces held: %d    Shine Sprites held: %d
 ほしのかけら：%d    シャイン：%d
-
-Turn on Badge loadouts above to use them.
-使うには上の「バッジのセット」をオンにしてください。
 
 Shown while a game is being played.
 ゲームを遊んでいる間に表示されます。
@@ -1875,3 +1869,9 @@ File %d
 
 Auto
 自動
+
+Shared partner HP
+なかまのＨＰを共有
+
+A partner, its Paper Mario 64 partner and its Pixls share one HP. Off: each has its own.
+なかまと、その「マリオストーリー」のなかま、フェアリンはＨＰを共有します。オフ：それぞれ自分のＨＰ。

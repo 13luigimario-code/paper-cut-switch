@@ -125,3 +125,6 @@ The free relay is busy today: new rooms may be turned away. Yours plays on.
 
 The room is full: trying again...
 ルームが満員です：もう一度試しています...
+
+Copied for your report. Nothing was sent.
+報告用にコピーしました。何も送信していません。

@@ -9,8 +9,8 @@ Each save the game writes is also kept in the library below, with a picture of w
 Settings per save file
 セーブファイルごとの設定
 
-The difficulty, the Enhancements and the challenge rules are saved with each file and come back when it is loaded. Display, sound and controls stay the same for every file.
-難易度、強化、チャレンジのルールはファイルごとに保存され、ロードすると戻ります。画面、音、操作はすべてのファイルで共通です。
+The difficulty, the helpers and the challenge rules are saved with each file and come back when it is loaded. Display, sound and controls stay the same for every file.
+難易度、おたすけ、チャレンジのルールはファイルごとに保存され、ロードすると戻ります。画面、音、操作はすべてのファイルで共通です。
 
 Save files
 セーブファイル

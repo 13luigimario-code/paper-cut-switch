@@ -8,7 +8,7 @@
 #include "port/tr.h"
 #include "../settings_ui.h"
 
-#include <SDL3/SDL_clipboard.h>
+#include <cstdio>
 #include <imgui.h>
 
 namespace {
@@ -18,11 +18,11 @@ const char* sAnswer; // the last copy's answer (English)
 
 void section(int inGame) {
   (void)inGame;
-  if (ImGui::Button(portTrLabel("Copy diagnostics##online_diag"))) {
-    static char text[12288];
-    const size_t n = portOnlineDiagnostics(text, sizeof(text));
-    sAnswer = n > 0 && SDL_SetClipboardText(text) ? "Copied: paste it into your report. Nothing was sent anywhere."
-                                                  : "Couldn't copy it.";
+  if (ImGui::Button(portTrLabel("Copy diagnostics##online_diag")) || portui::testPress("online_diag")) {
+    const int ok = portOnlineCopyDiagnostics(); // (the one copy: the Multiplayer page's and the join's window's)
+    std::printf("[online] diagnostics %s from Settings, Multiplayer\n", ok ? "copied" : "not copied");
+    std::fflush(stdout);
+    sAnswer = ok ? "Copied: paste it into your report. Nothing was sent anywhere." : "Couldn't copy it.";
   }
   if (sAnswer != nullptr) {
     ImGui::SameLine();

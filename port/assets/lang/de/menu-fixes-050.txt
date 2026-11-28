@@ -85,7 +85,7 @@ Boss rush done in %s: a new best!
 Boss-Marathon geschafft in %s: neue Bestzeit!
 
 Boss rush over at %s (%d of %d).
-Boss-Marathon zu Ende bei %s (%d von %d).
+Boss-Marathon zu Ende, zuletzt gegen %s (%d von %d).
 
 Bought: the hint is under the row.
 Gekauft: Der Tipp steht unter der Zeile.
@@ -634,8 +634,8 @@ Online neu gebaut: Eine schlechte Verbindung wirft dich nicht mehr raus.
 Paper Mario 64's partners, bosses and more, from your own ROM.
 Die Partner, Bosse und mehr aus Paper Mario 64, aus deiner eigenen ROM.
 
-The Switch remake's changes, with one switch for all.
-Die Änderungen des Switch-Remakes, mit einem Schalter für alle.
+The remake's changes, with one switch for all.
+Die Änderungen des Remakes, mit einem Schalter für alle.
 
 Presets, with a picker on your first start.
 Vorgaben, mit einer Auswahl beim ersten Start.

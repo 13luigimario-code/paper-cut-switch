@@ -9,8 +9,8 @@ Cada partida que guarda el juego se conserva también en la biblioteca de abajo,
 Settings per save file
 Ajustes por partida
 
-The difficulty, the Enhancements and the challenge rules are saved with each file and come back when it is loaded. Display, sound and controls stay the same for every file.
-La dificultad, las Mejoras y las reglas de desafío se guardan con cada archivo y vuelven al cargarlo. La imagen, el sonido y los controles son los mismos para todos.
+The difficulty, the helpers and the challenge rules are saved with each file and come back when it is loaded. Display, sound and controls stay the same for every file.
+La dificultad, las ayudas y las reglas de desafío se guardan con cada archivo y vuelven al cargarlo. La imagen, el sonido y los controles son los mismos para todos.
 
 Save files
 Archivos de guardado

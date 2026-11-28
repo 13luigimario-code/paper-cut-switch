@@ -11,7 +11,7 @@
  * (the partners who joined, the flags of what has happened, the key items, boots, hammer and Crystal
  * Stars with their Star Powers), the partner out, and the point's map and entrance. Mario's level,
  * HP, FP, BP, the partners' rank, coins and a few recovery items are the late-game test saves' (the
- * same points, local-docs/playtest1); the story's badges are worn as far as the BP goes.
+ * same points); the story's badges are worn as far as the BP goes.
  *
  * The file's progress is replaced in memory only: nothing is saved until the player saves, and the
  * change counts as practice (portPracticeTaint: no achievements, no autosave until a file is loaded).

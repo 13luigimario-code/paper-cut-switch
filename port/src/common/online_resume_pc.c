@@ -88,11 +88,11 @@ void ssResumeWrite(const SsResumeFile* r) {
     ok = fprintf(f,
                  RESUME_MAGIC "\nat %lld\nhost %d\nroom %d\nport %d\nnonce %016llx\npeer %d\nwatch %d\nplayer %d\n"
                               "seat %d\npeers %016llx %016llx %016llx\nseats %d %d %d %d %d\nwhere %s\nticket %s\n"
-                              "name %s\n",
+                              "name %s\nsucc %d\n",
                  (long long)time(NULL), r->net.host, r->net.room, r->net.port, (unsigned long long)r->net.nonce,
                  r->net.asPeer, r->watch, r->player, r->seat, (unsigned long long)r->net.peers[0],
                  (unsigned long long)r->net.peers[1], (unsigned long long)r->net.peers[2], r->lastSeat[1],
-                 r->lastSeat[2], r->lastSeat[3], r->lastSeat[4], r->hostSeat, where, ticket, name) > 0;
+                 r->lastSeat[2], r->lastSeat[3], r->lastSeat[4], r->hostSeat, where, ticket, name, r->succ) > 0;
     ok = fclose(f) == 0 && ok;
     if (!ok || !replaceFile(tmp, path)) {
         removePath(tmp);
@@ -172,6 +172,8 @@ int ssResumeRead(SsResumeFile* r) {
             snprintf(r->net.where, sizeof(r->net.where), "%s", v);
         } else if ((v = valueOf(line, "ticket")) != NULL) {
             snprintf(r->net.ticket, sizeof(r->net.ticket), "%s", v);
+        } else if ((v = valueOf(line, "succ")) != NULL) {
+            r->succ = atoi(v) != 0;
         } else if ((v = valueOf(line, "name")) != NULL) {
             snprintf(r->hostName, sizeof(r->hostName), "%s", v);
         }

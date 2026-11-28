@@ -14,13 +14,26 @@
  *   Mario stands, rate the others.
  *
  * None of it is the game's state: a note is drawn, never touched or read by
- * the game, and the font's random numbers are put back after its text. One
- * opens with the notes' own button, never A (A by a note is a jump, as
- * anywhere): the "Read a paper note" binding (C, a controller's left
- * shoulder) or the game's L, which Mario doesn't use in the field; a tap on
- * it on a touch screen; off online. Held about half a second where no note is
- * near, the same button puts up a quick wheel of eight common notes (the
- * stick points, letting go leaves one; or A, or a tap). So online co-op shows them, each game its
+ * the game, and the font's random numbers are put back after its text.
+ *
+ * By default (as in 0.5.1) one opens with the notes' own button, never A (A
+ * by a note is a jump, as anywhere): the "Paper notes" binding (C, a
+ * controller's left shoulder) or the game's L, which Mario doesn't use in the
+ * field, pressed by a note in reach; a tap on it on a touch screen or a
+ * click. Held about half a second where no note is near, the same button
+ * puts up a quick wheel of eight common notes (the stick points, letting go
+ * leaves one; or A, or a tap). With Paper Mario's Spin Dash on, a tap of L
+ * where no note is near is the spin (port/include/port/pm64_spin.h).
+ *
+ * With "Read paper notes with A" on (notes_read_a, off by default), one opens
+ * as an NPC talks: A with Mario facing it, the game's own "!" spinning over it
+ * (an NPC or a check spot nearer, or in front of him, keeps A, as the game
+ * gives A to the nearest of two talkable things); a tap of the notes' button
+ * by any note in reach, a hold of it the wheel anywhere; and with the Spin
+ * Dash on a tap of L is always the spin (the two never both fire: a tap is let
+ * go within PORT_SPIN_L_TAP frames, the wheel waits longer).
+ *
+ * Off online (none opens). So online co-op shows them, each game its
  * own, and the games stay the same; they are off while a replay records or
  * plays, so its playback shows what its recording did. */
 
@@ -50,9 +63,21 @@ void portNoteText(int phrase, int word, int game, char* out, int size);
  * $TTYD_NOTES_TEST), no replay recording or playing. Online co-op shows them
  * (the Multiplayer tab's page is off a session only). */
 int portNotesOn(void);
-/* Aurora: the game's L is the notes' now (a note near Mario, its balloon up; the quick wheel or a note open),
- * for the Spin Dash, which a tap of the game's L does elsewhere (port/include/port/pm64_spin.h) */
+/* The "Read paper notes with A" setting (notes_read_a): 1 A opens the note Mario faces (0.6.0's way), 0 (the default,
+ * 0.5.1's way) A is never a note's and the notes' button opens the near one */
+int portNotesReadByA(void);
+/* Aurora: the game's L is the notes' now (the quick wheel or a note open, or just closed), for the Spin Dash, whose
+ * tap of the game's L it is elsewhere, notes nearby or not (port/include/port/pm64_spin.h) */
+int portNotesBusy(void);
+/* Aurora: the game's L is the notes' now with notes_read_a off (0.5.1's way): portNotesBusy, or a note near Mario,
+ * its balloon up; the Spin Dash takes a tap of L only elsewhere */
 int portNoteNear(void);
+/* Aurora: A is a paper note's this frame (Mario faces one in reach, nothing of the game's nearer for A): the game's
+ * own "!" over Mario stays down (mario_balloon.c), the note's is up */
+int portNoteTakesA(void);
+/* mario_motion.c: A acts on something here that isn't an NPC (a hinted object or an A check in front of Mario or
+ * under him, a pipe A goes down): the notes leave A to it */
+int portMarioAThing(void);
 
 /* An area's notes wanted (the map now): fetched unless kept less than 10
  * minutes. */

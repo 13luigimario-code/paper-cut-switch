@@ -49,11 +49,28 @@ constexpr Forced kForced[] = {
     {"rewind", 0},
     // the fun toggles that only change the picture or the sound (moon gravity is marked)
     {"fun_big_heads", 0},
-    {"fun_paper_thin", 0},
-    {"fun_luigi_voice", 0},
     {"fun_spin", 0},
     {"fun_cool", 0},
 };
+
+// The remake's look and sound: its models and effects, rooms, battle stages, lighting and post
+// look, 2D sets and soundtrack. While it is on they are held off as the live toggle's GameCube look holds them
+// (portRemakeLookHeld, remake_toggle_pc.c), not put back: their values never change (online a guest's are never
+// kept, so a put-back one would be lost), and its rows are locked with their own reason. A remake part added later
+// (its sound effects, its movies) reads portRemakeLookHeld and goes here.
+constexpr const char* kRemakeLook[] = {"remake_look", "remake_menus", "remake_rooms", "remake_models_on",  "remake_maps_on",        "texture_remake_icons",
+                                       "texture_remake_ui", "texture_remake_hud",    "texture_remake_battle",
+                                       "texture_remake_tattle", "remake_music"};
+constexpr const char* kRemakeNote = "Console-accurate mode is on: the GameCube's look and sound, no remake.";
+
+bool remakeKey(const char* key) {
+  for (const char* k : kRemakeLook) {
+    if (key != nullptr && std::strcmp(key, k) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
 
 int* sOn;
 
@@ -113,6 +130,14 @@ int putBack() {
     if (valueOf(key, &now) && now != want) {
       portSettingsSetKey(key.c_str(), std::to_string(want).c_str());
       changed++;
+      // which one, the first few times a run (GitHub #86: a value something keeps changing back would apply
+      // the settings each second; the log then names it)
+      static int sTold;
+      if (sTold < 20) {
+        sTold++;
+        std::printf("[console] put back %s=%d (was %d)\n", key.c_str(), want, now);
+        std::fflush(stdout);
+      }
     }
   }
   return changed;
@@ -132,8 +157,11 @@ void keepValues() {
 
 void turnOn() {
   keepValues();
-  putBack();
+  const int changed = putBack();
   *sOn = 1;
+  std::printf("[console] console-accurate mode on: %d settings back at the original's, %d locked\n", changed,
+              (int)lockedKeys().size());
+  std::fflush(stdout);
   portSettingsApply();
   portSettingsSave();
 }
@@ -142,6 +170,8 @@ void turnOff() {
   size_t size = 0;
   char* data = static_cast<char*>(SDL_LoadFile(savedFile().c_str(), &size));
   *sOn = 0;
+  std::printf("[console] console-accurate mode off: %s\n", data != nullptr ? "the kept settings back" : "nothing kept");
+  std::fflush(stdout);
   if (data != nullptr) {
     std::string text(data, size);
     SDL_free(data);
@@ -235,7 +265,20 @@ extern "C" int portConsoleAccurateLocked(unsigned flags, const char* key, const 
       (key != nullptr && std::strcmp(key, "console_accurate") == 0)) {
     return 0;
   }
-  return (flags & PORT_SETTING_CHANGES_PLAY) != 0 || (key != nullptr && forcedKey(key));
+  return (flags & PORT_SETTING_CHANGES_PLAY) != 0 || (key != nullptr && (forcedKey(key) || remakeKey(key)));
+}
+
+// Why a row it locks is off, in English for portTr / portTrGame: the remake look's rows say so (settings_ui.cpp by
+// the row's key, pause_settings_aurora.c by its value's address; either may be NULL), the rest the general line.
+extern "C" const char* portConsoleAccurateWhy(const char* key, const int* value) {
+  bool remake = remakeKey(key);
+  for (const char* k : kRemakeLook) {
+    remake = remake || (value != nullptr && portSettingsFind(k) == value);
+  }
+  // the Soundtrack row (music.cpp's choice of the music settings, the remake's among them): locked too, so no
+  // choice of it looks live while the game's own music plays
+  remake = remake || (value != nullptr && portSettingsChoiceOfValue("soundtrack") == value);
+  return remake && sOn != nullptr && *sOn != 0 ? kRemakeNote : nullptr;
 }
 
 // A save file's own settings (save_files.cpp): a key it locks, left as it is while it is on
@@ -263,6 +306,9 @@ extern "C" int portConsoleAccurateLockedValue(unsigned flags, const int* value) 
     if (portSettingsFind(f.key) == value) {
       return 1;
     }
+  }
+  if (portConsoleAccurateWhy(nullptr, value) != nullptr) {
+    return 1; // (the remake look's rows: held off, their values kept)
   }
   return value == &portSettings()->textSpeed || value == &portSettings()->runSpeed;
 }

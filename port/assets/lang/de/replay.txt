@@ -54,8 +54,8 @@ Neu starten und aufnehmen
 Not during online co-op.
 Nicht während des Online-Koop.
 
-Recording starts the game again (as Restart now), from quick resume's save or the title, so that the replay plays out exactly. Save states, warps, fast-forward and the Practice tab's edits are off while recording.
-Die Aufnahme startet das Spiel neu (wie Jetzt neu starten), ab dem Schnellfortsetzen-Spielstand oder dem Titelbild, damit das Replay exakt gleich abläuft. Save States, Warps, Vorspulen und die Änderungen im Training-Tab sind während der Aufnahme aus.
+Recording starts the game again (as Restart now), from quick resume's save or the title, so that the replay plays out exactly. Save states, warps, fast-forward and the Tools tab's edits are off while recording.
+Die Aufnahme startet das Spiel neu (wie Jetzt neu starten), ab dem Schnellfortsetzen-Spielstand oder dem Titelbild, damit das Replay exakt gleich abläuft. Save States, Warps, Vorspulen und die Änderungen im Werkzeuge-Tab sind während der Aufnahme aus.
 
 Your replays
 Deine Replays
@@ -76,7 +76,7 @@ Replay finished: Esc or {BACK} to leave
 Replay zu Ende: Esc oder {BACK} zum Verlassen
 
 Replay
-Replay
+Wiederholung
 
 Out of step since frame %ld
 Aus dem Takt seit Frame %ld

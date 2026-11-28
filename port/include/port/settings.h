@@ -27,7 +27,7 @@ typedef struct PortSettings {
     int noPopIn;        /* a draw whose GPU pipeline is not built yet waits for it (a short
                            pause the first time) instead of being skipped (popping in later) */
     int texFilter;      /* textures: 0 the game's filtering, 1 sharp (their pixels shown) */
-    int msaa;           /* 4x multisample anti-aliasing (from the next start) */
+    int msaa;           /* 4x multisample anti-aliasing (changed while playing: display_aurora.c) */
     int sideBars;       /* the bars beside a picture that doesn't fill the screen: the picture blurred, not black */
     int wideHud;        /* widescreen: the status bar's parts at the screen's edges, not the 4:3 middle */
     /* Audio */
@@ -65,12 +65,19 @@ typedef struct PortSettings {
     int launcherSkip;   /* start with the last disc played, without the launcher */
     /* Mods (port/include/port/mods.h) */
     int dumpTextures;   /* textures without a replacement are saved, under the names packs use
-                           (from the next start: $TTYD_DUMP_TEXTURES, portSettingsPeek) */
+                           (at start: $TTYD_DUMP_TEXTURES, portSettingsPeek; while playing at once:
+                           portModsSetTextureDumps) */
 } PortSettings;
 
 /* PADControlMotor for the game (aurora_overlay/dolphin/pad.h): the
  * rumble settings applied, then Aurora's. */
 void portPADControlMotor(unsigned int chan, unsigned int cmd);
+/* 1 if port chan's rumble goes to the device's own vibrator (no controller, or
+ * one with no motors of its own, as a handheld's built-in controls) */
+int portRumbleOnDevice(unsigned int chan);
+/* 1 if port chan's controller is one whose rumble stalls its input (a Switch 2
+ * controller under SDL 3.4, #105), so it gets none unless rumble_switch2=1 */
+int portRumbleStallsInput(unsigned int chan);
 
 PortSettings* portSettings(void);
 /* Reads settings.txt (main_aurora.c, once Aurora is up) and applies it. */
@@ -134,6 +141,10 @@ int portCleanFrame(void);
  * mode is on), in English for portTr / portTrGame, or NULL: the page dims it
  * and says this (port/settings/features/gameplus.cpp). */
 const char* portSettingWhyLocked(const int* value);
+/* Why one value of a choice (by the setting's value's address and the value) can't be picked on this build,
+ * in English for portTr / portTrGame, or NULL: the page greys it with this note and the Start menu steps past
+ * it (the menu language's Japanese outside the Japanese release: port/settings/tr.cpp). */
+const char* portSettingChoiceOff(const int* value, int pick);
 /* The highest choice this device allows for a setting (by its value's address), -1 for any: a phone's memory
  * guard caps Texture upscaling, Supersampling and Texture pack memory (port/include/port/mem_guard.h). The
  * page greys the choices above it and says why (why: English, for portTr / portTrGame); never on a computer. */
@@ -158,6 +169,8 @@ int portSettingsExtraToDefault(const char* key);
 int portSettingsExtraDefault(const char* key, int* value);
 /* a setting's value, declared or only read so far (settings_extra.c): 1 when there is one */
 int portSettingsExtraRaw(const char* key, int* value);
+/* the key was given a value by key since start (settings.txt's line, a preset): 1 */
+int portSettingsExtraWasSet(const char* key);
 int portSettingsDefault(const char* key, int* value);
 int portSettingsSetKey(const char* key, const char* value);
 /* A setting's value for this run (a field or a declared one): online co-op's
@@ -177,6 +190,18 @@ void portSettingsExtraSaveAs(const char* key, int on, int value);
 /* settings.txt keeps another value for it meanwhile (portSettingsExtraSaveAs on): a second hold for the
  * run leaves that one, the player's, alone */
 int portSettingsExtraHeld(const char* key);
+/* A declared setting at value for this run (the memory guard, the graphics watchdog, Safe graphics):
+ * settings.txt keeps the player's (the first hold's) until the player changes it themselves, which makes
+ * their new value the one saved (as portSettingsSetForRun's fixed fields) */
+void portSettingsExtraHoldRun(const char* key, int value);
+/* settings.txt written now if anything in it would change (a value set without a save; checked once a second,
+ * and when the app goes to the background or quits): 1 when it was written */
+int portSettingsSaveIfChanged(void);
+void portSettingsAutoSaveTick(void); /* (Aurora: once a frame, vi_aurora.c) */
+unsigned portSettingsValuesHash(unsigned h); /* every declared setting's value hashed on h (settings_extra.c) */
+/* every feature row's shown-now answer (portSettingsSetShown) hashed on h (settings_ui.cpp): a row shown by state
+ * that is no setting's value (Remaster's Custom picked on its row) changes it too */
+unsigned portSettingsShownHash(unsigned h);
 int portSettingsExtraCount(void);
 const char* portSettingsExtraAt(int i, int* value);
 /* Tests: how many declared settings hold a value outside their range (the
@@ -207,6 +232,7 @@ enum {
     PORT_SETTING_CHANGES_PLAY = 2,  /* changes how the game plays */
     PORT_SETTING_CHANGES_SAVES = 4, /* changes what goes in a save */
     PORT_SETTING_IN_GAME = 8,       /* only shown while a game runs */
+    PORT_SETTING_PER_FILE = 16,     /* (set by the page, not a feature: kept with each save file now) */
 };
 void portSettingsAddToggle(const char* tab, const char* label, const char* note, unsigned flags, const char* key,
                            const char* keywords);
@@ -223,12 +249,40 @@ void portSettingsAddSlider(const char* tab, const char* label, const char* note,
 void portSettingsAddChoiceOf(const char* tab, const char* label, const char* note, unsigned flags, const char* id,
                              int (*get)(void), void (*set)(int), const char* const* choices, int count,
                              const char* keywords);
+/* the controls' value of the choice of other settings `id` (its copy: portSettingWhyLocked is asked with it),
+ * NULL for none */
+int* portSettingsChoiceOfValue(const char* id);
 /* settings_aurora.c's portSettingsApply: the choices of other settings a page
  * changed, written into their keys. */
 void portSettingsSyncChoicesOf(void);
 /* A feature's control (by its key) shown only while shown() says so (a
  * device's second display, say); call after adding it. */
 void portSettingsSetShown(const char* key, int (*shown)(void));
+/* A feature's control (by its key) with more of its own under its row, drawn
+ * with Dear ImGui after its note (a list it turns on, say: one row, not a
+ * section beside it); inGame as a section's. Call after adding it. (The Start
+ * menu: a form whose section is the control's label is shown under it.) */
+void portSettingsSetBelow(const char* key, void (*draw)(int inGame));
+/* The full page's row labelled label drawn inside the section labelled section, at the top of its panel, and not as
+ * a row of its own (a mode's options in its own panel, settings merge 2); only while that section exists. Any
+ * time, before or after either is added. The Start menu keeps the row by its section's form, as before. */
+void portSettingsSetInside(const char* label, const char* section);
+/* the section the row labelled label on tab (its English name; NULL: any) is drawn inside (portSettingsSetInside),
+ * or NULL: a row of the same name on another tab than its section's is not inside it */
+const char* portSettingsInsideOf(const char* tab, const char* label);
+/* portSettingsSetInside, and the row is never shown while its section isn't (Remake rules' own rows, only under
+ * Custom); portSettingsInsideOnly: whether a row is one */
+void portSettingsSetInsideOnly(const char* label, const char* section);
+int portSettingsInsideOnly(const char* tab, const char* label);
+/* The full page's row labelled label is covered by the row labelled holder, which already shows it (a card of Link
+ * your games, settings merge 11): no row of its own on the full page's tabs while holder exists; a search still
+ * finds it, and the Start menu keeps its own form. */
+void portSettingsSetCovered(const char* label, const char* holder);
+/* The row labelled label opens the same panel as another place's row: shown everywhere under that row's name, shown
+ * (English; its translation is that row's), with the Start menu's opening arrow. The label stays its identity (its
+ * place, tests, covered and inside lists). portSettingsShownAs: the name it is shown by, or NULL (its own). */
+void portSettingsSetShownAs(const char* label, const char* shown);
+const char* portSettingsShownAs(const char* label);
 /* A choice's names changed (by its key): the menu language's, as language
  * packs are read (port/settings/tr.cpp). names stays valid; the value is kept
  * below count by the caller. */
@@ -268,35 +322,67 @@ typedef struct PortSettingsControl {
     const char* const* choices;
     int count, min, max, step;
     const char* format; /* a slider's printf format, e.g. "%d%%" */
+    int experimental;   /* tagged "Experimental" beside its name (port/include/port/labs.h) */
 } PortSettingsControl;
 int portSettingsControls(PortSettingsControl* out, int max);
 
-/* Where each setting is shown (port/settings/settings_layout.cpp): the tab,
- * the group heading it sits under (or NULL) and its place in the order, for
- * the control a feature added to tab with this English label. Returns 0 for
- * one not placed there (out: its own tab, no group, last). A setting's key
- * never depends on its place. */
+/* Where each setting is shown (port/settings/settings_layout.cpp): the tab
+ * (one of the 13 Settings tabs, or Modes, Journal or Wardrobe), the page of
+ * that tab it is on (group: the tab's pages are its groups, shown one at a
+ * time) and its place in the order, for the control a feature added to tab
+ * (the tab the feature names, often one that is gone: Gameplay, Enhancements,
+ * Practice...) with this English label. Returns 0 for one not placed (out:
+ * General > More, last). A setting's key never depends on its place. */
 typedef struct PortSettingsPlaceInfo {
     const char* tab;
-    const char* group;
+    const char* group; /* its page of the tab */
     int order;
     int isNew; /* new in this version: marked on the full page */
+    const char* lab; /* a Labs feature's row (port/include/port/labs.h): its id; hidden while it is off */
+    int experimental; /* tagged "Experimental" beside its name (port/include/port/labs.h) */
+    const char* mode; /* a mode's row (port/include/port/labs.h's PortModeInfo): its id; hidden while it is off */
+    int folded; /* folded into another row (settings_layout.cpp's fold(): its key an alias): never shown */
+    int home; /* the Start menu's Settings home shows it itself: 1 on its quick row (Photo mode), 2 among its
+               * actions (Back to the launcher); 0 for every other row. Listed on General > More all the same
+               * (the full page and the launcher show it there); not counted in that page's 8 rows. */
 } PortSettingsPlaceInfo;
 int portSettingsPlace(const char* tab, const char* label, PortSettingsPlaceInfo* out);
-/* every control added so far without a place in settings_layout.cpp, each named on stderr: how many
- * (--settings-layout-check, which the build runs after linking) */
+/* The same for a row named from outside by a path of before the regroup ("Enhancements/Field/Fast travel",
+ * "Modes/Battles/Boss rush": tests, docs, $TTYD_PAUSE_ROW): the row is found by its English label; oldTab (the
+ * path's first part, or its Enhancements page; may be NULL) only chooses between rows that share a label.
+ * A feature's own Experimental switch is found by the feature's name. out->tab and out->group: where the row
+ * is now. Returns 0 when no row has that label (out: General > More, last). */
+int portSettingsPlaceByLabel(const char* oldTab, const char* label, PortSettingsPlaceInfo* out);
+/* An old tab's or old Enhancements page's name ("Gameplay", "Practice", "Field", "Paper Mario 64"...) -> the
+ * tab that took most of its rows ("Helpers", "Tools", "Helpers", "Games and mods"); a tab of today's -> itself;
+ * NULL for a name that was never a tab. portSettingsTabAliasPage: the page of that tab to open for the old
+ * name ("Practice" -> "Practice states"), or NULL for the tab's first page (a tab of today's, an unknown name). */
+const char* portSettingsTabAlias(const char* oldTabOrPage);
+const char* portSettingsTabAliasPage(const char* oldTabOrPage);
+/* That row is hidden now: its Labs feature is off, or its mode's switch (and the mode isn't running or in use). */
+int portSettingsPlaceHidden(const PortSettingsPlaceInfo* p);
+/* --settings-layout-check, which the build runs after linking: every control added so far without a place in
+ * settings_layout.cpp, every Settings tab with more than 6 pages and every page (the Settings tabs' and the
+ * Modes tab's) with more than 8 rows that are not inside another row's panel, each named on stderr: how many */
 int portSettingsLayoutCheck(void);
-/* The tabs in their order: the settings, then the modes and tools. A tab with
- * pages under it (Enhancements) is not listed itself: its pages are, in its
- * place. */
+/* The tabs in their order: the 13 Settings tabs (Adventure, Helpers, Extras, Multiplayer, Games and mods,
+ * Tools; Display, Graphics, Audio, Controls, Accessibility, Saves, General), then Modes, Journal, Wardrobe. */
 int portSettingsTabOrder(const char** tabs, int max);
-/* The tab a page is under (Enhancements for Field, Battle...), or NULL for a
- * tab of its own. English names, as portSettingsTabOrder's. */
+/* A tab's kind: 1 a Settings tab about the game (the home's left column, "The game"), 2 one about this device
+ * (the right column, "This device"), 0 not a Settings category (Modes, Journal, Wardrobe: the Start menu's own
+ * tabs and pages; an unknown name). */
+int portSettingsTabKind(const char* tab);
+/* A tab's pages in order (its groups' English names: "Quality", "Remake look and HD"... for "Graphics"): fills
+ * up to max, returns how many. A row's page is its PortSettingsPlaceInfo.group / PortSettingsPageRow.group. */
+int portSettingsTabPages(const char* tab, const char** pages, int max);
+/* Always NULL since 0.6.0's regroup (no tab is under another: Enhancements and its pages are gone). Kept for
+ * its callers. */
 const char* portSettingsTabParent(const char* tab);
 
-/* A category's page in the Start menu, in the page's order: its plain
+/* A tab's rows for the Start menu, in the table's order: its plain
  * controls (kind 0-2) and its sections (kind 3, value NULL: a section of the
- * full page, by its label), each with its group heading or NULL. */
+ * full page, by its label), each with its page of the tab (group). tab: one
+ * of portSettingsTabOrder's names. */
 typedef struct PortSettingsPageRow {
     PortSettingsControl c;
     const char* group;

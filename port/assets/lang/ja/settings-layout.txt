@@ -152,3 +152,6 @@ Every key and controller button: the game's, and Paper Cut's own shortcuts.
 
 Settings tab
 設定
+
+Multiplayer tab
+みんなで

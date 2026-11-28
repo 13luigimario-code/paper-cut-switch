@@ -291,11 +291,11 @@ Checked at start, when Check for updates at start is on.
 A newer Paper Cut is out. {A}: open its release page.
 新しいPaper Cutが出ています。{A}：ブラウザーでページを開く
 
-Flathub updates this copy
-Flathubが更新します
+Update the Flatpak
+Flatpakを更新
 
-Your software centre, or flatpak update.
-ソフトウェアセンターか、flatpak update。
+Download the new .flatpak from the release page.
+リリースページから新しい .flatpak をダウンロード。
 
 Update the AppImage
 AppImageを更新
@@ -368,3 +368,12 @@ Done
 
 {A} types the key, {B} rubs out a letter (on none, it goes back), {START} is Done.
 {A} で入力、{B} で1文字けす（なければもどる）、{START}でけってい。
+
+Type on the keyboard: Enter is Done, Esc goes back.
+キーボードで入力。Enter でけってい、Esc でもどる。
+
+Enter: keep this text. Esc: leave it as it was.
+Enter: このテキストにする。Esc: もとのまま。
+
+Ctrl+V: the text you copied, typed here.
+Ctrl+V: コピーしたテキストを入力。

@@ -125,3 +125,6 @@ Il relay gratuito oggi è molto occupato: le nuove stanze potrebbero essere rifi
 
 The room is full: trying again...
 La stanza è piena: nuovo tentativo...
+
+Copied for your report. Nothing was sent.
+Copiato per la segnalazione. Nulla inviato.

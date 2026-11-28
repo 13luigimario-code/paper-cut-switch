@@ -4,13 +4,17 @@
 // The timer and the watch draw in a corner over the game, frame advance has
 // F6 (hold / go on) and F7 (one frame).
 #include "port/bindings.h"
+#include "port/text_scale.h"
 #include "port/overlay_place.h"
+#include "port/pou.h"
 #include "port/practice.h"
 #include "port/practice_jump.h"
 #include "port/practice_tools.h"
 #include "port/settings.h"
 #include "port/statesync.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
+#include "../game_look.h"
 #include "../settings_ui.h"
 #include <SDL3/SDL.h>
 #include <aurora/aurora.h>
@@ -24,7 +28,6 @@
 
 using portui::hint;
 
-ImTextureID portAchievementIconTexture(int i); // achievements.cpp: the toast's icon
 extern "C" void portSettingsToggle(void);      // settings_ui.cpp: the full page opened or closed
 extern "C" int portSettingsPageIsOpen(void);
 namespace {
@@ -70,145 +73,163 @@ bool contains(const char* hay, const char* needle) {
 
 // --- over the game --------------------------------------------------------------
 
-// a corner's box (1-4: TL TR BL BR) for text of size, inside the window's safe area
-ImVec2 cornerAt(int corner, ImVec2 size, float lift) {
-  const ImVec2 display = ImGui::GetIO().DisplaySize;
-  float left = 0.f, top = 0.f, right = display.x, bottom = display.y;
-  SDL_Rect safe{};
-  if (SDL_Window* w = aurora_get_window(); w != nullptr && SDL_GetWindowSafeArea(w, &safe) && safe.w > 0) {
-    left = static_cast<float>(safe.x);
-    top = static_cast<float>(safe.y);
-    right = static_cast<float>(safe.x + safe.w);
-    bottom = static_cast<float>(safe.y + safe.h);
+// The timer and the watch: the game's edged text (the HUD numbers' look, port/ui_kit.h) in a corner (1-4: TL TR
+// BL BR), in the 2D camera's units, the top ones under the HUD's rows. A corner's lines: (text, scale, colour,
+// english). Each text is made here (a time, a memory watch's name and value, a format translated here and filled
+// in), so it is never looked up to translate again; english, when given, is its English for a release's font that
+// can't show the menu language's letters.
+struct CornerLine {
+  std::string text;
+  float scale;
+  unsigned rgba;
+  std::string english;
+};
+constexpr float kCornerPad = 16.f;
+
+// the lines' block height (24 units a line at scale 1)
+float cornerHeight(const CornerLine* lines, int count) {
+  float h = 0.f;
+  for (int i = 0; i < count; i++) {
+    h += 24.f * lines[i].scale;
   }
-  const float pad = 10.f;
-  return ImVec2(corner == 1 || corner == 3 ? left + pad : right - size.x - pad,
-                corner <= 2 ? top + pad + lift : bottom - size.y - pad - lift);
+  return h;
 }
 
-void box(ImDrawList* dl, ImVec2 at, ImVec2 size) {
-  dl->AddRectFilled(ImVec2(at.x - 6, at.y - 4), ImVec2(at.x + size.x + 6, at.y + size.y + 4), IM_COL32(0, 0, 0, 150),
-                    5.f);
+// lines posted in corner, lift units further in from its edge (below at the top, above at the bottom).
+// options: the feature whose Options a click or a tap on the lines opens (port/include/port/pou.h), or nullptr
+void postCorner(const char* id, int corner, float lift, const CornerLine* lines, int count,
+                const char* options = nullptr) {
+  const bool left = corner == 1 || corner == 3;
+  const float x = left ? -portUiSafeHalfWidth() + kCornerPad : portUiSafeHalfWidth() - kCornerPad;
+  float y = corner <= 2 ? portUiTopClearCorner(left, 8.f) - lift : portUiSafeBottom() + kCornerPad + lift + cornerHeight(lines, count);
+  const float top = y;
+  float widest = 0.f;
+  for (int i = 0; i < count; i++) {
+    char lineId[32];
+    std::snprintf(lineId, sizeof(lineId), "%s%d", id, i);
+    if (!lines[i].text.empty()) {
+      const char* shown = lines[i].english.empty() ? portUiGameTextMade(lines[i].text.c_str())
+                                                   : portUiGameTextOr(lines[i].text.c_str(), lines[i].english.c_str());
+      portUiPostText(lineId, x, y, lines[i].scale, lines[i].rgba, PORT_UI_EDGE | (left ? PORT_UI_LEFT : PORT_UI_RIGHT),
+                     0.f, shown);
+      widest = std::max(widest, portUiMeasure(shown, lines[i].scale));
+    }
+    y -= 24.f * lines[i].scale;
+  }
+  if (options != nullptr && widest > 0.f) {
+    // (no button of its own: it shows all the time, and the field's buttons stay the field's)
+    portPouOffer(options, left ? x : x - widest, top, widest, cornerHeight(lines, count), PORT_POU_NO_BUTTON);
+  }
 }
+
+constexpr float kTimerBig = 1.f, kTimerSmall = 0.6f, kWatchScale = 0.7f;
 
 // the timer: game time large, the next split (or the last one's time) under it
-void drawTimer(ImDrawList* dl) {
-  char time[32], line[96];
+void drawTimer() {
+  char time[32], line[96], lineEn[96];
   const int state = portTimerState();
   portTimerFormat(portTimerGameSeconds(), time, sizeof(time));
   const int next = portSplitNext();
   if (state == PORT_TIMER_IDLE) {
-    std::snprintf(line, sizeof(line), "%s - ready", portSplitCategoryName(setting("split_category")));
+    const char* category = portSplitCategoryName(setting("split_category"));
+    std::snprintf(line, sizeof(line), portTr("%s - ready"), portTr(category));
+    std::snprintf(lineEn, sizeof(lineEn), "%s - ready", category);
   } else if (next < portSplitCount() && state == PORT_TIMER_RUNNING) {
-    std::snprintf(line, sizeof(line), "%d/%d  %s", next + 1, portSplitCount(), portSplitName(next));
+    std::snprintf(line, sizeof(line), "%d/%d  %s", next + 1, portSplitCount(), portTr(portSplitName(next)));
+    std::snprintf(lineEn, sizeof(lineEn), "%d/%d  %s", next + 1, portSplitCount(), portSplitName(next));
   } else if (next > 0) {
     char at[32];
     portTimerFormat(portSplitTime(next - 1), at, sizeof(at));
-    std::snprintf(line, sizeof(line), "%s  %s", portSplitName(next - 1), at);
+    std::snprintf(line, sizeof(line), "%s  %s", portTr(portSplitName(next - 1)), at);
+    std::snprintf(lineEn, sizeof(lineEn), "%s  %s", portSplitName(next - 1), at);
   } else {
-    line[0] = '\0';
+    line[0] = lineEn[0] = '\0';
   }
-  char real[48], rt[32];
+  char real[64], realEn[48], rt[32];
+  const bool loading = portTimerLoading() && setting("timer_load_removal");
   portTimerFormat(portTimerRealSeconds(), rt, sizeof(rt));
-  std::snprintf(real, sizeof(real), "RTA %s%s", rt, portTimerLoading() && setting("timer_load_removal") ? "  (load)" : "");
-  ImFont* font = ImGui::GetFont();
-  const float big = ImGui::GetFontSize() * 2.6f, small = ImGui::GetFontSize() * 1.3f;
-  const ImVec2 t = font->CalcTextSizeA(big, FLT_MAX, 0.f, time);
-  const ImVec2 l = font->CalcTextSizeA(small, FLT_MAX, 0.f, line);
-  const ImVec2 r = font->CalcTextSizeA(small, FLT_MAX, 0.f, real);
-  const ImVec2 size(std::max({t.x, l.x, r.x}), t.y + l.y + r.y);
-  const ImVec2 at = cornerAt(*sTimer, size, 0.f);
-  box(dl, at, size);
-  const ImU32 color = state == PORT_TIMER_DONE ? IM_COL32(120, 220, 255, 255)
-                      : state == PORT_TIMER_RUNNING ? IM_COL32(140, 240, 140, 255)
-                                                    : IM_COL32(230, 230, 230, 255);
-  dl->AddText(font, big, ImVec2(at.x + size.x - t.x, at.y), color, time);
-  dl->AddText(font, small, ImVec2(at.x + size.x - r.x, at.y + t.y), IM_COL32(200, 200, 200, 230), real);
-  dl->AddText(font, small, ImVec2(at.x + size.x - l.x, at.y + t.y + r.y), IM_COL32(255, 255, 255, 230), line);
+  std::snprintf(real, sizeof(real), "RTA %s%s%s", rt, loading ? "  " : "", loading ? portTr("(load)") : "");
+  std::snprintf(realEn, sizeof(realEn), "RTA %s%s", rt, loading ? "  (load)" : "");
+  const unsigned color = state == PORT_TIMER_DONE      ? 0x78DCFFFFu
+                         : state == PORT_TIMER_RUNNING ? 0x8CF08CFFu
+                                                       : PORT_UI_WHITE;
+  const CornerLine lines[3] = {{time, kTimerBig, color, ""},
+                               {real, kTimerSmall, 0xC8C8C8FFu, realEn},
+                               {line, kTimerSmall, PORT_UI_WHITE, lineEn}};
+  postCorner("ptimer", *sTimer, 0.f, lines, 3, "timer"); // (a click or a tap on the timer: its Options)
 }
 
-void drawWatch(ImDrawList* dl) {
-  std::string text;
+void drawWatch() {
+  CornerLine lines[62];
+  int count = 0;
   char value[96];
-  for (int i = 0; i < portWatchCount(); i++) {
+  for (int i = 0; i < portWatchCount() && count < 62; i++) {
     if (watched(i)) {
       portWatchRead(i, value, sizeof(value));
-      text += std::string(portWatchName(i)) + "  " + value + "\n";
+      lines[count++] = {std::string(portWatchName(i)) + "  " + value, kWatchScale, PORT_UI_WHITE, ""};
     }
   }
-  if (text.empty()) {
+  if (count == 0) {
     return;
   }
-  text.pop_back();
-  ImFont* font = ImGui::GetFont();
-  const float fs = ImGui::GetFontSize() * 1.2f;
-  const ImVec2 size = font->CalcTextSizeA(fs, FLT_MAX, 0.f, text.c_str());
   // below (or above) the timer when they share the corner
-  const float lift = *sTimer == *sWatchCorner ? ImGui::GetFontSize() * 5.8f : 0.f;
-  const ImVec2 at = cornerAt(*sWatchCorner, size, lift);
-  box(dl, at, size);
-  dl->AddText(font, fs, at, IM_COL32(255, 255, 255, 235), text.c_str());
+  const float lift = *sTimer == *sWatchCorner ? 24.f * (kTimerBig + 2.f * kTimerSmall) + 8.f : 0.f;
+  postCorner("pwatch", *sWatchCorner, lift, lines, count);
 }
 
-void drawToast(ImDrawList* dl) {
+// an achievement earned: a notice at the top with its icon (the game's, achievements.cpp), opening with the sound;
+// "Achievement" on its blue title tab over the name (the game's list window, in a battle too)
+void drawToast() {
   double age = 0.0;
   const int i = portAchievementToast(&age);
   if (i < 0) {
     return;
   }
-  // in from the top over a quarter second, out over the last half
-  const float in = std::min(1.f, static_cast<float>(age) * 4.f);
-  const float out = std::min(1.f, static_cast<float>(5.0 - age) * 2.f);
-  const float alpha = std::max(0.f, std::min(in, out));
-  const char* title = portTr("Achievement");
-  const char* name = portTr(portAchievementName(i));
-  ImFont* font = ImGui::GetFont();
-  const float fs = ImGui::GetFontSize() * 1.3f;
-  const ImVec2 a = font->CalcTextSizeA(fs, FLT_MAX, 0.f, title);
-  const ImVec2 b = font->CalcTextSizeA(fs * 1.3f, FLT_MAX, 0.f, name);
-  // 0.5.0: the achievement's icon (the game's, achievements.cpp) at the left
-  const ImTextureID icon = portAchievementIconTexture(i);
-  const float iconSize = icon != ImTextureID{} ? a.y + b.y : 0.f;
-  const float lead = iconSize > 0.f ? iconSize + fs * 0.5f : 0.f;
-  const ImVec2 size(std::max(a.x, b.x) + fs * 2.f + lead, a.y + b.y + fs);
-  const ImVec2 display = ImGui::GetIO().DisplaySize;
-  // (under the HUD's rows when they reach down there: never over a row, port/overlay_place.h)
-  const ImVec2 at(display.x * 0.5f - size.x * 0.5f, portOverlayTopClear(fs * 0.5f, display.x, display.y, fs * 0.4f) + fs * in);
-  const int al = static_cast<int>(alpha * 255);
-  const float textW = size.x - lead;
-  dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), IM_COL32(30, 25, 10, al * 220 / 255), 8.f);
-  dl->AddRect(at, ImVec2(at.x + size.x, at.y + size.y), IM_COL32(240, 200, 60, al), 8.f, 0, 2.f);
-  if (iconSize > 0.f) {
-    const ImVec2 p(at.x + fs, at.y + fs * 0.5f);
-    dl->AddImage(icon, p, ImVec2(p.x + iconSize, p.y + iconSize), ImVec2(0, 0), ImVec2(1, 1),
-                 IM_COL32(255, 255, 255, al));
+  // (each line the game's form of its own English: the two translated and joined were looked up again as one
+  // text, missed, and the tests' text check listed the shown German toast as left in English, lan_find_look_de)
+  std::string text = portUiGameText("Achievement");
+  text += '\n';
+  text += portUiGameText(portAchievementName(i));
+  const int icon = portAchievementSecret(i) && portAchievementEarned(i) == nullptr ? -1 : portAchievementIcon(i);
+  char id[24];
+  std::snprintf(id, sizeof(id), "achieve%d", i); // (each its own window: the next opens with its sound)
+  // its Options (port/include/port/pou.h): a click or a tap on the pop-up (where it stood last frame), and the
+  // Options button while Mario has his controls in the field (never a battle's button): the prompt under the name
+  float box[4] = {0.f, 0.f, 0.f, 0.f}; // (left, bottom, right, top)
+  const bool drawn = portUiNoticeRect(id, box) != 0;
+  if (portPouOffer("achievements", box[0], box[3], drawn ? box[2] - box[0] : 0.f, drawn ? box[3] - box[1] : 0.f,
+                   PORT_POU_IN_FIELD)) {
+    text += '\n';
+    text += portPouPrompt();
   }
-  dl->AddText(font, fs, ImVec2(at.x + lead + (textW - a.x) * 0.5f, at.y + fs * 0.4f), IM_COL32(240, 200, 60, al),
-              title);
-  dl->AddText(font, fs * 1.3f, ImVec2(at.x + lead + (textW - b.x) * 0.5f, at.y + fs * 0.4f + a.y),
-              IM_COL32(255, 255, 255, al), name);
+  portUiPostNoticeIcon(id, PORT_UI_AT_TOP, PORT_UI_SOUND | PORT_UI_TITLED, icon, text.c_str());
 }
 
-void overlay(int pageOpen) {
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
+// the timer, the watch and the toast, posted in the game's frame (port/ui_kit.h)
+void poster() {
+  if (sTimer == nullptr || sWatchCorner == nullptr) {
+    return;
+  }
   if (*sTimer != 0) {
-    drawTimer(dl);
+    drawTimer();
   }
   if (*sWatchCorner != 0 && portPracticeInGame()) {
-    drawWatch(dl);
+    drawWatch();
   }
-  if (portFrameAdvanceHeld() == 1 && !pageOpen) { // (not under a feature's own hold: PORT_FRAME_HOLD_FEATURE)
-    char text[192]; // the keys as bound (Controls > Bindings)
-    std::snprintf(text, sizeof(text), portTr("Frame advance: %s one frame, %s go on"), portBindingsKeyName(PORT_BIND_FRAME_STEP),
-                  portBindingsKeyName(PORT_BIND_FRAME_HOLD));
-    const ImVec2 size = ImGui::CalcTextSize(text);
-    const ImVec2 at(ImGui::GetIO().DisplaySize.x * 0.5f - size.x * 0.5f,
-                    ImGui::GetIO().DisplaySize.y - size.y - 14.f);
-    box(dl, at, size);
-    dl->AddText(at, IM_COL32(255, 230, 120, 255), text);
-  }
-  drawToast(dl);
+  drawToast();
 }
+
+// frame advance's hint: the kit's low notice over the held frame (port/ui_kit.h portUiAddHeldPoster: no game
+// frame runs while held, so it is drawn in the hold's own pass). It was ImGui with the game's textures.
+void heldPoster() {
+  if (portFrameAdvanceHeld() == 1) { // (not under a feature's own hold: PORT_FRAME_HOLD_FEATURE)
+    // the keys as bound (Controls > Bindings); the format translated, never the made text looked up again
+    portUiPostNotice("frame-advance", PORT_UI_AT_BOTTOM, 0,
+                     portUiGameFormat("Frame advance: %s one frame, %s go on", portBindingsKeyName(PORT_BIND_FRAME_STEP),
+                                      portBindingsKeyName(PORT_BIND_FRAME_HOLD)));
+  }
+}
+
 
 // frame advance's bindings (Controls > Bindings; F6 and F7), with it on
 int frameHold(int, int repeat) {
@@ -329,13 +350,13 @@ void frameSection(int) {
     if (ImGui::Button(portTrLabel("One frame"))) {
       portFrameAdvanceStep();
     }
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Ten frames"));
     if (ImGui::Button(portTrLabel("Ten frames"))) {
       for (int i = 0; i < 10; i++) {
         portFrameAdvanceStep();
       }
     }
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Go on"));
     if (ImGui::Button(portTrLabel("Go on"))) {
       portFrameAdvanceHold(0);
     }
@@ -351,7 +372,7 @@ void rngSection(int) {
   static int sSet = 1;
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.f);
   ImGui::InputInt("##seed", &sSet, 0, 0);
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Set now"));
   if (ImGui::Button(portTrLabel("Set now"))) {
     portPracticeSetRand(static_cast<unsigned>(sSet));
   }
@@ -619,7 +640,8 @@ struct Register {
     sRngSeed = portSettingsFind("rng_seed");
     sWatchSet[0] = portSettingsDeclare("memory_watch_set", 0, 0, 0x7FFFFFFF);
     sWatchSet[1] = portSettingsDeclare("memory_watch_set2", 0, 0, 0x7FFFFFFF);
-    portSettingsAddOverlay(overlay, nullptr);
+    portUiAddPoster(poster);
+    portUiAddHeldPoster(heldPoster); // (frame advance's hint, over the held frame)
     portBindingsSetHandler(PORT_BIND_FRAME_HOLD, frameHold);
     portBindingsSetHandler(PORT_BIND_FRAME_STEP, frameStep);
 
@@ -650,8 +672,8 @@ struct Register {
     portSettingsAddToggle(kTab, "Frame advance keys", "F6 holds the game (and lets it go on), F7 moves one frame.",
                           kInGame, "frame_advance", "frame advance step pause tas");
     portSettingsAddSection(kTab, "Frame advance", nullptr, kInGame, frameSection, "frame advance step pause");
-    portSettingsAddToggle(kTab, "Fixed RNG", "The game's random numbers start from a fixed seed (All settings, "
-                                             "RNG) at each room and battle, so a room plays out the same way each "
+    portSettingsAddToggle(kTab, "Fixed RNG", "The game's random numbers start from a fixed seed (RNG, "
+                                             "below) at each room and battle, so a room plays out the same way each "
                                              "try.",
                           PORT_SETTING_CHANGES_PLAY | kInGame, "rng_fixed", "rng random seed luck");
     portSettingsAddSection(kTab, "RNG", nullptr, kInGame, rngSection, "rng random seed rand luck");
@@ -667,7 +689,7 @@ struct Register {
                            "save. Changes count as practice: no achievements until a file is loaded.",
                            kInGame, jumpSection,
                            "jump chapter story progress prologue shadow queen postgame skip test start");
-    portSettingsAddChoice(kTab, "Memory watch corner", "Memory watch's ticked fields (All settings), on screen.",
+    portSettingsAddChoice(kTab, "Memory watch corner", "The fields ticked in Memory watch, on screen.",
                           kInGame, "memory_watch", kCorners, 5, "memory watch ram display position speed");
     portSettingsAddSection(kTab, "Memory watch", nullptr, kInGame, watchSection,
                            "memory watch ram mario party pouch position speed");

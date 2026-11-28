@@ -1,26 +1,34 @@
 // Message log (Accessibility > Message log; L on the keyboard): the last 200
-// pages of the message windows, who said them when the game says so, to
-// scroll back through: newest at the bottom, over the game, which is held
-// where it is meanwhile (frame advance's hold, as photo mode). Online the
-// other player's game can't be held: the log still opens, the game going on
-// under it. The pages come from message_text.cpp, as text to speech's do.
+// pages of the message windows, who said them when the game says so, to read
+// again. Two ways to read it:
+//  - its key (L, Back + X): anywhere, in a talk or a battle too, the game held
+//    where it is (frame advance's hold, as photo mode) and the log drawn over
+//    the held frame by the UI kit in the game's look (port/include/port/ui_kit.h
+//    portUiAddHeldPoster); closed, the game goes on from that same frame.
+//    Online the other player's game can't be held: the log still opens, the
+//    game going on under it (the kit's ordinary poster draws it then).
+//  - the Start menu's Settings tab (Accessibility > Message log > Read the
+//    message log): the same lines on a page of the menu.
+// The pages come from message_text.cpp, as text to speech's do.
 //
-//   wheel, Up/Down, PageUp/PageDown, Home/End   scroll
-//   stick / d-pad (while held)                  scroll
-//   L, Esc / B                                  back to the game
+//   wheel, a finger's drag, Up/Down, PageUp/PageDown, Home/End   scroll
+//   stick / d-pad (while held)                                    scroll
+//   L, Esc / B, Close (a click or a tap)                          back to the game
 #include "port/menu_buttons.h"
 #include "port/bindings.h"
-#include "port/practice.h"
 #include "port/pause_forms.h"
+#include "port/practice.h"
+#include "port/replay.h"
+#include "port/savestate.h"
 #include "port/settings.h"
+#include "port/speech.h" // (gPortMsgWindowsHidden)
 #include "port/statesync.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 
-#include "../launcher_style.h"
 #include "../message_text.h"
 
 #include <SDL3/SDL.h>
-#include <dolphin/pad.h>
 #include <imgui.h>
 
 #include <algorithm>
@@ -33,6 +41,7 @@
 #include <vector>
 
 extern "C" void portSettingsToggle(void);          // settings_ui.cpp
+extern "C" void portShotRequest(const char* name);  // shot_aurora.c (port/platform.h, C only)
 
 namespace {
 
@@ -41,16 +50,24 @@ constexpr size_t kKeep = 200;
 struct Entry {
   std::string speaker; // UTF-8, empty when the game doesn't say
   std::string text;    // UTF-8
-  std::string game;    // the words as the game has them (its encoding: the Start menu's page)
+  std::string game;    // the words as the game has them (its encoding: the game's font)
 };
 std::deque<Entry> sLog;
 
 struct {
   bool open, held, toBottom, fromPage;
-  int wasHeld; // portFrameAdvanceHeld() before it (given back)
-  float scroll; // lines to scroll this frame (keys, stick)
+  int wasHeld;   // portFrameAdvanceHeld() before it (given back)
+  float scroll;  // lines to scroll at the next draw (keys, stick, wheel, drag)
+  int first;     // the top line shown
+  int openedFrames; // presented frames since it opened (tests)
   Uint64 last;
+  float fingerY;    // a finger down on the window: where (the window's pixels), and how far it moved
+  float fingerMoved;
+  bool fingerDown;
 } sView;
+
+// the Close key as last drawn, in the window's pixels (x0, y0, x1, y1); x1 <= x0: none
+float sCloseRect[4];
 
 // who says it: the speaking NPC's name in the message data, when it is one a
 // player can read (the game keeps its own, often Japanese, names there: those
@@ -88,213 +105,14 @@ void add(const void*, const std::string& words, const char* speaker, bool fresh)
   }
 }
 
-void open() {
-  if (sView.open) {
-    return;
-  }
-  sView.open = true;
-  sView.toBottom = true;
-  sView.scroll = 0.f;
-  sView.last = SDL_GetTicksNS();
-  // held where it is; online the other players' game can't be (it goes on, and the controller stays the game's)
-  sView.held = !portStateSyncOn();
-  if (sView.held) {
-    sView.wasHeld = portFrameAdvanceHeld();
-    portFrameAdvanceHold(PORT_FRAME_HOLD_FEATURE);
-  }
-}
-
-void close() {
-  if (!sView.open) {
-    return;
-  }
-  sView.open = false;
-  if (sView.held) {
-    portFrameAdvanceHold(sView.wasHeld);
-    sView.held = false;
-  }
-}
-
-SDL_Gamepad* pad() { return SDL_GetGamepadFromPlayerIndex(0); }
-
-// Tests: $TTYD_MESSAGE_LOG_TEST=<pages>: once that many pages are in the log,
-// the log open 30 presented frames later for 8 seconds (a window capture
-// shows it: the game's own pictures leave the overlays out)
-void testFrame() {
-  static const char* spec = SDL_getenv("TTYD_MESSAGE_LOG_TEST");
-  static int frame, at = -1;
-  static Uint64 openedAt;
-  if (spec == nullptr) {
-    return;
-  }
-  if (at < 0) {
-    if (int(sLog.size()) < std::max(1, std::atoi(spec))) {
-      return;
-    }
-    at = 30;
-  }
-  frame++;
-  if (frame == at) {
-    open();
-    openedAt = SDL_GetTicks();
-    std::printf("[message log] test: open at %.1f s, %d pages, %s\n", double(openedAt) / 1000.0, int(sLog.size()),
-                sView.held ? "held" : "not held");
-    std::fflush(stdout);
-  } else if (frame > at && openedAt != 0 && SDL_GetTicks() - openedAt > 8000) {
-    openedAt = 0;
-    close();
-    std::printf("[message log] test: closed\n");
-    std::fflush(stdout);
-  }
-}
-
-void draw(int pageOpen) {
-  testFrame();
-  if (sView.fromPage && pageOpen) { // the settings page's button: the page closes, the log opens
-    sView.fromPage = false;
-    portSettingsToggle();
-    open();
-    return;
-  }
-  sView.fromPage = false;
-  if (!sView.open || pageOpen) {
-    return;
-  }
-  if (sView.held && !portFrameAdvanceHeld()) {
-    sView.held = false; // something else let the game go (a save state's load)
-  }
-  const Uint64 now = SDL_GetTicksNS();
-  const float dt = std::min(float(now - sView.last) / 1e9f, 0.1f);
-  sView.last = now;
-  if (sView.held) { // the controller is the log's while the game is held
-    if (SDL_Gamepad* p = pad()) {
-      float y = float(SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTY)) / 32767.f;
-      y = std::fabs(y) < 0.2f ? 0.f : y;
-      y += float(SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) -
-           float(SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_UP));
-      sView.scroll += std::clamp(y, -1.f, 1.f) * 14.f * dt;
-    }
-  }
-
-  ImGuiIO& io = ImGui::GetIO();
-  const ImVec2 display = io.DisplaySize;
-  const float scale = launcherUiScale(1.f);
-  launcherStyleInit(scale);
-  ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(std::min(display.x - 32.f, std::max(display.x * 0.7f, 560.f * scale)),
-                                  std::min(display.y - 32.f, std::max(display.y * 0.8f, 420.f * scale))),
-                           ImGuiCond_Always);
-  if (ImGui::Begin("Message log", nullptr,
-                   ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
-                       ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings |
-                       ImGuiWindowFlags_NoFocusOnAppearing)) {
-    const ImVec2 at = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
-    launcherPaperCard(ImGui::GetBackgroundDrawList(), at, ImVec2(at.x + size.x, at.y + size.y), scale);
-    ImGui::PushFont(gLauncherFonts.body);
-    ImGui::PushFont(gLauncherFonts.heading);
-    ImGui::TextUnformatted(portTr("Message log"));
-    ImGui::PopFont();
-    const float closeWidth = ImGui::CalcTextSize(portTr("Close")).x + ImGui::GetStyle().FramePadding.x * 2;
-    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - closeWidth);
-    bool closing = ImGui::Button(portTrLabel("Close##message_log"));
-    ImGui::TextDisabled("%s", portTr(sView.held ? "The game waits while this is open. {LOG}, Esc or {BACK}: back to the game."
-                                                : "Online, the game goes on under it. {LOG} or Esc: back to the game."));
-    ImGui::Separator();
-    ImGui::BeginChild("##message_log_pages", ImVec2(0.f, 0.f), ImGuiChildFlags_None);
-    ImGui::SetWindowFontScale(1.25f); // large, readable
-    if (sLog.empty()) {
-      ImGui::TextDisabled("%s", portTr("Nothing yet: what the message windows say shows here."));
-    }
-    const float wrap = ImGui::GetContentRegionAvail().x;
-    for (const Entry& e : sLog) {
-      if (!e.speaker.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        ImGui::TextUnformatted(e.speaker.c_str());
-        ImGui::PopStyleColor();
-      }
-      ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
-      ImGui::TextUnformatted(e.text.c_str());
-      ImGui::PopTextWrapPos();
-      ImGui::Spacing();
-    }
-    if (sView.scroll != 0.f) {
-      ImGui::SetScrollY(ImGui::GetScrollY() + sView.scroll * ImGui::GetTextLineHeightWithSpacing());
-      sView.scroll = 0.f;
-    }
-    if (sView.toBottom) {
-      ImGui::SetScrollHereY(1.f); // newest at the bottom, in view
-      sView.toBottom = false;
-    }
-    ImGui::EndChild();
-    ImGui::PopFont();
-    if (closing) {
-      close();
-    }
-  }
-  ImGui::End();
-  launcherStyleEnd();
-}
-
-int event(const void* e) {
-  const SDL_Event* ev = static_cast<const SDL_Event*>(e);
-  if (ev->type == SDL_EVENT_KEY_DOWN) {
-    const SDL_Scancode k = ev->key.scancode;
-    if (!sView.open) {
-      return 0; // (L opens it: the Message log binding, below)
-    }
-    switch (k) {
-    case SDL_SCANCODE_ESCAPE:
-      if (!ev->key.repeat) {
-        close();
-      }
-      return 1;
-    case SDL_SCANCODE_UP:
-    case SDL_SCANCODE_DOWN:
-      if (!sView.held) {
-        return 0; // online, the arrows are the game's
-      }
-      sView.scroll += k == SDL_SCANCODE_UP ? -2.f : 2.f;
-      return 1;
-    case SDL_SCANCODE_PAGEUP:
-    case SDL_SCANCODE_PAGEDOWN:
-      sView.scroll += k == SDL_SCANCODE_PAGEUP ? -10.f : 10.f;
-      return 1;
-    case SDL_SCANCODE_HOME:
-      sView.scroll = -1e5f;
-      return 1;
-    case SDL_SCANCODE_END:
-      sView.toBottom = true;
-      return 1;
-    default:
-      return 0;
-    }
-  }
-  if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && sView.open && sView.held &&
-      portMenuEventRole(ev) == PORT_MENU_BACK) {
-    close();
-    return 1;
-  }
-  return 0;
-}
-
-void section(int inGame) {
-  ImGui::BeginDisabled(!inGame);
-  if (ImGui::Button(portTrLabel("Open the message log##message_log"))) {
-    sView.fromPage = true;
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  ImGui::TextDisabled(portTr("%d pages kept"), int(sLog.size()));
-}
-
-// The Start menu's form (port/include/port/pause_forms.h): the log read on a page in the game's windows, in its
-// own font and encoding, newest at the bottom (the Start menu already holds the game)
-int logLines(char (*out)[PORT_PAUSE_LINE], int max) {
+// The log's lines in the game's encoding, wrapped at cols columns, newest last: each page with its speaker
+// ("Name: ..."), a blank line between pages; at most max (the newest)
+int logLinesAt(char (*out)[PORT_PAUSE_LINE], int max, int cols) {
   std::vector<std::string> lines;
   for (const Entry& e : sLog) {
     const std::string page = e.speaker.empty() ? e.game : e.speaker + ": " + e.game;
     char wrapped[2048];
-    portPauseWrapCols(page.c_str(), wrapped, sizeof(wrapped), 44);
+    portPauseWrapCols(page.c_str(), wrapped, sizeof(wrapped), cols);
     for (char* line = wrapped; line != nullptr;) {
       char* end = std::strchr(line, '\n');
       if (end != nullptr) {
@@ -317,6 +135,285 @@ int logLines(char (*out)[PORT_PAUSE_LINE], int max) {
     std::snprintf(out[n++], PORT_PAUSE_LINE, "%s", portTrGame("Nothing yet: the message windows' pages show here."));
   }
   return n;
+}
+
+// The Start menu's form (port/include/port/pause_forms.h): the log read on a page in the game's windows, in its
+// own font and encoding, newest at the bottom (the Start menu already holds the game)
+int logLines(char (*out)[PORT_PAUSE_LINE], int max) { return logLinesAt(out, max, 44); }
+
+void open() {
+  if (sView.open) {
+    return;
+  }
+  if (portReplayActive()) {
+    // (a replay plays the game back as recorded: held here, it would be out of step)
+    portSaveStateNotice("Message log: not in a replay.");
+    return;
+  }
+  sView.open = true;
+  gPortMsgWindowsHidden = 1; // (the speech windows under it hidden: they'd show through the dimmed frame)
+  sView.toBottom = true;
+  sView.scroll = 0.f;
+  sView.openedFrames = 0;
+  sView.fingerDown = false;
+  sView.last = SDL_GetTicksNS();
+  // held where it is; online the other players' game can't be (it goes on, and the controller stays the game's)
+  sView.held = !portStateSyncOn();
+  if (sView.held) {
+    sView.wasHeld = portFrameAdvanceHeld();
+    portFrameAdvanceHold(PORT_FRAME_HOLD_FEATURE);
+  }
+  std::printf("[message log] open (%d pages, %s)\n", int(sLog.size()), sView.held ? "the game held" : "online: not held");
+  std::fflush(stdout);
+}
+
+void close() {
+  if (!sView.open) {
+    return;
+  }
+  sView.open = false;
+  sCloseRect[2] = sCloseRect[0];
+  gPortMsgWindowsHidden = 0;
+  if (sView.held) {
+    portFrameAdvanceHold(sView.wasHeld);
+    sView.held = false;
+  }
+  std::printf("[message log] closed: the game goes on (%d frames shown)\n", sView.openedFrames);
+  std::fflush(stdout);
+}
+
+// --- drawn by the kit (port/include/port/ui_kit.h) -------------------------------------------------------------
+
+constexpr float kLineScale = 0.72f, kLineStep = 20.f, kHintScale = 0.6f, kKeyScale = 0.7f;
+
+void post() {
+  static char lines[256][PORT_PAUSE_LINE];
+  const float hw = portUiSafeHalfWidth();
+  const float w = std::min(560.f, 2.f * hw - 32.f), x = -w * 0.5f;
+  const float top = std::min(portUiSafeTop() - 26.f, 196.f), foot = std::max(portUiSafeBottom() + 12.f, -200.f);
+  const float h = top - foot;
+  const int cols = std::max(24, int((w - 48.f) / 12.f)); // (the game's letters at 0.72: about 12 units each)
+  const int n = logLinesAt(lines, 256, cols);
+  // the picture behind dimmed, as under the game's own menus
+  portUiPostFlat("msglog-dim", -portUiHalfWidth() - 8.f, 248.f, 2.f * portUiHalfWidth() + 16.f, 496.f, 0x000000A0u,
+                 0.f);
+  portUiPostWindowKind("msglog", PORT_UI_WIN_MENU, x, top, w, h, PORT_UI_WHITE);
+  portUiPostTitle("msglog", 0.f, top + 14.f, std::min(240.f, w - 40.f), portUiGameText("Message log"));
+  // Close: a key of its own at the top right, for a mouse or a finger
+  const char* closeText = portUiGameText("Close");
+  const float keyW = portUiMeasure(closeText, kKeyScale) + 24.f, keyH = 28.f;
+  const float keyX = x + w - 16.f - keyW, keyY = top - 16.f;
+  portUiPostWindowKind("msglog-close", PORT_UI_WIN_MENU, keyX, keyY, keyW, keyH, PORT_UI_KEY);
+  portUiPostText("msglog-close", keyX + keyW * 0.5f, keyY - (keyH - 24.f * kKeyScale) * 0.5f, kKeyScale, PORT_UI_INK,
+                 PORT_UI_CENTRE, 0.f, closeText);
+  portUiHitRect(keyX, keyY, keyW, keyH, sCloseRect);
+  // what closes it, as the controller in use has it
+  const char* hint = portUiGameText(sView.held ? "The game waits while this is open. {LOG} or {BACK}: back to the game."
+                                               : "Online, the game goes on under it. {LOG} or Esc: back to the game.");
+  const float hintW = keyX - x - 32.f;
+  const int hintLines = std::max(1, std::min(2, portUiTextLines(kHintScale, hintW, hint)));
+  portUiPostText("msglog", x + 20.f, top - 18.f, kHintScale, PORT_UI_DIM, PORT_UI_LEFT, hintW, hint);
+  // the lines: newest at the bottom; the view where it was scrolled to
+  const float linesTop = top - 22.f - std::max(keyH, hintLines * 24.f * kHintScale) - 6.f;
+  const int visible = std::max(1, int((linesTop - foot - 24.f) / kLineStep));
+  const int last = std::max(0, n - visible);
+  if (sView.toBottom) {
+    sView.first = last;
+    sView.toBottom = false;
+  }
+  if (sView.scroll != 0.f) {
+    const int step = int(std::trunc(sView.scroll));
+    sView.first += step;
+    sView.scroll -= float(step);
+  }
+  sView.first = std::clamp(sView.first, 0, last);
+  portUiPostFlat("msglog", x + 16.f, linesTop + 4.f, w - 32.f, 1.5f, 0x00000030u, 0.f);
+  for (int i = sView.first; i < n && i < sView.first + visible; i++) {
+    portUiPostText("msglog", x + 24.f, linesTop - float(i - sView.first) * kLineStep, kLineScale, PORT_UI_INK,
+                   PORT_UI_LEFT | PORT_UI_SQUEEZE, w - 48.f, lines[i]);
+  }
+  if (n > visible) {
+    char pos[32];
+    std::snprintf(pos, sizeof(pos), "%d-%d/%d", sView.first + 1, std::min(n, sView.first + visible), n);
+    portUiPostText("msglog", x + w - 20.f, foot + 8.f + 24.f * 0.55f, 0.55f, PORT_UI_DIM, PORT_UI_RIGHT, 0.f, pos);
+  }
+}
+
+// over the held frame (its hold's redraws) ...
+void heldPoster() {
+  if (sView.open && sView.held) {
+    post();
+  }
+}
+
+// ... or, online (not held), with the game's frames
+void poster() {
+  if (sView.open && !sView.held) {
+    post();
+  }
+}
+
+SDL_Gamepad* pad() { return SDL_GetGamepadFromPlayerIndex(0); }
+
+// Tests: $TTYD_MESSAGE_LOG_TEST=<pages>: once that many pages are in the log, the log opened 30 presented frames
+// later. $TTYD_MESSAGE_LOG_CLOSE=<frames> (default 180 with the test): opened either way (its key too), its
+// picture (msglog_open) taken at half that many presented frames and the log closed at that many, so a script
+// held under it goes on
+void testFrame() {
+  static const char* spec = SDL_getenv("TTYD_MESSAGE_LOG_TEST");
+  static const char* closeSpec = SDL_getenv("TTYD_MESSAGE_LOG_CLOSE");
+  static int frame, at = -1;
+  if (spec != nullptr && at != -2) {
+    if (at < 0 && int(sLog.size()) >= std::max(1, std::atoi(spec))) {
+      at = 30;
+    }
+    if (at > 0 && ++frame == at) {
+      at = -2;
+      open();
+      std::printf("[message log] test: open at %.1f s, %d pages, %s\n", double(SDL_GetTicks()) / 1000.0,
+                  int(sLog.size()), sView.held ? "held" : "not held");
+      std::fflush(stdout);
+    }
+  }
+  if (!sView.open || (spec == nullptr && closeSpec == nullptr)) {
+    return;
+  }
+  const int closeAt = closeSpec != nullptr ? std::max(20, std::atoi(closeSpec)) : 180;
+  if (sView.openedFrames == closeAt / 2) {
+    portShotRequest("msglog_open"); // (taken of the held frame, the log on it: portShotHeld)
+  } else if (sView.openedFrames >= closeAt) {
+    close();
+    std::printf("[message log] test: closed\n");
+    std::fflush(stdout);
+  }
+}
+
+// each presented frame: the tests, the full page's button, and while held the controller's scrolling
+void frame(int pageOpen) {
+  testFrame();
+  if (sView.fromPage && pageOpen) { // the settings page's button: the page closes, the log opens
+    sView.fromPage = false;
+    portSettingsToggle();
+    open();
+    return;
+  }
+  sView.fromPage = false;
+  if (!sView.open) {
+    return;
+  }
+  sView.openedFrames++;
+  if (sView.held && !portFrameAdvanceHeld()) {
+    sView.held = false; // something else let the game go (a save state's load): the game's frames draw it now
+  }
+  const Uint64 now = SDL_GetTicksNS();
+  const float dt = std::min(float(now - sView.last) / 1e9f, 0.1f);
+  sView.last = now;
+  if (sView.held && !pageOpen) { // the controller is the log's while the game is held
+    if (SDL_Gamepad* p = pad()) {
+      float y = float(SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTY)) / 32767.f;
+      y = std::fabs(y) < 0.2f ? 0.f : y;
+      y += float(SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) -
+           float(SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_UP));
+      sView.scroll += std::clamp(y, -1.f, 1.f) * 14.f * dt;
+    }
+  }
+}
+
+bool onClose(float x, float y) {
+  return sCloseRect[2] > sCloseRect[0] && x >= sCloseRect[0] && x <= sCloseRect[2] && y >= sCloseRect[1] &&
+         y <= sCloseRect[3];
+}
+
+int event(const void* e) {
+  const SDL_Event* ev = static_cast<const SDL_Event*>(e);
+  if (!sView.open) {
+    return 0; // (L opens it: the Message log binding, below)
+  }
+  switch (ev->type) {
+  case SDL_EVENT_KEY_DOWN: {
+    const SDL_Scancode k = ev->key.scancode;
+    switch (k) {
+    case SDL_SCANCODE_ESCAPE:
+      if (!ev->key.repeat) {
+        close();
+      }
+      return 1;
+    case SDL_SCANCODE_UP:
+    case SDL_SCANCODE_DOWN:
+      if (!sView.held) {
+        return 0; // online, the arrows are the game's
+      }
+      sView.scroll += k == SDL_SCANCODE_UP ? -1.f : 1.f;
+      return 1;
+    case SDL_SCANCODE_PAGEUP:
+    case SDL_SCANCODE_PAGEDOWN:
+      sView.scroll += k == SDL_SCANCODE_PAGEUP ? -10.f : 10.f;
+      return 1;
+    case SDL_SCANCODE_HOME:
+      sView.scroll = -1e5f;
+      return 1;
+    case SDL_SCANCODE_END:
+      sView.toBottom = true;
+      return 1;
+    default:
+      return 0;
+    }
+  }
+  case SDL_EVENT_MOUSE_WHEEL:
+    sView.scroll -= ev->wheel.y * 3.f;
+    return 1;
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    if (ev->button.button == SDL_BUTTON_LEFT && onClose(ev->button.x, ev->button.y)) {
+      close();
+      return 1;
+    }
+    return sView.held ? 1 : 0; // (held: the game takes no clicks under it)
+  case SDL_EVENT_FINGER_DOWN:
+  case SDL_EVENT_FINGER_MOTION:
+  case SDL_EVENT_FINGER_UP: {
+    if (ImGui::GetCurrentContext() == nullptr) {
+      return 0;
+    }
+    const ImVec2 d = ImGui::GetIO().DisplaySize;
+    const float fx = ev->tfinger.x * d.x, fy = ev->tfinger.y * d.y;
+    if (ev->type == SDL_EVENT_FINGER_DOWN) {
+      sView.fingerDown = true;
+      sView.fingerY = fy;
+      sView.fingerMoved = 0.f;
+    } else if (ev->type == SDL_EVENT_FINGER_MOTION && sView.fingerDown) {
+      // a drag scrolls as a page does: the lines follow the finger (a line about 1/24 of the screen)
+      const float lines = (sView.fingerY - fy) / std::max(1.f, d.y / 24.f);
+      sView.scroll += lines;
+      sView.fingerMoved += std::fabs(sView.fingerY - fy);
+      sView.fingerY = fy;
+    } else if (ev->type == SDL_EVENT_FINGER_UP) {
+      const bool tap = sView.fingerDown && sView.fingerMoved < d.y / 60.f;
+      sView.fingerDown = false;
+      if (tap && onClose(fx, fy)) {
+        close();
+      }
+    }
+    return sView.held ? 1 : 0;
+  }
+  case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    if (sView.held && portMenuEventRole(ev) == PORT_MENU_BACK) {
+      close();
+      return 1;
+    }
+    return 0;
+  default:
+    return 0;
+  }
+}
+
+void section(int inGame) {
+  ImGui::BeginDisabled(!inGame);
+  if (ImGui::Button(portTrLabel("Open the message log##message_log"))) {
+    sView.fromPage = true;
+  }
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  ImGui::TextDisabled(portTr("%d pages kept"), int(sLog.size()));
 }
 
 const char* logHelp() { return "Up and down scroll, left and right by page. {B}: back."; }
@@ -350,7 +447,9 @@ const bool sAdded = [] {
                          "bottom. L on the keyboard opens it too. The game waits while it is open (online it goes on).",
                          PORT_SETTING_IN_GAME, section,
                          "message log history backlog transcript conversation dialogue text read again scroll back");
-  portSettingsAddOverlay(draw, event);
+  portSettingsAddOverlay(frame, event);
+  portUiAddHeldPoster(heldPoster);
+  portUiAddPoster(poster);
   // the Message log binding (Controls > Bindings, L): open, and closed again
   portBindingsSetHandler(PORT_BIND_MESSAGE_LOG, [](int, int repeat) {
     if (!repeat) {

@@ -19,6 +19,10 @@ int portPracticeCanEdit(void); /* port/include/port/practice_tools.h (whose stat
 #include "port/area_maps.h"
 #include "port/pm64_media.h"
 #include "port/settings.h"
+#include "port/shared_storage.h"
+#ifdef TTYD_BACKEND_AURORA
+#include "port/journal_quests.h"
+#endif
 #define makeDir(p) portMkdir(p) /* (UTF-8 paths: port/file_pc.h) */
 
 extern SequenceWork seqWork;
@@ -420,6 +424,26 @@ int portFrameAdvanceWait(void) {
         sSteps--;
         return 0;
     }
+    {
+        /* $TTYD_HOLD_TEST=<n> (tests): a hold's redraws counted; the picture "held" taken at n / 2 and the hold let
+           go at n. A scenario's own input runs in game frames, so it can't end a hold itself (uis18_frame_advance:
+           what the kit draws over a held frame) */
+        static int sRedraws;
+        const char* test = getenv("TTYD_HOLD_TEST");
+        const int n = test != NULL ? atoi(test) : 0;
+        if (n > 0) {
+            sRedraws++;
+            if (sRedraws == n / 2) {
+                portShotRequest("held");
+            } else if (sRedraws >= n) {
+                sRedraws = 0;
+                sHold = 0;
+                printf("[practice] hold test: let go after %d redraws\n", n);
+                fflush(stdout);
+                return 0;
+            }
+        }
+    }
     return 1;
 }
 
@@ -459,6 +483,10 @@ void portPracticeFileLoaded(void) {
     portStatsFileLoaded(); /* its lifetime stats (port/include/port/stats.h) */
     portAreaMapsFileLoaded(); /* the area maps' rooms seen (port/include/port/area_maps.h) */
     portPm64FoodFileLoaded(); /* the Paper Mario dishes it has cooked (pm64_food_pc.c) */
+    portSharedStorageFileLoaded(); /* the shared box as last saved, and the file's place in it (shared_storage.h) */
+#ifdef TTYD_BACKEND_AURORA
+    portJournalPinsFileLoaded(); /* its map pins, its own and no other save's (journal_quests.h) */
+#endif
 }
 
 /* --- each frame ----------------------------------------------------------- */

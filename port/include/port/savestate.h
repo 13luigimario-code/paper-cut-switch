@@ -14,6 +14,20 @@ extern "C" {
  * (port/include/port/gameplus.h), saved quietly at each room and battle, and
  * loadable on the Game Over screen as well. */
 #define PORT_SAVE_STATE_RETRY PORT_SAVE_STATE_SLOTS
+/* The practice state library's own slots, past the retry slot (port/include/port/practice_states.h): the
+ * exact states of this run behind the library's newest saves and loads, the least used given up first.
+ * Only that library asks for them. */
+#define PORT_SAVE_STATE_LIBRARY (PORT_SAVE_STATE_RETRY + 1)
+#define PORT_SAVE_STATE_LIBRARY_SLOTS 4
+/* The time trials' two (port/include/port/courses.h): the game as it was before the trial (Leave puts it
+ * back), and the course's start (Try again). Quiet: no message over the picture. */
+#define PORT_SAVE_STATE_COURSE (PORT_SAVE_STATE_LIBRARY + PORT_SAVE_STATE_LIBRARY_SLOTS)
+#define PORT_SAVE_STATE_COURSE_BEFORE PORT_SAVE_STATE_COURSE
+#define PORT_SAVE_STATE_COURSE_START (PORT_SAVE_STATE_COURSE + 1)
+#define PORT_SAVE_STATE_ALL (PORT_SAVE_STATE_COURSE + 2)
+/* a save or load asked for is still waiting for its frame; whether the last one went through */
+int portSaveStatePending(void);
+int portSaveStateLastDone(void);
 
 /* Asks for a save (load 0) or a load into/from slot 0-9; done at the end of
  * the frame, when the game allows it (portSaveStateStatus says the result). */
@@ -26,10 +40,15 @@ int portSaveStateSupported(void);
 const char* portSaveStateInfo(int slot);
 /* The last result, for a few seconds, or NULL. */
 const char* portSaveStateStatus(void);
+/* the same in English (the game's font shows that where it can't show the menu language's letters) */
+const char* portSaveStateStatusEnglish(void);
 /* A slot (0-3, or PORT_SAVE_STATE_RETRY) holds a state. */
 int portSaveStateHas(int slot);
 /* Shows text where the results show, for a few seconds. */
 void portSaveStateNotice(const char* text);
+/* the same for a text already in the menu language (shown: a translated format filled in) with its English (the
+ * game's font shows that where it can't show the menu language's letters): never looked up to translate again */
+void portSaveStateNoticeMade(const char* shown, const char* english);
 /* A player's slot's label (the Practice tab), "" when it has none. */
 const char* portSaveStateLabel(int slot);
 void portSaveStateSetLabel(int slot, const char* label);

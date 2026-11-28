@@ -114,8 +114,8 @@ Cambio rapido: non ora.
 Quick swap: no partner to swap to.
 Cambio rapido: nessun compagno con cui cambiare.
 
-Rewind is off: turn it on in Settings, Gameplay.
-Il riavvolgimento è disattivato: attivalo in Impostazioni, Gioco.
+Rewind is off: turn it on in Settings, Helpers, Skip and rewind.
+Il riavvolgimento è disattivato: attivalo in Impostazioni, Aiuti, Salta e riavvolgi.
 
 Rewind: not in a replay.
 Riavvolgi: non durante un replay.

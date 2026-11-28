@@ -35,3 +35,15 @@ Nessuno ospita ancora questa stanza: controlla il codice, o chiedi all'host di a
 
 The relay can't do that yet (it needs an update): use the host's address instead.
 Il relay non può ancora farlo (deve essere aggiornato): usa invece l'indirizzo dell'host.
+
+{A} type   {B} rub out, back when empty   {START} OK   {L}{R} move. Or type it.
+{A} scrivi   {B} cancella, se vuoto indietro   {START} OK   {L}{R} sposta. O scrivilo.
+
+{A} type   {B} rub out, back when empty   {Y} space   {START} OK   {L}{R} move. Or type it.
+{A} scrivi   {B} cancella, se vuoto indietro   {Y} spazio   {START} OK   {L}{R} sposta. O scrivilo.
+
+{A} type   {B} rub out, back when empty   {X} paste   {START} OK   {L}{R} move. Or type it.
+{A} scrivi   {B} cancella, se vuoto indietro   {X} incolla   {START} OK   {L}{R} sposta. O scrivilo.
+
+Type on the keyboard: Enter is OK, Esc goes back.
+Scrivi con la tastiera: Invio è OK, Esc torna indietro.

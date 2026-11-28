@@ -312,8 +312,8 @@ Completa il capitolo 1 in una partita hardcore (una vita sola).
 Remixed
 Remixato
 
-Finish a chapter with Remix: enemies on.
-Completa un capitolo con Remix: nemici attivo.
+Finish a chapter with remixed fights.
+Completa un capitolo con le lotte remixate.
 
 Green Thunder
 Tuono verde

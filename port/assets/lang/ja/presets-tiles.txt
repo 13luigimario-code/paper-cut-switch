@@ -42,8 +42,8 @@ Every setting that changes play at its default, as on the console.
 The original rules, with quick-swap, faster text and menus, and skippable scenes.
 もとのルールに、なかまのすぐ交代、速いテキストとメニュー、シーンのスキップ。
 
-Every change the Switch remake made: bag sizes, coins, balance, hints and more.
-Switch版リメイクの変更すべて：バッグの大きさ、コイン、バランス、ヒントなど。
+Every change the remake made: bag sizes, coins, balance, hints and more.
+リメイクの変更すべて：バッグの大きさ、コイン、バランス、ヒントなど。
 
 Vanilla+ and the remake's rules, plus fast travel, a bigger bag and retries.
 バニラ＋とリメイクのルールに、ファストトラベル、大きなふくろ、やり直し。
@@ -92,9 +92,6 @@ More presets...
 
 Fewer presets
 おもなプリセットだけ
-
-Keep the game as on the console. The presets stay under Settings, Gameplay.
-ゲームキューブのままにします。プリセットは設定、ゲームプレイにあります。
 
 Back to the main presets.
 おもなプリセットにもどります。

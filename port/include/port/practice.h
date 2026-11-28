@@ -134,6 +134,9 @@ int portAchievementHidden(int i);
 int portAchievementSecret(int i);
 /* Its picture: the game's icon number (an item's), or -1. */
 int portAchievementIcon(int i);
+/* Its picture's item (mario_pouch.h's ItemType), or 0; and an achievement by its id ("bossrush_won"), or -1. */
+int portAchievementItem(int i);
+int portAchievementFind(const char* id);
 /* The file achievements are kept for now ("" before a save is loaded). */
 const char* portAchievementFile(void);
 /* The latest earned, for a toast: its index and how long ago (seconds); -1 if none in the last few seconds. */

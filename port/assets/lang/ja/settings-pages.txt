@@ -33,11 +33,11 @@ Pace
 Battle rules
 バトルのルール
 
-Play it like the Switch remake
-Switch版リメイクのように遊ぶ
+Play it like the remake
+リメイクのように遊ぶ
 
-Every change the Switch remake made that Paper Cut has, on or off together: the remake's field moves, battle rules, maps, items and comforts. Each one is also below, to change on its own.
-Paper Cutにある Switch版リメイクの変更を、まとめてオン・オフ：フィールドの動き、バトルのルール、マップ、アイテム、快適さ。ひとつずつは下で変えられます。
+Every change the remake made that Paper Cut has, on or off together: the remake's field moves, battle rules, maps, items and comforts. Each one is also below, to change on its own.
+Paper Cutにあるリメイクの変更を、まとめてオン・オフ：フィールドの動き、バトルのルール、マップ、アイテム、快適さ。ひとつずつは下で変えられます。
 
 %d of the remake's %d changes are on.
 リメイクの変更 %d / %d がオン
@@ -69,8 +69,8 @@ Lists
 The original rules with the comfort changes: quick-swap, faster menus and text, scenes skipped once seen, hints, prompts.
 オリジナルのルールに快適さの変更：なかまのすぐ交代、速いメニューとテキスト、見たシーンのスキップ、ヒント、マーク。
 
-Every change the Switch remake made that Paper Cut has: bag sizes, coins, balance, hints and the rest.
-Paper CutにあるSwitch版リメイクの変更すべて：バッグの大きさ、コイン、バランス、ヒントなど。
+Every change the remake made that Paper Cut has: bag sizes, coins, balance, hints and the rest.
+Paper Cutにあるリメイクの変更すべて：バッグの大きさ、コイン、バランス、ヒントなど。
 
 Vanilla+ with fast travel, a bigger bag and storage anywhere. Pick the seed on the Randomizer tab.
 バニラ＋にファストトラベル、大きいバッグ、どこでもあずかり。シードはランダマイザーのタブで選びます。

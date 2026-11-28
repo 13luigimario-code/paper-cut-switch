@@ -1,0 +1,14 @@
+# A modded disc on the launcher's Play tab (port/settings/launcher_ui.cpp: its gameplay changes don't run), in 한국어: an English line, then its translation, then a blank line.
+
+This disc is modded. Its gameplay changes can't run in Paper Cut; its text, art, music and maps can.
+이 디스크는 개조되었습니다. 게임플레이 변경은 Paper Cut에서 실행되지 않지만, 텍스트, 그림, 음악, 맵은 적용됩니다.
+
+Make it a mod: keeps those as a mod for your own disc. Play anyway: plays this disc as it is. Either way, the gameplay changes stay out.
+모드로 만들기: 그것들을 내 디스크용 모드로 남깁니다. 그대로 플레이: 이 디스크를 그대로 플레이합니다. 어느 쪽이든 게임플레이 변경은 빠집니다.
+
+Make it a mod
+모드로 만들기
+
+Play anyway
+그대로 플레이
+

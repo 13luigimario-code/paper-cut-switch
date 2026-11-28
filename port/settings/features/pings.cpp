@@ -3,6 +3,7 @@
 // no game menu is up (the menus' clicks are menu_mouse.cpp's), the middle
 // button at any time; a click that dragged (the mouse camera, a window
 // moved) doesn't. Taps on a touch screen come from port/touch/touch_overlay.cpp.
+#include "port/echoes.h"
 #include "port/layout.h"
 #include "port/menu_tap.h"
 #include "port/ping.h"
@@ -34,6 +35,11 @@ bool onPicture(float x, float y, float* nx, float* ny) {
   return *nx >= 0.f && *nx < 1.f && *ny >= 0.f && *ny < 1.f;
 }
 
+// the point is on an Options prompt (the pings' own, a paper echo's): the click is the prompt's, never a ping
+bool inBox(const float box[4], float x, float y) {
+  return box[2] > box[0] && x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
+}
+
 bool pointerFree(float x, float y) {
   return !portSettingsOwnsPoint(x, y) && (ImGui::GetCurrentContext() == nullptr || !ImGui::GetIO().WantCaptureMouse);
 }
@@ -52,6 +58,14 @@ int mouseEvent(const void* sdlEvent) {
     if (e->button.which != SDL_TOUCH_MOUSEID && SDL_GetTicks() - sFocusedAt > 300 &&
         (e->button.button == SDL_BUTTON_LEFT || e->button.button == SDL_BUTTON_MIDDLE) &&
         pointerFree(e->button.x, e->button.y)) {
+      float box[4];
+      if (e->button.button == SDL_BUTTON_LEFT && portPingPromptBox(box) && inBox(box, e->button.x, e->button.y)) {
+        portPingOptionsClick(); // (the pings' Options prompt, ping_pc.c: the click taken)
+        return 1;
+      }
+      if (e->button.button == SDL_BUTTON_LEFT && portEchoesPromptBox(box) && inBox(box, e->button.x, e->button.y)) {
+        break; // (a paper echo's prompt: echoes.cpp's click)
+      }
       sPress = {true, e->button.button, e->button.x, e->button.y, SDL_GetTicks()};
     }
     break;

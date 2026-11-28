@@ -1,0 +1,25 @@
+# mp-page: Paper Cut's own menus in Português do Brasil (see ../pt-br.txt)
+
+Player 2 plays Luigi beside Mario.
+O jogador 2 joga com Luigi ao lado de Mario.
+
+Multiplayer settings...
+Configurações de Multijogador...
+
+Second player, players, colours, the camera, Brothers mode, duo moves and more.
+Segundo jogador, jogadores, cores, a câmera, Modo Irmãos, golpes em dupla e mais.
+
+Online, the host's world decides: only the host can turn Brothers mode on or off.
+Online, o mundo do anfitrião decide: só o anfitrião pode ligar ou desligar o Modo Irmãos.
+
+Brothers mode is off: Luigi leaves, and player 2 plays the partner again.
+Modo Irmãos desligado: Luigi sai, e o jogador 2 volta a jogar com o parceiro.
+
+Brothers mode is on: Luigi is at Mario's side once the adventure starts.
+Modo Irmãos ligado: Luigi fica ao lado de Mario assim que a aventura começar.
+
+Brothers mode is on: Luigi joins Mario, in everyone's game in the room.
+Modo Irmãos ligado: Luigi se junta a Mario, no jogo de todos da sala.
+
+Brothers mode is on: Luigi joins Mario. Player 2 plays him; alone, he follows Mario.
+Modo Irmãos ligado: Luigi se junta a Mario. O jogador 2 o controla; sozinho, ele segue Mario.

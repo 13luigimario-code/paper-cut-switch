@@ -2,6 +2,7 @@
 # The relay keeps a note as two numbers (phrase, word) and older games skip numbers they don't know,
 # so the lists only ever grow at the end: testpass.py lint fails unless notes.cpp's lists start with
 # these, in this order. Add a new entry here as it is added there; never change or remove a line.
+# (0.6.0: phrase 8 reworded, "Hidden %s?" to "%s hidden here?", the same meaning: the number still means it.)
 phrase 0 %s ahead
 phrase 1 Try %s
 phrase 2 Look out for %s
@@ -10,7 +11,7 @@ phrase 4 Don't forget %s
 phrase 5 No %s here
 phrase 6 If only I had %s...
 phrase 7 Use %s here
-phrase 8 Hidden %s?
+phrase 8 %s hidden here?
 phrase 9 Praise %s!
 phrase 10 Be wary of %s
 phrase 11 Time for %s

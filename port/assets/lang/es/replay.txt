@@ -54,8 +54,8 @@ Reiniciar y grabar
 Not during online co-op.
 No durante el cooperativo en línea.
 
-Recording starts the game again (as Restart now), from quick resume's save or the title, so that the replay plays out exactly. Save states, warps, fast-forward and the Practice tab's edits are off while recording.
-Grabar reinicia el juego (como Reiniciar ahora), desde la partida de reanudación rápida o la pantalla de título, para que la repetición se desarrolle exactamente igual. Los estados guardados, los saltos, el avance rápido y los cambios de la pestaña Práctica están desactivados mientras grabas.
+Recording starts the game again (as Restart now), from quick resume's save or the title, so that the replay plays out exactly. Save states, warps, fast-forward and the Tools tab's edits are off while recording.
+Grabar reinicia el juego (como Reiniciar ahora), desde la partida de reanudación rápida o la pantalla de título, para que la repetición se desarrolle exactamente igual. Los estados guardados, los saltos, el avance rápido y los cambios de la pestaña Herramientas están desactivados mientras grabas.
 
 Your replays
 Tus repeticiones

@@ -39,6 +39,7 @@
 #include "port/replay.h"
 #include "port/statesync.h"
 #include "port/settings.h"
+#include "port/turn_replay.h"
 #include "port/snapheap.h"
 
 void salPcSetMuted(int muted); /* hw_pc.c */
@@ -532,6 +533,9 @@ void portRewindFrame(void) {
     int held = sHeld || sTestLeft > 0;
     if (sTestLeft > 0) {
         sTestLeft--;
+    }
+    if (portTurnReplayPlaying()) {
+        return; /* a turn's instant replay: nothing kept or stepped back to until the game is put back */
     }
     if (!enabled() || seq == SEQ_LOGO || seq == SEQ_TITLE || seq == SEQ_LOAD) {
         if (sRegions != 0) {

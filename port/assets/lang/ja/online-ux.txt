@@ -35,3 +35,15 @@ No one is hosting that room yet: check the code, or ask the host to open it and 
 
 The relay can't do that yet (it needs an update): use the host's address instead.
 リレーはまだそれに対応していません（更新が必要です）：かわりにホストのアドレスを使ってください。
+
+{A} type   {B} rub out, back when empty   {START} OK   {L}{R} move. Or type it.
+{A} 入力   {B} 1文字けす・空ならもどる   {START} OK   {L}{R} 移動。キーボードでも入力できます。
+
+{A} type   {B} rub out, back when empty   {Y} space   {START} OK   {L}{R} move. Or type it.
+{A} 入力   {B} 1文字けす・空ならもどる   {Y} スペース   {START} OK   {L}{R} 移動。キーボードでも入力できます。
+
+{A} type   {B} rub out, back when empty   {X} paste   {START} OK   {L}{R} move. Or type it.
+{A} 入力   {B} 1文字けす・空ならもどる   {X} はりつけ   {START} OK   {L}{R} 移動。キーボードでも入力できます。
+
+Type on the keyboard: Enter is OK, Esc goes back.
+キーボードで入力。Enter で OK、Esc でもどる。

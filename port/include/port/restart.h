@@ -18,12 +18,18 @@ int portRestartSupported(void);
  * differs from what it was when this run began; with NULL: any of them. */
 int portRestartPendingFor(const int* value);
 int portRestartPending(void);
+/* Why a "next start" setting can't apply while playing, in English (portTr it), for its row: NULL for one
+ * with no reason given. Everything else that used to wait for the next start applies at once. */
+const char* portRestartWhy(const int* value);
 /* Restarts as soon as it is safe (the memory card not being written), from
  * the next frame: resume 1 brings the player back where they were (quick
  * resume's save), 0 starts the game fresh (a card changed under it: quick
  * resume's save from before is dropped, so Continue can't undo it). Settings
  * are saved first. Nothing on a platform that can't restart. */
 void portRestartRequest(int resume);
+/* resume PORT_RESTART_KEEP: quick resume's save left as it is and nothing loaded by it: a start made for a save file
+ * of its own (port/settings/features/save_files.cpp, its next_run.txt loads the file) */
+#define PORT_RESTART_KEEP 5
 /* The same, with whenIdle run first, once the card is idle (a save tool writing
  * a card file the running game has open): it returns 0 to not restart after
  * all (it failed; nothing was changed). */

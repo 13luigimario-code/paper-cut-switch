@@ -628,8 +628,8 @@ Juego en línea renovado: una mala conexión ya no te echa.
 Paper Mario 64's partners, bosses and more, from your own ROM.
 Los compañeros, jefes y más de Paper Mario 64, desde tu propia ROM.
 
-The Switch remake's changes, with one switch for all.
-Los cambios del remake de Switch, con un interruptor para todos.
+The remake's changes, with one switch for all.
+Los cambios del remake, con un interruptor para todos.
 
 Presets, with a picker on your first start.
 Preajustes, con un selector en el primer inicio.

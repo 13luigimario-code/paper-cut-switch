@@ -82,6 +82,15 @@ struct Transfer {
   }
 };
 
+// Tests: $TTYD_RELAY_HTTP=http://127.0.0.1:PORT, the relay's web side as a local stand-in (tools/port/
+// relay_http_standin.mjs runs the real worker) over plain HTTP: addresses under it are fetched without TLS.
+// Nothing else is ever plain: only that env, only 127.0.0.1, only the addresses that start with it.
+bool localTestUrl(const std::string& url) {
+  static const char* sBase = std::getenv("TTYD_RELAY_HTTP");
+  return sBase != nullptr && std::strncmp(sBase, "http://127.0.0.1:", 17) == 0 &&
+         url.compare(0, std::strlen(sBase), sBase) == 0;
+}
+
 #ifdef _WIN32
 std::wstring widen(const std::string& text) {
   const int n = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
@@ -100,7 +109,9 @@ bool backend(const std::string& url, const char* accept, Transfer& t, std::strin
   parts.dwHostNameLength = DWORD(-1);
   parts.dwUrlPathLength = DWORD(-1);
   parts.dwExtraInfoLength = DWORD(-1);
-  if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) {
+  const bool plain = localTestUrl(url);
+  if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &parts) ||
+      parts.nScheme != (plain ? INTERNET_SCHEME_HTTP : INTERNET_SCHEME_HTTPS)) {
     error = "not an https:// address";
     return false;
   }
@@ -119,7 +130,7 @@ bool backend(const std::string& url, const char* accept, Transfer& t, std::strin
   HINTERNET connect = session ? WinHttpConnect(session, host.c_str(), parts.nPort, 0) : nullptr;
   HINTERNET request = connect ? WinHttpOpenRequest(connect, post != nullptr ? L"POST" : L"GET", object.c_str(),
                                                    nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                                   WINHTTP_FLAG_SECURE)
+                                                   plain ? 0 : WINHTTP_FLAG_SECURE)
                               : nullptr;
   if (request != nullptr) {
     WinHttpSetTimeouts(request, 15000, 15000, 15000, post != nullptr ? 120000 : 30000);
@@ -460,7 +471,7 @@ bool backend(const std::string& url, const char* accept, Transfer& t, std::strin
 } // namespace
 
 bool validUrl(const std::string& url) {
-  constexpr const char* kScheme = "https://";
+  const char* kScheme = localTestUrl(url) ? "http://" : "https://";
   if (url.rfind(kScheme, 0) != 0 || url.size() <= std::strlen(kScheme) || url.size() > 2048 ||
       url[std::strlen(kScheme)] == '/') {
     return false;

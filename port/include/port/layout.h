@@ -21,6 +21,14 @@ typedef struct PortLayout {
 void portLayoutFrame(void);
 /* The layout as of the last frame; 0 before there is a window. */
 int portLayoutGet(PortLayout* out);
+/* The share of the picture's width and height that lies outside the window's safe area on its left, top, right
+ * and bottom (0 on a desktop, and wherever the picture is fitted inside the safe area): what a notch, a rounded
+ * corner or the home indicator can cover. The UI kit keeps its edge pieces clear of it (port/ui_kit.h). */
+void portLayoutSafeInsets(float out[4]);
+/* The window's safe area as of the last frame (x, y, w, h in window points: clear of a notch, the Dynamic Island,
+ * rounded corners and the home indicator; the whole window on a desktop; $TTYD_TOUCH_DEVICE's insets in tests),
+ * for pages that fill the screen (the settings page on a phone); 0 before there is a window. */
+int portLayoutSafeRect(float out[4]);
 /* The settings' orientation changed (iOS: which ways the screen turns). */
 void portLayoutOrientation(int orientation);
 

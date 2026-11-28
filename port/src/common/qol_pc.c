@@ -8,7 +8,9 @@
 #include "manager/dvdmgr.h"
 #include "system.h"
 #include "port/qol.h"
+#include "port/look_hp.h"
 #include "port/prompt_check.h"
+#include "port/rules.h"
 #include "port/gameplus.h"
 #include "port/statesync.h"
 #include "port/settings.h"
@@ -28,6 +30,7 @@
 #include "port/pm64_media.h"
 #include "driver/msgdrv.h"
 #include "driver/seqdrv.h"
+#include "port/ap_native.h"
 #include "driver/swdrv.h"
 #include "evt/evt_story.h"
 #include "evt/evt_cmd.h"
@@ -37,6 +40,8 @@
 #include "manager/evtmgr_cmd.h"
 #include "mario/mariost.h"
 #include "win/win_main.h"
+#include "port/font_ext.h"
+#include "port/place_names.h"
 #include <dolphin/pad.h>
 #include <dolphin/os.h>
 
@@ -83,6 +88,10 @@ int portQol(const char* key) {
 /* --- Coins up to 9,999 --- */
 
 int portCoinCap(void) {
+    if (pouchGetPtr() != NULL && pouchGetPtr()->coins >= 990) { /* (tests: near the cap, where it tells) */
+        portRuleTrace("coin_cap", portQol("coin_cap"), "coins at %d: the cap %d", (int)pouchGetPtr()->coins,
+                      portQol("coin_cap") ? 9999 : 999);
+    }
     return portQol("coin_cap") ? 9999 : 999;
 }
 
@@ -113,7 +122,7 @@ int portFullBagUse(int itemId) {
     MarioWork* mario = marioGetPtr();
     const int party = marioGetParty();
     int hp, fp, partyHp, needs;
-    if (!portQol("full_bag_use") || pouch == NULL || itemId < ITEM_MIN || itemId >= ITEM_MAX) {
+    if (pouch == NULL || itemId < ITEM_MIN || itemId >= ITEM_MAX) {
         return 0;
     }
     hp = itemDataTable[itemId].hp_restored;
@@ -126,6 +135,11 @@ int portFullBagUse(int itemId) {
             partyHp;
     if (!needs) {
         return 0; /* nothing to heal: thrown away, as the game does */
+    }
+    portRuleTrace("full_bag_use", portQol("full_bag_use"), "a full bag and healing item %d: %s", itemId,
+                  portQol("full_bag_use") ? "used at once" : "the game's throw-away choice");
+    if (!portQol("full_bag_use")) {
+        return 0;
     }
     if (hp > 0) {
         pouchSetHP((s16)(pouchGetHP() + hp));
@@ -152,6 +166,8 @@ int portFullBagUse(int itemId) {
 void portLevelUpHealParty(void) {
     PouchData* pouch = pouchGetPtr();
     int i;
+    portRuleTrace("levelup_heal_party", portQol("levelup_heal_party"), "a level-up: %s",
+                  portQol("levelup_heal_party") ? "every partner healed" : "the partners as they were");
     if (!portQol("levelup_heal_party") || pouch == NULL) {
         return;
     }
@@ -161,11 +177,14 @@ void portLevelUpHealParty(void) {
             pouch->partyData[i].currentHP = pouch->partyData[i].maximumHP;
         }
     }
+    portLookHpHeal(0); /* (the looks put away too: port/look_hp.h) */
 }
 
 /* --- Left and Right scroll lists --- */
 
 int portListPageRows(void) {
+    portRuleTrace("list_lr_scroll", portQol("list_lr_scroll"), "a list's Left and Right: %s",
+                  portQol("list_lr_scroll") ? "a page of 6" : "nothing");
     return portQol("list_lr_scroll") ? 6 : 0;
 }
 
@@ -210,27 +229,39 @@ static int sHintAsked;
 static EventEntry* sHintEvt;
 static char sHintText[512];
 
-/* text (game encoding) broken into lines of about cols characters at spaces */
+/* text (game encoding) broken into lines of about cols columns at spaces; a two-byte letter (Shift-JIS, or
+ * one of Paper Cut's own: font_ext.h) is copied whole or not at all, and counted by its columns */
 static void wrapInto(const char* text, char* out, size_t size, int cols) {
     size_t o = 0;
     int col = 0;
     const char* p = text;
     while (*p != '\0' && o + 1 < size) {
         const char* word = p;
-        int len = 0;
-        while (word[len] != '\0' && word[len] != ' ') {
-            len++;
+        int len = 0, wcols = 0;
+        while (word[len] != '\0' &&
+               (word[len] != ' ' || (word[len + 1] != '\0' && strchr(":;!?", word[len + 1]) != NULL))) {
+            /* (French's space before : ; ! ? never breaks: the mark stays with its word) */
+            wcols += (int)portTextCharCols(word + len);
+            len += (int)portTextCharLen(word + len);
         }
-        if (col > 0 && col + 1 + len > cols) {
+        if (col > 0 && col + 1 + wcols > cols) {
             out[o++] = '\n';
             col = 0;
         } else if (col > 0) {
             out[o++] = ' ';
             col++;
         }
-        while (len-- > 0 && o + 1 < size) {
-            out[o++] = *p++;
-            col++;
+        while (len > 0) {
+            const size_t n = portTextCharLen(p);
+            if (o + n + 1 > size) {
+                out[o] = '\0';
+                return; /* (full: never half a letter) */
+            }
+            col += (int)portTextCharCols(p);
+            memcpy(out + o, p, n);
+            o += n;
+            p += n;
+            len -= (int)n;
         }
         while (*p == ' ') {
             p++;
@@ -239,37 +270,53 @@ static void wrapInto(const char* text, char* out, size_t size, int cols) {
     out[o] = '\0';
 }
 
-/* LW(0): the hint in the partner's speech window */
+/* LW(0): the hint (literal text, the game's encoding); LW(1): who says it, the partner out or else Mario
+ * (no partner yet, or the player's pick in Play as on their own) */
 static int partnerHintText(EventEntry* event, int isFirstCall) {
     const char* area = NULL;
     const char* name = NULL;
-    char raw[384], tag[40];
+    char raw[384], head[96], place[96], step[96], tag[40], said[512];
     (void)isFirstCall;
     if (!portJournalNextStep(&area, &name)) {
         snprintf(raw, sizeof(raw), "%s", portTrGame("The story is over: go wherever you like."));
     } else {
+        /* the place as the Journal and the banner name it: the remake's name where "remake_place_names"
+           renames it, else the game's own (menu_monosiri_<area>, in every release and language) */
+        const char* remake = portPlaceNameRemakeArea(area);
         snprintf(tag, sizeof(tag), "menu_monosiri_%s", area);
-        if (portTrLanguage() == 0) { /* the step's name is English only */
-            snprintf(raw, sizeof(raw), "%s %s (%s)", portTrGame("Where next:"), msgSearch(tag), name);
+        snprintf(place, sizeof(place), "%s", remake != NULL ? portTrGame(remake) : msgSearch(tag));
+        snprintf(head, sizeof(head), "%s", portTrGame("Where next:"));
+        /* the step's name in the menu's language where it has one (else none), with Play as's names, and not
+           when it is the place again (as the Journal's hint: journal_hint_aurora.c) */
+        snprintf(step, sizeof(step), "%s", portTrGame(name));
+        if ((portTrLanguage() == 0 || strcmp(step, name) != 0) && strcmp(step, place) != 0) {
+            snprintf(raw, sizeof(raw), "%s %s (%s)", head, place, step);
         } else {
-            snprintf(raw, sizeof(raw), "%s %s", portTrGame("Where next:"), msgSearch(tag));
+            snprintf(raw, sizeof(raw), "%s %s", head, place);
         }
     }
+    portTextFromGame(raw, said, sizeof(said));
+    printf("[qol] partner hint: %s\n", said);
+    fflush(stdout);
     wrapInto(raw, sHintText, sizeof(sHintText) - 4, 30);
     strcat(sHintText, "<k>");
     evtSetValue(event, event->args[0], (EvtWord)sHintText);
+    evtSetValue(event, event->args[1], (EvtWord)(marioGetParty() > 0 ? "party" : "mario"));
     return EVT_RETURN_DONE;
 }
 
+/* (MSG_PRINT_DIRECT: the text itself, never looked up as a message tag, the red "No messages": #88) */
 static EVT_BEGIN(partner_hint_evt)
     CALL(evt_mario_key_onoff, 0)
-    CALL(partnerHintText, LW(0))
-    CALL(evt_msg_print, 0, LW(0), 0, STRING("party"))
+    CALL(partnerHintText, LW(0), LW(1))
+    CALL(evt_msg_print, MSG_PRINT_DIRECT, LW(0), 0, LW(1))
     CALL(evt_mario_key_onoff, 1)
     RETURN
 EVT_END()
 
 void portPartnerHintPress(void) {
+    portRuleTrace("partner_hint", portQol("partner_hint"), "the Partner hint key: %s",
+                  portQol("partner_hint") ? "the partner says where next" : "nothing");
     if (portQol("partner_hint")) {
         sHintAsked = 1;
     }
@@ -319,9 +366,10 @@ void portQolFrame(void) {
         return;
     }
     sHintAsked = 0;
-    /* in the field, Mario free and a partner out; online and in replays every game would have to ask at once */
+    /* in the field and Mario free (with no partner out, Mario says it: #88); online and in replays every game
+       would have to ask at once */
     if (sHintEvt != NULL || seqGetSeq() != SEQ_GAME || seqCheckSeq() || marioStGetSystemLevel() != 0 ||
-        !marioChkKey() || marioGetParty() <= 0 || portStateSyncLinked() || portReplayActive()) {
+        !marioChkKey() || portStateSyncLinked() || portReplayActive()) {
         return;
     }
     printf("[qol] partner hint\n");
@@ -339,6 +387,7 @@ int portEvtQolOn(EventEntry* event, int isFirstCall) {
     switch (evtGetValue(event, args[0])) {
         case PORT_QOL_EVT_SHOP:
             on = portQol("shop_plus");
+            portRuleTrace("shop_plus", on, "a shop opened: %s", on ? "held and stored counts, sell again" : "as ever");
             break;
         case PORT_QOL_EVT_SELL_AGAIN:
             if (portQol("shop_plus") && pouch != NULL) {
@@ -352,6 +401,10 @@ int portEvtQolOn(EventEntry* event, int isFirstCall) {
             break;
         case PORT_QOL_EVT_MAIL_QUIET:
             on = portQol("mail_no_stop") && swGet(GSWF_MAIL_TUTORIAL_SEEN) && swGet(GSWF_MAIL_OPENED_ONCE);
+            if (swGet(GSWF_MAIL_TUTORIAL_SEEN) && swGet(GSWF_MAIL_OPENED_ONCE)) {
+                portRuleTrace("mail_no_stop", portQol("mail_no_stop"), "mail arrived: %s",
+                              on ? "a notice, Mario keeps going" : "the mail scene");
+            }
             if (on) {
                 portSaveStateNotice(portTr("Mail arrived: read it from the Start menu's items."));
                 psndSFXOn("SFX_MAIL_RECEPTION1");
@@ -475,6 +528,16 @@ static int mapMsg(const char* file, const char* tag, char* out, int size) {
     return 0;
 }
 
+int portMapMessage(const char* file, const char* tag, char* out, int size) {
+    if (gp == NULL || file == NULL || tag == NULL) {
+        if (size > 0) {
+            out[0] = 0;
+        }
+        return 0;
+    }
+    return mapMsg(file, tag, out, size);
+}
+
 void portNotesTroubleText(int id, char* client, int clientSize, char* contents, int contentsSize) {
     char tag[32];
     snprintf(tag, sizeof(tag), "irai_client_%02d", id);
@@ -560,6 +623,8 @@ int portJukeboxUnlocked(int id) {
     if (id <= 0 || id >= portBgmCount() || portBgmName(id)[0] == '\0') {
         return 0; /* (the BGM table's nameless slots, 1-2: no track, nothing to play) */
     }
+    portRuleTrace("jukebox_unlock", rule != 0, "the Jukebox's tracks: %s",
+                  rule == 2 ? "every track" : rule == 1 ? "a share per Shine Sprite" : "those heard on this file");
     if (rule == 2) {
         return 1;
     }
@@ -586,10 +651,14 @@ int portBowserRetryRoom(void) {
 }
 
 int portBowserRetry(int buttons) {
+    if (marioGetPtr() != NULL && marioGetPtr()->characterId == 2) {
+        portRuleTrace("bowser_retry", portQol("bowser_retry"), "Bowser's stage paused: %s",
+                      portQol("bowser_retry") ? "Y plays it again" : "no retry");
+    }
     if (!portBowserRetryRoom() || !portSaveStateHas(PORT_SAVE_STATE_RETRY)) {
         return 0;
     }
-    portSaveStateNotice("Y: this stage again from its start");
+    portSaveStateNotice("{Y}: this stage again from its start");
     if (!(buttons & PAD_BUTTON_Y)) {
         return 0;
     }
@@ -750,13 +819,14 @@ int portSaveFileLine(const GlobalWork* global, int story, char* out, int size) {
     const int partner = global->savePartyId[0];
     int n = 0;
     out[0] = 0;
+    portRuleTrace("save_file_details", 1, "a file's partner, date and medal shown");
     if (partner >= 1 && partner <= 7) {
         snprintf(tag, sizeof(tag), "name_party%d", partner - 1);
         n = snprintf(out, (size_t)size, "%s  ", msgSearch(tag));
     }
     if (global->saveTime != 0 && n >= 0 && n < size) {
         OSTicksToCalendarTime(global->saveTime, &t);
-        snprintf(out + n, (size_t)(size - n), "%04d-%02d-%02d", t.year, t.mon + 1, t.mday);
+        portDateShownYmd(t.year, t.mon + 1, t.mday, out + n, (size_t)(size - n)); /* (the language's order) */
     }
     /* the completion medal: the story finished */
     return story >= STORY_STG8_END_AFTER_THE_BATTLE;
@@ -838,9 +908,12 @@ void portInterludeMapChange(const char** map, const char** bero) {
             portSceneSeenEver(PORT_SCENE_INTERLUDE - PORT_SCENE_RECORDED + (int)i, 1); /* its end reached */
             return;
         }
-        if (story != in->inStory || strcmp(*map, in->inMap) || portQol("skip_interludes") == 0 ||
-            (portQol("skip_interludes") == 1 &&
-             !portSceneSeenEver(PORT_SCENE_INTERLUDE - PORT_SCENE_RECORDED + (int)i, 0)) ||
+        /* (an Archipelago seed's "disable intermissions": every time, seen or not: ap_native.h) */
+        if (story != in->inStory || strcmp(*map, in->inMap) ||
+            (!portApNativeSkipInterludes() &&
+             (portQol("skip_interludes") == 0 ||
+              (portQol("skip_interludes") == 1 &&
+               !portSceneSeenEver(PORT_SCENE_INTERLUDE - PORT_SCENE_RECORDED + (int)i, 0)))) ||
             portStateSyncOn() || portReplayActive()) {
             continue;
         }

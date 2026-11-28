@@ -47,5 +47,11 @@ int portSaveImageInfo(const uint8_t* image, PortSaveInfo* info) {
     info->seconds = (long long)OSTicksToSeconds(slot.data.global.retraceLocalTime);
     info->saveTime = (long long)OSTicksToSeconds(slot.data.global.saveTime);
     info->saveCount = slot.data.global.saveCount;
+    for (i = 1; i < 8; i++) {
+        if (slot.data.pouch.partyData[i].flags & POUCH_PARTY_FLAG_JOINED) {
+            info->partners |= 1u << i;
+        }
+    }
+    info->luigiTalk = (slot.data.global.gswf[GSWF_GOR_LUIGI_FIRST_TALK / 32] >> (GSWF_GOR_LUIGI_FIRST_TALK % 32)) & 1;
     return 1;
 }

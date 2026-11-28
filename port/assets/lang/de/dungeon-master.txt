@@ -185,3 +185,22 @@ Diesen Zug bestimmt sein Skript.
 
 Dungeon master: no controller for its player, so the enemies play themselves.
 Dungeon Master: kein Controller für seinen Spieler, die Gegner spielen selbst.
+
+# the moves of Paper Mario 64's enemies with no cousin (pm64_bosses_aurora.c dmMoves)
+Jump attack
+Sprungangriff
+
+Rush attack
+Ansturm
+
+Shot
+Schuss
+
+Attack on everyone
+Angriff auf alle
+
+Heal
+Heilen
+
+Gather strength
+Kraft sammeln

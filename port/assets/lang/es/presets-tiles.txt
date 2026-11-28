@@ -42,8 +42,8 @@ Cada ajuste que cambia el juego en su valor por defecto, como en la consola.
 The original rules, with quick-swap, faster text and menus, and skippable scenes.
 Las reglas originales, con cambio rápido, textos y menús más rápidos y escenas saltables.
 
-Every change the Switch remake made: bag sizes, coins, balance, hints and more.
-Cada cambio del remake de Switch: tamaño de la bolsa, monedas, equilibrio, pistas y más.
+Every change the remake made: bag sizes, coins, balance, hints and more.
+Cada cambio del remake: tamaño de la bolsa, monedas, equilibrio, pistas y más.
 
 Vanilla+ and the remake's rules, plus fast travel, a bigger bag and retries.
 Vanilla+ y las reglas del remake, más viaje rápido, una bolsa más grande y reintentos.
@@ -92,9 +92,6 @@ Más preajustes...
 
 Fewer presets
 Menos preajustes
-
-Keep the game as on the console. The presets stay under Settings, Gameplay.
-Deja el juego como en la consola. Los preajustes siguen en Ajustes, Juego.
 
 Back to the main presets.
 Volver a los preajustes principales.

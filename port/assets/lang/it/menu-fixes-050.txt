@@ -223,7 +223,7 @@ Loading...
 Caricamento...
 
 Master
-Generale
+Totale
 
 Max FP (base)
 PF max (base)
@@ -646,8 +646,8 @@ Online rifatto: una connessione scarsa non ti butta più fuori.
 Paper Mario 64's partners, bosses and more, from your own ROM.
 I compagni, i boss e altro di Paper Mario 64, dalla tua ROM.
 
-The Switch remake's changes, with one switch for all.
-Le modifiche del remake per Switch, con un interruttore per tutte.
+The remake's changes, with one switch for all.
+Le modifiche del remake, con un interruttore per tutte.
 
 Presets, with a picker on your first start.
 Preimpostazioni, con una scelta al primo avvio.

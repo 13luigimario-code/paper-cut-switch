@@ -312,8 +312,8 @@ Schließe Kapitel 1 auf einem Hardcore-Spielstand (nur ein Leben) ab.
 Remixed
 Neu gemischt
 
-Finish a chapter with Remix: enemies on.
-Schließe ein Kapitel mit eingeschaltetem »Remix: Gegner« ab.
+Finish a chapter with remixed fights.
+Schließe ein Kapitel mit Remix-Kämpfen ab.
 
 Green Thunder
 Grüner Donner

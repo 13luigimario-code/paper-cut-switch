@@ -78,9 +78,7 @@ RISKY = {
     "chaos_mode": [0, 1],
     "fun_big_heads": [0, 1],
     "fun_moon_gravity": [0, 1],
-    "fun_paper_thin": [0, 1],
     "fun_spin": [0, 1],
-    "fun_luigi_voice": [0, 1],
     "fun_cool": [0, 1],
     "mirror_mode": [0, 1],
     "aspect_ratio": None,
@@ -104,7 +102,7 @@ RISKY = {
     "remake_balance": [0, 1],
 }
 # ranges for risky keys a backend never declares in the discovery run (lazy ones)
-FALLBACK = {"playable_luigi": (0, 3), "second_player": (0, 1), "difficulty": (0, 3), "level_sync": (0, 2),
+FALLBACK = {"playable_luigi": (0, 6), "second_player": (0, 1), "difficulty": (0, 3), "level_sync": (0, 2),
             "aspect_ratio": (0, 3), "battle_speed": (0, 2), "text_speed": (0, 3), "battle_recap": (0, 2),
             "new_game_plus": (0, 3), "challenge_guard": (0, 2), "challenge_commands": (0, 2), "costume": (0, 3)}
 
@@ -114,7 +112,7 @@ AURORA_KEYS = ["vsync", "widescreen", "resolution", "fps", "overlay_fps", "no_po
                "aniso", "hdr", "hdr_boost", "post_filter", "supersample", "texture_upscale", "sharp_text",
                "hud_scale", "hud_theme", "colorblind", "colorblind_strength", "paper_edges", "paper_shadows",
                "paper_notes", "text_scale", "perf_overlay", "vrr", "battery_saver", "input_display", "page_turn",
-               "captions", "speakers", "game_sound_mode", "playable_luigi", "fun_big_heads", "fun_paper_thin"]
+               "captions", "speakers", "game_sound_mode", "playable_luigi", "fun_big_heads"]
 AURORA_FRAMERATES = ["60", "120", "144", "240", "display"]
 
 FAIL_PATTERNS = [

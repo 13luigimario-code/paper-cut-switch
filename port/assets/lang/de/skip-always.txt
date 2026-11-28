@@ -6,8 +6,8 @@ Szenen überspringen
 Seen only
 Nur gesehene
 
-Long repeated scenes go fast or straight to their end: Crystal Star fanfares, cooking, Glitz Pit matches, tickets, inn rests, upgrades, ship and train trips and more. Seen only: once you've seen them on this file. Always: the first time too. You still get everything they give.
-Lange, wiederkehrende Szenen laufen schnell oder springen gleich ans Ende: Kristallstern-Fanfaren, Kochen, Arena-Kämpfe, Fahrkarten, Übernachtungen, Verbesserungen, Schiffs- und Zugfahrten und mehr. Nur gesehene: sobald du sie in dieser Datei gesehen hast. Immer: auch beim ersten Mal. Alles, was sie geben, bekommst du trotzdem.
+Long repeated scenes go fast or straight to their end: Crystal Star fanfares, cooking, Glitz Pit matches, tickets, inn rests, upgrades, ship and train trips and more. Seen only: once you've seen them on this file. Always: the first time too. You still get everything they give. To skip any scene by hand: Helpers, Skip any scene.
+Lange, wiederkehrende Szenen laufen schnell oder springen gleich ans Ende: Kristallstern-Fanfaren, Kochen, Arena-Kämpfe, Fahrkarten, Übernachtungen, Verbesserungen, Schiffs- und Zugfahrten und mehr. Nur gesehene: sobald du sie in dieser Datei gesehen hast. Immer: auch beim ersten Mal. Alles, was sie geben, bekommst du trotzdem. Eine Szene von Hand überspringen: Hilfen, Jede Szene überspringen.
 
 Skip Peach's and Bowser's interludes
 Zwischenspiele von Peach und Bowser überspringen

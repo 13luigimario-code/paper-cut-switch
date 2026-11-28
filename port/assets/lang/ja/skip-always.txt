@@ -6,8 +6,8 @@ Skip scenes
 Seen only
 見た場面だけ
 
-Long repeated scenes go fast or straight to their end: Crystal Star fanfares, cooking, Glitz Pit matches, tickets, inn rests, upgrades, ship and train trips and more. Seen only: once you've seen them on this file. Always: the first time too. You still get everything they give.
-くり返し見る長いシーンを、早送りするか最後まで飛ばします：クリスタルスターのファンファーレ、料理、とうぎ場の試合、きっぷ、宿屋、レベルアップ、船や列車の旅など。見た場面だけ：このファイルで一度見たもの。いつも：初めてでも。もらえる物はちゃんともらえます。
+Long repeated scenes go fast or straight to their end: Crystal Star fanfares, cooking, Glitz Pit matches, tickets, inn rests, upgrades, ship and train trips and more. Seen only: once you've seen them on this file. Always: the first time too. You still get everything they give. To skip any scene by hand: Helpers, Skip any scene.
+くり返し見る長いシーンを、早送りするか最後まで飛ばします：クリスタルスターのファンファーレ、料理、とうぎ場の試合、きっぷ、宿屋、レベルアップ、船や列車の旅など。見た場面だけ：このファイルで一度見たもの。いつも：初めてでも。もらえる物はちゃんともらえます。シーンを手でスキップするには：「おたすけ」の「どのシーンもスキップ」。
 
 Skip Peach's and Bowser's interludes
 ピーチとクッパの幕間をとばす

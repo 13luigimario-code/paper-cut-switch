@@ -157,3 +157,9 @@ Un altro controller: premi {PADSTART} per unirti.
 
 {PADSTART} to join
 {PADSTART} per unirti
+
+Multiplayer...
+Multigiocatore...
+
+Player 1's Start menu has the Multiplayer page.
+Il menu Start del giocatore 1 ha la pagina Multigiocatore.

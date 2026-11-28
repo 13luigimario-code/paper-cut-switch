@@ -31,3 +31,7 @@ void portPresetPm64Answer(bool yes);
 // the question and its note (English)
 extern const char* const kPresetPm64Ask;
 extern const char* const kPresetPm64AskNote;
+
+// Your games' checklist (Settings Plan 2, G5): how many of the Remake page's rule changes are on (total: how many
+// there are)
+int portRemakeRulesOn(int* total);

@@ -87,8 +87,8 @@ Received: the saves as they were are kept as backups.
 Updated to Paper Cut %s.
 Paper Cut %s に更新しました。
 
-Flathub updates this copy: your software centre, or flatpak update.
-このコピーはFlathubが更新します：ソフトウェアセンターか flatpak update で。
+Download the new .flatpak from the release page and install it the same way.
+リリースページから新しい .flatpak をダウンロードし、前と同じようにインストールしてください。
 
 Update the AppImage with AppImageUpdate, or download the new one.
 AppImageはAppImageUpdateで更新するか、新しいものをダウンロードしてください。

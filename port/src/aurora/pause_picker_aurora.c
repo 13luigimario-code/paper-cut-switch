@@ -13,6 +13,7 @@
 #include "port/companion_section.h"
 #include "port/button_markup.h"
 #include "port/text_fit.h"
+#include "port/text_scale.h"
 #include "port/cosmetics.h"
 #include "port/luigi.h"
 #include "port/menu_tap.h"
@@ -164,7 +165,9 @@ static int main_(WindowWork* wp) {
     }
     /* the hand at the row */
     if (sRow == ROW_SWATCH1 || sRow == ROW_SWATCH2) {
-        wp->helpTgtX = PANEL_X + sCol * (SWATCH + 8.0f) - 12.0f;
+        /* (the hand at the row, where the other rows have it; the white frame shows the swatch: in the 8 between
+           swatches even a small hand touched one, u13_d) */
+        wp->helpTgtX = PANEL_X - 24.0f;
         wp->helpTgtY = TOP - 40.0f - (sRow - ROW_SWATCH1) * (SWATCH + 6.0f) - SWATCH / 2.0f;
     } else {
         wp->helpTgtX = PANEL_X - 24.0f;
@@ -215,6 +218,8 @@ static void box(f32 x, f32 y, f32 w, f32 h, GXColor c) {
 }
 
 static void text(f32 x, f32 y, f32 w, f32 s, GXColor c, const char* t, int right) {
+    /* (Large text and a phone's floor, port/include/port/text_scale.h: as far as the 30-high bars' rows take) */
+    s *= portUiGameScaleK(0.8f, 1.05f);
     const f32 textWas = portButtonsGameTextScale(s); /* (a {A} in it: centred on the letters at s, button_markup.h) */
     const f32 full = (f32)FontGetMessageWidth(t);
     const f32 k = full * s > w ? w / full : s;
@@ -226,7 +231,6 @@ static void text(f32 x, f32 y, f32 w, f32 s, GXColor c, const char* t, int right
 
 static void disp(WindowWork* wp, float x, float y) {
     const GXColor black = {0x00, 0x00, 0x00, 0xFF};
-    const GXColor grey = {0x60, 0x60, 0x60, 0xFF};
     const GXColor frame = {0x30, 0x28, 0x20, 0xFF};
     const unsigned rgb = colourNow();
     static const char* const kChannels[] = {"Red", "Green", "Blue"};
@@ -234,11 +238,11 @@ static void disp(WindowWork* wp, float x, float y) {
     int i;
     winKirinukiGX(wp, 0, x + PANEL_X - 28.0f, y + TOP + 12.0f, PANEL_R - PANEL_X + 40.0f, 270.0f);
     /* the part, and its colour now */
-    text(x + PANEL_X, y + TOP, 120.0f, 0.8f, sRow == ROW_PART ? black : grey,
+    text(x + PANEL_X, y + TOP, 120.0f, 0.8f, black,
          portTrGame(sGet != NULL ? "Colour" : "Part"), 0);
     box(x + PANEL_R - 22.0f, y + TOP - 2.0f, 22.0f, 18.0f, frame);
     box(x + PANEL_R - 20.0f, y + TOP - 4.0f, 18.0f, 14.0f, (GXColor){(u8)(rgb >> 16), (u8)(rgb >> 8), (u8)rgb, 0xFF});
-    text(x + PANEL_R - 30.0f, y + TOP, 170.0f, 0.8f, sRow == ROW_PART ? black : grey,
+    text(x + PANEL_R - 30.0f, y + TOP, 170.0f, 0.8f, black,
          portTrGame(sGet != NULL ? sLabel : portCosmeticsSlotLabel(sSlot)), 1);
     /* the swatches, the selected one framed in white */
     for (i = 0; i < SWATCHES; i++) {
@@ -256,7 +260,7 @@ static void disp(WindowWork* wp, float x, float y) {
         const f32 by = y + TOP - 110.0f - i * 30.0f;
         const int v = (int)((rgb >> (16 - 8 * i)) & 0xFF);
         const GXColor fill = {(u8)(i == 0 ? 0xE6 : 0x30), (u8)(i == 1 ? 0xC8 : 0x30), (u8)(i == 2 ? 0xF0 : 0x30), 0xFF};
-        const GXColor c = sRow == ROW_RED + i ? black : grey;
+        const GXColor c = black; /* (every row in ink, as the other pages: grey read as rows that are off, u13_d) */
         text(x + PANEL_X, by, 70.0f, 0.8f, c, portTrGame(kChannels[i]), 0);
         box(x + PANEL_X + 74.0f, by - 2.0f, 134.0f, 16.0f, frame);
         box(x + PANEL_X + 76.0f, by - 4.0f, 130.0f, 12.0f, (GXColor){0xD8, 0xD0, 0xC0, 0xFF});

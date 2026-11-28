@@ -13,10 +13,12 @@
 #include "port/restart.h"
 #include "port/resume.h"
 #include "port/save_convert.h"
+#include "port/save_files.h"
 #include "port/save_transfer.h"
 #include "port/settings.h"
 #include "port/pause_forms.h"
 #include "port/tr.h"
+#include "../settings_ui.h" // portui::button
 #include "../file_util.h"
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -350,7 +352,7 @@ void dolphinSection(int) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(portTr(kReleaseNames[i]));
     ImGui::SameLine();
-    if (ImGui::SmallButton(portTrLabel("Make the copy##dolphin"))) {
+    if (portui::button(portTrLabel("Make the copy##dolphin"), true)) {
       std::vector<uint8_t> bytes = readAll(src);
       int coins = 0;
       const int sold = bytes.empty() ? -1 : portSaveDolphinSafe(bytes.data(), bytes.size(), &coins);
@@ -369,6 +371,7 @@ void dolphinSection(int) {
         }
       }
       sDone = line;
+      std::printf("[dolphin] %c: sold %d for %d coins, %s\n", kReleases[i], sold, coins, line);
     }
     ImGui::PopID();
   }
@@ -483,13 +486,21 @@ struct SavesSettings {
   SavesSettings() {
     sKeep = portSettingsDeclare("save_backups", 5, 0, 20);
     gPortCardWillWrite = willWrite;
-    portSettingsAddSlider("Saves", "Backups kept", "Dated copies of each save file, made on saving. 0: none.",
+    portSettingsAddSlider("Saves", "Backups kept", "How many dated copies of each save file to keep, one made each time you save; past that, the "
+                          "oldest goes. 0: none.",
                           0, "save_backups", 0, 20, "%d", "backup restore gci memory card");
-    portSettingsAddSection("Saves", "Restore a backup", nullptr, 0, backupsSection,
-                           "backup restore undo gci memory card");
-    portSettingsAddSection("Saves", "Copy a save to another release", nullptr, 0, copySection,
-                           "convert transfer japan jp us eu pal region gci memory card");
-    portSettingsAddSection("Saves", "A copy for Dolphin or a GameCube", nullptr, 0, dolphinSection,
+    portSettingsAddSection("Saves", "Restore a backup",
+                           "Puts one of a file's dated backups back in its place (the file as it is now becomes a "
+                           "backup too, so this can be undone).",
+                           0, backupsSection, "backup restore undo gci memory card");
+    portSettingsAddSection("Saves", "Copy a save to another release",
+                           "Copies a save file to the Japanese, American or European game's memory card, so you can "
+                           "go on with it there.",
+                           0, copySection, "convert transfer japan jp us eu pal region gci memory card");
+    portSettingsAddSection("Saves", "A copy for Dolphin or a GameCube",
+                           "Writes a save file as a .gci the original game can load, in Dolphin or on a GameCube; "
+                           "what only Paper Cut has is left out.",
+                           0, dolphinSection,
                            "dolphin gamecube export gci badges dishes sell memory card");
     portPauseAddForm(&kBackupForm);
     portPauseAddForm(&kCopyForm);
@@ -520,4 +531,49 @@ bool portSavesWriteFile(char release, const std::string& name, const std::vector
   }
   why = SDL_GetError();
   return false;
+}
+
+// --- The file select's backups (port/src/aurora/file_backups_aurora.c) ---
+
+// The running release's card backups' names, newest first (up to max)
+extern "C" int portSavesBackupNames(char (*out)[96], int max) {
+  const std::vector<std::string> list = glob(backupDir(PORT_GAME_ID[3]), "*.gci");
+  int n = 0;
+  for (size_t i = list.size(); i-- > 0 && n < max;) {
+    if (list[i].size() < sizeof(out[0])) {
+      std::snprintf(out[n++], sizeof(out[0]), "%s", list[i].c_str());
+    }
+  }
+  return n;
+}
+
+// A backup's date ("2026-11-12 18:04:33"), as its name has it
+extern "C" void portSavesBackupDate(const char* name, char* out, int size) {
+  std::snprintf(out, static_cast<size_t>(size), "%s", dateOf(name).c_str());
+}
+
+// File slot's save in backup name (its card's first copy that is a save, else its second): 1 with image
+// (PORT_CARD_SLOT_SIZE bytes) filled
+extern "C" int portSavesBackupSlot(const char* name, int slot, uint8_t* image) {
+  const std::vector<uint8_t> bytes = readAll(backupDir(PORT_GAME_ID[3]) + "/" + name);
+  constexpr size_t kHeader = 0x40; // (the .gci's directory entry, then the card file)
+  for (int copy = 0; copy < 2 && slot >= 0 && slot < 4; copy++) {
+    const size_t at = kHeader + PORT_CARD_META_SIZE + static_cast<size_t>(slot + copy * 4) * PORT_CARD_SLOT_SIZE;
+    if (bytes.size() < at + PORT_CARD_SLOT_SIZE) {
+      return 0;
+    }
+    PortSaveInfo info;
+    if (portSaveImageInfo(bytes.data() + at, &info)) {
+      std::memcpy(image, bytes.data() + at, PORT_CARD_SLOT_SIZE);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+// The running game's card backed up now (before a restore over one of its files); 0 when it couldn't be
+extern "C" int portSavesBackUpNow(void) {
+  char name[64];
+  portSaveFileName(PORT_GAME_ID[3], name, sizeof(name));
+  return backUp(PORT_GAME_ID[3], name) ? 1 : 0;
 }

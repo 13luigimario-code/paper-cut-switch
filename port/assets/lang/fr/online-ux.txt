@@ -35,3 +35,15 @@ Personne n'héberge encore ce salon : vérifie le code, ou demande à l'hôte de
 
 The relay can't do that yet (it needs an update): use the host's address instead.
 Le relais ne sait pas encore faire ça (il doit être mis à jour) : utilise plutôt l'adresse de l'hôte.
+
+{A} type   {B} rub out, back when empty   {START} OK   {L}{R} move. Or type it.
+{A} taper   {B} effacer, si vide retour   {START} OK   {L}{R} déplacer. Ou tapez-le.
+
+{A} type   {B} rub out, back when empty   {Y} space   {START} OK   {L}{R} move. Or type it.
+{A} taper   {B} effacer, si vide retour   {Y} espace   {START} OK   {L}{R} déplacer. Ou tapez-le.
+
+{A} type   {B} rub out, back when empty   {X} paste   {START} OK   {L}{R} move. Or type it.
+{A} taper   {B} effacer, si vide retour   {X} coller   {START} OK   {L}{R} déplacer. Ou tapez-le.
+
+Type on the keyboard: Enter is OK, Esc goes back.
+Tapez au clavier : Entrée est OK, Échap revient.

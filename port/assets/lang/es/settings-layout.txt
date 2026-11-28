@@ -152,3 +152,9 @@ Cada tecla y botón del mando: los del juego y los atajos propios de Paper Cut.
 
 Settings tab
 Ajustes
+
+Multiplayer tab
+Multi
+
+Wardrobe tab
+Ropa

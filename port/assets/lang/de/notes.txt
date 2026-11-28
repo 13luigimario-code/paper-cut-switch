@@ -4,8 +4,14 @@
 Paper notes
 Papiernotizen
 
-Notes other players left on the ground, from set phrases, and yours for them: the Start menu's Online tab leaves and rates them. Off, none are fetched or shown.
-Notizen, die andere Spieler aus festen Sätzen auf dem Boden hinterlassen haben, und deine für sie: Der Online-Reiter im Startmenü hinterlässt und bewertet sie. Aus: keine werden geladen oder gezeigt.
+Notes other players left on the ground, from set phrases, and yours for them: stand by one and press L to read and rate it, hold L elsewhere for a quick wheel of notes to leave, or use the Start menu's Online tab. Off, none are fetched or shown.
+Notizen, die andere Spieler aus festen Sätzen auf dem Boden hinterlassen haben, und deine für sie: Stell dich zu einer und drück L, um sie zu lesen und zu bewerten, halte L anderswo für ein Schnellrad mit Notizen zum Hinterlassen, oder nutze den Online-Reiter im Startmenü. Aus: keine werden geladen oder gezeigt.
+
+Read paper notes with A
+Papiernotizen mit A lesen
+
+Face a note and press A to read it, as when talking to someone, the game's "!" over it. Off, A jumps by a note, and L or a tap on the note reads it.
+Schau eine Notiz an und drück A, um sie zu lesen, wie beim Reden mit jemandem, mit dem „!“ des Spiels darüber. Aus: A springt bei einer Notiz, und L oder Tippen auf die Notiz liest sie.
 
 Paper notes...
 Papiernotizen...
@@ -133,8 +139,8 @@ Hätte ich nur: %s...
 Use %s here
 Hier benutzen: %s
 
-Hidden %s?
-Versteckt: %s?
+%s hidden here?
+Hier versteckt: %s?
 
 Praise %s!
 Ein Hoch auf: %s!
@@ -305,8 +311,8 @@ dieser Raum
 Tap: Read
 Tippen: Lesen
 
-Read a paper note
-Papiernotiz lesen
+Paper notes (tap: read; hold: wheel)
+Papiernotizen (tippen: lesen; halten: Rad)
 
 # 0.5.1: a note of one's own taken back
 

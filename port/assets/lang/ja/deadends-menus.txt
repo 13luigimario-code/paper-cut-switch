@@ -114,8 +114,8 @@ Quick swap: not right now.
 Quick swap: no partner to swap to.
 クイックチェンジ：交代できる仲間がいません。
 
-Rewind is off: turn it on in Settings, Gameplay.
-巻き戻しはオフです：設定のゲームプレイでオンにしてください。
+Rewind is off: turn it on in Settings, Helpers, Skip and rewind.
+巻き戻しはオフです：設定のおたすけ、スキップと巻き戻しでオンにしてください。
 
 Rewind: not in a replay.
 巻き戻し：リプレイ中はできません。

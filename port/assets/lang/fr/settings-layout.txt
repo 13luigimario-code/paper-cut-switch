@@ -152,3 +152,9 @@ Chaque touche et bouton de manette : ceux du jeu et les raccourcis de Paper Cut.
 
 Settings tab
 Réglages
+
+Multiplayer tab
+Multi
+
+Wardrobe tab
+Tenues

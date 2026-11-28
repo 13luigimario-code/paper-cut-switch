@@ -12,15 +12,15 @@
 // for the few cues that have no sound of their own (a hidden block, a guard,
 // whose sounds are shared with others); port/src/aurora/captions_aurora.c
 // works out where it was heard. The action commands' "Nice!" to "Excellent!"
-// are left out: the game shows them already. Drawn over the game with Dear
-// ImGui, in the launcher's colours, so never into the second screen's menu.
+// are left out: the game shows them already. Drawn as the game's own windows
+// (port/ui_kit.h).
 #include "port/captions.h"
+#include "port/text_scale.h"
 #include "port/settings.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 
-#include "../launcher_style.h"
-
-#include <imgui.h>
+#include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <cmath>
@@ -28,6 +28,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <string>
 
 namespace {
 
@@ -76,12 +77,10 @@ int* sCaptions; // captions: on/off
 struct Shown {
   int cue = -1;
   int where = PORT_CAPTION_NO_POS;
-  double start = 0.0; // ImGui time; < 0: not drawn yet (it starts when first drawn)
+  double start = 0.0; // seconds (SDL_GetTicks); < 0: not posted yet (it starts when first posted)
 };
 std::mutex sMutex;
 Shown sShown[2]; // [0] the older, [1] the newer
-
-constexpr float kFadeIn = 0.15f, kFadeOut = 0.4f;
 
 void push(int cue, int where) {
   std::lock_guard lock(sMutex);
@@ -103,28 +102,16 @@ void push(int cue, int where) {
   }
 }
 
-ImU32 alpha(ImU32 c, float a) {
-  const float base = static_cast<float>((c >> IM_COL32_A_SHIFT) & 0xFF);
-  return (c & ~IM_COL32_A_MASK) | (static_cast<ImU32>(std::clamp(base * a, 0.f, 255.f)) << IM_COL32_A_SHIFT);
-}
-
-ImFont* font() { return gLauncherFonts.heading != nullptr ? gLauncherFonts.heading : ImGui::GetFont(); }
-
-// a small arrow pointing the way the sound came from
-void arrow(ImDrawList* dl, ImVec2 c, float r, bool left, ImU32 col) {
-  const float d = left ? -1.f : 1.f;
-  dl->AddTriangleFilled(ImVec2(c.x + d * r, c.y), ImVec2(c.x - d * r * 0.6f, c.y - r * 0.85f),
-                        ImVec2(c.x - d * r * 0.6f, c.y + r * 0.85f), col);
-}
-
-void overlay(int pageOpen) {
+// the captions: notices low on the screen in the game's window (port/ui_kit.h), the newer at the bottom, the
+// older above it; a sound from out of sight to one side with a "<" or ">" on that side. Posted in the game's frame.
+void overlay() {
   if (sCaptions == nullptr || *sCaptions == 0) {
     std::lock_guard lock(sMutex);
     sShown[0] = sShown[1] = Shown{};
     return;
   }
   Shown shown[2];
-  const double now = ImGui::GetTime();
+  const double now = static_cast<double>(SDL_GetTicks()) / 1000.0;
   {
     std::lock_guard lock(sMutex);
     for (Shown& s : sShown) {
@@ -142,45 +129,24 @@ void overlay(int pageOpen) {
     shown[0] = sShown[0];
     shown[1] = sShown[1];
   }
-  if (pageOpen) {
-    return; // the settings page over the game: kept, not drawn
-  }
-  const ImVec2 display = ImGui::GetIO().DisplaySize;
-  const float u = std::max(0.75f, std::min(display.x, display.y) / 720.f);
-  const float size = 32.f * u, padX = 18.f * u, padY = 8.f * u, gap = 8.f * u;
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
-  ImFont* f = font();
-  // the newer at the bottom, the older above it; low on the screen, clear of the very edge
-  float bottom = display.y * 0.86f;
+  // (the kit stacks low notices upward in the order posted: the newer first; each caption's window named by its
+  // text, so one moving up from the newer place to the older stays open)
   for (int i = 1; i >= 0; i--) {
     const Shown& s = shown[i];
     if (s.cue < 0) {
       continue;
     }
     const Cue& cue = kCues[s.cue];
-    const float t = static_cast<float>(now - s.start);
-    const float a = std::clamp(std::min(t / kFadeIn, (cue.seconds - t) / kFadeOut), 0.f, 1.f);
-    const char* text = portTr(cue.text);
-    const ImVec2 ts = f->CalcTextSizeA(size, FLT_MAX, 0.f, text);
     const bool left = s.where == PORT_CAPTION_OFF_LEFT, right = s.where == PORT_CAPTION_OFF_RIGHT;
-    const float arrowW = (left || right) ? size * 0.9f : 0.f;
-    const float w = ts.x + padX * 2.f + arrowW, h = ts.y + padY * 2.f;
-    const ImVec2 lo(std::floor((display.x - w) * 0.5f), std::floor(bottom - h));
-    const ImVec2 hi(lo.x + w, lo.y + h);
-    dl->AddRectFilled(ImVec2(lo.x + 3.f * u, lo.y + 4.f * u), ImVec2(hi.x + 3.f * u, hi.y + 4.f * u),
-                      alpha(IM_COL32(0, 0, 0, 90), a), h * 0.3f);
-    dl->AddRectFilled(lo, hi, alpha(kInk, a * 0.92f), h * 0.3f);
-    dl->AddRect(lo, hi, alpha(kGold, a), h * 0.3f, 0, 1.5f * u);
-    float x = lo.x + padX;
-    if (left) {
-      arrow(dl, ImVec2(x + size * 0.3f, lo.y + h * 0.5f), size * 0.3f, true, alpha(kGold, a));
-      x += arrowW;
-    }
-    dl->AddText(f, size, ImVec2(x, lo.y + padY), alpha(kPaper, a), text);
+    // (the cue's English to the game's form, the arrows round it: the translation looked up again as a text of its
+    // own missed, and the tests' text check listed it as left in English)
+    std::string text = left ? "< " : "";
+    text += portUiGameText(cue.text);
     if (right) {
-      arrow(dl, ImVec2(hi.x - padX - size * 0.3f, lo.y + h * 0.5f), size * 0.3f, false, alpha(kGold, a));
+      text += " >";
     }
-    bottom = lo.y - gap;
+    const std::string id = std::string("caption:") + cue.text;
+    portUiPostNotice(id.c_str(), PORT_UI_AT_BOTTOM, 0, text.c_str());
   }
 }
 
@@ -199,7 +165,7 @@ const bool sAdded = [] {
                         "Short captions low on the screen for the sounds that tell you something: an enemy noticing "
                         "you, a hidden block, a Star Piece, a guard, a door or switch out of sight.",
                         0, "captions", "captions subtitles sounds deaf hard of hearing cues audio visual");
-  portSettingsAddOverlay(overlay, nullptr);
+  portUiAddPoster(overlay);
   return true;
 }();
 

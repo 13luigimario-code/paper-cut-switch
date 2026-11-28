@@ -54,8 +54,8 @@ Restart and record
 Not during online co-op.
 オンライン協力プレイ中はできません。
 
-Recording starts the game again (as Restart now), from quick resume's save or the title, so that the replay plays out exactly. Save states, warps, fast-forward and the Practice tab's edits are off while recording.
-記録するとゲームを始め直します（今すぐ再起動と同じ）。クイック再開のセーブかタイトルから始めるので、リプレイはまったく同じに進みます。記録中はセーブステート、ワープ、早送り、練習タブの編集は使えません。
+Recording starts the game again (as Restart now), from quick resume's save or the title, so that the replay plays out exactly. Save states, warps, fast-forward and the Tools tab's edits are off while recording.
+記録するとゲームを始め直します（今すぐ再起動と同じ）。クイック再開のセーブかタイトルから始めるので、リプレイはまったく同じに進みます。記録中はセーブステート、ワープ、早送り、ツールタブの編集は使えません。
 
 Your replays
 あなたのリプレイ

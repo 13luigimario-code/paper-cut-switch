@@ -8,11 +8,13 @@
 #include "port/companion_section.h"
 #include "port/button_markup.h"
 #include "port/text_fit.h"
+#include "port/text_scale.h"
 #include "port/menu_tap.h"
 #include "port/pause_forms.h"
 #include "port/pause_settings.h"
 #include "port/presets.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "data/item_data.h"
 #include "mario/mario_pouch.h"
 #include "driver/camdrv.h"
@@ -31,11 +33,18 @@
 #define PANEL_TOP 144.0f
 #define PANEL_W 540.0f
 #define PANEL_H 270.0f
-#define COLS 3
-#define CELL_W 173.0f
-#define CELL_H 46.0f
+/* (Large text and a phone's floor, port/include/port/text_scale.h: past a little growth the tiles go two across,
+   wider, and taller with their letters; the rows that don't fit the panel scroll with the cursor. At 100 % three
+   across, five rows, none scrolled: the page as it was) */
+#define GROW portUiPageGrow()
+#define WIDE_TILES (GROW > 1.12f)
+#define COLS (WIDE_TILES ? 2 : 3)
+#define CELL_W (WIDE_TILES ? 259.5f : 173.0f)
+#define CELL_H (47.0f * GROW) /* (five rows of tiles in the panel; a caption's two lines under the name) */
 #define GRID_X (PANEL_X + 10.5f)
 #define GRID_TOP (PANEL_TOP - 34.0f)
+#define ROWS_SHOWN ((int)((PANEL_H - 40.0f) / CELL_H + 0.001f))
+#define ICON_W (20.0f * GROW) /* the tile's icon's room: the name and caption right of it */
 
 static const GXColor kBlack = {0x00, 0x00, 0x00, 0xFF};
 static const GXColor kGrey = {0x60, 0x60, 0x60, 0xFF};
@@ -58,12 +67,36 @@ static int tileCount(void) {
     return n;
 }
 
+static int sTopRow; /* the first row of tiles in view (Large text: more rows than the panel holds) */
+
 static void tileAt(int k, f32* x, f32* top) {
     *x = GRID_X + (k % COLS) * CELL_W;
-    *top = GRID_TOP - (k / COLS) * CELL_H;
+    *top = GRID_TOP - (k / COLS - sTopRow) * CELL_H;
+}
+
+static int tileShown(int k) {
+    return k / COLS >= sTopRow && k / COLS < sTopRow + ROWS_SHOWN;
+}
+
+/* the view moved to the cursor's row, and no further down than the last row needs */
+static void rowInView(int n) {
+    const int rows = (n + COLS - 1) / COLS, row = sAt / COLS;
+    if (row < sTopRow) {
+        sTopRow = row;
+    } else if (row >= sTopRow + ROWS_SHOWN) {
+        sTopRow = row - ROWS_SHOWN + 1;
+    }
+    if (sTopRow > rows - ROWS_SHOWN) {
+        sTopRow = rows - ROWS_SHOWN;
+    }
+    if (sTopRow < 0) {
+        sTopRow = 0;
+    }
 }
 
 /* text at (x, y) no wider than w: scaled down from s to fit */
+#define SUB_SCALE 0.5f /* a tile's caption (0.54: its second line sat on the tile's bottom edge) */
+
 static void text(f32 x, f32 y, f32 w, f32 s, GXColor c, const char* t, int right) {
     const f32 textWas = portButtonsGameTextScale(s); /* (a {A} in it: centred on the letters at s, button_markup.h) */
     const f32 full = (f32)FontGetMessageWidth(t);
@@ -85,6 +118,9 @@ static int pointer(void) {
     }
     for (k = 0; k < n; k++) {
         f32 x, top;
+        if (!tileShown(k)) {
+            continue;
+        }
         tileAt(k, &x, &top);
         if (gx >= x && gx < x + CELL_W - 4.0f && gy <= top && gy > top - CELL_H + 4.0f) {
             if (k == sAt) {
@@ -110,6 +146,8 @@ static void pageOpen(int arg) {
     }
     sArmed = -1;
     sSaid = NULL;
+    sTopRow = 0;
+    rowInView(tileCount());
 }
 
 static int pageMain(WindowWork* wp) {
@@ -161,6 +199,7 @@ static int pageMain(WindowWork* wp) {
         sArmed = -1;
         sSaid = NULL;
     }
+    rowInView(n);
     {
         f32 x, top;
         tileAt(sAt, &x, &top);
@@ -188,8 +227,10 @@ static void pageDisp(WindowWork* wp, float x, float y) {
     int nearest = 0, differ = 0, k;
     const int now = portPresetNow(&nearest, &differ);
     char line[128];
+    f32 subX = SUB_SCALE * GROW, subY;
+    static const GXColor kSub = {0x48, 0x40, 0x38, 0xFF}; /* a caption: dark, not the grey of what can't be chosen */
     winKirinukiGX(wp, 0, x + PANEL_X, y + PANEL_TOP, PANEL_W, PANEL_H);
-    text(x + PANEL_X + 20.0f, y + PANEL_TOP - 10.0f, 200.0f, 0.75f, kHeading, portTrGame("Presets"), 0);
+    text(x + PANEL_X + 20.0f, y + PANEL_TOP - 10.0f, 200.0f, portUiGameScale(0.75f, 0.95f), kHeading, portTrGame("Presets"), 0); /* (Large text: text_scale.h) */
     if (now >= 0) {
         snprintf(line, sizeof(line), portTrGame("Now: %s"), portTrGame(portPresetName(now)));
     } else if (differ == 1) {
@@ -198,24 +239,64 @@ static void pageDisp(WindowWork* wp, float x, float y) {
         snprintf(line, sizeof(line), portTrGame("Custom: %d differ from %s"), differ,
                  portTrGame(portPresetName(nearest)));
     }
-    text(x + PANEL_X + PANEL_W - 20.0f, y + PANEL_TOP - 13.0f, 300.0f, 0.62f, kGrey, line, 1);
+    text(x + PANEL_X + PANEL_W - 20.0f, y + PANEL_TOP - 13.0f, 300.0f, portUiGameScale(0.62f, 0.8f), kHeading, line, 1);
+    /* the tiles' captions: one scale for all of them, on two lines at most (each fitted alone on one, they
+       stood in three sizes down to 5 pixels): smaller to the kit's smallest text (PORT_UI_TEXT_MIN) for the
+       longest one to fit its two lines, then narrowed across, never smaller */
+    subY = SUB_SCALE * GROW;
+    for (;;) {
+        f32 widest = 0.0f;
+        for (k = 0; k < n; k++) {
+            char lines[2][PORT_PAUSE_WRAP_LINE];
+            const int m = portPauseWrapLines(portTrGame(portPresetTagline(portPresetShown(k))), CELL_W - 40.0f - ICON_W, subY,
+                                             lines, 2);
+            int i;
+            for (i = 0; i < m; i++) {
+                const f32 w = (f32)FontGetMessageWidth(lines[i]) * subY;
+                widest = w > widest ? w : widest;
+            }
+        }
+        if (widest <= CELL_W - 40.0f - ICON_W || subY <= PORT_UI_TEXT_MIN) {
+            subX = widest > CELL_W - 40.0f - ICON_W ? subY * (CELL_W - 40.0f - ICON_W) / widest : subY;
+            break;
+        }
+        subY -= 0.02f;
+        subY = subY < PORT_UI_TEXT_MIN ? PORT_UI_TEXT_MIN : subY;
+    }
     for (k = 0; k < n; k++) {
         const int p = portPresetShown(k);
         const int here = k == sAt, on = p == now, can = portPresetAvailable(p);
         f32 tx, top;
+        if (!tileShown(k)) {
+            continue; /* (scrolled out: Large text) */
+        }
         tileAt(k, &tx, &top);
         tx += x;
         top += y;
         if (on) { /* in place: a gold frame */
-            portPauseBox(tx + 1.0f, top - 1.0f, CELL_W - 6.0f, CELL_H - 6.0f, (GXColor){0xD8, 0xA0, 0x20, 0xFF});
+            portUiFlat(tx + 1.0f, top + 1.0f, CELL_W - 6.0f, CELL_H - 2.0f, 0xD8A020FFu, 9.0f);
         }
-        portPauseBox(tx + 3.0f, top - 3.0f, CELL_W - 10.0f, CELL_H - 10.0f,
-                     here ? (sArmed == sAt ? (GXColor){0xF8, 0xB0, 0x70, 0xFF} : (GXColor){0xF4, 0xD0, 0x90, 0xFF})
-                          : (GXColor){0xF8, 0xEC, 0xDC, 0xFF});
-        iconDispGxAlpha(&(Vec){tx + 22.0f, top - CELL_H / 2.0f - 13.0f, 0.0f}, ICON_DISP_2D,
-                        (u16)portPresetItemIcon(portPresetItem(p)), can ? 0xFF : 0x70, 0.8f);
-        text(tx + 42.0f, top - 5.0f, CELL_W - 52.0f, 0.68f, can ? kBlack : kGrey, portTrGame(portPresetName(p)), 0);
-        text(tx + 42.0f, top - 23.0f, CELL_W - 52.0f, 0.52f, kGrey, portTrGame(portPresetTagline(p)), 0);
+        /* the kit's tile (port/ui_kit.h: one palette with the other pages'); asked once (A again puts it in
+           place): a warmer orange */
+        if (here && sArmed == sAt) {
+            portUiWindow(tx + 3.0f, top - 1.0f, CELL_W - 10.0f, CELL_H - 6.0f, 0xF8B070FFu, 1.0f, 0.0f);
+        } else {
+            portUiKey(tx + 3.0f, top - 1.0f, CELL_W - 10.0f, CELL_H - 6.0f, here, 0xFF);
+        }
+        iconDispGxAlpha(&(Vec){tx + 2.0f + ICON_W, top - CELL_H / 2.0f - 13.0f * GROW, 0.0f}, ICON_DISP_2D,
+                        (u16)portPresetItemIcon(portPresetItem(p)), can ? 0xFF : 0x70, 0.8f * GROW);
+        text(tx + 22.0f + ICON_W, top - 2.0f, CELL_W - 40.0f - ICON_W, 0.62f * GROW, can ? kBlack : kGrey, portTrGame(portPresetName(p)), 0);
+        {
+            char lines[2][PORT_PAUSE_WRAP_LINE];
+            const int m = portPauseWrapLines(portTrGame(portPresetTagline(p)), (CELL_W - 40.0f - ICON_W) * subY / subX, subY,
+                                             lines, 2);
+            int i;
+            for (i = 0; i < m; i++) { /* (both lines inside: the second clear of the tile's bottom edge and frame) */
+                winFontInit();
+                winFontSet((Vec){tx + 22.0f + ICON_W, top - 2.0f - 14.0f * GROW - (f32)i * 20.0f * subY, 0.0f}, (Vec){subX, subY, subY},
+                           can ? kSub : kGrey, "%s", lines[i]);
+            }
+        }
     }
 }
 

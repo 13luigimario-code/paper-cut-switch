@@ -291,11 +291,11 @@ Vérifié si Chercher des mises à jour au démarrage est actif.
 A newer Paper Cut is out. {A}: open its release page.
 Un Paper Cut plus récent est sorti. {A} : ouvrir sa page.
 
-Flathub updates this copy
-Flathub met à jour cette copie
+Update the Flatpak
+Mettre à jour le Flatpak
 
-Your software centre, or flatpak update.
-Ta logithèque, ou flatpak update.
+Download the new .flatpak from the release page.
+Télécharge le nouveau .flatpak sur la page de la version.
 
 Update the AppImage
 Mettre à jour l'AppImage
@@ -368,3 +368,12 @@ Terminé
 
 {A} types the key, {B} rubs out a letter (on none, it goes back), {START} is Done.
 {A} tape la touche, {B} efface une lettre (s'il n'y en a plus, revient), {START} termine.
+
+Type on the keyboard: Enter is Done, Esc goes back.
+Tapez au clavier : Entrée termine, Échap revient.
+
+Enter: keep this text. Esc: leave it as it was.
+Entrée : garder ce texte. Échap : le laisser tel quel.
+
+Ctrl+V: the text you copied, typed here.
+Ctrl+V : le texte copié, tapé ici.

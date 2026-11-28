@@ -26,3 +26,6 @@ Ce qu'il ajoute
 
 Hide
 Masquer
+
+Found %s
+Trouvé : %s

@@ -6,8 +6,8 @@ Salta le scene
 Seen only
 Solo già viste
 
-Long repeated scenes go fast or straight to their end: Crystal Star fanfares, cooking, Glitz Pit matches, tickets, inn rests, upgrades, ship and train trips and more. Seen only: once you've seen them on this file. Always: the first time too. You still get everything they give.
-Le scene lunghe e ripetute vanno veloci o saltano alla fine: fanfare delle Stelle di Cristallo, cucina, incontri dell'Arena, biglietti, notti alla locanda, potenziamenti, viaggi in nave e in treno e altro. Solo già viste: dopo averle viste in questo file. Sempre: anche la prima volta. Ricevi comunque tutto ciò che danno.
+Long repeated scenes go fast or straight to their end: Crystal Star fanfares, cooking, Glitz Pit matches, tickets, inn rests, upgrades, ship and train trips and more. Seen only: once you've seen them on this file. Always: the first time too. You still get everything they give. To skip any scene by hand: Helpers, Skip any scene.
+Le scene lunghe e ripetute vanno veloci o saltano alla fine: fanfare delle Stelle di Cristallo, cucina, incontri dell'Arena, biglietti, notti alla locanda, potenziamenti, viaggi in nave e in treno e altro. Solo già viste: dopo averle viste in questo file. Sempre: anche la prima volta. Ricevi comunque tutto ciò che danno. Per saltare una scena a mano: Aiuti, Salta qualsiasi scena.
 
 Skip Peach's and Bowser's interludes
 Salta gli intermezzi di Peach e Bowser

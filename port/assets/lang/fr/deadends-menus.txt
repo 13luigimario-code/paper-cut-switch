@@ -114,8 +114,8 @@ Quick swap: not right now.
 Quick swap: no partner to swap to.
 Échange rapide : aucun partenaire à échanger.
 
-Rewind is off: turn it on in Settings, Gameplay.
-Le rembobinage est désactivé : activez-le dans Paramètres, Jeu.
+Rewind is off: turn it on in Settings, Helpers, Skip and rewind.
+Le rembobinage est désactivé : activez-le dans Paramètres, Aides, Passer et rembobiner.
 
 Rewind: not in a replay.
 Rembobiner : pas pendant un replay.

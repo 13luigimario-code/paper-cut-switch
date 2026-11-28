@@ -26,3 +26,21 @@ No one is hosting that room yet: check the code, or ask the host to open it and 
 
 The relay can't do that yet (it needs an update): use the host's address instead.
 リレーは　まだ　それが　できません（アップデートが　ひつようです）：かわりに　ホストの　アドレスを　つかってね
+
+What the others see in the room: at first this computer's user name (or Player). Up to 24 letters.
+ルームで　ほかの　ひとに　みえる　なまえ：はじめは　この　コンピューターの　ユーザーめい　24もじまで
+
+{A} type   {B} rub out, back when empty   {START} OK   {L}{R} move. Or type it.
+{A} にゅうりょく　{B} 1もじ　けす　{START} OK　{L}{R} いどう
+
+{A} type   {B} rub out, back when empty   {Y} space   {START} OK   {L}{R} move. Or type it.
+{A} にゅうりょく　{B} 1もじ　けす　{Y} スペース　{START} OK　{L}{R} いどう
+
+{A} type   {B} rub out, back when empty   {X} paste   {START} OK   {L}{R} move. Or type it.
+{A} にゅうりょく　{B} 1もじ　けす　{X} はりつけ　{START} OK　{L}{R} いどう
+
+Type on the keyboard: Enter is Done, Esc goes back.
+キーボードで　にゅうりょく：Enterで　けってい　Escで　もどる
+
+Type on the keyboard: Enter is OK, Esc goes back.
+キーボードで　にゅうりょく：Enterで　OK　Escで　もどる

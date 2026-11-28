@@ -13,6 +13,11 @@ namespace portrelay {
 // the services' address (portOnlineServices) when set, else the first wss:// relay online uses, as
 // https:// ("" when there is none)
 inline std::string relayBase() {
+  // tests: $TTYD_RELAY_HTTP=http://127.0.0.1:PORT, the real worker run locally (tools/port/relay_http_standin.mjs);
+  // port_http fetches under it without TLS (http.cpp's localTestUrl)
+  if (const char* local = std::getenv("TTYD_RELAY_HTTP"); local != nullptr && local[0] != '\0') {
+    return local;
+  }
   const std::string services = portOnlineServices();
   if (services.compare(0, 6, "wss://") == 0) {
     return "https://" + services.substr(6);

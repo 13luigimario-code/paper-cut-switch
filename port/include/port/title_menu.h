@@ -8,13 +8,13 @@
  * - Settings and Online open the Start menu's own tabs over the title, with
  *   no file (scope PORT_TITLE_NO_FILE): the same book pages, the rows that
  *   need a file in play greyed with a note.
- * - Modes (its button hidden for now: PORT_TITLE_MODES_BUTTON in
- *   title_menu_aurora.c; the Multiplayer page's party picks still take the
- *   temporary file) starts a temporary file (scope PORT_TITLE_TEMP_FILE): a new file in
- *   memory, never saved, in Rogueport's Westside with the Tattle Log lent,
- *   the Start menu opened there on the Modes hub with only the modes that
- *   don't need the player's own file. Each mode starts as from the Start
- *   menu; when it's over (or the hub is left), back to the title.
+ * - Modes opens the Settings tab over the title on its Modes hub, with every
+ *   mode that doesn't need the player's own file, on a temporary file
+ *   (scope PORT_TITLE_TEMP_FILE): a new file in memory, never saved, the
+ *   story over and the Tattle Log lent. A mode's start there is kept
+ *   (portTitleModesDefer) and made in Rogueport's Westside, the hold room,
+ *   hidden; when the mode is over, back to the title and the hub again. The
+ *   Multiplayer page's party picks take the same file in the room in view.
  *
  * Off (the game's own Start: straight to the file select) online and in
  * replays, so a session's games stay in step as before, in tests with an
@@ -40,6 +40,26 @@ int portTitleModesPoll(void);
 /* pause_settings_aurora.c: B on the temporary file's Modes hub (the menu
  * closes): back to the title at once. */
 void portTitleModesBack(void);
+/* The Start menu's pages are over the title (win_root.c: no file's tabs). */
+int portTitleOnPages(void);
+/* The title menu's buttons or its pages are up (tests: flows_pc.c's "until menu" on the title). */
+int portTitleMenuShown(void);
+/* How far the menu has moved the title's logo up and its credit line down now (place(): the game's own; the remake's
+ * title, remake_fileselect_aurora.c, moves its own by the same), in the 2D camera's units; 0 with no menu. */
+void portTitleMenuShift(float* logoUp, float* creditDown);
+/* The Modes hub is over the title (no room yet: the field's starts are kept). */
+int portTitleModesOverTitle(void);
+/* The hold room is hidden now (win_main.c: no Start menu; the second
+ * screen's menu waits). */
+int portTitleModesHidden(void);
+/* A start asked for on the Modes hub over the title, whose own answer (said,
+ * English) is the field's refusal "Start it in the field, with a file
+ * loaded.": kept (act(id, 0) made in the hold room; name for the log) and 1
+ * (the menu closes); 0 anywhere else, or for any other answer. */
+int portTitleModesDefer(const char* (*act)(int id, int dir), int id, const char* name, const char* said);
+/* pause_settings_aurora.c: the help box's message the next time the Modes
+ * hub opens over the title (English, a constant; NULL none). */
+void portPauseSettingsSay(const char* english);
 /* pause_settings_aurora.c: the Settings tab straight on the Modes hub; and
  * the title menu's buttons, painted as the Settings tab's front page's (the
  * Journal's) at s times their size, with one or two of the game's icons

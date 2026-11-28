@@ -201,12 +201,6 @@ Each partner's HP, max HP and rank.
 Warp to a room
 部屋へ　ワープ
 
-Warp to any room
-どの　部屋へも　ワープ
-
-Every room in the game, by area or room id.
-ゲームの　全部の　部屋を　エリアか　部屋の　ＩＤで　さがせます
-
 GUARD!
 ガード！
 

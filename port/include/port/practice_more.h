@@ -36,6 +36,9 @@ int portRoomWarpEntrances(const char* map, const char** out, int max);
  * once no scene or menu is up; FALSE: refused (not in the field, online, a
  * replay, a mode running: portPracticeModeRefusal) */
 int portRoomWarpRequest(const char* map, const char* entrance);
+/* why a warp would be refused now, one plain reason (English, the refusals' own strings), or NULL. A mode's is
+ * portPracticeModeRefusal's (kPortPracticeModeNamed: shown through portPracticeRefusalShown) */
+const char* portRoomWarpRefusal(void);
 /* each game frame (practice_more_pc.c is called from portRulesFrame) */
 void portRoomWarpFrame(void);
 

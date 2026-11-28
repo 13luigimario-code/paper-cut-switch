@@ -10,14 +10,20 @@
  * never count.
  *
  * START pressed in a scene and held for HOLD_FRAMES fills the ring; full, the
- * skip runs: the player's own input is held back (the skip's presses only),
+ * skip runs. With the setting at Automatic (skip_any_scene 2), no button: a
+ * scene skips itself once it has been one for AUTO_AFTER frames running (the same frame every time,
+ * from the game's own state alone, so a speedrun or a tool-assisted run plays
+ * it the same each time); B stopping it leaves that scene alone until it ends.
+ * The skip itself is the hold's: the player's own input is held back (the skip's presses only),
  * each waiting message gets A (a page turned, a printing one printed at once),
  * the few "press A" waits outside messages press on (portSceneSkipAdvance:
  * the item and coin boxes, the mail notice, the opening's logo), and the
  * Aurora side runs the frames at SKIP_SPEED, undrawn but one in DRAW_EVERY,
  * silent (a frame with a draw pass the frame before hadn't is drawn all the
  * same: a pass made once, as the X-Naut crowd's sprite textures, would
- * otherwise never be made: battery_aurora.c newDrawPass). It ends when Mario has control again (a few frames running; after a
+ * otherwise never be made: battery_aurora.c newDrawPass), under a black shade with the ring over it (faded in over
+ * SHADE_IN_FRAMES at the scene's own speed before the fast part, out over SHADE_OUT_FRAMES after the skip: ui_kit_pc.c
+ * portUiShadePass). It ends when Mario has control again (a few frames running; after a
  * map change, a moment more), and stops early, back to normal, at a choice, a
  * list, a name entry, a battle (which starts as ever), a script that reads
  * the pad, or after CAP_FRAMES. START stays held back until it is let go (so
@@ -50,12 +56,16 @@
 #define HOLD_FRAMES 45      /* START held this long fills the ring (3/4 s) */
 #define SKIP_SPEED 6400     /* the game's clock while skipping, % (Aurora) */
 #define DRAW_EVERY 16       /* while skipping, one frame in this many is drawn (the ring keeps turning) */
+#define SHADE_IN_FRAMES 8   /* a skip's shade: black over the picture in this many frames, before the fast part */
+#define SHADE_OUT_FRAMES 15 /* and gone again in this many once the skip ends */
 #define LISTEN_FRAMES 30    /* a pad read this recent: the scene listens to the player */
 #define KEY_BACK_FRAMES 3   /* Mario in control this many frames running: the scene is over */
 #define MAP_GRACE_FRAMES 30 /* after a map change, control may come and go while the next map starts */
 #define CAP_FRAMES (60 * 60 * 5) /* the longest skip: five minutes of the scene's frames */
 #define HINT_AFTER 40       /* the first skippable scene (once per install): its ring hint after this long */
-#define HINT_FRAMES 300     /* and for this long, or until the scene ends or START is held */
+#define AUTO_AFTER 10       /* Automatic: a scene this many frames running skips itself (not a map's first frame or two
+                             * of Mario held, which ends at once: a game-frame count, the same every run) */
+#define HINT_FRAMES 300    /* and for this long, or until the scene ends or START is held */
 
 int portMsgWaiting(int* sel, int* numSel, const char** tag); /* msgdrv.c */
 int portMsgChoiceOpen(void);                                  /* msgdrv.c */
@@ -76,16 +86,33 @@ static int sHint;           /* frames the first-time hint has been up (0 none) *
 static u32 sBDown;          /* the pads (bit i: pad i) with B down last frame, as read before the hold-back */
 static int sBLatch;         /* B held back from the game until every pad lets it go (it stopped a skip) */
 
-static int setting(const char* key, int** cache) {
+static float sShade;        /* the skip's shade over the picture, 0..1 (portSceneSkipShade) */
+static int sAutoBlock;      /* Automatic: B stopped this scene's skip, so it isn't skipped again until it ends */
+static int sAutoFor;        /* Automatic: frames running this has been a scene (AUTO_AFTER: it skips) */
+
+static int settingMax(const char* key, int max, int** cache) {
     if (*cache == NULL) {
-        *cache = portSettingsDeclare(key, 0, 0, 1);
+        *cache = portSettingsDeclare(key, 0, 0, max);
     }
-    return *cache != NULL && **cache != 0;
+    return *cache != NULL ? **cache : 0;
+}
+
+static int setting(const char* key, int** cache) {
+    return settingMax(key, 1, cache) != 0;
+}
+
+/* skip_any_scene: 0 off, 1 Hold Start (the switch's on before 0.6.0: the same), 2 Automatic */
+static int skipMode(void) {
+    static int* sOn;
+    return settingMax("skip_any_scene", 2, &sOn);
 }
 
 static int skipOn(void) {
-    static int* sOn;
-    return setting("skip_any_scene", &sOn);
+    return skipMode() != 0;
+}
+
+int portSceneSkipAuto(void) {
+    return skipMode() == 2;
 }
 
 static int textOn(void) {
@@ -125,12 +152,34 @@ int portSceneSkipAdvance(void) {
     return sSkipping && (sSkipFrames & 1);
 }
 
+/* The fast part waits for the shade to be whole: the frames it shows (one in DRAW_EVERY, and those with a new draw
+ * pass) are pictures far apart, message windows and faces popping in and out between them, and a screen capture
+ * (Discord's, OBS's), which takes every frame shown, showed the picture flashing (playtest1). Under the shade
+ * nothing of them shows, nor the black frame a change of present mode can show (vsync off for the fast part:
+ * speed_aurora.c). */
+static int fastPart(void) {
+    return sSkipping && sShade >= 1.0f;
+}
+
 int portSceneSkipSpeedPct(void) {
-    return sSkipping ? SKIP_SPEED : 100;
+    return fastPart() ? SKIP_SPEED : 100;
 }
 
 int portSceneSkipUndrawn(void) {
-    return sSkipping && sFrame % DRAW_EVERY != 0;
+    return fastPart() && sFrame % DRAW_EVERY != 0;
+}
+
+float portSceneSkipShade(void) {
+    return sShade;
+}
+
+/* once a frame: the shade toward black while a skip runs, back to clear after it (game frames: the same every run) */
+static void shadeStep(void) {
+    if (sSkipping) {
+        sShade = sShade + 1.0f / SHADE_IN_FRAMES >= 1.0f ? 1.0f : sShade + 1.0f / SHADE_IN_FRAMES;
+    } else {
+        sShade = sShade - 1.0f / SHADE_OUT_FRAMES <= 0.0f ? 0.0f : sShade - 1.0f / SHADE_OUT_FRAMES;
+    }
 }
 
 int portSceneSkipMuted(void) {
@@ -224,6 +273,9 @@ static void skipStep(void) {
     const char* tag = NULL;
     const char* why = stopReason();
     if (why != NULL) {
+        if (strcmp(why, "stopped: too long") == 0) {
+            sAutoBlock = 1; /* (Automatic: a scene that outlasts the cap isn't skipped again and again) */
+        }
         stopSkip(why);
         return;
     }
@@ -255,8 +307,36 @@ static void hintStep(int scene) {
     }
 }
 
+static void startSkip(void) {
+    sHold = 0;
+    sSkipping = 1;
+    sSkipFrames = 0;
+    sKeyBack = 0;
+    sGrace = 0;
+    printf("[sceneskip] skipping from map '%s'%s\n", gp->currentMapName, portSceneSkipAuto() ? " (automatic)" : "");
+    fflush(stdout);
+    portAchievementCounterAdd("scene_skips", 1); /* (port/include/port/achievements.h) */
+}
+
 static void holdStep(u32 held, u32 trg) {
     const int scene = sceneNow();
+    if (!scene) {
+        sAutoBlock = 0; /* (the scene B kept is over: the next one skips itself again) */
+    }
+    if (portSceneSkipAuto()) {
+        /* no button and no hint: the frame a scene becomes one (sceneNow, the hold's own guard: never a choice,
+         * a list, a name entry, a minigame or a script reading the pad, never online or in a replay) it skips,
+         * unless B stopped its skip */
+        sHold = 0;
+        sSceneFor = 0;
+        sHint = 0;
+        sAutoFor = scene ? sAutoFor + 1 : 0;
+        if (sAutoFor >= AUTO_AFTER && !sAutoBlock) {
+            sAutoFor = 0;
+            startSkip();
+        }
+        return;
+    }
     hintStep(scene);
     if (!scene) {
         sHold = 0;
@@ -274,14 +354,7 @@ static void holdStep(u32 held, u32 trg) {
         return;
     }
     if (++sHold >= HOLD_FRAMES) {
-        sHold = 0;
-        sSkipping = 1;
-        sSkipFrames = 0;
-        sKeyBack = 0;
-        sGrace = 0;
-        printf("[sceneskip] skipping from map '%s'\n", gp->currentMapName);
-        fflush(stdout);
-        portAchievementCounterAdd("scene_skips", 1); /* (port/include/port/achievements.h) */
+        startSkip();
     }
 }
 
@@ -352,6 +425,7 @@ void portSceneSkipFrame(void) {
     if (sSkipping && bFresh != 0) {
         stopSkip("stopped by B"); /* (the player's way out: the scene plays on from here) */
         sBLatch = 1;
+        sAutoBlock = 1; /* (Automatic: not skipped again until this scene is over) */
         printf("[sceneskip] back to normal: speed %d%%, %s, sound %s\n", portSceneSkipSpeedPct(),
                portSceneSkipUndrawn() ? "frames undrawn" : "every frame drawn", portSceneSkipMuted() ? "off" : "on");
         fflush(stdout);
@@ -371,4 +445,5 @@ void portSceneSkipFrame(void) {
         }
     }
     textStep(gp->button[0]);
+    shadeStep();
 }

@@ -1,0 +1,26 @@
+# DRAFT, review: pending. Machine-assisted Russian for Paper Cut's own menus: every line below needs a native speaker's review (docs/TRANSLATING.md, ru/GLOSSARY.md).
+# The Multiplayer page's Brothers mode and Multiplayer settings... (port/src/aurora/pause_online_aurora.c)
+
+Player 2 plays Luigi beside Mario.
+Игрок 2 играет за Луиджи рядом с Марио.
+
+Multiplayer settings...
+Настройки мультиплеера...
+
+Second player, players, colours, the camera, Brothers mode, duo moves and more.
+Второй игрок, игроки, цвета, камера, режим братьев, парные приёмы и многое другое.
+
+Online, the host's world decides: only the host can turn Brothers mode on or off.
+Онлайн решает мир хоста: включать и выключать режим братьев может только хост.
+
+Brothers mode is off: Luigi leaves, and player 2 plays the partner again.
+Режим братьев выключен: Луиджи уходит, и игрок 2 снова играет за напарника.
+
+Brothers mode is on: Luigi is at Mario's side once the adventure starts.
+Режим братьев включён: Луиджи рядом с Марио с начала приключения.
+
+Brothers mode is on: Luigi joins Mario, in everyone's game in the room.
+Режим братьев включён: Луиджи присоединяется к Марио в игре у всех в комнате.
+
+Brothers mode is on: Luigi joins Mario. Player 2 plays him; alone, he follows Mario.
+Режим братьев включён: Луиджи присоединяется к Марио. Им играет игрок 2; без него Луиджи следует за Марио.

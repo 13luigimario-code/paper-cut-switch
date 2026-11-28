@@ -152,3 +152,9 @@ Ogni tasto e pulsante del controller: quelli del gioco e le scorciatoie di Paper
 
 Settings tab
 Opzioni
+
+Multiplayer tab
+Multi
+
+Wardrobe tab
+Abiti

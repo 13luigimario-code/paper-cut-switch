@@ -17,8 +17,12 @@
 #include "driver/swdrv.h"
 #ifdef TARGET_PC
 #include "port/brothers.h"
+#include "port/luigi.h" /* Play as Yoshi: Mario in the Yoshi kid's partner slot (portPlayAsPartnerSlot) */
 #include "port/open_world.h"
+#include "port/ap_native.h"
 #include "port/battlex.h"
+#include "port/badge_builder.h"
+#include "port/levels.h" /* portLevelCoinsKept */
 /* The port's own badges and dishes (port/include/port/battlex.h) go in the badge and item lists too */
 #define POUCH_IS_HELD(t) (((t) >= ITEM_MIN && (t) < ITEM_MAX) || portItemIsHeld(t))
 #define POUCH_IS_BADGE(t) (((t) >= BADGE_MIN && (t) < BADGE_MAX) || portItemIsBadge(t))
@@ -42,6 +46,8 @@ int portHeldItemBase(void);
 #define HELD_ITEM_COUNT_BASE portHeldItemBase()
 #include "port/qol.h" /* Coins up to 9,999 (portCoinCap) */
 #include "port/achievements.h" /* coins spent (Big Spender) */
+#include "port/gameplus.h"     /* Higher stat caps (portStatShown) */
+#include "port/legend_rank.h" /* Legend rank's HP (portLegendRank) */
 #define POUCH_COIN_CAP portCoinCap()
 #else
 #define POUCH_COIN_CAP 999
@@ -283,8 +289,16 @@ BOOL PORT_HOOKABLE(pouchGetItem)(ItemType type) {
     if (portOpenGetItem(type)) { /* an open-world file: a partner's item, the progressive boots (port/open_world.h) */
         return 1;
     }
+    if (portApGetItem(type)) { /* Archipelago without its mod: the apworld's own ids (port/include/port/ap_native.h) */
+        return 1;
+    }
 #endif
     if (type == ITEM_COIN) {
+#ifdef TARGET_PC
+        if (portLevelCoinsKept(1)) { /* a custom level's coin: the level's, never the file's (port/levels.h) */
+            return 1;
+        }
+#endif
         if (mpp->coins < POUCH_COIN_CAP) {
             mpp->coins++;
         }
@@ -1117,6 +1131,9 @@ s32 PORT_HOOKABLE(pouchAddCoin)(s32 coins) {
     if (coins < 0 && mpp->coins > 0) { /* paid: the achievements' coins spent (port/include/port/achievements.h) */
         portAchievementCounterAdd("coins_spent", -coins < mpp->coins ? -coins : mpp->coins);
     }
+    if (portLevelCoinsKept(coins)) { /* gained in a custom level: the level's, never the file's (port/levels.h) */
+        return mpp->coins;
+    }
 #endif
     mpp->coins += coins;
     if (mpp->coins < 0) {
@@ -1439,6 +1456,9 @@ void PORT_HOOKABLE(pouchReviseMarioParam)(void) {
 #ifdef TARGET_PC
     mpp->maximumHP += (s16)(5 * portBadgeEquippedGrants(ITEM_HP_PLUS)); /* the port's badges */
     mpp->maximumFP += (s16)(5 * portBadgeEquippedGrants(ITEM_FP_PLUS));
+    /* Higher stat caps (port/include/port/gameplus.h): three digits on the HUD and in the menus at most */
+    mpp->maximumHP = (s16)portStatShown(mpp->maximumHP);
+    mpp->maximumFP = (s16)portStatShown(mpp->maximumFP);
 #endif
     if (mpp->currentHP > mpp->maximumHP) {
         mpp->currentHP = mpp->maximumHP;
@@ -1468,6 +1488,12 @@ void PORT_HOOKABLE(pouchRevisePartyParam)(void) {
         if (i != PARTNER_NONE) {
             party = &mpp->partyData[i];
             party->baseMaxHP = _party_max_hp_table[i][party->HPLevel];
+#ifdef TARGET_PC
+            /* Legend rank (port/include/port/legend_rank.h): the last rank's step again */
+            if (portLegendRank(i)) {
+                party->baseMaxHP += _party_max_hp_table[i][2] - _party_max_hp_table[i][1];
+            }
+#endif
             party->maximumHP = (s16)(party->baseMaxHP + (count * 5));
             if (party->currentHP > party->maximumHP) {
                 party->currentHP = party->maximumHP;
@@ -1487,6 +1513,12 @@ BOOL PORT_HOOKABLE(pouchEquipBadgeIndex)(s32 index) {
     if (mpp->badges[index] == 0) {
         return FALSE;
     }
+#ifdef TARGET_PC
+    /* the badge builder's limits: combined badges worn, an effect that works once (port/badge_builder.h) */
+    if (portBadgeComboWearCheck(mpp->badges[index]) != PORT_COMBO_WEAR_OK) {
+        return FALSE;
+    }
+#endif
     mpp->equippedBadges[index] = mpp->badges[index];
     return TRUE;
 }
@@ -1719,6 +1751,15 @@ void PORT_HOOKABLE(pouchSetYoshiName)(char* name) {
 
 /** Yoshi's name for messages: the stored name, or the default from message name_party3 when it is empty. */
 char* PORT_HOOKABLE(pouchGetYoshiName)(void) {
+#ifdef TARGET_PC
+    if (portPlayAsPartnerSlot() == PARTNER_YOSHI) {
+        /* Play as Yoshi: Mario takes the Yoshi kid's partner slot (port/include/port/luigi.h), so the name the
+           partner lists, the battle menus and the Party page give him is Mario's (a copy: the callers' char*) */
+        static char sMario[16];
+        strncpy(sMario, portPlayAsMarioGameName(), sizeof(sMario) - 1);
+        return sMario;
+    }
+#endif
     if (strlen(mpp->yoshiName) < 1) {
         return (char*)msgSearch("name_party3");
     }

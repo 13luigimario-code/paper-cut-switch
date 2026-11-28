@@ -4,8 +4,14 @@
 Paper notes
 Biglietti di carta
 
-Notes other players left on the ground, from set phrases, and yours for them: the Start menu's Online tab leaves and rates them. Off, none are fetched or shown.
-Biglietti lasciati a terra da altri giocatori, con frasi fisse, e i tuoi per loro: la scheda Online del menu Start li lascia e li valuta. Disattivato, non ne viene caricato né mostrato nessuno.
+Notes other players left on the ground, from set phrases, and yours for them: stand by one and press L to read and rate it, hold L elsewhere for a quick wheel of notes to leave, or use the Start menu's Online tab. Off, none are fetched or shown.
+Biglietti lasciati a terra da altri giocatori, con frasi fisse, e i tuoi per loro: mettiti vicino a uno e premi L per leggerlo e valutarlo, tieni premuto L altrove per una ruota rapida di biglietti da lasciare, o usa la scheda Online del menu Start. Disattivato, non ne viene caricato né mostrato nessuno.
+
+Read paper notes with A
+Leggi i biglietti di carta con A
+
+Face a note and press A to read it, as when talking to someone, the game's "!" over it. Off, A jumps by a note, and L or a tap on the note reads it.
+Girati verso un biglietto e premi A per leggerlo, come quando parli con qualcuno, con il «!» del gioco sopra. Disattivato, A salta vicino a un biglietto, e L o un tocco sul biglietto lo legge.
 
 Paper notes...
 Biglietti di carta...
@@ -133,8 +139,8 @@ Se solo avessi: %s...
 Use %s here
 Usa qui: %s
 
-Hidden %s?
-Nascosto: %s?
+%s hidden here?
+Nascondiglio: %s?
 
 Praise %s!
 Evviva: %s!
@@ -305,8 +311,8 @@ questa stanza
 Tap: Read
 Tocca: Leggi
 
-Read a paper note
-Leggi un biglietto di carta
+Paper notes (tap: read; hold: wheel)
+Biglietti di carta (premi: leggi; tieni: ruota)
 
 # 0.5.1: a note of one's own taken back
 

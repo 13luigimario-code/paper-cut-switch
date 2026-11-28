@@ -125,3 +125,6 @@ El relé gratuito está muy ocupado hoy: puede que se rechacen salas nuevas. La 
 
 The room is full: trying again...
 La sala está llena: reintentando...
+
+Copied for your report. Nothing was sent.
+Copiado para tu informe. No se envió nada.

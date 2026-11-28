@@ -167,3 +167,6 @@ Guárdala como archivo desde el lanzador, antes de empezar el juego.
 
 No empty file on the memory card: delete one first.
 No hay archivos vacíos en la tarjeta de memoria: borra uno primero.
+
+Your copy of the adventure is kept: the launcher offers to put it in a file of your own.
+Tu copia de la aventura se conserva: el lanzador te ofrece ponerla en un archivo propio.

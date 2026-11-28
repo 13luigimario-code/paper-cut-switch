@@ -1,5 +1,6 @@
 // Shared by the settings page and the launcher (port/settings/*.cpp).
 #pragma once
+#include <string>
 
 // The settings' tabs, inside the current ImGui window. inGame: the running
 // game's own tabs too (save states, save warps).
@@ -9,15 +10,21 @@ void portSettingsTabs(bool inGame);
 // windows, as they do the settings page's (settings_ui.cpp, touchToMouse).
 extern bool gPortLauncherShown;
 
+// A finger that lands in this rectangle (screen points; given each frame it is drawn, kept a frame) stays a
+// press however it moves, as a scroll bar's drag needs: touchToMouse makes no wheel of it.
+void portUiTouchHoldArea(float x0, float y0, float x1, float y1);
+
 // The launcher or the settings page gone: ImGui lets go of the keyboard and
 // controller (no focused window, keyboard/controller navigation off), or
 // Aurora keeps giving it the keys and the game gets none.
 void portUiReleaseInput();
 
 namespace portui {
-// A note in the page's grey, wrapped to the window: English (translated here)
-// or text already translated.
+// A note in the page's grey, wrapped to the window: English, translated here
+// (never portTr's text: looked up again, a translation is a miss, TTYD_TR_MISS).
 void hint(const char* text);
+// The same for text already translated (a portTr format filled in): shown as it is.
+void hintText(const char* text);
 // SameLine() for the next control when it still fits the row (width: its
 // width), else a new row: buttons chained on one line stay on the page at
 // phone width and with long translations. label: a button's text (its width
@@ -25,6 +32,25 @@ void hint(const char* text);
 void sameLineOr(float width);
 void sameLineOrButton(const char* label);
 void sameLineOrSmallButton(const char* label);
+// ImGui::Button (small: SmallButton) that a test's queued click presses too, as a click would
+// (port/include/port/ui_click.h: $TTYD_UI_CLICK, the input script's ui_click); never a disabled one
+bool button(const char* label, bool small = false);
+// A right chevron at the right end of the last item (a button or row that opens another page, panel or window), in
+// the text colour. portui::button draws it by itself, and without the dots, for a label ending in "...".
+void pageChevron();
+// For a label ending in "...": the label without the dots, with room for a chevron and its "##id" kept (the
+// original's, so ids stay); "" when the label has no such ending (draw it as it is). Then call pageChevron (Dear
+// ImGui's own buttons) or pageChevronInk (the launcher's paper buttons: ABGR colour, text scale) after the item.
+std::string pageLabel(const char* label);
+void pageChevronInk(unsigned col, float scale);
+// Tests: true once for the button `id` named by $TTYD_SETTINGS_PRESS=<id>[:<frames>] (after it was drawn that
+// many times, default 60), as a click on it: `if (ImGui::Button(...) || portui::testPress("id"))`.
+bool testPress(const char* id);
+// ImGui::SeparatorText, its place noted for testPress (a section's own headings: the view a press chooses can start
+// at one of them)
+void heading(const char* label);
+// ImGui::SeparatorText's look with the Play page's dotted rules (one rule style on every page), not noted
+void dottedHeading(const char* label);
 } // namespace portui
 
 // The last crash report sent with a click (port/settings/features/crash_report.cpp):
@@ -41,6 +67,10 @@ std::string portCrashScrub(std::string text);
 // no clean exit (Safe graphics, the other graphics API on Android, the record), over the launcher once.
 void portFlightRecordButtons();
 void portFlightOfferDraw(float scale);
+// After a start that died before its first frame (port/include/port/boot_fail.h): its line and Turn on Safe
+// graphics (when it is off), in the recovery screen (crash_report.cpp) and the offer (safe_graphics.cpp).
+// $TTYD_BOOT_FAIL_OFFER_PRESS=safe presses it after 30 frames (tests).
+void portBootFailSafeRows();
 
 // The recovery screen at the next start after a crash (crash_report.cpp), once per crash
 // (portCrashReportPending): the launcher's (launcher_ui.cpp, every system), or the game's own over

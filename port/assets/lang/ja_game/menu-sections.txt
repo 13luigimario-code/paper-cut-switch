@@ -120,9 +120,6 @@ Star Pieces held
 Shine Sprites held
 もっている　シャイン
 
-Turn on Badge loadouts above to use them.
-うえの　バッジの　セットを　オンに　してください
-
 Shown while a game is being played.
 ゲームの　あいだに　でます
 
@@ -489,11 +486,11 @@ Checked at start, when Check for updates at start is on.
 A newer Paper Cut is out. {A}: open its release page.
 あたらしい　Paper Cutが　出ました　{A}：ページを　ひらく
 
-Flathub updates this copy
-Flathubが　アップデートします
+Update the Flatpak
+Flatpakを　アップデート
 
-Your software centre, or flatpak update.
-ソフトウェアセンターか　flatpak update
+Download the new .flatpak from the release page.
+リリースページから　あたらしい　.flatpakを　ダウンロード
 
 Update the AppImage
 AppImageを　アップデート

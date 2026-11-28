@@ -5,7 +5,12 @@
  * assist_pc.c): while a mash action command runs, a held button it counts
  * presses of is pressed and let go for the player, about 12 times a second
  * (a good masher's pace, a little under the most). Done to the local
- * controllers before online co-op sends them, so both games see the same. */
+ * controllers before online co-op sends them, so both games see the same.
+ *
+ * Hold or toggle (Accessibility, "hold_toggle"; the same file): a tap of the
+ * button that starts a held action (Koops's shell, Flurrie's gust, Bobbery's
+ * bomb, Yoshi's flutter, the spin hammer, a hold-and-release action command)
+ * keeps it held until a tap again; held longer, the button works as ever. */
 
 #include <dolphin/pad.h>
 

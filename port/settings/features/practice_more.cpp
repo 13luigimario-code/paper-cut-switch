@@ -1,11 +1,10 @@
 // More Practice powers (port/include/port/practice_more.h): a badge given
 // and worn at once, in battle too (GitHub #13); the partners' HP, max HP and
 // rank (#3); a warp to any room, searchable, with a safe spawn (#4), on the
-// Practice tab and, outside it, in Enhancements; or on the warp map, a Start menu page in the game's
-// windows (port/include/port/warp_map.h): the full page's List / Map choice, and the Start menu's
-// Settings tab, Enhancements, Field, "Warp map".
+// Practice tab; or on the warp map, a Start menu page in the game's windows
+// (port/include/port/warp_map.h): the Practice tab's List / Map choice.
 #include "port/practice_more.h"
-#include "port/pause_forms.h"
+#include "../settings_ui.h"
 #include "port/warp_map.h"
 #include "port/practice_tools.h"
 #include "port/settings.h"
@@ -16,10 +15,10 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 extern "C" void portSettingsToggle(void); // settings_ui.cpp: the full page opened or closed
 extern "C" int portSettingsPageIsOpen(void);
-extern "C" void portSettingsOpenAt(const char* tab);
 
 namespace {
 
@@ -55,7 +54,7 @@ void badgeSection(int) {
     }
     ImGui::EndCombo();
   }
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Give and wear"));
   if (ImGui::Button(portTrLabel("Give and wear"))) {
     sMessage = portPracticeGiveBadgeWorn(sBadge) ? "Worn now." : "No room";
   }
@@ -141,26 +140,42 @@ void warpSection(int) {
   static char sFilter[48];
   static int sRoom = -1;
   static int sEntrance; // 0: the safe spawn
-  static const char* sMessage = "";
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.f);
   ImGui::InputTextWithHint("##find", portTr("Search: area or room id"), sFilter, sizeof(sFilter));
-  std::string f(sFilter);
-  std::transform(f.begin(), f.end(), f.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-  if (ImGui::BeginChild("##rooms", ImVec2(0.f, ImGui::GetFontSize() * 9.f), ImGuiChildFlags_Borders)) {
+  // the rooms the search finds, found again only when the search or the rooms' names change, and only those in the
+  // list's view drawn (playtest2, "typing in the search lags the game": this list walked every room each frame)
+  static std::string sFor;
+  static std::vector<int> sFound;
+  const std::string key = std::string(sFilter) + '\x1F' + std::to_string(portRoomWarpCount()) + '\x1F' +
+                          (portRoomWarpCount() > 0 ? portRoomWarpArea(0) : "");
+  if (key != sFor) {
+    sFor = key;
+    sFound.clear();
+    std::string f(sFilter);
+    std::transform(f.begin(), f.end(), f.begin(), [](unsigned char c) { return (char)std::tolower(c); });
     for (int i = 0; i < portRoomWarpCount(); i++) {
-      char label[128];
-      std::snprintf(label, sizeof(label), "%s  %s", portRoomWarpMap(i), portRoomWarpArea(i));
-      std::string low(label);
+      std::string low = std::string(portRoomWarpMap(i)) + "  " + portRoomWarpArea(i);
       std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-      if (!f.empty() && low.find(f) == std::string::npos) {
-        continue;
+      if (f.empty() || low.find(f) != std::string::npos) {
+        sFound.push_back(i);
       }
-      ImGui::PushID(i);
-      if (ImGui::Selectable(label, i == sRoom)) {
-        sRoom = i;
-        sEntrance = 0;
+    }
+  }
+  if (ImGui::BeginChild("##rooms", ImVec2(0.f, ImGui::GetFontSize() * 9.f), ImGuiChildFlags_Borders)) {
+    ImGuiListClipper clip;
+    clip.Begin(static_cast<int>(sFound.size()));
+    while (clip.Step()) {
+      for (int n = clip.DisplayStart; n < clip.DisplayEnd; n++) {
+        const int i = sFound[n];
+        char label[128];
+        std::snprintf(label, sizeof(label), "%s  %s", portRoomWarpMap(i), portRoomWarpArea(i));
+        ImGui::PushID(i);
+        if (ImGui::Selectable(label, i == sRoom)) {
+          sRoom = i;
+          sEntrance = 0;
+        }
+        ImGui::PopID();
       }
-      ImGui::PopID();
     }
   }
   ImGui::EndChild();
@@ -180,59 +195,27 @@ void warpSection(int) {
   }
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.f);
   ImGui::Combo("##entrance", &sEntrance, names, n + 1);
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Warp"));
   if (ImGui::Button(portTrLabel("Warp"))) {
-    sMessage = portRoomWarpRequest(portRoomWarpMap(sRoom), sEntrance > 0 ? entrances[sEntrance - 1] : nullptr)
-                   ? ""
-               : portPracticeModeRefusal() != nullptr ? portPracticeModeRefusal() // (a mode's by name)
-                                                      : "Only in the field, and not online or in a replay.";
+    portRoomWarpRequest(portRoomWarpMap(sRoom), sEntrance > 0 ? entrances[sEntrance - 1] : nullptr);
   }
-  if (sMessage[0] != '\0') {
-    ImGui::TextDisabled("%s", portPracticeRefusalShown(sMessage));
+  // why a warp can't go now, one reason (a mode's by name; in the field, online, a replay each its own line), shown
+  // before Warp is pressed too: "Only in the field, and not online or in a replay." for all of them, or nothing,
+  // read as "warp not working" (GitHub #79, #94)
+  if (const char* why = portRoomWarpRefusal(); why != nullptr) {
+    ImGui::TextDisabled("%s", portPracticeRefusalShown(why));
   }
   ImGui::TextDisabled("%s", portTr("A warp counts as practice: no achievements until a file is loaded."));
 }
 
-// the Start menu's Settings tab, Enhancements: the warp map, and the list on the full page
-int warpFormRows(PortPauseRow* out, int max) {
-  if (max < 2) {
-    return 0;
-  }
-  // (the same rows everywhere: the Start menu runs in step online; there the map's row says why not)
-  out[0] = portPauseRow("Warp map", "Every room on a map of the world: pick an area, a room and a way in.", nullptr,
-                        0, portWarpMapAvailable() ? 0u : (unsigned)PORT_PAUSE_ROW_DIM);
-  out[1] = portPauseRow("Room list", "Every room in the game, by area or room id.", nullptr, 1);
-  return 2;
-}
-
-const char* warpFormAct(int id, int dir) {
-  if (dir != 0) {
-    return nullptr;
-  }
-  if (id == 0) {
-    if (const char* why = portWarpMapRefusal()) {
-      return why;
-    }
-    portWarpMapOpen();
-  } else if (id == 1) {
-    portSettingsOpenAt("Enhancements");
-  }
-  return nullptr;
-}
-
-const PortPauseForm kWarpForm = {"Enhancements", "Warp to any room", warpFormRows, warpFormAct};
-
 struct Register {
   Register() {
-    portPauseAddForm(&kWarpForm);
     portSettingsAddSection("Practice", "Badges in battle", "Any badge, the bosses' too, given and worn at once.",
                            kInGame, badgeSection, "badge give wear battle boss enemy cheat practice");
     portSettingsAddSection("Practice", "Party", "Each partner's HP, max HP and rank.", kInGame, partySection,
                            "partner party hp max rank edit cheat practice");
     portSettingsAddSection("Practice", "Warp to a room", nullptr, kInGame, warpSection,
-                           "warp map room teleport any area practice");
-    portSettingsAddSection("Enhancements", "Warp to any room", "Every room in the game, by area or room id.", kInGame,
-                           warpSection, "warp map room teleport any area travel");
+                           "warp map room teleport any area practice travel");
   }
 } sRegister;
 

@@ -33,14 +33,21 @@ int portConsoleAccurate(void);
 /* --- Level sync -----------------------------------------------------------
  * "level_sync": 0 off, 1 in the post-game and on New Game+ files, 2 always.
  * An enemy below Mario's level is brought up to it: more HP (a tenth more per
- * level below, at most 4x), harder hits (1 more per 6 levels, at most 6), and
- * Star Points as for an enemy of his level. A New Game+ file is one whose
- * Mario is 8 or more levels above the chapter's usual level. Online: the
- * host's setting. */
+ * level below, at most 4x) and harder hits (1 more per 6 levels, at most 6).
+ * While it applies, every enemy pays at least the Star Points of a fight at
+ * Mario's level: 3 (4 in a group of 5 or more) plus its kind's bonus, as a
+ * level-1 Mario's first Goomba pays (#113). A New Game+ file is one whose
+ * Mario is 8 or more levels above the chapter's usual level. Console-accurate
+ * mode and versus turn it off. Online: the host's setting. */
 /* battle_unit.c BtlUnit_Entry, an enemy (alliance 1): its HP and its level
- * (the Star Points it gives) after the difficulty. */
+ * after the difficulty. */
 int portLevelSyncHp(int hp, int kindLevel);
 int portLevelSyncLevel(int level);
+/* whether it applies now (rules_pc.c: auto-win stands down) */
+int portLevelSyncOn(void);
+/* battle_event_cmd.c btlevtcmd_GetExp, before the remake rules (a Bob-omb that blew up still gives none), and
+ * rules_pc.c's story-mode estimate: an enemy's Star Points (BtlUnit_GetExp's), its kind's bonus, the group's size */
+int portLevelSyncExp(int exp, int bonusExp, int foes);
 /* battle_damage.c, an enemy's hit on Mario or a partner, after the difficulty. */
 int portLevelSyncDamage(int damage, int kindLevel);
 
@@ -48,8 +55,7 @@ int portLevelSyncDamage(int damage, int kindLevel);
 enum {
     PORT_FUN_BIG_HEADS,    /* "fun_big_heads": heads drawn larger (draw only) */
     PORT_FUN_MOON_GRAVITY, /* "fun_moon_gravity": Mario jumps as on the Moon, everywhere (changes play) */
-    PORT_FUN_PAPER_THIN,   /* "fun_paper_thin": everyone a sliver of paper, seen from any side (draw only) */
-    PORT_FUN_LUIGI_VOICE,  /* "fun_luigi_voice": Mario's steps, jumps and landings in Luigi's voice */
+    PORT_FUN_PAPER_THIN,   /* chaos mode's alone (no setting): everyone a sliver of paper, seen from any side (draw only) */
     PORT_FUN_SPIN,         /* "fun_spin": everyone turns round and round (draw only) */
     PORT_FUN_COOL,         /* "fun_cool": Cool Mode, sunglasses on everyone (draw only) */
     PORT_FUN_COUNT
@@ -116,6 +122,8 @@ int portBatterySkipDraw(void);
 void portBatteryFrameUndrawn(void);
 /* dispdrv.c dispDraw: this frame isn't drawn (its draw list is let go). */
 int portBatteryUndrawn(void);
+/* (Aurora builds) and it is undrawn for an uneven frame rate: its in-between frames shown in its place */
+int portBatteryGridUndrawn(void);
 /* Game frames since the last drawn one (1, or 2 while skipping): draw-time
  * steps that assume one a frame (a paper character's turn) take that many. */
 int portDrawFrames(void);

@@ -123,6 +123,9 @@ int portFileStock(int set, int value);
  * talk balloon is up already: port/include/port/prompt_check.h.) */
 #define PORT_TATTLE_MAX 256
 int portTattleHeard(const char* tag, int mark);
+/* Partner chats at inns (port/include/port/inn_chats.h): gameplus2_pc.c keeps the
+ * chats (0-63) heard on this file: 1 heard (or no game), 0 new; mark: record it. */
+int portInnChatHeard(int id, int mark);
 /* The field Tattle's message for an NPC (party_kuribo.c): the game's, the
  * NPC's name as its tag (Paper Cut's own NPCs have theirs under their names,
  * npc_tattles_aurora.c), else Goombella's line for one she can't place, not
@@ -131,11 +134,19 @@ const char* portTattleTag(const char* name);
 /* A module's own Tattle for an NPC of its own, by the moment (pm64_story_aurora.c: a story boss's while it frees a
  * partner): its tag, or NULL for the NPC's name's as above */
 extern const char* (*gPortTattleTagHook)(const char* name);
+/* The room's own Tattle (party_kuribo.c's, no NPC): tag ("msg_kuri_map", or "pc_tattle_map" for a room with none),
+ * or a module's own for a room of its own (gPortTattleMapHook: tattles_plus_aurora.c; NULL keeps tag) */
+const char* portTattleMapTag(const char* tag);
+extern const char* (*gPortTattleMapHook)(const char* tag);
 /* The Glitz Pit roster screen: tou.c gives its ranking's reader while its REL
  * is linked (NULL when unlinked); portTouRoster reads place i (0 the champion's
  * seat): the fighter's name and title (the game's text, read from the ring's
  * message file: the room's own may not have them) and whether it is Mario.
  * 0 past the end, or away from Glitzville. The reader gives message tags. */
+/* A message of a map's own text file (msg/<lang>/<file>.txt, read from the disc and kept), wherever Mario is: the
+ * game's encoding, control tags out (a page break a line break); its length, 0 when it isn't there. The game's
+ * thread only (the Glitz Pit career reads tou_03's fighter names and match conditions in its locker rooms). */
+int portMapMessage(const char* file, const char* tag, char* out, int size);
 typedef int (*PortTouRosterFn)(int i, const char** name, const char** title, int* isPlayer);
 void portTouRosterRegister(PortTouRosterFn fn);
 int portTouRoster(int i, const char** name, const char** title, int* isPlayer);

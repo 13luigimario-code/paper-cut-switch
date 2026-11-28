@@ -185,3 +185,22 @@ Su guion decide este turno.
 
 Dungeon master: no controller for its player, so the enemies play themselves.
 Amo del calabozo: no hay mando para su jugador; los enemigos juegan solos.
+
+# the moves of Paper Mario 64's enemies with no cousin (pm64_bosses_aurora.c dmMoves)
+Jump attack
+Ataque de salto
+
+Rush attack
+Embestida
+
+Shot
+Disparo
+
+Attack on everyone
+Ataque a todos
+
+Heal
+Curarse
+
+Gather strength
+Reunir fuerzas

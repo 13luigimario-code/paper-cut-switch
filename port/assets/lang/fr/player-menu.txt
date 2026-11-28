@@ -157,3 +157,9 @@ Une autre manette : appuie sur {PADSTART} pour rejoindre.
 
 {PADSTART} to join
 {PADSTART} pour jouer
+
+Multiplayer...
+Multijoueur...
+
+Player 1's Start menu has the Multiplayer page.
+Le menu Start du joueur 1 a la page Multijoueur.

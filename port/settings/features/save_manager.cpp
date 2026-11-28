@@ -385,7 +385,7 @@ void importSection(int inGame) {
   readPicked();
   ImGui::TextWrapped("%s", portTr("Dolphin's .gci, GameShark's .gcs, Action Replay's .sav, or a whole memory card "
                                   "(.raw, .mcp): pick the file, or drop it on the window."));
-  if (ImGui::Button(portTrLabel("Import a save..."))) {
+  if (portui::button(portTrLabel("Import a save..."))) {
     static const SDL_DialogFileFilter kFilters[] = {
         {"GameCube saves and memory cards (.gci, .gcs, .sav, .raw, .mcp)", "gci;gcs;sav;raw;mcp"},
         {"All files", "*"},
@@ -422,7 +422,7 @@ void importSection(int inGame) {
       }
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    portui::sameLineOrButton(portTrLabel("Cancel##imp"));
     if (ImGui::Button(portTrLabel("Cancel##imp"))) {
       sFound.clear();
       sConfirm = false;
@@ -480,7 +480,7 @@ void exportSection(int) {
     ImGui::PushID(release);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(portTr(releaseName(release)));
-    ImGui::SameLine();
+    portui::sameLineOrSmallButton(portTrLabel("Export .gci##exp"));
     if (ImGui::SmallButton(portTrLabel("Export .gci##exp"))) {
       char name[64];
       portSaveFileName(release, name, sizeof(name));
@@ -490,7 +490,7 @@ void exportSection(int) {
   }
   if (!any) {
     ImGui::TextDisabled("%s", portTr("No card here has a save of this game yet."));
-  } else if (ImGui::Button(portTrLabel("Export a memory card image (.raw)..."))) {
+  } else if (portui::button(portTrLabel("Export a memory card image (.raw)..."))) {
     std::vector<std::vector<uint8_t>> all;
     for (char release : kReleases) {
       std::vector<uint8_t> bytes = portfile::readAll(cardFile(release));
@@ -565,6 +565,7 @@ bool backUpAll(std::string* name = nullptr) {
   }
   ok = copyTree(user + "/Save files", to + "/Save files") && ok;
   sBackupStatus = ok ? std::string(portTr("Backed up to ")) + to : std::string(portTr("Could not write it: ")) + SDL_GetError();
+  std::printf("[backup all] %s: %s\n", folder.c_str(), ok ? "made" : "NOT made");
   if (name != nullptr) {
     *name = folder;
   }
@@ -714,6 +715,8 @@ bool restoreAll() {
     done++;
   }
   const int kept = mergeLibrary(from + "/Save files", std::string(portSettingsUserPath()) + "/Save files");
+  std::printf("[backup all] %s restored: %d cards, %d newer save files kept; the saves before it: %s\n",
+              sRestoreFrom.c_str(), done, kept, before.c_str());
   sBackupStatus = std::string(portTr("Restored the backup of ")) + sRestoreFrom.substr(4) + ". " +
                   portTr("The saves from before it are kept as the backup of ") + before.substr(4) + ".";
   if (kept > 0) {
@@ -727,7 +730,7 @@ bool restoreAll() {
 
 void backupAllSection(int inGame) {
   static std::string sConfirmed;
-  if (ImGui::Button(portTrLabel("Back up all saves now"))) {
+  if (portui::button(portTrLabel("Back up all saves now##backup_all"))) {
     backUpAll();
   }
   int count = 0;
@@ -748,7 +751,7 @@ void backupAllSection(int inGame) {
     const char* label = sConfirmed != b ? (inGame ? "Restore and restart##all" : "Restore##all")
                                         : "Replace every card's save with these (the saves as they are now are "
                                           "backed up first)##all";
-    if (ImGui::SmallButton(portTrLabel(label))) {
+    if (portui::button(portTrLabel(label), true)) {
       if (sConfirmed != b) {
         sConfirmed = b;
       } else {

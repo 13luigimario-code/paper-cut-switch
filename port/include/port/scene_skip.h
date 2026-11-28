@@ -42,6 +42,17 @@ int portSceneSkipAdvance(void);
 int portSceneSkipSpeedPct(void);
 int portSceneSkipUndrawn(void);
 int portSceneSkipMuted(void);
+/* The skip's black shade over the picture, 0..1 (drawn over every camera, the ring over it: ui_kit_pc.c
+ * portUiShadePass): up over 8 frames as a skip starts, at the scene's own speed, and only then the fast, mostly
+ * undrawn part (the far-apart pictures it shows flashed in a screen capture); down over 15 once it ends. */
+float portSceneSkipShade(void);
+
+/* skip_any_scene at 2, Automatic (0 off, 1 Hold Start: the switch's on of
+ * old): no button; each scene the hold could skip skips itself once it has
+ * been one for 10 frames running (the hold's own guard: never online or in a
+ * replay; a game-frame count, the same frame every run); B stops
+ * it as ever, and that scene then plays out. */
+int portSceneSkipAuto(void);
 
 /* The ring (scene_skip.cpp): 0 none; 1 START held in a scene (fill: 0..1);
  * 2 skipping. */

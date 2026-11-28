@@ -167,3 +167,6 @@ Als Datei behalten geht im Launcher, bevor das Spiel startet.
 
 No empty file on the memory card: delete one first.
 Keine leere Datei auf der Memory Card: Lösche zuerst eine.
+
+Your copy of the adventure is kept: the launcher offers to put it in a file of your own.
+Deine Kopie des Abenteuers bleibt erhalten: Der Launcher bietet an, sie in eine eigene Datei zu legen.

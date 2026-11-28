@@ -6,6 +6,9 @@ Opens Paper Cut's full settings page on this category: this one isn't in the Sta
 On the full page
 せっていページで
 
+Master
+ぜんたい
+
 Full settings page...
 せっていページ...
 

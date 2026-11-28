@@ -1,0 +1,7 @@
+# 0.6.0's About tab credits: the Archipelago apworld and SDL_GameControllerDB.
+
+The Archipelago randomizer's data comes from the TTYD apworld, ArchipelagoTTYD, by jamesbrq (MIT).
+Данные рандомайзера Archipelago взяты из apworld для TTYD, ArchipelagoTTYD, автор jamesbrq (MIT).
+
+Controller mappings are from SDL_GameControllerDB, by its contributors (zlib).
+Раскладки контроллеров взяты из SDL_GameControllerDB, авторы — её участники (zlib).

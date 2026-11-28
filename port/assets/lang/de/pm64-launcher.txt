@@ -26,3 +26,6 @@ Was es bringt
 
 Hide
 Ausblenden
+
+Found %s
+Gefunden: %s

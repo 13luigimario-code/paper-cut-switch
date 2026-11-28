@@ -8,6 +8,7 @@
 //
 //   PCSET1:<base64url of "key=value;key=value...">
 #include "port/settings.h"
+#include "../settings_ui.h"
 #include "port/offscreen.h"
 #include "port/pause_forms.h"
 #include "port/tr.h"
@@ -265,17 +266,17 @@ void section(int inGame) {
     sMessage = portTr("Code copied: paste it wherever you share it.");
   }
 #if !defined(__ANDROID__) // (iOS: the system's export and document pickers, file_export.h and ios_app.m)
-  ImGui::SameLine();
-  if (ImGui::Button(portTrLabel("Save as a file..."))) {
+  portui::sameLineOrButton(portTrLabel("Save as a file..."));
+  if (portui::button(portTrLabel("Save as a file..."))) {
     static SDL_DialogFileFilter kFilter[] = {{nullptr, "txt"}};
     kFilter[0].name = portTr("Paper Cut settings preset"); // (kept until the dialog answers)
-    const std::string text = "# Paper Cut settings preset: General > Settings presets > Open a preset file\n" +
+    const std::string text = "# Paper Cut settings preset: General > Setup codes > Open a preset file\n" +
                              makeCode() + "\n";
     portfile::exportFile(saved, nullptr, kFilter, 1, "paper-cut-preset.txt",
                          std::vector<uint8_t>(text.begin(), text.end()));
   }
-  ImGui::SameLine();
-  if (ImGui::Button(portTrLabel("Open a preset file..."))) {
+  portui::sameLineOrButton(portTrLabel("Open a preset file..."));
+  if (portui::button(portTrLabel("Open a preset file..."))) {
     static SDL_DialogFileFilter kFilter[] = {{nullptr, "txt"}};
     kFilter[0].name = portTr("Paper Cut settings preset");
     portShowOpenFileDialog(openChosen, nullptr, SDL_GetKeyboardFocus(), kFilter, 1, nullptr, false);
@@ -283,7 +284,7 @@ void section(int inGame) {
 #endif
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 18.f);
   ImGui::InputText(portTrLabel("A preset's code##preset_code"), sTyped, sizeof(sTyped));
-  ImGui::SameLine();
+  portui::sameLineOrButton(portTrLabel("Paste##preset_paste"));
   if (ImGui::Button(portTrLabel("Paste##preset_paste"))) {
     if (char* clip = SDL_GetClipboardText()) {
       if (std::strlen(clip) < sizeof(sTyped)) {
@@ -336,13 +337,14 @@ const char* formAct(int id, int dir) {
   return changed < 0 ? "That isn't a settings preset." : "Preset put in place. Some settings apply from the next start.";
 }
 
-const PortPauseForm kForm = {"General", "Settings presets", formRows, formAct, PORT_PAUSE_FORM_OWN};
+const PortPauseForm kForm = {"General", "Setup codes", formRows, formAct, PORT_PAUSE_FORM_OWN};
 
 const bool sAdded = [] {
-  portSettingsAddSection("General", "Settings presets",
-                         "Your setup as a code or a file to share, or someone else's put in place: the settings that "
-                         "change the game (gameplay, challenges, accessibility, cosmetics, mirror mode...), not this "
-                         "device's own (window, graphics, keys, controllers).",
+  portSettingsAddSection("General", "Setup codes",
+                         "Share your settings as a code or a file, or use a code or file someone shared. Only the "
+                         "settings that change the game go in (gameplay, challenges, accessibility, cosmetics, mirror "
+                         "mode...), not this device's own (window, graphics, keys, controllers). For ready-made sets, "
+                         "see Adventure's Presets.",
                          0, section, "preset presets share code export import setup file copy paste");
   portPauseAddForm(&kForm);
   return true;
@@ -366,7 +368,19 @@ void testOverlay(int pageOpen) {
     SDL_SaveFile(out, code.data(), code.size());
   }
   if (const char* in = SDL_getenv("TTYD_PRESET_APPLY")) {
-    std::printf("[presets] put in place: %d settings changed\n", apply(in));
+    std::string code = in;
+    if (in[0] == '@') {
+      // ("@<file>": the code another run wrote with $TTYD_PRESET_TEST, a round trip into a fresh setup)
+      size_t size = 0;
+      if (void* data = SDL_LoadFile(in + 1, &size)) {
+        code.assign(static_cast<const char*>(data), size);
+        SDL_free(data);
+        while (!code.empty() && (code.back() == '\n' || code.back() == '\r')) {
+          code.pop_back();
+        }
+      }
+    }
+    std::printf("[presets] put in place: %d settings changed\n", apply(code.c_str()));
     std::fflush(stdout);
   }
 }

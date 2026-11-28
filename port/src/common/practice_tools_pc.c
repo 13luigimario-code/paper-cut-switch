@@ -17,6 +17,7 @@
 #include "mario/mario_pouch.h"
 #include "mario/mariost.h"
 #include "party.h"
+#include "port/discover.h"
 #include "port/replay.h"
 #include "port/statesync.h"
 #include "port/practice.h"
@@ -437,6 +438,7 @@ int portPracticeGiveItem(int id) {
         return 0;
     }
     portPracticeTaint();
+    portDiscoverUsed("item_editor"); /* (out of Things to try) */
     return pouchGetItem((ItemType)id) ? 1 : 0;
 }
 

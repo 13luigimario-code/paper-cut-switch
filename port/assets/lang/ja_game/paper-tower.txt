@@ -47,3 +47,54 @@ Paper Tower seed
 
 The rooms, their gates and the battles of a climb: 0 for the day's (the same for everyone that day), any other number for that climb every time.
 0は　その日の　タワー　ほかの　かずは　いつも　おなじ　タワー
+
+Start from an act
+まくを　えらんで　はじめる
+
+Practice from an act this seed's climb has reached: no best, no rewards. Left and right pick the act.
+とうたつした　まくから　れんしゅう　ベストも　ごほうびも　なし　ひだりみぎで　えらびます
+
+Retry this scene
+このばめんを　やりなおす
+
+Back to the scene's way in; the clock runs on.
+ばめんの　いりぐちに　もどります　タイムは　とまりません
+
+The scene starts again once the menu is closed.
+メニューを　とじると　ばめんが　さいしょから　はじまります
+
+Only on a scene of a climb.
+タワーの　ばめんの　なかで　だけ　つかえます
+
+Turn on the Paper Tower playbill in Labs.
+Labsで　ペーパータワー・プログラムを　オンにしてください
+
+Reach that act on this seed first.
+まず　このシードで　その　まくまで　すすんでください
+
+Gilded flats
+きんの　かきわり
+
+The scenery flats in gold and crimson, earned by the whole climb. Left and right, or confirm, wear them or not.
+きんと　しんくの　かきわり　さいごまで　のぼると　てに　はいります　ひだりみぎか　けっていで　きりかえ
+
+# The set pieces: the paper plane and the paper boat (paper_tower_aurora.c's kSets)
+
+The paper plane
+かみひこうき
+
+The paper boat
+かみの　ふね
+
+Wave flats
+なみの　かきわり
+
+Stand on the glowing panel and press Y to fly. Wait for the spotlight to sweep past first.
+ひかる　パネルに　のって　Yで　とぼう　まず　スポットライトが　とおりすぎるのを　まとう
+
+Stand on the dock panel and press Y to sail. At the far dock, press Y again.
+さんばしの　パネルに　のって　Yで　ふねに　なろう　むこうの　さんばしで　もういちど　Y
+
+Steer the boat through the gap between the gold posts.
+きんの　はしらの　あいだを　ふねで　とおろう
+

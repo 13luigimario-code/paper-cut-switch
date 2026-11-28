@@ -189,12 +189,6 @@ KP, max. KP und Rang jedes Partners.
 Warp to a room
 Zu einem Raum springen
 
-Warp to any room
-Zu jedem Raum springen
-
-Every room in the game, by area or room id.
-Jeder Raum des Spiels, nach Gebiet oder Raum-ID.
-
 GUARD!
 ABWEHR!
 

@@ -114,3 +114,44 @@ Gegner aus Paper Mario zeigen jeden Kampfzustand.
 
 Fixes and features for 15 reported issues.
 Korrekturen und Neues zu 15 gemeldeten Themen.
+
+# 0.6.0
+
+Super Paper Mario's Pixls join your party (from your own copy).
+Die Pixls aus Super Paper Mario schließen sich deiner Gruppe an (von deiner eigenen Kopie).
+
+Paper Mario 64's bosses wait in their own chapters, with refights in Star Haven (from your own copy).
+Die Bosse aus Paper Mario 64 warten in ihren eigenen Kapiteln, mit Rückkämpfen in Star Haven (von deiner eigenen Kopie).
+
+Paper Mario 64's partners in TTYD's paper style (from your own copy).
+Die Partner aus Paper Mario 64 im Papierstil von TTYD (von deiner eigenen Kopie).
+
+Remake characters, menus and soundtrack (from your own copy).
+Remake-Figuren, -Menüs und -Soundtrack (von deiner eigenen Kopie).
+
+New modes: a Roguelike, the Pit of 1000 and more.
+Neue Modi: ein Roguelike, der Duellkerker der 1000 Etagen und mehr.
+
+Brothers mode gets seven new Bros. Attacks, and Luigi as a partner.
+Der Brüder-Modus bekommt sieben neue Bros.-Attacken und Luigi als Partner.
+
+Better duo moves: Mario and a partner attack together, played like the Bros. Attacks.
+Bessere Duo-Attacken: Mario und ein Partner greifen gemeinsam an, gespielt wie die Bros.-Attacken.
+
+HD textures made from your own disc.
+HD-Texturen, gemacht aus deiner eigenen Disc.
+
+A new launcher, with mods by drag and drop.
+Ein neuer Launcher, mit Mods per Drag and Drop.
+
+Settings regrouped into 13 tabs, with search.
+Einstellungen in 13 Reitern neu geordnet, mit Suche.
+
+Each save file keeps its own hero, rules and randomizer seed.
+Jeder Spielstand behält seinen eigenen Helden, seine Regeln und seinen Randomizer-Seed.
+
+Menus in 11 languages, or your own language pack.
+Menüs in 11 Sprachen, oder dein eigenes Sprachpaket.
+
+Fixes for 17 reported issues.
+Korrekturen zu 17 gemeldeten Themen.

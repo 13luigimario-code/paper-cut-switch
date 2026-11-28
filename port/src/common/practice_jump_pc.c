@@ -284,6 +284,7 @@ static void jump(int point) {
            pouchGetPtr()->level, pouchGetPtr()->maximumHP, pouchGetPtr()->maximumFP, pouchGetPtr()->maximumBP,
            (int)pouchGetJumpLv(), (int)pouchGetHammerLv(), party, pouchGetPtr()->starPowersObtained);
     fflush(stdout);
+    marioStSystemLevel(0); /* (a port warp: no raised system level carried into the next room) */
     seqSetSeq(SEQ_MAP_CHANGE, map, entrance);
 }
 

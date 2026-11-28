@@ -114,8 +114,8 @@ Schnellwechsel: gerade nicht.
 Quick swap: no partner to swap to.
 Schnellwechsel: kein Partner zum Wechseln.
 
-Rewind is off: turn it on in Settings, Gameplay.
-Zurückspulen ist aus: schalte es unter Einstellungen, Spielweise ein.
+Rewind is off: turn it on in Settings, Helpers, Skip and rewind.
+Zurückspulen ist aus: schalte es unter Einstellungen, Hilfen, Vor- und Zurückspulen ein.
 
 Rewind: not in a replay.
 Zurückspulen: nicht in einer Wiederholung.

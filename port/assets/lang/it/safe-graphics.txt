@@ -52,7 +52,7 @@ Copy the record
 Copia il registro
 
 The record of what the graphics were doing, to paste to whoever is helping you (also in Settings > General > Crash reports):
-Il registro di cosa faceva la grafica, da incollare a chi ti sta aiutando (anche in Impostazioni > Generali > Rapporti di crash):
+Il registro di cosa faceva la grafica, da incollare a chi ti sta aiutando (anche in Impostazioni > Generali > Rapporti dei crash):
 
 How the game talks to the graphics card. Try Direct3D 11 if the screen goes white, the game stops or lags badly with an older or Intel graphics driver. Safe graphics on Auto uses Direct3D 11.
 Come il gioco parla con la scheda grafica. Prova Direct3D 11 se lo schermo diventa bianco, il gioco si ferma o rallenta moltissimo con un driver grafico vecchio o Intel. La grafica sicura in Automatica usa Direct3D 11.
@@ -65,3 +65,12 @@ Direct3D 12
 
 Direct3D 11
 Direct3D 11
+
+Every graphics API is tried again from the next start.
+Ogni API grafica viene riprovata dal prossimo avvio.
+
+Passed over: %s. It closed the game while it started, so another one is used (for 30 days, or until a new version).
+Saltata: %s. Ha chiuso il gioco all'avvio, quindi se ne usa un'altra (per 30 giorni o fino a una nuova versione).
+
+Try it again
+Riprovala

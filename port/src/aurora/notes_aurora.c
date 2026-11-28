@@ -4,22 +4,36 @@
  * Paper icon (portNoteIcon), lifted a little off the ground and leaning back
  * toward the camera, bobbing and swaying gently, with a soft shadow under it
  * and now and then a glint at its corner. Gold once rated +3 or more, blue for
- * this device's own. No mark over it: a "!" over Mario is the game's "press A
- * here", and a note's is not one.
+ * this device's own.
  *
  * Standing by one (a reach measured across the screen and into it, wider for
  * a bigger pick: Bowser's), its text comes up over it in the game's speech
- * balloon (windowdrv.c's), its tail at the note, with "{NOTE}: Read" under
- * it: the notes' own button (Controls > Bindings' "Read a paper note": C on
- * the keyboard, a controller's left shoulder, LB or L1, and the game's L,
- * which Mario doesn't use in the field: a GameCube controller's), drawn as
- * the controller in hand shows it. A is never a note's: by a note it jumps
- * (or talks, checks, opens a door) as anywhere else. On a touch screen (and
- * with the mouse) a tap on the sheet or its balloon opens it. Opened, the
- * balloon grows its rating and "Rate up / Rate down / Close" (the Start
- * menu's rating, for that one note: A or a tap chooses, B or the notes'
- * button again closes; one's own "Take back / Close"), Mario and the room's
- * NPCs held meanwhile.
+ * balloon (windowdrv.c's), its tail at the note.
+ *
+ * By default (0.5.1's way, the owner's choice) "{NOTE}: Read" is under it:
+ * the notes' own button (Controls > Bindings' "Paper notes": C on the
+ * keyboard, a controller's left shoulder, LB or L1, and the game's L, which
+ * Mario doesn't use in the field), drawn as the controller in hand shows it,
+ * opens it as it goes down. A is never a note's: by a note it jumps (or
+ * talks, checks, opens a door) as anywhere else.
+ *
+ * With "Read paper notes with A" on (portNotesReadByA), it opens as an NPC
+ * talks: with Mario facing it (the game's own test for an NPC: his paper's
+ * side toward it), the game's own "!" spins over it (eff_mario_balloon.c's
+ * drawing; the one over Mario stays down) and A opens it. An NPC nearer
+ * than the note keeps A (the game gives A to the nearest of two talkable
+ * things), and so does anything in front of Mario or under him that A
+ * already acts on (a sign, a chest, a door, a pipe: portMarioAThing); facing
+ * away, A jumps as anywhere. The notes' own button opens the near one too,
+ * faced or not, with a tap (the game's L too, unless Paper Mario's Spin Dash
+ * is on: then a tap of L is always the spin).
+ *
+ * Either way, on a touch screen (and with the
+ * mouse) a tap on the sheet or its balloon opens it, and the balloon says
+ * "Tap: Read". Opened, the balloon grows its rating and "Rate up / Rate
+ * down / Close" (the Start menu's rating, for that one note: A or a tap
+ * chooses, B or the notes' button again closes; one's own "Take back /
+ * Close"), Mario and the room's NPCs held meanwhile.
  *
  * It never clips into a fence or a wall it was left against: it stands a
  * little toward the camera from where it was left, and is drawn pulled
@@ -28,8 +42,9 @@
  * Nor behind the one playing (Bowser is wide): a note right behind them
  * slides out to their side while they stand there.
  *
- * Drawn only, and opened by a button the game has no use for there: nothing
- * else of the game is read but where Mario and the camera are, and the
+ * Drawn only, and opened by A only where the game has no use for it then:
+ * nothing else of the game is read but where Mario, his facing, the NPC A
+ * would talk to and the camera are, and the
  * font's random numbers are put back after the text (as second_player_pc.c's
  * tags). So online co-op shows the notes too, each game its own, and there
  * none opens (no "Read" under it: the games stay the same); a replay shows
@@ -39,13 +54,17 @@
 #include "port/notes.h"
 #include "port/bindings.h"
 #include "port/button_markup.h"
+#include "port/hud.h"
 #include "port/luigi.h"
 #include "port/menu_tap.h"
 #include "port/player_menu.h"
 #include "port/platform.h"
+#include "port/pm64_spin.h"
+#include "port/settings.h"
 #include "port/statesync.h"
 #include "port/tips.h"
 #include "port/tr.h"
+#include "port/ui_kit.h"
 #include "port/view.h"
 #ifdef PORT_TOUCH_OVERLAY
 #include "port/touch_overlay.h"
@@ -57,6 +76,7 @@
 #include "driver/npcdrv.h"
 #include "driver/seqdrv.h"
 #include "driver/windowdrv.h"
+#include "eff/eff_mario_balloon.h"
 #include "icon_ids.h"
 #include "manager/fontmgr.h"
 #include "mario/mario.h"
@@ -97,9 +117,13 @@ static PortNote sNotes[NOTES_MAX];
 static Vec sAt[NOTES_MAX]; /* where each is drawn this frame (standAt, slid out from behind the one playing) */
 static int sSlidOut[NOTES_MAX]; /* (slid out of the way more than a little: for the tests' log) */
 static int sCount;
-static int sNear = -1; /* the note Mario stands by, or -1 */
+static int sNear = -1; /* the note Mario stands by (one he faces first), or -1 */
+static int sFaced = -1; /* sNear when A opens it now (faced, nothing of the game's nearer for A): its "!" up */
+static float sMarkTurn; /* the "!"'s turn, 4 degrees a frame as the game's */
+static const char* sFacedWhy; /* why a faced near one's A is the game's (the log, once each change) */
 static int sAge;       /* frames the near one has been near (its text fades in) */
 static int sBusy;      /* the game holds Mario (a talk, an event): the near one's balloon stays away */
+static int sNearShown; /* frames the near one's balloon may show (none over the wheel or the notice: it fades in again) */
 static char sNearId[16];
 static unsigned sTick; /* frames drawn (the bob, the sway, the glint) */
 
@@ -111,7 +135,7 @@ static struct {
 } sSlide[NOTES_MAX];
 
 /* the note opened (the notes' button, a tap): its own copy, kept while the view is up */
-enum { OPT_UP, OPT_DOWN, OPT_TAKE, OPT_CLOSE, OPT_COUNT };
+enum { OPT_UP, OPT_DOWN, OPT_TAKE, OPT_HIDE, OPT_CLOSE, OPT_COUNT };
 static struct {
     int open;
     PortNote note;
@@ -122,7 +146,8 @@ static struct {
     int serial;      /* portNotesAnswer's serial when it was sent */
     const char* answer; /* the answer (English, translated when drawn) */
     int held;        /* Mario and the NPCs held: given back a frame after it closes (the closing A is no jump) */
-    float optX0[OPT_COUNT], optX1[OPT_COUNT], optY; /* where each choice was drawn (taps; x1 <= x0: not shown) */
+    /* where each choice was drawn (taps; x1 <= x0: not shown): x across, y its text's top, h its row's height */
+    float optX0[OPT_COUNT], optX1[OPT_COUNT], optY[OPT_COUNT], optH;
     int release;     /* frames until they are */
     char heldMap[16];
 } sView;
@@ -166,12 +191,6 @@ static void drawnFlush(void) {
         memcpy(sDrawnLast, sDrawn, sizeof(sDrawn));
     }
     sDrawn[0] = '\0';
-}
-
-/* the font's text, logged for the tests */
-static void say(float x, float y, const char* text) {
-    FontDrawString(x, y, text);
-    drawn("text", text);
 }
 
 /* the one playing's half width on the screen, in the field's units (Bowser is broad) */
@@ -375,6 +394,26 @@ static void noteDisp(CameraId camId, void* param) {
     drawnOf(sSlidOut[i] ? "sheet (slid out)" : "sheet", n->id);
 }
 
+/* the game's "!" over the note A opens now: its own drawing (eff_mario_balloon.c, the one over Mario or an NPC),
+   this far over where the note stands (the sheet's top, about 37 with its lift and bob, and the game's 10 over it) */
+#define NOTE_MARK_UP 46.0f
+/* the near one's balloon's tail this far over the note: under the "!" when it is up, else at the sheet */
+#define NOTE_TAIL_LOW 20.0f
+#define NOTE_TAIL_HIGH 68.0f
+static float sTailUp = NOTE_TAIL_LOW;
+
+static void markDisp(CameraId camId, void* param) {
+    const int i = (int)(intptr_t)param;
+    Vec at;
+    if (i < 0 || i >= sCount) {
+        return;
+    }
+    at = sAt[i];
+    at.y += NOTE_MARK_UP;
+    portMarioBalloonDraw(camId, 0, &at, sMarkTurn);
+    drawnOf("mark", sNotes[i].id);
+}
+
 /* a spot over a note on the screen: the 2D camera's units, as the speech balloons use */
 static void screenOf(const Vec* where, float up, Vec* out) {
     Vec at = *where;
@@ -399,22 +438,26 @@ static void arrowRight(float x, float y, float scale) {
     drawn("arrow", NULL);
 }
 
-static const char* const kOptText[OPT_COUNT] = {"Rate up", "Rate down", "Take back", "Close"};
+/* (Hide paper notes: the Settings row's own key, paper_notes, turned off right where a note is met: a
+   player couldn't find how to turn them off) */
+static const char* const kOptText[OPT_COUNT] = {"Rate up", "Rate down", "Take back", "Hide paper notes", "Close"};
 
-static int sCanRead; /* a note can be opened now (portNotesFrame: canRead): "{NOTE}: Read" under the near one's text */
+static int sCanRead; /* a note can be opened now (portNotesFrame: canRead): on a touch screen "Tap: Read" under the near
+                         one's text */
 static struct {
     float x0, x1, y0, y1; /* the near one's balloon as drawn (taps: x1 <= x0 none) */
 } sBalloon;
 
-/* what the near one's balloon says opens it: the notes' button as the controller in hand shows it ({NOTE},
-   button_markup.h); a tap on a touch screen */
+/* what the near one's balloon says opens it: on a touch screen, a tap; else the notes' button as the controller in
+   hand shows it ({NOTE}, button_markup.h), or with "Read paper notes with A" on nothing (A opens it as it opens an
+   NPC's talk, the game's "!" over it saying so, as over Mario for an NPC) */
 static const char* readPrompt(void) {
 #ifdef PORT_TOUCH_OVERLAY
     if (portTouchPlayerOne()) {
         return portTrGame("Tap: Read");
     }
 #endif
-    return portTrGame("{NOTE}: Read");
+    return portNotesReadByA() ? NULL : portTrGame("{NOTE}: Read");
 }
 
 /* can this note still be rated from here (not one's own, not rated already) */
@@ -423,7 +466,7 @@ static int rateable(const PortNote* n) {
 }
 
 /* whether the open note's balloon offers choice k (OPT_*): Rate up and down for one still to be rated, Take back
-   for one's own, Close always; nothing but Close while an answer is awaited or shown */
+   for one's own, Hide paper notes and Close always; nothing but Close while an answer is awaited or shown */
 static int optShown(const PortNote* n, int k) {
     if (k == OPT_CLOSE) {
         return 1;
@@ -431,70 +474,119 @@ static int optShown(const PortNote* n, int k) {
     if (sView.asked || sView.answer != NULL) {
         return 0;
     }
+    if (k == OPT_HIDE) {
+        return 1;
+    }
     return k == OPT_TAKE ? n->mine : rateable(n);
 }
 
-/* The balloon: the near one's text, its tail at the note; opened, its rating and the choice under it */
+/* frames left of the "hidden" notice (Hide paper notes: where to turn them back on) */
+static int sHiddenSaid;
+
+/* The balloon: the near one's text, its tail at the note; opened, its rating and the choice under it. Laid out as
+   content first (the text broken between words to a width, its score at the right of its first line, the second
+   line, the choice in rows), then the game's balloon sized round it (portUiBalloonFit: its picture is two ovals,
+   so the box's corners are outside it; the text was placed by the box's and ran over the outline, 0.6.0) */
 static void balloonDraw(const PortNote* n, const Vec* where, int age, int opened) {
     const float fade = opened ? 1.0f : age < 12 ? (float)age / 12.0f : 1.0f;
     const u8 a = (u8)(0xFF * fade);
-    const GXColor ink = {0x28, 0x20, 0x18, a};
-    char text[160], score[16];
-    const char* opt[OPT_COUNT];
+    const unsigned ink = 0x28201800u | a, quiet = 0x70605000u | a;
+    const unsigned scoreInk = (n->mine ? 0x3070D000u : n->score > 0 ? 0xA8600000u /* (a darker gold: the pale one barely read) */
+                                                                     : 0x70707000u) |
+                              a;
+    const float rs = portUiReadScale();
+    const float sT = 0.8f * rs, sS = 0.72f * rs, sP = 0.62f * rs, sL = 0.66f * rs, sO = 0.72f * rs;
+    const float gapS = 14.0f * rs, gapO = 18.0f * rs, arrowRoom = 22.0f * rs;
+    const float edge = portUiSafeHalfWidth() - 8.0f;
+    const float maxC = portUiBalloonContentMax(2.0f * edge); /* (the widest content: the widest balloon's) */
     const char* prompt = !opened && sCanRead ? readPrompt() : NULL;
-    float ow[OPT_COUNT], pw = 0.0f;
-    float tw, sw, w, h = opened ? 104.0f : prompt != NULL ? 84.0f : 62.0f, x, y, scale = 0.8f, rowW = 0.0f;
-    int k, count = 0, ids[OPT_COUNT];
+    const char* line = NULL;
+    const char* opt[OPT_COUNT];
+    char text[160], score[16];
+    float ow[OPT_COUNT], rowW[OPT_COUNT];
+    int ids[OPT_COUNT], rowOf[OPT_COUNT], count = 0, rows = 0, tLines = 1, lLines = 0, k;
+    float tW, sW, wrapT, cw, ch, hT, w, h, dx, dy, x, y, cx, cy;
     Vec s;
     portNoteText(n->phrase, n->word, 1, text, sizeof(text));
     snprintf(score, sizeof(score), "%+d", n->score);
-    tw = FontGetMessageWidth(text) * scale;
-    if (tw > 400.0f) {
-        scale *= 400.0f / tw;
-        tw = 400.0f;
-    }
-    sw = FontGetMessageWidth(score) * 0.72f;
-    w = tw + sw + 70.0f;
-    if (opened) { /* the choice: Rate up, Rate down, Close (Take back and Close for one's own; Close alone for one rated) */
+    sW = portUiTextWidth(score, sS);
+    if (opened) {
+        /* the choice: Rate up, Rate down, Close (Take back and Close for one's own; Close alone for one rated), in
+           rows as wide as the balloon may be (German's three ran past it in one) */
         for (k = 0; k < OPT_COUNT; k++) {
+            float iw;
             if (!optShown(n, k)) {
                 continue;
             }
             ids[count] = k;
             opt[count] = portTrGame(kOptText[k]);
-            ow[count] = FontGetMessageWidth(opt[count]) * 0.72f;
-            rowW += ow[count] + (count > 0 ? 34.0f : 0.0f);
+            ow[count] = portUiTextWidth(opt[count], sO);
+            iw = arrowRoom + ow[count];
+            if (rows == 0 || rowW[rows - 1] + gapO + iw > maxC) {
+                rowW[rows++] = iw;
+            } else {
+                rowW[rows - 1] += gapO + iw;
+            }
+            rowOf[count] = rows - 1;
             count++;
         }
-        if (rowW + 96.0f > w) {
-            w = rowW + 96.0f;
+    }
+    /* the text: a line up to about the game's message width (or as wide as the choice's rows already make the
+       balloon), broken between words past it (never made smaller) */
+    wrapT = 420.0f * rs;
+    for (k = 0; k < rows; k++) {
+        wrapT = rowW[k] - sW - gapS > wrapT ? rowW[k] - sW - gapS : wrapT;
+    }
+    if (wrapT > maxC - sW - gapS) {
+        wrapT = maxC - sW - gapS;
+    }
+    tW = portUiTextWidest(sT, wrapT, text, &tLines);
+    hT = (float)tLines * 24.0f * sT;
+    cw = tW + gapS + sW;
+    ch = hT;
+    if (prompt != NULL) { /* "Tap: Read" (its icon measured at the size it is drawn: portUiTextWidth) */
+        const float pW = portUiTextWidest(sP, maxC, prompt, NULL);
+        cw = pW > cw ? pW : cw;
+        ch += 6.0f + 24.0f * sP;
+    }
+    if (opened) {
+        /* the second line: whose, or how it was rated, or the answer to the rating */
+        line = sView.asked             ? portTrGame(sView.taking ? "Taking it back..." : "Rating it...")
+               : sView.answer != NULL ? portTrGame(sView.answer)
+               : n->mine              ? portTrGame("yours")
+               : n->rated > 0         ? portTrGame("rated up")
+               : n->rated < 0         ? portTrGame("rated down")
+                                      : NULL;
+        if (line != NULL) {
+            const float lW = portUiTextWidest(sL, maxC, line, &lLines);
+            cw = lW > cw ? lW : cw;
+            ch += 6.0f + (float)lLines * 24.0f * sL;
         }
-    }
-    if (prompt != NULL) { /* (its icon measured at the size it is drawn: button_markup.h) */
-        const float was = portButtonsGameTextScale(0.62f);
-        pw = FontGetMessageWidth(prompt) * 0.62f;
-        portButtonsGameTextScale(was);
-        if (pw + 60.0f > w) {
-            w = pw + 60.0f;
+        for (k = 0; k < rows; k++) {
+            cw = rowW[k] > cw ? rowW[k] : cw;
         }
+        ch += 12.0f * rs + (float)rows * 24.0f * sO + (float)(rows > 0 ? rows - 1 : 0) * 8.0f * rs;
     }
-    if (w < 150.0f) {
-        w = 150.0f;
+    portUiBalloonFit(cw, ch, 150.0f, 62.0f, &w, &h, &dx, &dy);
+    if (w > 2.0f * edge) {
+        w = 2.0f * edge;
     }
-    screenOf(where, 20.0f, &s);
-    x = s.x - w * 0.38f; /* (the tail leaves from 0.38 of the way along) */
-    y = s.y + 32.0f + h + 6.0f * (1.0f - fade);
+    screenOf(where, sTailUp, &s);
+    x = s.x - w * 0.38f;                           /* (the tail leaves from 0.38 of the way along) */
+    y = s.y + 18.0f + 1.2f * h + 6.0f * (1.0f - fade); /* (its tip 1.2 h under the top: just over the note) */
+    if (x < -edge) {
+        x = -edge;
+    }
+    if (x + w > edge) {
+        x = edge - w;
+    }
     {
-        const float edge = 300.0f * portWidescreenEdgeScale() - 8.0f;
-        if (x < -edge) {
-            x = -edge;
+        /* under the HUD's rows while they're out (they slide away as a note opens: it rises with them) */
+        const float rows480 = portHudStatusRowsBottom();
+        const float top = rows480 > 0.0f ? 240.0f - rows480 * 480.0f - 8.0f : 220.0f;
+        if (y > (top < 220.0f ? top : 220.0f)) {
+            y = top < 220.0f ? top : 220.0f;
         }
-        if (x + w > edge) {
-            x = edge - w;
-        }
-    }
-    if (y > 220.0f) {
-        y = 220.0f;
     }
     windowDispGX_Message(WINDOW_TYPE_NORMAL, 1, a, x, y, w, h, s.x, s.y);
     drawnOf(opened ? "opened" : "balloon", n->id);
@@ -502,47 +594,29 @@ static void balloonDraw(const PortNote* n, const Vec* where, int age, int opened
     sBalloon.x1 = x + w;
     sBalloon.y0 = y - h;
     sBalloon.y1 = y;
-    FontDrawStart_alpha(a);
-    FontDrawEdgeOff();
-    FontDrawColor(ink);
-    FontDrawScale(scale);
-    say(x + 26.0f, y - 18.0f, text);
-    FontDrawColor(n->mine ? (GXColor){0x30, 0x70, 0xD0, a}
-                  : n->score > 0 ? (GXColor){0xC0, 0x80, 0x00, a}
-                                 : (GXColor){0x70, 0x70, 0x70, a});
-    FontDrawScale(0.72f);
-    say(x + w - (opened ? 40.0f : 24.0f) - sw, y - 20.0f, score); /* (the taller balloon rounds off more) */
-    if (prompt != NULL) { /* "{NOTE}: Read", the button as the controller in hand shows it */
-        const float was = portButtonsGameTextScale(0.62f);
-        FontDrawColor((GXColor){0x70, 0x60, 0x50, a});
-        FontDrawScale(0.62f);
-        FontDrawString(x + 26.0f, y - 52.0f, prompt);
-        portButtonsGameTextScale(was);
+    cx = x + dx;
+    cy = y - dy;
+    portUiText(cx, cy, sT, ink, PORT_UI_LEFT, wrapT, text);
+    drawn("text", text);
+    portUiText(cx + cw - sW, cy - (24.0f * sT - 24.0f * sS) * 0.5f, sS, scoreInk, PORT_UI_LEFT, 0.0f, score);
+    drawn("text", score);
+    cy -= hT;
+    if (prompt != NULL) {
+        cy -= 6.0f;
+        portUiText(cx, cy, sP, quiet, PORT_UI_LEFT, maxC, prompt);
         drawn("prompt", portButtonsWords(prompt, 1));
     }
     if (!opened) {
         return;
     }
-    { /* the second line: whose, or how it was rated, or the answer to the rating */
-        const char* line = sView.asked                                   ? portTrGame(sView.taking ? "Taking it back..." : "Rating it...")
-                           : sView.answer != NULL                        ? portTrGame(sView.answer)
-                           : n->mine                                     ? portTrGame("yours")
-                           : n->rated > 0                                ? portTrGame("rated up")
-                           : n->rated < 0                                ? portTrGame("rated down")
-                                                                         : NULL;
-        if (line != NULL) {
-            float lw = FontGetMessageWidth(line) * 0.66f, ls = 0.66f;
-            if (lw > w - 52.0f) {
-                ls *= (w - 52.0f) / lw;
-            }
-            FontDrawColor((GXColor){0x70, 0x60, 0x50, a});
-            FontDrawScale(ls);
-            say(x + 26.0f, y - 50.0f, line);
-        }
+    if (line != NULL) {
+        cy -= 6.0f;
+        portUiText(cx, cy, sL, quiet, PORT_UI_LEFT, maxC, line);
+        drawn("text", line);
+        cy -= (float)lLines * 24.0f * sL;
     }
     { /* the choice, the chosen one with the game's arrow at its left */
-        float ox = x + (w - rowW) * 0.5f;
-        int chosen = 0;
+        int chosen = 0, r;
         for (k = 0; k < count; k++) { /* (the cursor's place among those shown) */
             if (ids[k] == sView.cursor) {
                 chosen = k;
@@ -551,32 +625,38 @@ static void balloonDraw(const PortNote* n, const Vec* where, int age, int opened
         for (k = 0; k < OPT_COUNT; k++) {
             sView.optX0[k] = sView.optX1[k] = 0.0f;
         }
-        sView.optY = y - 76.0f;
-        for (k = 0; k < count; k++) {
-            const int on = k == chosen;
-            sView.optX0[ids[k]] = ox - 22.0f; /* (the arrow's place too) */
-            sView.optX1[ids[k]] = ox + ow[k] + 10.0f;
-            if (on) {
-                arrowRight(ox - 16.0f, y - 86.0f, 0.42f);
+        sView.optH = 24.0f * sO + 10.0f;
+        cy -= 12.0f * rs;
+        for (r = 0; r < rows; r++) {
+            float ox = cx + (cw - rowW[r]) * 0.5f + arrowRoom;
+            for (k = 0; k < count; k++) {
+                const int on = k == chosen;
+                if (rowOf[k] != r) {
+                    continue;
+                }
+                sView.optX0[ids[k]] = ox - arrowRoom; /* (the arrow's place too) */
+                sView.optX1[ids[k]] = ox + ow[k] + 10.0f;
+                sView.optY[ids[k]] = cy;
+                if (on) {
+                    arrowRight(ox - 16.0f * rs, cy - 14.0f * sO, 0.42f * rs);
+                }
+                portUiText(ox, cy, sO, on ? (0x2050B000u | a) : ink, PORT_UI_LEFT, 0.0f, opt[k]);
+                drawn("text", opt[k]);
+                ox += ow[k] + gapO + arrowRoom;
             }
-            FontDrawStart_alpha(a);
-            FontDrawEdgeOff();
-            FontDrawColor(on ? (GXColor){0x20, 0x50, 0xB0, a} : ink);
-            FontDrawScale(0.72f);
-            say(ox, y - 76.0f, opt[k]);
-            ox += ow[k] + 34.0f;
+            cy -= 24.0f * sO + 8.0f * rs;
         }
     }
 }
 
-/* --- The quick wheel: the notes' button held about half a second where no note is near (the "Read a paper note"
+/* --- The quick wheel: the notes' button held about half a second, a note nearby or not (the "Paper notes"
    binding: C, a controller's left shoulder; the game's L, the touch controls' L held) puts up a wheel of eight
    common notes round Mario, drawn as the emote wheel is (player_menu_pc.c's: the round frame, the stick pointing
    from the top round to the right). The stick points at one; letting go of the button leaves it where Mario
    stands. Let go with the stick at rest, the wheel stays: the stick and A (or a tap on one) leave one, B or the
    notes' button again closes it. Mario and the room's NPCs are held meanwhile, as when a note is open. The Start
    menu's page still builds any note. --- */
-#define WHEEL_HOLD 30 /* frames held */
+#define WHEEL_HOLD 30 /* frames held (longer than a tap, PORT_SPIN_L_TAP: a hold is never a tap too) */
 #define WHEEL_SLOTS 8
 #define WHEEL_R 118.0f
 static const struct {
@@ -593,8 +673,7 @@ static const struct {
 };
 static struct {
     int open;
-    int heldFor;  /* frames the notes' button has been held (no note near) */
-    int down;     /* the button that opened it still held: its release leaves the one pointed at */
+    int down;    /* the button that opened it still held: its release leaves the one pointed at */
     int sel;      /* the one pointed at (-1 none yet) */
     int age;      /* frames open */
     float cx, cy; /* its middle on the screen (2D), as opened */
@@ -617,37 +696,53 @@ static int wheelSlot(int sx, int sy) {
     return (int)((a + 180.0f / WHEEL_SLOTS) / (360.0f / WHEEL_SLOTS)) % WHEEL_SLOTS;
 }
 
+/* the wheel's and its notice's windows opening and closing as the game's, their contents with them (port/ui_kit.h;
+   the wheel's own sounds) */
+static PortUiOpen sWheelUi, sSaidUi;
+
 static void wheelDraw(void) {
-    const GXColor ink = {0x28, 0x20, 0x18, 0xFF};
+    const int shown = sWheel.open; /* (closed: its notes fade out where it stood) */
+    u8 alpha;
     int i;
-    windowDispGX_Waku_col(0, (GXColor){0, 0, 0, 0x40}, sWheel.cx - WHEEL_R - 70.0f, sWheel.cy + WHEEL_R + 30.0f,
-                          2.0f * WHEEL_R + 144.0f, 2.0f * WHEEL_R + 56.0f, WHEEL_R * 0.6f);
-    windowDispGX_Waku_col(0, (GXColor){0xF4, 0xEC, 0xD8, 0xE8}, sWheel.cx - WHEEL_R - 72.0f, sWheel.cy + WHEEL_R + 28.0f,
-                          2.0f * WHEEL_R + 144.0f, 2.0f * WHEEL_R + 56.0f, WHEEL_R * 0.6f);
-    drawn("wheel", NULL);
+    alpha = (u8)(255.0f * portUiDialogFade(&sWheelUi, shown, sWheel.cx - WHEEL_R - 72.0f, sWheel.cy + WHEEL_R + 28.0f,
+                                           2.0f * WHEEL_R + 144.0f, 2.0f * WHEEL_R + 56.0f, 0));
+    if (alpha == 0) {
+        return;
+    }
+    if (shown) {
+        drawn("wheel", NULL);
+    }
     for (i = 0; i < WHEEL_SLOTS; i++) {
         const float a = (float)i * (6.28318531f / WHEEL_SLOTS);
         const int on = i == sWheel.sel;
-        const float sx = sWheel.cx + WHEEL_R * sinf(a), sy = sWheel.cy + WHEEL_R * cosf(a) * 0.82f;
+        const float sy = sWheel.cy + WHEEL_R * cosf(a) * 0.82f;
         const float scale = on ? 0.62f : 0.54f;
+        const float inner = WHEEL_R + 72.0f - 10.0f; /* (the window's half width less a margin) */
+        float sx = sWheel.cx + WHEEL_R * sinf(a);
         char text[160];
-        float tw, fit = scale;
+        float tw;
         portNoteText(kQuick[i].phrase, kQuick[i].word, 1, text, sizeof(text));
-        tw = (float)FontGetMessageWidth(text) * scale;
-        if (tw > 150.0f) { /* (a long one in another language: smaller) */
-            fit = scale * 150.0f / tw;
+        tw = portUiTextWidth(text, scale);
+        if (tw > 150.0f) { /* (a long one in another language: narrowed across, never made smaller) */
             tw = 150.0f;
         }
-        sWheel.slotX[i] = sx;
-        sWheel.slotY[i] = sy;
-        sWheel.slotW[i] = tw + 24.0f;
-        windowDispGX_Waku_col(0, on ? (GXColor){0x30, 0x60, 0xC0, 0xFF} : (GXColor){0xFF, 0xFC, 0xF2, 0xFF},
-                              sx - tw * 0.5f - 12.0f, sy + 14.0f, tw + 24.0f, 28.0f, 12.0f);
-        FontDrawStart_alpha(0xFF);
-        FontDrawEdgeOff();
-        FontDrawColor(on ? (GXColor){0xFF, 0xFF, 0xFF, 0xFF} : ink);
-        FontDrawScale(fit);
-        say(sx - tw * 0.5f, sy + 9.0f, text);
+        /* (a side one kept inside the window: the chosen one, grown, ran past its right edge) */
+        if (sx + tw * 0.5f + 12.0f > sWheel.cx + inner) {
+            sx = sWheel.cx + inner - tw * 0.5f - 12.0f;
+        } else if (sx - tw * 0.5f - 12.0f < sWheel.cx - inner) {
+            sx = sWheel.cx - inner + tw * 0.5f + 12.0f;
+        }
+        if (shown) { /* (taps only on an open wheel) */
+            sWheel.slotX[i] = sx;
+            sWheel.slotY[i] = sy;
+            sWheel.slotW[i] = tw + 24.0f;
+        }
+        /* (the kit's key: the chosen one the kit's cream with ink, as every page's; it was a blue pill) */
+        portUiKey(sx - tw * 0.5f - 12.0f, sy + 14.0f, tw + 24.0f, 28.0f, on, alpha);
+        portUiText(sx - tw * 0.5f, sy + 9.0f, scale, 0x28201800u | alpha, PORT_UI_SQUEEZE, 150.0f, text);
+        if (shown) {
+            drawn("text", text); /* (closing: not logged as drawn for the tests) */
+        }
     }
 }
 
@@ -655,19 +750,42 @@ static void wheelDraw(void) {
 static void wheelSaidDraw(void) {
     const MarioWork* m = marioGetPtr();
     const char* line = sWheel.answer != NULL ? portTrGame(sWheel.answer) : portTrGame("Leaving your note...");
-    float w;
-    Vec s;
-    if (m == NULL) {
+    const int shown = sWheel.saidFor > 0 && !sWheel.open && !sView.open; /* (a note opened: the notice gives way) */
+    /* (closing: its text stays where the window stood, not following Mario) */
+    static float sLastX, sLastY, sLastW, sLastH;
+    /* the window sized round its measured text, broken between words inside the picture's safe edges (it was one
+       line as wide as the text, past the picture's edge for a long answer in German or French) */
+    const float scale = 0.66f * portUiReadScale(), edge = portUiSafeHalfWidth() - 8.0f;
+    const float wrap = 2.0f * edge - 40.0f;
+    u8 alpha;
+    Vec s = {0.0f, 0.0f, 0.0f};
+    if (shown) {
+        int lines = 1;
+        float w;
+        if (m == NULL) {
+            return;
+        }
+        screenOf(&m->position, 70.0f, &s);
+        w = portUiTextWidest(scale, wrap, line, &lines) + 40.0f;
+        sLastW = w;
+        sLastH = (float)lines * 24.0f * scale + 14.0f;
+        sLastX = s.x - w * 0.5f;
+        if (sLastX < -edge) {
+            sLastX = -edge;
+        }
+        if (sLastX + w > edge) {
+            sLastX = edge - w;
+        }
+        sLastY = s.y + 30.0f;
+    }
+    alpha = (u8)(255.0f * portUiDialogFade(&sSaidUi, shown, sLastX, sLastY, sLastW, sLastH, 0));
+    if (alpha == 0) {
         return;
     }
-    screenOf(&m->position, 70.0f, &s);
-    w = FontGetMessageWidth(line) * 0.66f + 40.0f;
-    windowDispGX_Waku_col(0, (GXColor){0xFF, 0xFC, 0xF2, 0xF0}, s.x - w * 0.5f, s.y + 30.0f, w, 30.0f, 12.0f);
-    FontDrawStart_alpha(0xFF);
-    FontDrawEdgeOff();
-    FontDrawColor((GXColor){0x28, 0x20, 0x18, 0xFF});
-    FontDrawScale(0.66f);
-    say(s.x - w * 0.5f + 20.0f, s.y + 24.0f, line);
+    portUiText(sLastX + 20.0f, sLastY - 7.0f, scale, 0x28201800u | alpha, PORT_UI_LEFT, wrap, line);
+    if (shown) {
+        drawn("text", line); /* (closing: not logged as drawn for the tests) */
+    }
 }
 
 static void textDisp(CameraId camId, void* param) {
@@ -678,11 +796,8 @@ static void textDisp(CameraId camId, void* param) {
     if (pfh == NULL) {
         return;
     }
-    if (sWheel.open) {
-        wheelDraw();
-    } else if (sWheel.saidFor > 0) {
-        wheelSaidDraw();
-    }
+    wheelDraw();     /* (every frame, open or not: closing, its notes fade out with it) */
+    wheelSaidDraw(); /* (the same; a note opened: its balloon alone, the notice gives way) */
     if (sView.open) {
         int i;
         Vec where = standAt(&sView.note);
@@ -692,8 +807,10 @@ static void textDisp(CameraId camId, void* param) {
             }
         }
         balloonDraw(&sView.note, &where, 99, 1);
-    } else if (sNear >= 0 && !sBusy) { /* (not over the game's own talk, a sign, a cutscene: Mario held) */
-        balloonDraw(&sNotes[sNear], &sAt[sNear], sAge, 0);
+    } else if (sNear >= 0 && !sBusy && !sWheel.open && sWheel.saidFor <= 0) {
+        /* (not over the game's own talk, a sign, a cutscene: Mario held; nor over the quick wheel's notes or the
+           notice of the one just left over Mario: it comes back as they go) */
+        balloonDraw(&sNotes[sNear], &sAt[sNear], sAge < sNearShown ? sAge : sNearShown, 0);
     }
     portRandSetState(seed);
 }
@@ -718,6 +835,30 @@ static float reachOf(const PortNote* n, const MarioWork* mario) {
         return 99.0f;
     }
     return across * across + into * into;
+}
+
+f32 marioGetDispDir(void); /* mario_sbr.c: his paper's facing (degrees) */
+
+/* Mario faces the note: the game's own test for an NPC (npcdrv.c's talk target): his paper's side on the screen, left
+   or right of the camera's view, toward the note's middle or either edge (a sheet about 24 across) */
+static int faces(const PortNote* n, const MarioWork* mario) {
+    const float yaw = camGetPtr(CAMERA_3D)->viewYaw;
+    const float dir = reviseAngle(marioGetDispDir() - yaw);
+    int j;
+    for (j = 0; j < 3; j++) {
+        const float x = (float)n->x + (j == 1 ? 12.0f : j == 2 ? -12.0f : 0.0f);
+        const float a = reviseAngle(angleABf(mario->position.x, mario->position.z, x, (float)n->z) - yaw);
+        if (a < 180.0f ? !(dir > 180.0f) : !(dir < 180.0f)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* across the ground from Mario to (x, z), as the game measures an NPC's talking distance */
+static float groundDist(const MarioWork* mario, float x, float z) {
+    const float dx = x - mario->position.x, dz = z - mario->position.z;
+    return sqrtf(dx * dx + dz * dz);
 }
 
 /* where note i is drawn: where it stands, slid out to the side of the one playing while it would be behind them */
@@ -790,11 +931,12 @@ static void viewClose(const char* why) {
 static int optionTapped(void) {
     float gx, gy;
     int k;
-    if (!portMenuTapPeek(&gx, &gy) || gy > sView.optY + 6.0f || gy < sView.optY - 28.0f) {
+    if (!portMenuTapPeek(&gx, &gy)) {
         return -1;
     }
     for (k = 0; k < OPT_COUNT; k++) {
-        if (sView.optX1[k] > sView.optX0[k] && gx >= sView.optX0[k] && gx <= sView.optX1[k]) {
+        if (sView.optX1[k] > sView.optX0[k] && gx >= sView.optX0[k] && gx <= sView.optX1[k] &&
+            gy <= sView.optY[k] + 6.0f && gy >= sView.optY[k] - sView.optH) {
             portMenuTapTake();
             return k;
         }
@@ -859,6 +1001,19 @@ static void viewFrame(int read) {
         viewClose(tapped >= 0 ? "a tap" : "A");
         return;
     }
+    if (sView.cursor == OPT_HIDE) {
+        int* on = portSettingsFind("paper_notes"); /* (the Multiplayer row's key: the row shows Off now too) */
+        psndSFXOn((const char*)0x20012);
+        if (on != NULL) {
+            *on = 0;
+            portSettingsSave();
+        }
+        printf("[notes] hidden from a note by %s: paper_notes 0\n", tapped >= 0 ? "a tap" : "A");
+        fflush(stdout);
+        viewClose("hidden");
+        sHiddenSaid = 240;
+        return;
+    }
     psndSFXOn((const char*)0x20012);
     portNotesAnswer(&sView.serial);
     sView.asked = 1;
@@ -892,27 +1047,59 @@ static int canRead(const MarioWork* mario) {
     if (mario->keyOffCount > 0 || !marioChkKey() || !marioChkCtrl() || marioStGetSystemLevel() != 0) {
         return 0;
     }
+    if (portSpinDashMoving()) {
+        return 0; /* (mid-spin: A and the notes' button are the spin's, its end, a jump) */
+    }
     return (win == NULL || win->menuState == 0) && !portPlayerMenuOpen(0) && !portMenuOpen();
 }
 
-int portNoteNear(void) {
-    return portNotesOn() && (sNear >= 0 || sWheel.open || sView.open || sView.release != 0);
+int portNotesBusy(void) {
+    return portNotesOn() && (sWheel.open || sView.open || sView.release != 0);
 }
 
-/* The notes' button pressed this frame (player 1's, as Mario reads them): the game's L, which Mario doesn't use in
-   the field (a GameCube controller's, the touch controls'), or the "Read a paper note" binding (C, a controller's
-   left shoulder: Controls > Bindings), each as it went down. *how: which, for the log. */
-static int readPressed(const char** how) {
-    static int sHeld = 1; /* (held as the game starts: not a press until let go) */
-    const int held = portBindingsHeldOn(PORT_BIND_NOTE_READ, 0);
-    const int bound = held && !sHeld;
-    sHeld = held;
-    if (keyGetButtonTrg(0) & PAD_TRIGGER_L) {
-        *how = "L";
-        return 1;
+int portNoteNear(void) {
+    return portNotesOn() && (sNear >= 0 || portNotesBusy());
+}
+
+int portNoteTakesA(void) {
+    return portNotesOn() && sFaced >= 0 && !sView.open && !sWheel.open;
+}
+
+/* The notes' button (player 1's, as Mario reads them): the "Paper notes" binding (C, a controller's left
+   shoulder: Controls > Bindings) or the game's L, which Mario doesn't use in the field (a GameCube controller's, the
+   touch controls'). Its press closes an open note or the wheel. By default (0.5.1's way) its press opens the near
+   note, and a hold of WHEEL_HOLD frames where no note is near puts up the quick wheel (a tap of the game's L there
+   being the Spin Dash's, pm64_spin_pc.c). With "Read paper notes with A" on, a tap of it (let go within
+   PORT_SPIN_L_TAP frames) opens the near note, a hold puts up the wheel, a note nearby or not, and with Paper Mario's
+   Spin Dash on a tap of the game's L is the spin's, never a note's. */
+static struct {
+    int bound;  /* the binding held last frame */
+    int l;      /* the game's L held last frame */
+    int frames; /* frames this hold has lasted */
+    int spent;  /* this hold opens nothing more (it closed a note or the wheel, or put the wheel up) */
+    int byL;    /* this hold began with the game's L, not the binding */
+} sBtn = {1, 1, 0, 1, 0}; /* (held as the game starts: nothing until let go) */
+
+/* this frame's: the press (returned), a tap let go (*tap), and which the hold is (*how, for the log) */
+static int buttonFrame(int* tap, const char** how) {
+    const int bound = portBindingsHeldOn(PORT_BIND_NOTE_READ, 0) != 0;
+    const int l = (keyGetButton(0) & PAD_TRIGGER_L) != 0;
+    const int was = sBtn.bound || sBtn.l, now = bound || l;
+    const int press = (bound && !sBtn.bound) || (l && !sBtn.l);
+    *tap = 0;
+    if (now && !was) {
+        sBtn.frames = 0;
+        sBtn.spent = portNotesBusy();
+        sBtn.byL = l && !bound;
+    } else if (now) {
+        sBtn.frames++;
+    } else if (was) {
+        *tap = !sBtn.spent && sBtn.frames < PORT_SPIN_L_TAP;
     }
-    *how = "the binding";
-    return bound;
+    sBtn.bound = bound;
+    sBtn.l = l;
+    *how = sBtn.byL ? "L" : "the binding";
+    return press;
 }
 
 /* a tap (or a click) waiting on a drawn note's sheet, or on the near one's balloon: that note, the tap taken; -1 */
@@ -966,7 +1153,6 @@ static void wheelClose(const char* why) {
     printf("[notes] wheel closed (%s)\n", why);
     fflush(stdout);
     sWheel.open = 0;
-    sWheel.heldFor = 0;
     sView.release = 2; /* (Mario and the NPCs go on a frame later: the closing A is no jump) */
 }
 
@@ -977,6 +1163,9 @@ static void wheelOpen(const MarioWork* mario) {
     sWheel.down = 1;
     sWheel.sel = -1;
     sWheel.age = 0;
+    for (int i = 0; i < WHEEL_SLOTS; i++) {
+        sWheel.slotW[i] = 0.0f; /* (no taps on last time's places while it opens: they're set as drawn) */
+    }
     sWheel.cx = s.x;
     sWheel.cy = s.y;
     {
@@ -993,6 +1182,20 @@ static void wheelOpen(const MarioWork* mario) {
     fflush(stdout);
 }
 
+/* The note just left from the wheel lies at Mario's feet, so he'd always face it and stand nearest it: until he
+   walks off its spot it isn't the near one (no "!" over it, A and the notes' button pick the note he faces, else the
+   nearest other one). Walk away and back to open it (to take it back). */
+static struct {
+    int on;
+    char map[16];
+    int x, z; /* where it was left, as portNotesAdd was given it */
+} sLeft;
+#define LEFT_CLEAR 72.0f /* off its spot: this far across the ground (past any note's reach, NOTE_READ_Z + a body) */
+
+static int leftHere(const PortNote* n) {
+    return sLeft.on && n->mine && n->x == sLeft.x && n->z == sLeft.z; /* (another room: sLeft is off) */
+}
+
 /* the one pointed at left where Mario stands */
 static void wheelLeave(const MarioWork* mario, int slot, const char* how) {
     char text[160];
@@ -1000,6 +1203,10 @@ static void wheelLeave(const MarioWork* mario, int slot, const char* how) {
     portNotesAnswer(&sWheel.serial);
     portNotesAdd(gp->currentMapName, (int)floorf(mario->position.x + 0.5f), (int)floorf(mario->position.y + 0.5f),
                  (int)floorf(mario->position.z + 0.5f), kQuick[slot].phrase, kQuick[slot].word);
+    sLeft.on = 1;
+    snprintf(sLeft.map, sizeof(sLeft.map), "%s", gp->currentMapName);
+    sLeft.x = (int)floorf(mario->position.x + 0.5f);
+    sLeft.z = (int)floorf(mario->position.z + 0.5f);
     printf("[notes] wheel: left \"%s\" by %s\n", text, how);
     fflush(stdout);
     psndSFXOn((const char*)0x20012);
@@ -1074,9 +1281,15 @@ static void wheelFrame(const MarioWork* mario, int read) {
 void portNotesFrame(void) {
     MarioWork* mario;
     const char* readHow = "";
-    int i, total, near = -1, readOn;
-    float best = 1.0f, dist[NOTES_MAX];
+    int i, total, near = -1, readOn, tapOn, byA;
+    float best = 2.0f, dist[NOTES_MAX];
     drawnFlush(); /* (the last frame's drawing, for the tests) */
+    if (sHiddenSaid > 0) {
+        /* (at the top by the screen alone, never moved for touch controls: PORT_UI_FIXED) */
+        sHiddenSaid--;
+        portUiPostNotice("notes_hidden", PORT_UI_AT_TOP, PORT_UI_ENGLISH | PORT_UI_FIXED,
+                         "Paper notes hidden. Turn them back on in Settings: Multiplayer.");
+    }
     if (sView.release > 0 && --sView.release == 0) {
         hold(0);
     }
@@ -1095,10 +1308,10 @@ void portNotesFrame(void) {
         if (sWheel.open) {
             wheelClose("left the field");
         }
-        sWheel.heldFor = 0;
         if (sView.open) {
             viewClose("left the field");
         }
+        sFaced = -1;
         sView.release = 0;
         hold(0);
         sCount = 0;
@@ -1149,8 +1362,18 @@ void portNotesFrame(void) {
         sNotes[at] = n;
         dist[at] = d;
     }
-    for (i = 0; i < sCount; i++) { /* the one most within reach */
-        const float r = reachOf(&sNotes[i], mario);
+    if (sLeft.on && (strcmp(sLeft.map, gp->currentMapName) != 0 ||
+                     groundDist(mario, (float)sLeft.x, (float)sLeft.z) > LEFT_CLEAR)) {
+        sLeft.on = 0; /* (off the spot of the one just left: it's a note like any other again) */
+    }
+    for (i = 0; i < sCount; i++) { /* the one most within reach, one Mario faces first (not one just left) */
+        float r = reachOf(&sNotes[i], mario);
+        if (r >= 1.0f || leftHere(&sNotes[i])) {
+            continue;
+        }
+        if (!faces(&sNotes[i], mario)) {
+            r += 1.0f;
+        }
         if (r < best) {
             best = r;
             near = i;
@@ -1170,8 +1393,9 @@ void portNotesFrame(void) {
     snprintf(sNearId, sizeof(sNearId), "%s", near >= 0 ? sNotes[near].id : "");
     sNear = near;
     sBusy = !sView.held && mario->keyOffCount > 0;
+    sNearShown = near >= 0 && !sBusy && !sWheel.open && sWheel.saidFor <= 0 && !sView.open ? sNearShown + 1 : 0;
     sTick++;
-    readOn = readPressed(&readHow);
+    readOn = buttonFrame(&tapOn, &readHow);
     for (i = 0; i < sCount; i++) {
         sAt[i] = slideAt(i, mario);
     }
@@ -1182,16 +1406,49 @@ void portNotesFrame(void) {
                at.x / (608.0f * portWidescreenEdgeScale()) + 0.5f, 0.5f - at.y / 480.0f);
         fflush(stdout);
     }
-    /* the notes' button or a tap opens one (the near one / the one tapped); A is the game's, as anywhere (a jump, a
-       talk: logged once Mario's motion shows what it did) */
+    /* With "Read paper notes with A" on, A opens the near one as it opens an NPC's talk: Mario facing it, nothing of
+       the game's for A nearer (an NPC A would talk to farther off than the note, nothing A acts on in front of him or
+       under him: the game's own choice between two talkable things); else A is the game's, as anywhere (a jump, a
+       talk: logged once Mario's motion shows what it did). A tap of the notes' button or a tap on it opens one too.
+       Off (the default, 0.5.1's way), A is never a note's: the notes' button's press or a tap on it opens one. */
     sCanRead = canRead(mario);
-    /* the quick wheel: the notes' button held where no note is near (none opens on its press there) */
-    if (!sWheel.open && !sView.open && sView.release == 0 && sCanRead && near < 0 && notesHeld()) {
-        if (++sWheel.heldFor >= WHEEL_HOLD) {
-            wheelOpen(mario);
+    byA = portNotesReadByA();
+    {
+        static char sWasId[16]; /* (the log's: the note A opened last frame, "" none) */
+        const char* why = NULL;
+        sFaced = -1;
+        if (byA && near >= 0 && sCanRead && !sWheel.open && !sView.open && sView.release == 0 &&
+            faces(&sNotes[near], mario)) {
+            const NpcEntry* npc = fbatNpcTalkCheck();
+            const float d = groundDist(mario, (float)sNotes[near].x, (float)sNotes[near].z);
+            if (portMarioAThing()) {
+                why = "something A acts on in front of Mario or under him";
+            } else if (npc != NULL && groundDist(mario, npc->position.x, npc->position.z) <= d) {
+                why = "an NPC nearer";
+            } else {
+                sFaced = near;
+            }
         }
-    } else if (!sWheel.open) {
-        sWheel.heldFor = 0;
+        if (strcmp(sWasId, sFaced >= 0 ? sNotes[sFaced].id : "") != 0 || (why != NULL && sFacedWhy != why)) {
+            if (sFaced >= 0) {
+                printf("[notes] A opens %s (faced)\n", sNotes[sFaced].id);
+            } else if (why != NULL) {
+                printf("[notes] A at %s is the game's: %s\n", sNotes[near].id, why);
+            } else {
+                printf("[notes] A opens no note\n");
+            }
+            fflush(stdout);
+        }
+        snprintf(sWasId, sizeof(sWasId), "%s", sFaced >= 0 ? sNotes[sFaced].id : "");
+        sFacedWhy = why;
+    }
+    /* the quick wheel: the notes' button held (by default where no note is near, its press opening that one; with
+       "Read paper notes with A" on, a note nearby or not, a tap of it being a note's, or the spin's) */
+    if (!sWheel.open && !sView.open && sView.release == 0 && sCanRead && (sBtn.bound || sBtn.l) && !sBtn.spent &&
+        sBtn.frames >= WHEEL_HOLD && (byA || near < 0)) {
+        sBtn.spent = 1;
+        sFaced = -1;
+        wheelOpen(mario);
     }
     if (sWheel.open) {
         wheelFrame(mario, readOn);
@@ -1201,9 +1458,26 @@ void portNotesFrame(void) {
         const int tapped = noteTapped();
         if (tapped >= 0) {
             viewOpen(tapped, "a tap");
-        } else if (readOn && near >= 0) {
-            viewOpen(near, readHow);
+        } else if (!byA) {
+            if (readOn && near >= 0) { /* (0.5.1's: its press, L too, the Spin Dash on or not: L is the notes' here) */
+                sBtn.spent = 1; /* (this hold opens no wheel once the note is closed) */
+                viewOpen(near, readHow);
+            }
+        } else if (sFaced >= 0 && (keyGetButtonTrg(0) & PAD_BUTTON_A)) {
+            viewOpen(sFaced, "A");
+        } else if (tapOn && near >= 0 && !(sBtn.byL && portSpinDashOn())) {
+            viewOpen(near, readHow); /* (with the Spin Dash on, a tap of the game's L is the spin's) */
         }
+    }
+    if (sView.open || sWheel.open) {
+        sFaced = -1;
+    }
+    if (sFaced >= 0) { /* the "!" over it; the near one's balloon's tail over the "!" */
+        sMarkTurn += 4.0f;
+    }
+    if (!sView.open) {
+        const float want = sFaced >= 0 ? NOTE_TAIL_HIGH : NOTE_TAIL_LOW;
+        sTailUp += (want - sTailUp) * 0.3f;
     }
     if (!sView.open && near >= 0 && sView.release == 0 && (keyGetButtonTrg(0) & PAD_BUTTON_A) &&
         !mario->keyOffCount) {
@@ -1219,7 +1493,7 @@ void portNotesFrame(void) {
         int k;
         for (k = 0; k < OPT_COUNT && !sView.asked; k++) {
             if (sView.optX1[k] > sView.optX0[k]) {
-                portMenuTapZone(sView.optX0[k], sView.optY - 28.0f, sView.optX1[k], sView.optY + 6.0f);
+                portMenuTapZone(sView.optX0[k], sView.optY[k] - sView.optH, sView.optX1[k], sView.optY[k] + 6.0f);
             }
         }
     } else if (sView.release == 0 && sCanRead) {
@@ -1235,7 +1509,13 @@ void portNotesFrame(void) {
     for (i = 0; i < sCount; i++) { /* each in the room's depth order, after the room itself (translucent) */
         dispEntry(CAMERA_3D, dispCalcZ(&sAt[i]), 1, noteDisp, (void*)(intptr_t)i);
     }
-    if (sCount > 0 || sView.open || sWheel.open || sWheel.saidFor > 0) {
+    if (sFaced >= 0 && !sBusy) { /* (the game's own "!" as an effect draws it: its render kind 8) */
+        Vec at = sAt[sFaced];
+        at.y += NOTE_MARK_UP;
+        dispEntry(CAMERA_3D, dispCalcZ(&at), 8, markDisp, (void*)(intptr_t)sFaced);
+    }
+    if (sCount > 0 || sView.open || sWheel.open || sWheel.saidFor > 0 || sWheelUi.live || sWheelUi.closing ||
+        sSaidUi.live || sSaidUi.closing) { /* (and while the wheel or its notice closes) */
         dispEntry(CAMERA_2D, 900.0f, 1, textDisp, NULL);
         /* the first note this install shows: the tip (once; not in a replay, which shows none anyway) */
         if (sCount > 0 && !portTipSeen(PORT_TIP_NOTES)) {

@@ -291,11 +291,11 @@ Si controlla all'avvio, con Cerca aggiornamenti all'avvio.
 A newer Paper Cut is out. {A}: open its release page.
 È uscito un Paper Cut più nuovo. {A}: apri la sua pagina.
 
-Flathub updates this copy
-Flathub aggiorna questa copia
+Update the Flatpak
+Aggiorna il Flatpak
 
-Your software centre, or flatpak update.
-Il tuo centro software, o flatpak update.
+Download the new .flatpak from the release page.
+Scarica il nuovo .flatpak dalla pagina della versione.
 
 Update the AppImage
 Aggiorna l'AppImage
@@ -368,3 +368,12 @@ Fatto
 
 {A} types the key, {B} rubs out a letter (on none, it goes back), {START} is Done.
 {A} scrive il tasto, {B} cancella una lettera (se non ce ne sono, torna indietro), {START} è Fatto.
+
+Type on the keyboard: Enter is Done, Esc goes back.
+Scrivi con la tastiera: Invio è Fatto, Esc torna indietro.
+
+Enter: keep this text. Esc: leave it as it was.
+Invio: tieni questo testo. Esc: lascialo com'era.
+
+Ctrl+V: the text you copied, typed here.
+Ctrl+V: il testo copiato, scritto qui.

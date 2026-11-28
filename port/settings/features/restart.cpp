@@ -1,5 +1,5 @@
 // Restart now (port/include/port/restart.h): a setting that applies from the
-// next start (texture upscaling, anti-aliasing, the game's language...) gets a
+// next start (the graphics API, the game's language, a text read from another disc...: portRestartWhy) gets a
 // "Restart now" button on the page once it is changed, and the Start menu's
 // Settings tab a "Restart now" row. The restart waits until the memory card is
 // not being written (a Save Block's save, autosave), writes quick resume's
@@ -9,6 +9,7 @@
 // start themselves again: there the note says to close and reopen the app.
 #include "port/aurora_pc.h"
 #include "port/statesync.h"
+#include "port/quit.h"
 #include "port/replay.h"
 #include "port/restart.h"
 #include "port/resume.h"
@@ -65,8 +66,29 @@ std::map<const int*, int>& started() {
   return sStarted;
 }
 
+// The settings as a whole (the fixed fields, every declared one's value, how many are declared): the controls listed
+// change only with these (another's value shows or hides a row; a feature declares its settings later)
+unsigned settingsSig() {
+  const unsigned char* p = reinterpret_cast<const unsigned char*>(portSettings());
+  unsigned h = 2166136261u;
+  for (size_t i = 0; i < sizeof(PortSettings); i++) {
+    h = (h ^ p[i]) * 16777619u;
+  }
+  return portSettingsValuesHash(h);
+}
+
+// Listed again only when the settings changed: the page's settings and the Start menu asked every frame, and each
+// listing walks the whole settings table (portSettingsControls: every tab's rows), several times a frame
 void snapshot() {
   static std::vector<PortSettingsControl> controls(512);
+  static unsigned sSig;
+  static bool sTaken;
+  const unsigned sig = settingsSig();
+  if (sTaken && sig == sSig) {
+    return;
+  }
+  sTaken = true;
+  sSig = sig;
   const int n = portSettingsControls(controls.data(), static_cast<int>(controls.size()));
   for (int i = 0; i < n; i++) {
     if ((controls[i].flags & PORT_SETTING_NEXT_START) && controls[i].value != nullptr) {
@@ -170,14 +192,43 @@ bool restartNow() {
   SDL_Environment* env = SDL_GetEnvironment();
   // a test's map warp and input script were for the run that had them
   for (const char* name : {"TTYD_MAP", "TTYD_STORY", "TTYD_INPUT", "TTYD_LOAD_SAVE", "TTYD_LOAD_SAVE_SLOT",
-                           "TTYD_SETTINGS_OPEN"}) {
+                           "TTYD_SETTINGS_OPEN", "TTYD_UI_CLICK"}) {
     SDL_UnsetEnvironmentVariable(env, name);
+  }
+  // tests: $TTYD_RESTART_SET="NAME=value;NAME=value", set for the started program only (the first restart's):
+  // a ghost race played by an input script after the Start menu's Race a ghost (TTYD_INPUT, TTYD_PAUSE_ROW)
+  if (const char* next = SDL_GetEnvironmentVariable(env, "TTYD_RESTART_SET"); next != nullptr && next[0] != '\0') {
+    const std::string sets = next;
+    SDL_UnsetEnvironmentVariable(env, "TTYD_RESTART_SET");
+    size_t at = 0;
+    while (at < sets.size()) {
+      size_t end = sets.find(';', at);
+      if (end == std::string::npos) {
+        end = sets.size();
+      }
+      const std::string one = sets.substr(at, end - at);
+      const size_t eq = one.find('=');
+      if (eq != std::string::npos && eq > 0) {
+        SDL_SetEnvironmentVariable(env, one.substr(0, eq).c_str(), one.substr(eq + 1).c_str(), true);
+        std::printf("[restart] for the next program: %s\n", one.c_str());
+      }
+      at = end + 1;
+    }
+  }
+  // tests: a program started under TTYD_RESTART_WAIT knows it (trace_pc.c: its TTYD_EXIT_FRAMES counts from its
+  // start even with a save to load, so a test's chain of programs always ends)
+  if (SDL_GetEnvironmentVariable(env, "TTYD_RESTART_WAIT") != nullptr) {
+    SDL_SetEnvironmentVariable(env, "TTYD_RESTARTED", "1", true);
   }
   // a recording under way: saved first (replay.cpp); a replay's own start-up is for this run only
   portReplaySaveIfRecording();
   SDL_UnsetEnvironmentVariable(env, "TTYD_REPLAY_RECORD");
   SDL_UnsetEnvironmentVariable(env, "TTYD_REPLAY_PLAY");
   SDL_UnsetEnvironmentVariable(env, "TTYD_GHOST_RACE");
+  // a replay's export to a video, and the last one's result (port/include/port/video_export.h): this run's only
+  SDL_UnsetEnvironmentVariable(env, "TTYD_VIDEO_EXPORT");
+  SDL_UnsetEnvironmentVariable(env, "TTYD_VIDEO_HEIGHT");
+  SDL_UnsetEnvironmentVariable(env, "TTYD_VIDEO_DONE");
   // a leaderboard run's, an upload's and a board entry's (boards.cpp): this run's only
   SDL_UnsetEnvironmentVariable(env, "TTYD_BOARD_RUN");
   SDL_UnsetEnvironmentVariable(env, "TTYD_BOARD_UPLOAD");
@@ -208,6 +259,8 @@ bool restartNow() {
     // a replay's recording or playback: its start save and file (replay.cpp);
     // quick resume left as it is
     portReplayRestartEnv();
+  } else if (sResume == PORT_RESTART_KEEP) {
+    // a start made for a save file (save_files.cpp loads it): quick resume left as it is
   } else if (!sResume) {
     // the card was changed under the game (a save restored or copied in): the
     // launcher's Continue must not bring back the game from before it, whose
@@ -238,6 +291,10 @@ bool restartNow() {
   }
   const std::string disc = sResume == kLauncher ? std::string() : std::string(portAuroraDiscPath());
   const char* args[] = {exe.c_str(), disc.empty() ? nullptr : disc.c_str(), nullptr};
+  // this run's records end cleanly before the new program starts and reads them (it read this still-running
+  // run's flight record, with no end, as one that stopped on screen: the "closed unexpectedly" window and its
+  // undo offer after a restart). Should the start fail, this run goes on with its recorder stopped
+  portQuitMark("restarted");
   SDL_Process* process = SDL_CreateProcess(args, false);
   if (process == nullptr) {
     std::fprintf(stderr, "restart: could not start %s: %s\n", exe.c_str(), SDL_GetError());
@@ -255,6 +312,7 @@ bool restartNow() {
   std::printf("[restart] %s%s%s\n", exe.c_str(),
               sResume == kLauncher          ? " (the launcher)"
               : sResume == kReplay          ? " (replay)"
+              : sResume == PORT_RESTART_KEEP ? " (for a save file)"
               : sResume && portResumeHave() ? " (quick resume)"
                                             : "",
               handoff.empty() ? "" : ", this window kept until the new one has drawn");
@@ -430,6 +488,9 @@ extern "C" int portRestartSupported(void) { return kCanRestart ? 1 : 0; }
 
 extern "C" int portRestartPendingFor(const int* value) {
   snapshot();
+  if (value != nullptr) {
+    started().emplace(value, *value); // (its first sight: a row shown since the last listing, by something else)
+  }
   for (const auto& [at, was] : started()) {
     if ((value == nullptr || at == value) && *at != was) {
       return 1;
@@ -472,6 +533,38 @@ extern "C" int portRestartToLauncher(void) {
 extern "C" void portRestartForReplay(void) { portRestartRequestWith(kReplay, nullptr); }
 
 extern "C" int portRestartWaiting(void) { return sRequested ? 1 : 0; }
+
+// The settings that still wait for the next start, and why (the 0.6.0 audit: everything else applies at once).
+// Each is something the game or the graphics card takes only as it starts.
+extern "C" const char* portRestartWhy(const int* value) {
+  static const struct {
+    const char* key;
+    const char* why;
+  } kWhy[] = {
+      {"safe_graphics", "Some of it is asked of the graphics card only as the game opens it."},
+      {"gfx_backend", "The graphics API is chosen as the game opens the graphics card."},
+      {"text_language", "This is read from your discs as the game opens its disc."},
+      {"second_text", "This is read from your discs as the game opens its disc."},
+      {"translation", "This is read from your discs as the game opens its disc."},
+      {"rs_chalk_outline", "This is read from your discs as the game opens its disc."},
+  };
+  if (value == nullptr) {
+    return nullptr;
+  }
+  const PortSettings* s = portSettings();
+  if (value == &s->language) {
+    return "The game reads its text in one language as it starts.";
+  }
+  if (value == &s->pal50Hz) {
+    return "The game sets its TV mode (50 or 60 Hz) as it starts.";
+  }
+  for (const auto& w : kWhy) {
+    if (portSettingsFind(w.key) == value) {
+      return w.why;
+    }
+  }
+  return nullptr;
+}
 
 extern "C" void portRestartButton(void) {
   if (!kCanRestart) {
