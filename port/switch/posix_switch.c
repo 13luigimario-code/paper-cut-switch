@@ -150,3 +150,8 @@ int sigprocmask(int how, const sigset_t* set, sigset_t* old) {
     }
     return 0;
 }
+
+/* (newlib has fsync, through libnx's devices; fdatasync is the same there) */
+int fdatasync(int fd) {
+    return fsync(fd);
+}
