@@ -94,6 +94,24 @@ set(TTYD_SWITCH_SOURCES
 
 # After Aurora's subdirectory: what its own fetched libraries need on Horizon
 macro(ttyd_switch_after_aurora)
+    # devkitPro's SDL3 asks for libdrm_nouveau (its OpenGL ES path, through devkitPro's own Mesa 20); Mesa for
+    # Horizon replaces both and has none: left out when it isn't installed
+    find_library(TTYD_SWITCH_DRM_NOUVEAU NAMES drm_nouveau)
+    if(NOT TTYD_SWITCH_DRM_NOUVEAU)
+        foreach(_sdl SDL3::SDL3-static SDL3::SDL3 SDL3-static)
+            if(TARGET ${_sdl})
+                get_target_property(_aliased ${_sdl} ALIASED_TARGET)
+                if(_aliased)
+                    continue()
+                endif()
+                get_target_property(_libs ${_sdl} INTERFACE_LINK_LIBRARIES)
+                if(_libs)
+                    list(FILTER _libs EXCLUDE REGEX "drm_nouveau")
+                    set_property(TARGET ${_sdl} PROPERTY INTERFACE_LINK_LIBRARIES "${_libs}")
+                endif()
+            endif()
+        endforeach()
+    endif()
     # Tracy, off (TRACY_ENABLE unset): its client's system code has no Horizon branch, and nothing calls it;
     # its library is an empty file instead
     if(TARGET TracyClient)
