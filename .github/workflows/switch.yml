@@ -26,7 +26,7 @@ jobs:
   disc-reader:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev libzstd-dev
       - name: Test discs and the reader
         run: |
@@ -61,12 +61,12 @@ jobs:
           echo "TTYD_SWITCH_CLANG=/usr/bin/clang-20" >> "$GITHUB_ENV"
           echo "/usr/lib/llvm-20/bin" >> "$GITHUB_PATH"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
       - name: Dependency cache (SDL3, abseil and Dawn for Horizon)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: build-switch-deps
           key: switch-deps-${{ hashFiles('tools/switch/build_deps.sh', 'port/switch/patches/*', 'extern/aurora/cmake/AuroraDependencyVersions.cmake') }}
@@ -74,7 +74,7 @@ jobs:
       - name: SDL3, abseil and Dawn for Horizon
         run: |
           git config --global --add safe.directory '*'
-          tools/switch/build_deps.sh build-switch-deps
+          bash tools/switch/build_deps.sh build-switch-deps
 
       - name: Configure
         env:
@@ -87,7 +87,7 @@ jobs:
       - name: Build
         run: ninja -C build-switch-${{ matrix.region }} ttyd_nro
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: papercut-${{ matrix.region }}-switch
           path: build-switch-${{ matrix.region }}/papercut-${{ matrix.region }}.nro

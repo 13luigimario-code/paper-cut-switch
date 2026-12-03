@@ -104,7 +104,7 @@ clang (`.github/workflows/switch.yml` does both).
 
 ```sh
 git clone --recurse-submodules <this repository> && cd paper-cut
-tools/switch/build_deps.sh                    # SDL3, abseil and Dawn for Horizon -> build-switch-deps (once)
+bash tools/switch/build_deps.sh               # SDL3, abseil and Dawn for Horizon -> build-switch-deps (once)
 cmake -S . -B build-switch-us -G Ninja --toolchain cmake/toolchains/switch.cmake \
       -DTTYD_VERSION=G8ME01 -DTTYD_BACKEND=aurora -DCMAKE_BUILD_TYPE=Release
 ninja -C build-switch-us ttyd_nro             # build-switch-us/papercut-us.nro
