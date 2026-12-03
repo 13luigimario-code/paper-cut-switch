@@ -29,6 +29,11 @@ CHANGES = [
     ("absl/debugging/internal/stack_consumption.h",
      "#elif !defined(__APPLE__) && !defined(_WIN32) &&",
      "#elif !defined(__APPLE__) && !defined(_WIN32) && !defined(__SWITCH__) &&"),
+    # failure_signal_handler.cc: newlib's sigaction has no SA_SIGINFO, sa_sigaction or alternate stacks (Horizon
+    # raises no signals); its fallback, plain signal(), builds
+    ("absl/debugging/failure_signal_handler.cc",
+     "#if !defined(_WIN32) && !defined(__wasi__)\n#define ABSL_HAVE_SIGACTION",
+     "#if !defined(_WIN32) && !defined(__wasi__) && !defined(__SWITCH__)\n#define ABSL_HAVE_SIGACTION"),
     # the vDSO's ELF image: Linux's
     ("absl/debugging/internal/elf_mem_image.h",
      "!defined(__VXWORKS__) && !defined(__hexagon__)\n",
