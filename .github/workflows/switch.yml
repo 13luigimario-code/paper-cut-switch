@@ -39,6 +39,12 @@ jobs:
     runs-on: ubuntu-24.04
     container: ghcr.io/danfromtico/switch-dev:latest
     timeout-minutes: 240
+    # (contents: write: each job's logs are pushed to a ci-logs/switch-<region> branch, below)
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -52,6 +58,9 @@ jobs:
     steps:
       - name: Tools (clang 20, Python)
         run: |
+          mkdir -p /tmp/ci-logs
+          exec > >(tee -a /tmp/ci-logs/1-tools.log) 2>&1
+          set -euxo pipefail
           apt-get update
           apt-get install -y --no-install-recommends wget gnupg lsb-release software-properties-common git \
               python3 ninja-build patch ca-certificates
@@ -74,21 +83,42 @@ jobs:
       - name: SDL3, abseil and Dawn for Horizon
         run: |
           git config --global --add safe.directory '*'
-          bash tools/switch/build_deps.sh build-switch-deps
+          set -o pipefail
+          bash -x tools/switch/build_deps.sh build-switch-deps 2>&1 | tee /tmp/ci-logs/2-deps.log
 
       - name: Configure
         env:
           CI: "1"
         run: |
+          set -o pipefail
           cmake -S . -B build-switch-${{ matrix.region }} -G Ninja --toolchain cmake/toolchains/switch.cmake \
               -DTTYD_VERSION=${{ matrix.version }} -DTTYD_BACKEND=aurora -DCMAKE_BUILD_TYPE=Release \
-              -DTTYD_SWITCH_DEPS=$PWD/build-switch-deps -DTTYD_NO_DISC_ASSETS=ON -DTTYD_PORT_WERROR=OFF
+              -DTTYD_SWITCH_DEPS=$PWD/build-switch-deps -DTTYD_NO_DISC_ASSETS=ON -DTTYD_PORT_WERROR=OFF \
+              2>&1 | tee /tmp/ci-logs/3-configure.log
 
       - name: Build
-        run: ninja -C build-switch-${{ matrix.region }} ttyd_nro
+        run: |
+          set -o pipefail
+          ninja -C build-switch-${{ matrix.region }} -k 0 ttyd_nro 2>&1 | tee /tmp/ci-logs/4-build.log
 
       - uses: actions/upload-artifact@v7
         with:
           name: papercut-${{ matrix.region }}-switch
           path: build-switch-${{ matrix.region }}/papercut-${{ matrix.region }}.nro
           if-no-files-found: error
+
+      # Every step's log, on a branch of its own (ci-logs/switch-<region>, one commit, replaced each run): readable
+      # with git where the Actions page isn't (docs/SWITCH.md). The configure's CMake logs go with them.
+      - name: Logs to the ci-logs branch
+        if: always()
+        run: |
+          set +e
+          cp build-switch-${{ matrix.region }}/CMakeFiles/CMakeConfigureLog.yaml /tmp/ci-logs/ 2>/dev/null
+          cd /tmp/ci-logs
+          printf 'run %s, commit %s, job status %s\n' "${{ github.run_id }}" "${{ github.sha }}" "${{ job.status }}" > 0-run.txt
+          git init -q . && git checkout -q -b logs
+          git -c user.name=ci -c user.email=ci@localhost add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "Switch CI logs: ${{ matrix.region }}, run ${{ github.run_id }}"
+          auth=$(git -C "$GITHUB_WORKSPACE" config --get-regexp 'http.*extraheader' | head -1 | cut -d' ' -f2-)
+          git -c http.extraheader="$auth" push -f "https://github.com/${{ github.repository }}" \
+              HEAD:refs/heads/ci-logs/switch-${{ matrix.region }}
