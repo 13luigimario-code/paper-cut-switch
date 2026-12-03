@@ -91,8 +91,9 @@ fi
 patch_once "$SRC/dawn" "$ROOT/port/switch/patches/dawn-switch-no-layer-list.patch"
 # Dawn's own abseil gets Dawn's Horizon patch at its configure; the rest of what Horizon needs (absl_horizon.py's
 # changes, where its copy has the same text; elf_mem_image.h is the patch's)
+# (poison.cc: Dawn's newer copy declares its pointer before the branches already)
 python3 "$ROOT/tools/switch/absl_horizon.py" --optional --skip absl/debugging/internal/elf_mem_image.h \
-    "$SRC/dawn/third_party/abseil-cpp"
+    --skip absl/base/internal/poison.cc "$SRC/dawn/third_party/abseil-cpp"
 
 echo "== abseil ($ABSL_REF, Horizon changes from Dawn's copy)"
 fetch "$ABSL_REPO" "$ABSL_REF" "$SRC/abseil"
