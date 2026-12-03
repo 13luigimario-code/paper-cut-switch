@@ -19,8 +19,9 @@ Paper Cut there, and the ones that aren't planned.
 | Chromebooks | the APK; Intel and AMD Chromebooks the x86_64 APK (below) | untried |
 | iPhone and iPad | the IPAs through AltStore or SideStore | iPhone released; iPad untested |
 | Steam Deck and Steam | General > More > Add to Steam: [STEAM.md](STEAM.md), [STEAM_DECK.md](STEAM_DECK.md) | released |
+| Nintendo Switch (homebrew, Atmosphère) | an NRO per disc release, built from source: [SWITCH.md](SWITCH.md) | experimental, not yet built or run |
 
-Not planned: Nintendo consoles (Switch, 3DS, Wii U), store listings that would need rights to the
+Not planned: other Nintendo consoles (3DS, Wii U), store listings that would need rights to the
 game (Steam, the Microsoft Store, Google Play, the App Store, the Meta Horizon Store), and Flathub
 (its rules don't accept apps made with AI-assisted code, which Paper Cut is). The Flatpak bundle on
 each release installs the same way without Flathub.

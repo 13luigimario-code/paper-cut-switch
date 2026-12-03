@@ -5,7 +5,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#elif !defined(__EMSCRIPTEN__)
+#elif !defined(__EMSCRIPTEN__) && !defined(__SWITCH__)
 #include <iconv.h>
 #endif
 #include "port/companion.h"
@@ -206,7 +206,7 @@ void portCompanionUtf8As(const char* game, char* out, int size, int lines, int j
             out[0] = '\0';
         }
     }
-#elif !defined(__EMSCRIPTEN__)
+#elif !defined(__EMSCRIPTEN__) && !defined(__SWITCH__)
     {
         static iconv_t sConv = (iconv_t)0;
         char* in = raw;

@@ -28,6 +28,9 @@
 #endif
 #include <pthread.h>
 #endif
+#ifdef __SWITCH__
+#include "port/horizon.h"
+#endif
 #include "port/os_pc.h"
 #include "port/platform.h"
 
@@ -194,6 +197,10 @@ static void* threadEntry(void* arg) {
     PortCoro* c = (PortCoro*)arg;
     PortThread* t;
     portCrashThreadInit(); /* its own signal stack: a stack overflow here is reported too */
+#ifdef __SWITCH__
+    /* the game's threads take turns with its main one: on its core, so a hand-off never crosses cores */
+    portSwitchThreadRole(PORT_SWITCH_THREAD_GAME);
+#endif
     pthread_mutex_lock(&sCoroLock);
     coroWait(c);
     pthread_mutex_unlock(&sCoroLock);

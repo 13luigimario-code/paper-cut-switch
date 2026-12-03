@@ -1,0 +1,117 @@
+diff --git a/cmake/AuroraDawnProvider.cmake b/cmake/AuroraDawnProvider.cmake
+index be9b126..c0ad753 100644
+--- a/cmake/AuroraDawnProvider.cmake
++++ b/cmake/AuroraDawnProvider.cmake
+@@ -12,7 +12,16 @@ include("${CMAKE_CURRENT_LIST_DIR}/AuroraTargetPlatform.cmake")
+ # When using a non-vendored Dawn, we don't get DAWN_ENABLE_* from its build.
+ # Infer from the target platform instead.
+ function(_aurora_dawn_set_platform_backends)
+-  if (WIN32)
++  if (AURORA_PLATFORM_SWITCH)
++    # Nintendo Switch (Horizon): Vulkan only, Mesa's NVK linked in (VK_NN_vi_surface on the default NWindow)
++    set(DAWN_ENABLE_D3D12 OFF CACHE INTERNAL "")
++    set(DAWN_ENABLE_D3D11 OFF CACHE INTERNAL "")
++    set(DAWN_ENABLE_VULKAN ON CACHE INTERNAL "")
++    set(DAWN_ENABLE_METAL OFF CACHE INTERNAL "")
++    set(DAWN_ENABLE_DESKTOP_GL OFF CACHE INTERNAL "")
++    set(DAWN_ENABLE_OPENGLES OFF CACHE INTERNAL "")
++    set(DAWN_ENABLE_NULL ON CACHE INTERNAL "")
++  elseif (WIN32)
+     set(DAWN_ENABLE_D3D12 ON CACHE INTERNAL "")
+     set(DAWN_ENABLE_D3D11 ON CACHE INTERNAL "")
+     set(DAWN_ENABLE_VULKAN ON CACHE INTERNAL "")
+diff --git a/lib/dawn/BackendBinding.cpp b/lib/dawn/BackendBinding.cpp
+index 0b89bdd..32bb7a0 100644
+--- a/lib/dawn/BackendBinding.cpp
++++ b/lib/dawn/BackendBinding.cpp
+@@ -8,6 +8,9 @@
+ #if !defined(SDL_PLATFORM_MACOS) && !defined(SDL_PLATFORM_IOS) && !defined(SDL_PLATFORM_TVOS)
+ #include <SDL3/SDL_video.h>
+ #endif
++#if defined(SDL_PLATFORM_SWITCH)
++#include <switch.h>
++#endif
+ 
+ namespace aurora::webgpu {
+ namespace utils {
+@@ -17,6 +20,12 @@ std::shared_ptr<wgpu::ChainedStruct> SetupWindowAndGetSurfaceDescriptorCocoa(SDL
+ std::shared_ptr<wgpu::ChainedStruct> SetupWindowAndGetSurfaceDescriptor(SDL_Window* window) {
+ #if defined(SDL_PLATFORM_MACOS) || defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_TVOS)
+   return SetupWindowAndGetSurfaceDescriptorCocoa(window);
++#elif defined(SDL_PLATFORM_SWITCH)
++  // libnx's default NWindow (SDL's window is drawn on it without EGL), for Dawn's VK_NN_vi_surface
++  (void)window;
++  auto desc = std::make_shared<wgpu::SurfaceSourceSwitchNWindow>();
++  desc->window = nwindowGetDefault();
++  return std::move(desc);
+ #else
+   const auto props = SDL_GetWindowProperties(window);
+ #if defined(SDL_PLATFORM_EMSCRIPTEN)
+diff --git a/lib/thread.cpp b/lib/thread.cpp
+index 348b0ec..ce6d8cb 100644
+--- a/lib/thread.cpp
++++ b/lib/thread.cpp
+@@ -23,6 +23,8 @@
+ #include <Windows.h>
+ #elif defined(__APPLE__)
+ #include <pthread.h>
++#elif defined(__SWITCH__)
++#include <switch.h>
+ #endif
+ 
+ namespace aurora::thread {
+@@ -289,6 +291,26 @@ void set_current(const Options& options) noexcept {
+ #endif
+   }
+ 
++#if defined(__SWITCH__)
++  // Horizon: the game has cores 0-2 and runs on 0. High-priority work (the renderer) gets core 1 a little ahead
++  // of the game's priority, low-priority work (compiles, texture loads) core 2 behind it; each may still move to
++  // an idle core of the process's.
++  {
++    u64 processMask = 0;
++    if (R_FAILED(svcGetInfo(&processMask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)) || (processMask & 7) == 0) {
++      processMask = 7;
++    }
++    const u32 mask = static_cast<u32>(processMask) & 7;
++    if (options.priority == Priority::High) {
++      svcSetThreadCoreMask(CUR_THREAD_HANDLE, (mask & 2) != 0 ? 1 : 0, mask);
++      svcSetThreadPriority(CUR_THREAD_HANDLE, 0x2B);
++    } else if (options.priority == Priority::Low) {
++      svcSetThreadCoreMask(CUR_THREAD_HANDLE, (mask & 4) != 0 ? 2 : (mask & 2) != 0 ? 1 : 0, mask);
++      svcSetThreadPriority(CUR_THREAD_HANDLE, 0x2E);
++    }
++  }
++  return;
++#endif
+   SDL_SetCurrentThreadPriority(to_sdl_priority(options.priority));
+   if (options.affinity == Affinity::SharedCache) {
+     pin_shared_cache();
+diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
+index 69510b4..39fbf43 100644
+--- a/lib/webgpu/gpu.cpp
++++ b/lib/webgpu/gpu.cpp
+@@ -1964,7 +1964,7 @@ static bool initialize_backend(AuroraBackend auroraBackend, bool allowCpu, bool
+       // Qualcomm's GPUs and on phones and tablets, where a read past a buffer can reset the whole device (#39:
+       // an AYN Thor's Adreno 740 at Rogueport's harbour) rather than give a wrong value. $AURORA_ROBUST=1/0 says.
+       // (Off on computers: their drivers' reads past a buffer give zeros or stay in the process)
+-#if defined(__ANDROID__) || (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
++#if defined(__ANDROID__) || (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE) || defined(__SWITCH__)
+       constexpr bool mobile = true;
+ #else
+       constexpr bool mobile = false;
+diff --git a/lib/window.cpp b/lib/window.cpp
+index 7b6dd08..b64a244 100644
+--- a/lib/window.cpp
++++ b/lib/window.cpp
+@@ -379,6 +379,10 @@ bool create_window(AuroraBackend backend) {
+   SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
+ #if TARGET_OS_IOS || TARGET_OS_TV
+   flags |= SDL_WINDOW_FULLSCREEN;
++#elif defined(SDL_PLATFORM_SWITCH)
++  // the console's one window, the NWindow Vulkan presents to: its size as asked (1920x1080; the system scales it
++  // to the handheld screen), never resized, so no fullscreen mode switch (SDL would take the screen's 1280x720)
++  (void)backend;
+ #elif defined(SDL_PLATFORM_EMSCRIPTEN)
+   // the page's canvas, as big as the page (its size follows the browser window)
+   flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_FILL_DOCUMENT;

@@ -51,6 +51,7 @@ Each version's changes, fixes and known issues are listed in its release notes o
 | Linux | x86-64 and ARM64 (zip, AppImage, Flatpak; glibc 2.35+; ARM64 untested on a device), ARM64 handhelds through PortMaster (untested on a device) |
 | iOS and iPadOS | sideloaded; one app per disc release; iPad untested |
 | Android | arm64; one app per disc release |
+| Nintendo Switch | homebrew (Atmosphère), one NRO per disc release; experimental, build from source: [docs/SWITCH.md](docs/SWITCH.md) |
 
 ## Building
 
@@ -58,7 +59,7 @@ See [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Documentation
 
-[Saves](docs/SAVE_FILES.md), [handhelds](docs/HANDHELDS.md), [Steam](docs/STEAM.md), [modding](docs/MODDING.md), [Lua modding](docs/LUA_MODDING.md), [testing](docs/TESTING.md) and [translating](docs/TRANSLATING.md).
+[Saves](docs/SAVE_FILES.md), [handhelds](docs/HANDHELDS.md), [Switch](docs/SWITCH.md), [Steam](docs/STEAM.md), [modding](docs/MODDING.md), [Lua modding](docs/LUA_MODDING.md), [testing](docs/TESTING.md) and [translating](docs/TRANSLATING.md).
 
 ## Reporting problems
 

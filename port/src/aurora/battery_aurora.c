@@ -38,6 +38,9 @@
 #include "port/settings.h"
 #include "port/speed.h"
 #include "port/thermal.h"
+#ifdef __SWITCH__
+#include "port/horizon.h"
+#endif
 #include "port/toggles.h"
 #include "driver/dispdrv.h"
 #include <stdint.h>
@@ -62,8 +65,13 @@ static int* mode(void) {
 }
 
 static int onBattery(void) {
+#ifdef __SWITCH__
+    /* the console: handheld mode is the battery's (docked, the TV's power) */
+    return !portSwitchDocked();
+#else
     int percent = -1;
     return SDL_GetPowerInfo(NULL, &percent) == SDL_POWERSTATE_ON_BATTERY;
+#endif
 }
 
 /* the power state now and then; a change applies the display settings again */

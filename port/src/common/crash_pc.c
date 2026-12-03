@@ -58,6 +58,8 @@ static void reportPathSet(void);
 #define CRASH_PLATFORM "Web"
 #elif defined(__linux__)
 #define CRASH_PLATFORM "Linux"
+#elif defined(__SWITCH__)
+#define CRASH_PLATFORM "Switch"
 #else
 #define CRASH_PLATFORM "?"
 #endif
@@ -751,6 +753,9 @@ const char* portSymbolName(const void* addr, char* buf, size_t size) {
 #error "crash_pc.c needs _GNU_SOURCE on glibc (set for this file in CMakeLists.txt)"
 #endif
 #include <signal.h>
+#if defined(__SWITCH__)
+#include "port/signal_switch.h" /* (Horizon raises no signals: its CPU exceptions are handed to these handlers) */
+#endif
 #include <string.h>
 #include <stdarg.h>
 #include <errno.h>
@@ -1487,7 +1492,9 @@ static void* watchdog(void* arg) {
             idle = 0;
         } else if (++idle >= secs) {
             sStallSecs = secs;
+#ifndef __SWITCH__ /* (no signals to send on Horizon: the stall is reported without the main thread's stack) */
             pthread_kill(sMainThread, STALL_SIGNAL);
+#endif
             /* the main thread exits from its handler; if it cannot run it
              * (the signal blocked, or stuck in the kernel), exit anyway */
             sleepSeconds(10);

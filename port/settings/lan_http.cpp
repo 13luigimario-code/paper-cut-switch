@@ -2,6 +2,9 @@
 #ifdef _WIN32
 #define NOMINMAX
 #endif
+#ifdef __SWITCH__
+#include "port/horizon.h"
+#endif
 #include "port/online_sock.h"
 #include "port/lan_http.h"
 #include <cstdio>
@@ -248,6 +251,9 @@ bool randomBytes(uint8_t* out, size_t n) {
   return BCryptGenRandom(nullptr, out, ULONG(n), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
 #elif defined(__APPLE__)
   arc4random_buf(out, n);
+  return true;
+#elif defined(__SWITCH__)
+  portSwitchRandom(out, n); // (the kernel's entropy: port/horizon.h)
   return true;
 #else
   FILE* f = std::fopen("/dev/urandom", "rb");

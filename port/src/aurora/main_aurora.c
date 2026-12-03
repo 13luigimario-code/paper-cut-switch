@@ -16,6 +16,9 @@
 #include <dolphin/pad.h>
 #include <dolphin/gx/GXAurora.h>
 #include "port/handheld.h"
+#ifdef __SWITCH__
+#include "port/horizon.h"
+#endif
 #include "port/mem_guard.h"
 #include "port/flight.h"
 #include "port/safe_graphics.h"
@@ -147,7 +150,14 @@ int portOffscreen(void) {
 
 int aurora_main(int argc, char* argv[]) {
     AuroraInfo info;
-    const char* pos = getenv("TTYD_WINDOW_POS");
+    const char* pos;
+#ifdef __SWITCH__
+    /* the log, romfs, sockets, the clocks; applet mode told and refused (port/horizon.h) */
+    if (!portSwitchStartup()) {
+        return 0;
+    }
+#endif
+    pos = getenv("TTYD_WINDOW_POS");
     AuroraConfig config = {
         .appName = "ttyd",
         .logCallback = &logCallback,
@@ -243,6 +253,15 @@ int aurora_main(int argc, char* argv[]) {
         SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "dummy", SDL_HINT_OVERRIDE);
         printf("[offscreen] the window stays hidden; sound to the dummy device\n");
     }
+#ifdef __SWITCH__
+    /* Switch: everything in sdmc:/switch/papercut (its cache/ the caches) */
+    if (config.userPath == NULL) {
+        config.userPath = PORT_SWITCH_DIR;
+    }
+    if (config.cachePath == NULL) {
+        config.cachePath = PORT_SWITCH_DIR "/cache";
+    }
+#endif
 #if defined(TARGET_OS_IOS) && TARGET_OS_IOS
     /* iOS: memory cards and settings in Documents/Saves (in the Files app, so
      * .gci saves can be exchanged with Dolphin), caches in Library/Caches (not

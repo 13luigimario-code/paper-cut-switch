@@ -39,7 +39,7 @@ extern "C" void portSpeechAppleSay(const char* text, int length, int japanese, c
 extern "C" void portSpeechAppleStop(void);
 #elif defined(__ANDROID__)
 #include <jni.h>
-#elif !defined(__EMSCRIPTEN__)
+#elif !defined(__EMSCRIPTEN__) && !defined(__SWITCH__)
 #include <iconv.h>
 #include <signal.h>
 #include <spawn.h>
@@ -186,7 +186,7 @@ void say(const std::string& text) { callJava("speechSay", &text); }
 void stop() { callJava("speechStop", nullptr); }
 bool haveVoice() { return true; } // (TextToSpeech: the system's engine; it says so itself when it has none)
 
-#elif !defined(__EMSCRIPTEN__)
+#elif !defined(__EMSCRIPTEN__) && !defined(__SWITCH__)
 // Linux: speech-dispatcher's spd-say (no shell: its arguments as they are)
 std::vector<pid_t>& sChildren = *new std::vector<pid_t>; // (the worker's, below: left allocated at exit)
 std::atomic<bool> sNoSpdSay{false};                      // spd-say couldn't be started (the worker's)

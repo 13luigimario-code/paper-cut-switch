@@ -58,6 +58,10 @@ endif()
 # headless: port/src/headless shims, no window or dependencies; for CI and
 #           bring-up on machines that cannot fetch Aurora's prebuilts.
 set(TTYD_BACKEND aurora CACHE STRING "Platform backend: aurora or headless")
+# Nintendo Switch homebrew (cmake/toolchains/switch.cmake; docs/SWITCH.md): its dependencies, platform layer and NRO
+if(TTYD_SWITCH)
+    include(${CMAKE_SOURCE_DIR}/cmake/Switch.cmake)
+endif()
 set_property(CACHE TTYD_BACKEND PROPERTY STRINGS aurora headless)
 # 32-bit is only kept for the headless bring-up build.
 option(TTYD_PC_32BIT "Build a 32-bit executable (headless only)" OFF)
@@ -390,10 +394,13 @@ if(TTYD_BACKEND STREQUAL "aurora")
     endif()
     # nod (Aurora's disc reader) as a copy without the Wii common keys: no console keys in any build
     # (cmake/NodNoKeys.cmake, port/patches/nod; tools/port/release.py checks the packages)
-    if(NOT DEFINED AURORA_ENABLE_DVD OR AURORA_ENABLE_DVD)
+    if((NOT DEFINED AURORA_ENABLE_DVD OR AURORA_ENABLE_DVD) AND NOT TTYD_SWITCH)
         include(${CMAKE_SOURCE_DIR}/cmake/NodNoKeys.cmake)
     endif()
     add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
+    if(TTYD_SWITCH)
+        ttyd_switch_after_aurora()
+    endif()
     # Dear ImGui's word wrap with line breaks between Hanzi/kana (cmake/ImguiCjkWrap.cmake)
     include(${CMAKE_SOURCE_DIR}/cmake/ImguiCjkWrap.cmake)
     # The matrix functions' trigonometry the game's (MSL's fdlibm,
@@ -1974,7 +1981,7 @@ const int portBuiltinModCount = @_builtin_count@;
     # mod SDK's template (my_mod) and the test mods the testpass scenarios load
     # (tests/port/mods; tools/port/stage_mod_lib.py puts them in a user folder).
     set(TTYD_LIBRARY_MODS "" CACHE STRING "Code mods to build as libraries: folders, ';'-separated")
-    if(NOT ANDROID AND NOT TTYD_IOS)
+    if(NOT ANDROID AND NOT TTYD_IOS AND NOT TTYD_SWITCH)
         include(${CMAKE_SOURCE_DIR}/tools/mod_sdk/cmake/PaperCutMod.cmake) # papercut_add_mod: the stable API's
         foreach(_dir ${CMAKE_SOURCE_DIR}/examples/mods/hello-native ${CMAKE_SOURCE_DIR}/tools/mod_sdk/template
                      ${CMAKE_SOURCE_DIR}/tests/port/mods/api-future ${TTYD_LIBRARY_MODS})
@@ -2071,6 +2078,11 @@ const int portBuiltinModCount = @_builtin_count@;
         endif()
         message(STATUS "Bundling the pipeline seed ${TTYD_PIPELINE_SEED}")
     endif()
+endif()
+
+# --- Nintendo Switch: the platform layer, Vulkan's driver and the NRO (cmake/Switch.cmake) ---
+if(TTYD_SWITCH)
+    ttyd_switch_program(ttyd)
 endif()
 
 # --- macOS: the Aurora build is an .app bundle (ttyd-jp.app / ttyd-us.app) ---

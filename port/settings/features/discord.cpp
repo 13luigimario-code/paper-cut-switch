@@ -31,7 +31,7 @@
 #include <TargetConditionals.h>
 #endif
 
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IPHONE) || defined(__SWITCH__)
 #define PORT_DISCORD 0
 #else
 #define PORT_DISCORD 1
