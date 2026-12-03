@@ -74,22 +74,34 @@ jobs:
         with:
           submodules: recursive
 
+      # (restored here, saved as soon as they are built below: a failure later in the job keeps them for the next run)
       - name: Dependency cache (SDL3, abseil and Dawn for Horizon)
-        uses: actions/cache@v6
+        id: deps-cache
+        uses: actions/cache/restore@v6
         with:
           path: build-switch-deps
-          key: switch-deps-${{ hashFiles('tools/switch/build_deps.sh', 'port/switch/patches/*', 'extern/aurora/cmake/AuroraDependencyVersions.cmake') }}
+          key: switch-deps-${{ hashFiles('tools/switch/build_deps.sh', 'tools/switch/absl_horizon.py', 'tools/switch/deps_project.cmake', 'port/switch/patches/*', 'extern/aurora/cmake/AuroraDependencyVersions.cmake') }}
 
       - name: SDL3, abseil and Dawn for Horizon
+        if: steps.deps-cache.outputs.cache-hit != 'true'
         run: |
           git config --global --add safe.directory '*'
           set -o pipefail
           bash -x tools/switch/build_deps.sh build-switch-deps 2>&1 | tee /tmp/ci-logs/2-deps.log
+          rm -rf build-switch-deps/src build-switch-deps/build # (the install alone is kept)
+
+      - name: Save the dependencies
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: build-switch-deps
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
 
       - name: Configure
         env:
           CI: "1"
         run: |
+          git config --global --add safe.directory '*'
           set -o pipefail
           cmake -S . -B build-switch-${{ matrix.region }} -G Ninja --toolchain cmake/toolchains/switch.cmake \
               -DTTYD_VERSION=${{ matrix.version }} -DTTYD_BACKEND=aurora -DCMAKE_BUILD_TYPE=Release \
