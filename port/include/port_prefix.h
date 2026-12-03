@@ -96,6 +96,22 @@ static inline double __frsqrte(double x) { return 1.0 / sqrt(x); }
 int ttyd_rand(void);
 void ttyd_srand(unsigned int seed);
 #define __fpclassifyf ttyd___fpclassifyf
+#if defined(__SWITCH__)
+/* Switch (newlib): its classification macros call __fpclassifyf and __fpclassifyd by name, the first renamed just
+ * above; the compiler's own instead, as glibc's and Apple's are */
+#undef fpclassify
+#undef isnan
+#undef isinf
+#undef isfinite
+#undef isnormal
+#undef signbit
+#define fpclassify(x) __builtin_fpclassify(FP_NAN, FP_INFINITE, FP_NORMAL, FP_SUBNORMAL, FP_ZERO, (x))
+#define isnan(x) __builtin_isnan(x)
+#define isinf(x) __builtin_isinf_sign(x)
+#define isfinite(x) __builtin_isfinite(x)
+#define isnormal(x) __builtin_isnormal(x)
+#define signbit(x) __builtin_signbit(x)
+#endif
 #ifndef __cplusplus
 /* The maths functions whose results differ between C libraries: the
  * GameCube's own (MSL's fdlibm, port/include/port/fdlibm_pc.h), the same on

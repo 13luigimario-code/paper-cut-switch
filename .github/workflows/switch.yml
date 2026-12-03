@@ -1,0 +1,94 @@
+name: Switch
+
+# The Nintendo Switch homebrew builds (docs/SWITCH.md): papercut-us.nro, papercut-jp.nro and papercut-eu.nro,
+# in danfromtico/switch-dev (devkitA64, libnx and Mesa for Horizon's NVK Vulkan driver) with a newer clang.
+# GitHub-hosted runners (Actions minutes); manual, or a push that touches the Switch build.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "port/switch/**"
+      - "port/include/port/horizon.h"
+      - "port/include/port/signal_switch.h"
+      - "port/patches/aurora/0100-switch-*.patch"
+      - "cmake/Switch.cmake"
+      - "cmake/toolchains/switch.cmake"
+      - "tools/switch/**"
+      - "tests/switch/**"
+      - ".github/workflows/switch.yml"
+
+concurrency:
+  group: switch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # the disc reader on the host: every format against the ISO it was made from
+  disc-reader:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev libzstd-dev
+      - name: Test discs and the reader
+        run: |
+          python3 tests/switch/make_test_discs.py build-test-discs
+          c++ -std=c++20 -O1 -g -fsanitize=address,undefined -Iport/switch/include tests/switch/nod_switch_test.cpp \
+              port/switch/nod_switch.cpp -lz -lzstd -o nod_switch_test
+          ./nod_switch_test build-test-discs
+
+  nro:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/danfromtico/switch-dev:latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: G8ME01
+            region: us
+          - version: G8MJ01
+            region: jp
+          - version: G8MP01
+            region: eu
+    steps:
+      - name: Tools (clang 20, Python)
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends wget gnupg lsb-release software-properties-common git \
+              python3 ninja-build patch ca-certificates
+          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+          bash /tmp/llvm.sh 20
+          apt-get install -y --no-install-recommends lld-20 llvm-20
+          echo "TTYD_SWITCH_CLANG=/usr/bin/clang-20" >> "$GITHUB_ENV"
+          echo "/usr/lib/llvm-20/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Dependency cache (SDL3, abseil and Dawn for Horizon)
+        uses: actions/cache@v4
+        with:
+          path: build-switch-deps
+          key: switch-deps-${{ hashFiles('tools/switch/build_deps.sh', 'port/switch/patches/*', 'extern/aurora/cmake/AuroraDependencyVersions.cmake') }}
+
+      - name: SDL3, abseil and Dawn for Horizon
+        run: |
+          git config --global --add safe.directory '*'
+          tools/switch/build_deps.sh build-switch-deps
+
+      - name: Configure
+        env:
+          CI: "1"
+        run: |
+          cmake -S . -B build-switch-${{ matrix.region }} -G Ninja --toolchain cmake/toolchains/switch.cmake \
+              -DTTYD_VERSION=${{ matrix.version }} -DTTYD_BACKEND=aurora -DCMAKE_BUILD_TYPE=Release \
+              -DTTYD_SWITCH_DEPS=$PWD/build-switch-deps -DTTYD_NO_DISC_ASSETS=ON -DTTYD_PORT_WERROR=OFF
+
+      - name: Build
+        run: ninja -C build-switch-${{ matrix.region }} ttyd_nro
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: papercut-${{ matrix.region }}-switch
+          path: build-switch-${{ matrix.region }}/papercut-${{ matrix.region }}.nro
+          if-no-files-found: error

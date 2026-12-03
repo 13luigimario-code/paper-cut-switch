@@ -41,7 +41,7 @@ extern "C" {
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
-#if !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
+#if !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IPHONE) && !defined(__SWITCH__)
 #define PORT_DESKTOP_WINDOW 1
 #endif
 
@@ -401,7 +401,9 @@ extern "C" void portWindowSetDisplayMode(int mode) {
 #else
   (void)mode;
 #endif
+#if !defined(__SWITCH__) // (the Switch's window is the screen: SDL's full-screen mode would resize its NWindow)
   VISetWindowFullscreen(mode != 0);
+#endif
 }
 
 // F11, Alt+Enter: the window, or the full-screen kind last chosen

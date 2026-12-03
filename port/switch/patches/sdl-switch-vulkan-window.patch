@@ -1,0 +1,35 @@
+--- a/src/video/switch/SDL_switchvideo.c
++++ b/src/video/switch/SDL_switchvideo.c
+@@ -242,7 +242,9 @@
+         return SDL_SetError("Switch only supports one window");
+     }
+ 
+-    if (!_this->egl_data) {
++    /* A window without SDL_WINDOW_OPENGL is drawn by the application itself (Vulkan on the default NWindow,
++     * through VK_NN_vi_surface): no EGL surface is made on it, which would take the NWindow's buffers. */
++    if ((window->flags & SDL_WINDOW_OPENGL) && !_this->egl_data) {
+         return SDL_SetError("EGL not initialized");
+     }
+ 
+@@ -255,12 +257,18 @@
+ 
+     rc = nwindowSetDimensions(nWindow, window->w, window->h);
+     if (R_FAILED(rc)) {
++        SDL_free(window_data);
+         return SDL_SetError("Could not set NWindow dimensions: 0x%x", rc);
+     }
+ 
+-    window_data->egl_surface = SDL_EGL_CreateSurface(_this, window, nWindow);
+-    if (window_data->egl_surface == EGL_NO_SURFACE) {
+-        return SDL_SetError("Could not create GLES window surface");
++    if (window->flags & SDL_WINDOW_OPENGL) {
++        window_data->egl_surface = SDL_EGL_CreateSurface(_this, window, nWindow);
++        if (window_data->egl_surface == EGL_NO_SURFACE) {
++            SDL_free(window_data);
++            return SDL_SetError("Could not create GLES window surface");
++        }
++    } else {
++        window_data->egl_surface = EGL_NO_SURFACE;
+     }
+ 
+     /* Setup driver data for this window */

@@ -9,6 +9,8 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#elif defined(__SWITCH__)
+#include "port/horizon.h" /* (svcQueryMemory: no pipes on Horizon) */
 #elif !defined(__EMSCRIPTEN__)
 #include <errno.h>
 #include <fcntl.h>
@@ -40,6 +42,8 @@ static size_t readHost(uintptr_t a, unsigned char* out, size_t n) {
 #elif defined(__EMSCRIPTEN__)
     (void)a, (void)out, (void)n;
     return 0;
+#elif defined(__SWITCH__)
+    return (size_t)portSwitchReadHost(a, out, n);
 #else
     /* through a pipe: write() reports an unreadable buffer (EFAULT) instead of faulting */
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;

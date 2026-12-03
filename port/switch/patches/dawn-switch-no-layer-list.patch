@@ -1,0 +1,30 @@
+--- a/src/dawn/native/vulkan/VulkanFunctions.cpp
++++ b/src/dawn/native/vulkan/VulkanFunctions.cpp
+@@ -110,7 +110,14 @@
+ 
+     GET_GLOBAL_PROC(CreateInstance);
+     GET_GLOBAL_PROC(EnumerateInstanceExtensionProperties);
++#if DAWN_PLATFORM_IS(SWITCH)
++    // A driver linked into the program (Mesa's NVK on Horizon) has no loader to list layers, and may not
++    // answer for vkEnumerateInstanceLayerProperties: allowed to be null there (VulkanInfo.cpp skips it).
++    EnumerateInstanceLayerProperties = AsVkFn<PFN_vkEnumerateInstanceLayerProperties>(
++        GetInstanceProcAddr(nullptr, "vkEnumerateInstanceLayerProperties"));
++#else
+     GET_GLOBAL_PROC(EnumerateInstanceLayerProperties);
++#endif
+ 
+     // Is not available in Vulkan 1.0, so allow nullptr
+     EnumerateInstanceVersion = AsVkFn<PFN_vkEnumerateInstanceVersion>(
+--- a/src/dawn/native/vulkan/VulkanInfo.cpp
++++ b/src/dawn/native/vulkan/VulkanInfo.cpp
+@@ -93,8 +93,8 @@
+                     "Vulkan API version (%s) was not at least %s.",
+                     FormatAPIVersion(info.apiVersion), FormatAPIVersion(kRequiredVulkanVersion));
+ 
+-    // Gather the info about the instance layers
+-    {
++    // Gather the info about the instance layers (none to gather where the driver can't list them)
++    if (vkFunctions.EnumerateInstanceLayerProperties != nullptr) {
+         uint32_t count = 0;
+         VkResult result =
+             VkResult::WrapUnsafe(vkFunctions.EnumerateInstanceLayerProperties(&count, nullptr));

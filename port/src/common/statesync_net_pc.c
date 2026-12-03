@@ -44,6 +44,9 @@
  * has no WebSocket or sealing): the same rooms on a local stand-in for the
  * relay over plain TCP (local test tools), nothing sealed. */
 #undef select /* port_prefix.h's rename for the game (tik_05.c): this is the host's */
+#ifdef __SWITCH__
+#include "port/horizon.h"
+#endif
 #include "port/statesync.h"
 #include "port/online.h"
 #include "port/online_faults.h"
@@ -3791,6 +3794,9 @@ static int osRandom(void* out, size_t n) {
     return SystemFunction036(out, (ULONG)n) != 0;
 #elif defined(__APPLE__) || defined(__ANDROID__) || defined(__FreeBSD__) || defined(__OpenBSD__)
     arc4random_buf(out, n);
+    return 1;
+#elif defined(__SWITCH__)
+    portSwitchRandom(out, n); /* (the kernel's entropy: port/horizon.h) */
     return 1;
 #else
     FILE* f = fopen("/dev/urandom", "rb");

@@ -13,6 +13,8 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#elif defined(__SWITCH__)
+#include <pthread.h>
 #else
 #include <pthread.h>
 #include <sys/mman.h>
@@ -22,6 +24,10 @@
 /* the browser: no reserving, so the region is part of the page's memory, taken from malloc (its
  * pages untouched until used; Emscripten's mmap would zero all of them) */
 #define REGION_SIZE ((size_t)768 << 20)
+#elif defined(__SWITCH__)
+/* Switch: no reserving either (libnx's heap is the process's memory from the start), so a smaller region from
+ * malloc, as the browser's */
+#define REGION_SIZE ((size_t)384 << 20)
 #else
 #define REGION_SIZE ((size_t)1 << 30) /* reserved; only what is used is committed */
 #endif
@@ -114,7 +120,7 @@ static int init(void) {
     if (sBase != NULL && !commitTo(FIRST_BLOCK)) {
         sBase = NULL;
     }
-#elif defined(__EMSCRIPTEN__)
+#elif defined(__EMSCRIPTEN__) || defined(__SWITCH__)
     sBase = (uint8_t*)aligned_alloc(ALIGN, REGION_SIZE);
 #else
     {

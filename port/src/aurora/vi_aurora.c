@@ -9,6 +9,9 @@
 #include <stdlib.h>
 #include "port/aurora_pc.h"
 #include "port/handheld.h"
+#ifdef __SWITCH__
+#include "port/horizon.h"
+#endif
 #include "port/resume.h"
 #include "port/os_pc.h"
 #include "port/paper.h"
@@ -629,6 +632,9 @@ void portAuroraBeginFrame(void) {
         handleEvents(aurora_update());
         portQuitFrame(); /* the Start menu's Quit once the card is idle; $TTYD_QUIT_AT (port/quit.h) */
         portSettingsAutoSaveTick(); /* settings.txt kept as the settings are, once a second (settings_aurora.c) */
+#ifdef __SWITCH__
+        portSwitchPoll(); /* docked or handheld: the clocks and that mode's resolution (port/horizon.h) */
+#endif
         {
             void portUiFontsFrame(void); /* launcher_style.cpp: the pages' fonts made again, between frames */
             portUiFontsFrame();

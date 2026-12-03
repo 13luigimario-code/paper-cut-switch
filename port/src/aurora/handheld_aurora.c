@@ -8,6 +8,9 @@
 #include <aurora/aurora.h>
 
 #include "port/handheld.h"
+#ifdef __SWITCH__
+#include "port/horizon.h"
+#endif
 #include "port/resume.h"
 #include "port/settings.h"
 #include "port/widescreen.h"
@@ -62,6 +65,9 @@ static size_t boardIs(const char* const* names, size_t count) {
 }
 
 static int detect(void) {
+#ifdef __SWITCH__
+    return 1; /* (the Switch: always, port/horizon.h) */
+#endif
     const char* env = getenv("TTYD_HANDHELD");
     if (env != NULL && env[0] != '\0') {
         return env[0] != '0';
@@ -162,6 +168,18 @@ void portHandheldConfig(void* configPtr) {
     if (!portHandheld()) {
         return;
     }
+#ifdef __SWITCH__
+    /* the Switch: Vulkan (Mesa's NVK, the console's only Dawn backend), the smaller buffers, full screen at the
+     * TV's 1920x1080 (the console scales it to the handheld screen; the game's own resolution is the preset's) */
+    printf("[handheld] Nintendo Switch (%lu MiB): Vulkan, smaller graphics buffers%s\n", mib,
+           config->lowMemoryGfx ? "" : " off");
+    config->desiredBackend = BACKEND_VULKAN;
+    config->msaa = 1;
+    config->startFullscreen = true;
+    config->windowWidth = 1920;
+    config->windowHeight = 1080;
+    return;
+#endif
     printf("[handheld] a handheld (%lu MiB): OpenGL ES, smaller graphics buffers%s\n", mib,
            config->lowMemoryGfx ? "" : " off");
     /* OpenGL ES: these chips' Vulkan (Panfrost's PanVK, the vendors' blobs) is missing or young;
@@ -220,6 +238,19 @@ void portHandheldPreset(void) {
     /* (one flag for both: a device's one-time preset, the handheld's or the Raspberry Pi's) */
     int* done = portSettingsDeclare("handheld_preset", 0, 0, 1);
     size_t i;
+#ifdef __SWITCH__
+    /* the Switch's own preset the first time; its clock profile, as the settings now say, every time */
+    if (!*done) {
+        portSwitchPreset();
+        *done = 1;
+        portSettingsApply();
+        portSettingsSave();
+    }
+    portSwitchClocksApply();
+    (void)i;
+    (void)kPreset;
+    return;
+#endif
     if (!portHandheld() && raspberryPi() != 0 && !*done) {
         piPreset(raspberryPi());
         *done = 1;
