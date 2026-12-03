@@ -94,6 +94,21 @@ set(TTYD_SWITCH_SOURCES
 
 # After Aurora's subdirectory: what its own fetched libraries need on Horizon
 macro(ttyd_switch_after_aurora)
+    # Tracy, off (TRACY_ENABLE unset): its client's system code has no Horizon branch, and nothing calls it;
+    # its library is an empty file instead
+    if(TARGET TracyClient)
+        get_target_property(_tracy_sources TracyClient SOURCES)
+        get_target_property(_tracy_dir TracyClient SOURCE_DIR)
+        foreach(_src IN LISTS _tracy_sources)
+            if(NOT IS_ABSOLUTE "${_src}")
+                set(_src "${_tracy_dir}/${_src}")
+            endif()
+            if(_src MATCHES "\\.(c|cc|cpp)$")
+                set_source_files_properties("${_src}" TARGET_DIRECTORY TracyClient PROPERTIES HEADER_FILE_ONLY ON)
+            endif()
+        endforeach()
+        target_sources(TracyClient PRIVATE ${CMAKE_SOURCE_DIR}/port/switch/tracy_off_switch.cpp)
+    endif()
     if(TARGET sqlite3)
         get_target_property(_sqlite_imported sqlite3 IMPORTED)
         get_target_property(_sqlite_alias sqlite3 ALIASED_TARGET)
@@ -113,7 +128,9 @@ function(ttyd_switch_program target)
         endif()
     endforeach()
     if(TARGET mbedcrypto)
-        target_compile_definitions(mbedcrypto PUBLIC MBEDTLS_NO_PLATFORM_ENTROPY MBEDTLS_ENTROPY_HARDWARE_ALT)
+        # (and its millisecond clock: mbedtls_ms_time, the system tick's)
+        target_compile_definitions(mbedcrypto PUBLIC MBEDTLS_NO_PLATFORM_ENTROPY MBEDTLS_ENTROPY_HARDWARE_ALT
+            MBEDTLS_PLATFORM_MS_TIME_ALT)
     endif()
     target_sources(${target} PRIVATE ${TTYD_SWITCH_SOURCES})
     target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/port/include)

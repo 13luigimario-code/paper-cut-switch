@@ -368,3 +368,9 @@ int mbedtls_hardware_poll(void* data, unsigned char* output, size_t len, size_t*
     *olen = len;
     return 0;
 }
+
+/* Mbed TLS's millisecond clock (MBEDTLS_PLATFORM_MS_TIME_ALT, cmake/Switch.cmake): newlib gives it no POSIX
+ * version to find clock_gettime by */
+int64_t mbedtls_ms_time(void) {
+    return (int64_t)(armTicksToNs(armGetSystemTick()) / 1000000);
+}
