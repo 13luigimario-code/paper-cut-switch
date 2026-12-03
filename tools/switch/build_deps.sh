@@ -89,6 +89,10 @@ if [ ! -f "$SRC/dawn/.deps-fetched" ]; then
     touch "$SRC/dawn/.deps-fetched"
 fi
 patch_once "$SRC/dawn" "$ROOT/port/switch/patches/dawn-switch-no-layer-list.patch"
+# Dawn's own abseil gets Dawn's Horizon patch at its configure; the rest of what Horizon needs (absl_horizon.py's
+# changes, where its copy has the same text; elf_mem_image.h is the patch's)
+python3 "$ROOT/tools/switch/absl_horizon.py" --optional --skip absl/debugging/internal/elf_mem_image.h \
+    "$SRC/dawn/third_party/abseil-cpp"
 
 echo "== abseil ($ABSL_REF, Horizon changes from Dawn's copy)"
 fetch "$ABSL_REPO" "$ABSL_REF" "$SRC/abseil"
@@ -112,7 +116,9 @@ cmake_build "$SRC/dawn" "$PREFIX/build/dawn" \
     -DDAWN_USE_X11=OFF -DDAWN_USE_WAYLAND=OFF -DDAWN_USE_GLFW=OFF -DDAWN_SUPPORTS_GLFW_FOR_WINDOWING=OFF \
     -DDAWN_BUILD_SAMPLES=OFF -DDAWN_BUILD_TESTS=OFF -DDAWN_BUILD_BENCHMARKS=OFF -DDAWN_BUILD_PROTOBUF=OFF \
     -DTINT_BUILD_TESTS=OFF -DTINT_BUILD_CMD_TOOLS=OFF -DTINT_BUILD_IR_BINARY=OFF \
-    -DCMAKE_C_FLAGS="-DVK_USE_PLATFORM_VI_NN" -DCMAKE_CXX_FLAGS="-DVK_USE_PLATFORM_VI_NN"
+    -DCMAKE_PROJECT_INCLUDE="$ROOT/tools/switch/deps_project.cmake"
+# (no CMAKE_C_FLAGS/CMAKE_CXX_FLAGS here: given on the command line they replace devkitPro's own, -D__SWITCH__
+#  and -mtp=soft among them. VK_USE_PLATFORM_VI_NN is Dawn's own on Switch, src/dawn/common/vulkan_platform.h)
 
 echo "== done: $PREFIX"
 echo "   cmake -S . -B build-switch-us -G Ninja --toolchain cmake/toolchains/switch.cmake \\"

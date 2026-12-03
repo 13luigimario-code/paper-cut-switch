@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """The Horizon changes abseil 20240722 needs beyond those Dawn's patch brings (tools/switch/build_deps.sh).
 
-    absl_horizon.py <abseil source folder>
+    absl_horizon.py [--optional] [--skip <file>]... <abseil source folder>
+
+--optional: a change whose text isn't there is skipped (another abseil version, such as Dawn's own copy), not an
+error. --skip: a file left alone (one another patch changes).
 
 Horizon (newlib over libnx) has no mmap, no visible strerror_r and no ELF auxiliary vector; abseil 20240722
 assumes each on any non-Windows ELF target. Each change is a string replacement that stops the build if its
@@ -42,13 +45,26 @@ CHANGES = [
 
 
 def main():
-    root = pathlib.Path(sys.argv[1])
+    args = sys.argv[1:]
+    optional = "--optional" in args
+    skip = {args[i + 1] for i, a in enumerate(args) if a == "--skip"}
+    rest = [a for i, a in enumerate(args) if a != "--optional" and a != "--skip" and (i == 0 or args[i - 1] != "--skip")]
+    root = pathlib.Path(rest[0])
     for rel, old, new in CHANGES:
+        if rel in skip:
+            continue
         path = root / rel
+        if not path.exists():
+            if optional:
+                continue
+            sys.exit(f"absl_horizon.py: no {rel}")
         text = path.read_text()
         if new in text:
             continue
         if old not in text:
+            if optional:
+                print(f"absl_horizon.py: {rel} differs here, left as it is")
+                continue
             sys.exit(f"absl_horizon.py: {rel} isn't as expected (another abseil version?)")
         path.write_text(text.replace(old, new, 1))
         print(f"absl_horizon.py: {rel}")
