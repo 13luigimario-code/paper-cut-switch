@@ -2,20 +2,12 @@ name: Switch
 
 # The Nintendo Switch homebrew builds (docs/SWITCH.md): papercut-us.nro, papercut-jp.nro and papercut-eu.nro,
 # in danfromtico/switch-dev (devkitA64, libnx and Mesa for Horizon's NVK Vulkan driver) with a newer clang.
-# GitHub-hosted runners (Actions minutes); manual, or a push that touches the Switch build.
+# GitHub-hosted runners (free for a public repository); every push and pull request, or by hand.
 on:
   workflow_dispatch:
+  # (every push: any of the game's or the port's code can change what the Switch build compiles)
   push:
-    paths:
-      - "port/switch/**"
-      - "port/include/port/horizon.h"
-      - "port/include/port/signal_switch.h"
-      - "port/patches/aurora/0100-switch-*.patch"
-      - "cmake/Switch.cmake"
-      - "cmake/toolchains/switch.cmake"
-      - "tools/switch/**"
-      - "tests/switch/**"
-      - ".github/workflows/switch.yml"
+  pull_request:
 
 concurrency:
   group: switch-${{ github.ref }}
