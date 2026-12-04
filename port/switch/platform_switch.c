@@ -12,6 +12,8 @@
 #include "port/horizon.h"
 #include "port/settings.h"
 
+extern char __start__[]; /* (the program's load address: libnx's switch.ld, the ELF's 0) */
+
 /* --- start-up ------------------------------------------------------------------------------------------------- */
 
 static int sDocked = -1;
@@ -401,7 +403,28 @@ void NX_NORETURN __nx_exit(Result rc, LoaderReturnFn retaddr);
 /* exit() ends in libnx's __libnx_exit, which puts the loader's stack back and returns to it: from main's own thread
  * that would carry on the loader there, so it ends that thread instead, and the loader's thread, waiting on it,
  * finishes the exit (newlib's exit has already run the atexit handlers and flushed the files) */
+/* who asked to exit: the caller chain by frame records, as offsets into the program (tools/switch's ctors.txt and the
+ * build's map name them) */
+static void logExitCallers(int rc) {
+    u64 base = (u64)(uintptr_t)__start__;
+    u64 fp = (u64)(uintptr_t)__builtin_frame_address(0);
+    int i;
+    printf("[switch] exit(%d) on thread %p, called from:\n", rc, (void*)threadGetSelf());
+    for (i = 0; i < 24 && fp != 0 && (fp & 7) == 0; i++) {
+        u64 record[2];
+        if (portSwitchReadHost(fp, (unsigned char*)record, sizeof(record)) != sizeof(record)) {
+            break;
+        }
+        printf("[switch]   program+0x%llx\n", (unsigned long long)(record[1] - base));
+        if (record[0] <= fp) {
+            break;
+        }
+        fp = record[0];
+    }
+}
+
 void NX_NORETURN __libnx_exit(int rc) {
+    logExitCallers(rc);
     if (sMainThread != NULL && threadGetSelf() == sMainThread) {
         sMainResult = rc;
         threadExit();
@@ -440,4 +463,103 @@ int __wrap_main(int argc, char* argv[]) {
     sMainThread = NULL;
     threadClose(&thread);
     return sMainResult; /* (into crt0's exit: here, on the loader's thread) */
+}
+
+/* the program's constructors, run here instead of in newlib's __libc_init_array (which runs the same arrays, the same
+ * way): each logged by name before it runs, so a start-up that ends before main names the one it ended in. The names
+ * are romfs:/ctors.txt, written at packing by tools/switch/ctors.py in the arrays' order. */
+typedef void (*InitFunction)(void);
+extern InitFunction __preinit_array_start[] __attribute__((visibility("hidden")));
+extern InitFunction __preinit_array_end[] __attribute__((visibility("hidden")));
+extern InitFunction __init_array_start[] __attribute__((visibility("hidden")));
+extern InitFunction __init_array_end[] __attribute__((visibility("hidden")));
+void _init(void) __attribute__((weak));
+
+static char* sCtorNames;     /* ctors.txt, its lines split in place */
+static char** sCtorLines;
+static size_t sCtorLineCount;
+
+static void loadCtorNames(void) {
+    FILE* f = fopen("romfs:/ctors.txt", "rb");
+    long size;
+    size_t i, line = 0;
+    if (f == NULL) {
+        printf("[switch] no romfs:/ctors.txt: constructors by address only\n");
+        return;
+    }
+    fseek(f, 0, SEEK_END);
+    size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    sCtorNames = size > 0 ? (char*)malloc((size_t)size + 1) : NULL;
+    if (sCtorNames == NULL || fread(sCtorNames, 1, (size_t)size, f) != (size_t)size) {
+        fclose(f);
+        free(sCtorNames);
+        sCtorNames = NULL;
+        return;
+    }
+    fclose(f);
+    sCtorNames[size] = '\0';
+    for (i = 0; i < (size_t)size; i++) {
+        sCtorLineCount += sCtorNames[i] == '\n';
+    }
+    sCtorLines = (char**)calloc(sCtorLineCount + 1, sizeof(char*));
+    if (sCtorLines == NULL) {
+        sCtorLineCount = 0;
+        return;
+    }
+    sCtorLines[line++] = sCtorNames;
+    for (i = 0; i < (size_t)size && line < sCtorLineCount; i++) {
+        if (sCtorNames[i] == '\n') {
+            sCtorNames[i] = '\0';
+            sCtorLines[line++] = &sCtorNames[i + 1];
+        }
+    }
+    if (size > 0 && sCtorNames[size - 1] == '\n') {
+        sCtorNames[size - 1] = '\0';
+    }
+}
+
+/* the name ctors.txt gives entry <index> (its line "<offset> <name>"), if its offset is this function's */
+static const char* ctorName(size_t index, u64 offset) {
+    char* end;
+    unsigned long long listed;
+    if (index >= sCtorLineCount) {
+        return "?";
+    }
+    listed = strtoull(sCtorLines[index], &end, 16);
+    if (listed != offset || *end != ' ') {
+        return "? (ctors.txt is another build's)";
+    }
+    return end + 1;
+}
+
+static void runCtors(InitFunction* start, InitFunction* end, size_t* index, size_t total) {
+    const u64 base = (u64)(uintptr_t)__start__;
+    InitFunction* it;
+    for (it = start; it != end; it++, (*index)++) {
+        u64 offset = (u64)(uintptr_t)*it - base;
+        printf("[ctor %zu/%zu] program+0x%llx %s\n", *index + 1, total, (unsigned long long)offset,
+               ctorName(*index, offset));
+        (*it)();
+    }
+}
+
+void __wrap___libc_init_array(void) {
+    size_t preinit = (size_t)(__preinit_array_end - __preinit_array_start);
+    size_t init = (size_t)(__init_array_end - __init_array_start);
+    size_t index = 0;
+    loadCtorNames();
+    printf("[switch] %zu constructors\n", preinit + init);
+    runCtors(__preinit_array_start, __preinit_array_end, &index, preinit + init);
+    if (_init != NULL) {
+        printf("[switch] _init\n");
+        _init();
+    }
+    runCtors(__init_array_start, __init_array_end, &index, preinit + init);
+    printf("[switch] constructors done\n");
+    free(sCtorLines);
+    free(sCtorNames);
+    sCtorLines = NULL;
+    sCtorNames = NULL;
+    sCtorLineCount = 0;
 }

@@ -53,7 +53,7 @@ include_directories(BEFORE "${CMAKE_SOURCE_DIR}/port/switch/include")
 # Every thread through threads_switch.c (spread over cores 1 and 2, 8 MiB stacks), every fcntl through
 # posix_switch.c (SQLite's locks)
 # (main: port/switch/platform_switch.c runs it on a thread of its own, with a desktop-sized stack)
-add_link_options(-Wl,--wrap=pthread_create -Wl,--wrap=fcntl -Wl,--wrap=main)
+add_link_options(-Wl,--wrap=pthread_create -Wl,--wrap=fcntl -Wl,--wrap=main -Wl,--wrap=__libc_init_array)
 # SQLite (Aurora's caches, when devkitPro's switch-sqlite isn't installed and Aurora builds its own): no
 # shared-memory WAL, no mmap, no extensions
 set(TTYD_SWITCH_SQLITE_DEFINES SQLITE_OS_UNIX=1 SQLITE_OMIT_WAL=1 SQLITE_MAX_MMAP_SIZE=0
@@ -199,11 +199,15 @@ function(ttyd_switch_program target)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${_romfs}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/switch/symtab.py --nm ${TTYD_LLVM_NM}
             $<TARGET_FILE:${target}> ${_romfs}/symbols.txt
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/switch/ctors.py
+            --readelf ${DEVKITA64}/bin/aarch64-none-elf-readelf --nm ${TTYD_LLVM_NM}
+            $<TARGET_FILE:${target}> ${_romfs}/ctors.txt
         ${_romfs_extra}
         COMMAND ${TTYD_NACPTOOL} --create "Paper Cut (${_region_up})" "Paper Cut contributors" "${_version}" ${_nacp}
         COMMAND ${TTYD_ELF2NRO} $<TARGET_FILE:${target}> ${_nro} --icon=${CMAKE_SOURCE_DIR}/port/switch/icon.jpg
             --nacp=${_nacp} --romfsdir=${_romfs}
         DEPENDS ${target} ${CMAKE_SOURCE_DIR}/tools/switch/symtab.py ${CMAKE_SOURCE_DIR}/tools/switch/check_elf.py
+            ${CMAKE_SOURCE_DIR}/tools/switch/ctors.py
             ${CMAKE_SOURCE_DIR}/port/switch/icon.jpg
         COMMENT "Packing papercut-${_region}.nro"
         VERBATIM)
