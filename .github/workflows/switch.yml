@@ -7,6 +7,8 @@ on:
   workflow_dispatch:
   # (every push: any of the game's or the port's code can change what the Switch build compiles)
   push:
+    branches-ignore:
+      - "ci-logs/**" # (the jobs' own log branches, below)
   pull_request:
 
 concurrency:
