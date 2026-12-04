@@ -6,7 +6,7 @@
 #    port/switch/patches/sdl-switch-vulkan-window.patch (a window without OpenGL gets no EGL surface, so
 #    Vulkan can present to the NWindow).
 #  - abseil 20240722 (Aurora's own pin) with the Horizon changes Dawn carries for its copy
-#    (patches/abseil-cpp.patch in Dawn's tree), for Aurora's containers.
+#    (patches/abseil-cpp.patch in Dawn's tree) and tools/switch/absl_horizon.py's, for Aurora's containers.
 #  - Dawn: Aurora's pinned revision of encounter/dawn, which supports Horizon (DAWN_PLATFORM_SWITCH: the
 #    NWindow surface, VK_NN_vi_surface, Mesa's NVK linked in), Vulkan only, one static library, with
 #    port/switch/patches/dawn-switch-no-layer-list.patch.
@@ -69,9 +69,10 @@ cmake_build() {
     local src="$1" build="$2"
     shift 2
     cmake -S "$src" -B "$build" -G Ninja --toolchain "$TOOLCHAIN" -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_PREFIX_PATH="$PREFIX" -DCMAKE_FIND_ROOT_PATH="$PREFIX" \
+        -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_PREFIX_PATH="$PREFIX" \
         -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON "$@"
-    cmake --build "$build" --parallel "$JOBS"
+    # (-k 0: every error of a failed build at once, not the first)
+    cmake --build "$build" --parallel "$JOBS" -- -k 0
     cmake --install "$build"
 }
 
@@ -88,6 +89,11 @@ if [ ! -f "$SRC/dawn/.deps-fetched" ]; then
     touch "$SRC/dawn/.deps-fetched"
 fi
 patch_once "$SRC/dawn" "$ROOT/port/switch/patches/dawn-switch-no-layer-list.patch"
+# Dawn's own abseil gets Dawn's Horizon patch at its configure; the rest of what Horizon needs (absl_horizon.py's
+# changes, where its copy has the same text; elf_mem_image.h is the patch's)
+# (poison.cc: Dawn's newer copy declares its pointer before the branches already)
+python3 "$ROOT/tools/switch/absl_horizon.py" --optional --skip absl/debugging/internal/elf_mem_image.h \
+    --skip absl/base/internal/poison.cc "$SRC/dawn/third_party/abseil-cpp"
 
 echo "== abseil ($ABSL_REF, Horizon changes from Dawn's copy)"
 fetch "$ABSL_REPO" "$ABSL_REF" "$SRC/abseil"
@@ -95,8 +101,11 @@ if [ ! -f "$SRC/abseil/.horizon-patched" ]; then
     # (made for Dawn's newer copy: each hunk that finds its place applies; the rest are reported)
     (cd "$SRC/abseil" && patch -p1 --forward --fuzz=3 --no-backup-if-mismatch < "$SRC/dawn/patches/abseil-cpp.patch") ||
         echo "warning: some of Dawn's abseil changes didn't apply to $ABSL_REF; see above"
+    find "$SRC/abseil" -name "*.rej" -delete
     touch "$SRC/abseil/.horizon-patched"
 fi
+# (and what this older abseil needs beyond Dawn's: no mmap, strerror_r or vDSO on Horizon)
+python3 "$ROOT/tools/switch/absl_horizon.py" "$SRC/abseil"
 cmake_build "$SRC/abseil" "$PREFIX/build/abseil" -DABSL_PROPAGATE_CXX_STD=ON -DCMAKE_CXX_STANDARD=20 \
     -DABSL_BUILD_TESTING=OFF -DABSL_ENABLE_INSTALL=ON
 
@@ -108,7 +117,9 @@ cmake_build "$SRC/dawn" "$PREFIX/build/dawn" \
     -DDAWN_USE_X11=OFF -DDAWN_USE_WAYLAND=OFF -DDAWN_USE_GLFW=OFF -DDAWN_SUPPORTS_GLFW_FOR_WINDOWING=OFF \
     -DDAWN_BUILD_SAMPLES=OFF -DDAWN_BUILD_TESTS=OFF -DDAWN_BUILD_BENCHMARKS=OFF -DDAWN_BUILD_PROTOBUF=OFF \
     -DTINT_BUILD_TESTS=OFF -DTINT_BUILD_CMD_TOOLS=OFF -DTINT_BUILD_IR_BINARY=OFF \
-    -DCMAKE_C_FLAGS="-DVK_USE_PLATFORM_VI_NN" -DCMAKE_CXX_FLAGS="-DVK_USE_PLATFORM_VI_NN"
+    -DCMAKE_PROJECT_INCLUDE="$ROOT/tools/switch/deps_project.cmake"
+# (no CMAKE_C_FLAGS/CMAKE_CXX_FLAGS here: given on the command line they replace devkitPro's own, -D__SWITCH__
+#  and -mtp=soft among them. VK_USE_PLATFORM_VI_NN is Dawn's own on Switch, src/dawn/common/vulkan_platform.h)
 
 echo "== done: $PREFIX"
 echo "   cmake -S . -B build-switch-us -G Ninja --toolchain cmake/toolchains/switch.cmake \\"

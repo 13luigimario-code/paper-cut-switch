@@ -120,7 +120,7 @@ static void init(VPxWorker *const worker) {
   worker->status_ = VPX_WORKER_STATUS_NOT_OK;
 }
 
-static int sync(VPxWorker *const worker) {
+static int vpx_worker_sync(VPxWorker *const worker) {
 #if CONFIG_MULTITHREAD
   change_state(worker, VPX_WORKER_STATUS_OK);
 #endif
@@ -160,7 +160,7 @@ static int reset(VPxWorker *const worker) {
     worker->status_ = VPX_WORKER_STATUS_OK;
 #endif
   } else if (worker->status_ > VPX_WORKER_STATUS_OK) {
-    ok = sync(worker);
+    ok = vpx_worker_sync(worker);
   }
   assert(!ok || (worker->status_ == VPX_WORKER_STATUS_OK));
   return ok;
@@ -199,7 +199,7 @@ static void end(VPxWorker *const worker) {
 
 //------------------------------------------------------------------------------
 
-static VPxWorkerInterface g_worker_interface = { init,   reset,   sync,
+static VPxWorkerInterface g_worker_interface = { init,   reset,   vpx_worker_sync,
                                                  launch, execute, end };
 
 int vpx_set_worker_interface(const VPxWorkerInterface *const winterface) {
