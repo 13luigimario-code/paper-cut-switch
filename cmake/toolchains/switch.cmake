@@ -91,6 +91,8 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 # The Cortex-A57 (Tegra X1), position-independent as every NRO is
 set(_arch "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE")
 set(_common "${_arch} -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig")
+# (frame records kept: crash-early.txt walks them for its backtrace, port/switch/crash_switch.c)
+string(APPEND _common " -fno-omit-frame-pointer")
 # (the GCC-flavoured flags devkitA64's headers and portlibs expect; -ffunction-sections only: the save states'
 #  and RELs' '#pragma clang section' data sections must stay whole)
 string(APPEND _common " -ffunction-sections")

@@ -191,6 +191,10 @@ function(ttyd_switch_program target)
         set(_romfs_extra COMMAND ${CMAKE_COMMAND} -E copy_if_different "${TTYD_PIPELINE_SEED}" ${_romfs}/)
     endif()
     add_custom_command(OUTPUT ${_nro}
+        # (libnx relocates the program itself, and only knows relative relocations: anything else aborts it
+        #  before main, silently)
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/switch/check_elf.py
+            --readelf ${DEVKITA64}/bin/aarch64-none-elf-readelf $<TARGET_FILE:${target}>
         COMMAND ${CMAKE_COMMAND} -E make_directory ${_romfs}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/switch/symtab.py --nm ${TTYD_LLVM_NM}
             $<TARGET_FILE:${target}> ${_romfs}/symbols.txt
@@ -198,7 +202,8 @@ function(ttyd_switch_program target)
         COMMAND ${TTYD_NACPTOOL} --create "Paper Cut (${_region_up})" "Paper Cut contributors" "${_version}" ${_nacp}
         COMMAND ${TTYD_ELF2NRO} $<TARGET_FILE:${target}> ${_nro} --icon=${CMAKE_SOURCE_DIR}/port/switch/icon.jpg
             --nacp=${_nacp} --romfsdir=${_romfs}
-        DEPENDS ${target} ${CMAKE_SOURCE_DIR}/tools/switch/symtab.py ${CMAKE_SOURCE_DIR}/port/switch/icon.jpg
+        DEPENDS ${target} ${CMAKE_SOURCE_DIR}/tools/switch/symtab.py ${CMAKE_SOURCE_DIR}/tools/switch/check_elf.py
+            ${CMAKE_SOURCE_DIR}/port/switch/icon.jpg
         COMMENT "Packing papercut-${_region}.nro"
         VERBATIM)
     add_custom_target(ttyd_nro ALL DEPENDS ${_nro})

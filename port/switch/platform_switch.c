@@ -70,7 +70,9 @@ static void loadEnv(void) {
     fclose(f);
 }
 
-int portSwitchStartup(void) {
+/* libnx calls this once its services are up and the SD card is mounted, before the program's C++ constructors
+ * and main: the log starts here, so a failure anywhere after leaves one */
+void userAppInit(void) {
     makeDir("sdmc:/switch");
     makeDir(PORT_SWITCH_DIR);
     makeDir(PORT_SWITCH_DIR "/cache");
@@ -81,7 +83,8 @@ int portSwitchStartup(void) {
         sNxlink = 1;
     } else {
         if (freopen(PORT_SWITCH_DIR "/log.txt", "w", stdout) != NULL) {
-            setvbuf(stdout, NULL, _IOLBF, 0);
+            /* (unbuffered until main: a crash in the constructors loses nothing) */
+            setvbuf(stdout, NULL, _IONBF, 0);
             /* (stderr into the same file, unbuffered: what a crash leaves is there) */
             if (freopen(PORT_SWITCH_DIR "/log.txt", "a", stderr) != NULL) {
                 setvbuf(stderr, NULL, _IONBF, 0);
@@ -89,6 +92,13 @@ int portSwitchStartup(void) {
         }
         socketInitializeDefault(); /* (online play, the relays, LiveSplit) */
     }
+    romfsInit(); /* the symbol table (dl_switch.c: mods, and crash reports' names), the pipeline seed */
+    printf("[switch] started; the C++ constructors next\n");
+}
+
+int portSwitchStartup(void) {
+    printf("[switch] main\n");
+    setvbuf(stdout, NULL, _IOLBF, 0);
     {
         u64 total = 0;
         const AppletType type = appletGetAppletType();
@@ -103,7 +113,6 @@ int portSwitchStartup(void) {
             return 0;
         }
     }
-    romfsInit(); /* the symbol table for mods (dl_switch.c), the pipeline seed */
     /* HOME > Close: an exit request (SDL's quit, so quick resume and the settings are saved) instead of the
      * process just ending */
     if (R_SUCCEEDED(appletLockExit())) {
