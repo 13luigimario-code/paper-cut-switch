@@ -73,6 +73,8 @@ def main():
         for target, name in entries:
             f.write("%x %s\n" % (target or 0, name.replace("\n", " ")))
     print("ctors.py: %d constructors" % len(entries))
+    for index, (target, name) in enumerate(entries):
+        print("ctors.py: %4d %8x %s" % (index + 1, target or 0, name))
     if not entries:
         sys.exit("ctors.py: no .init_array in %s" % args.elf)
 
