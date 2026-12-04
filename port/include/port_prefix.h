@@ -111,6 +111,9 @@ void ttyd_srand(unsigned int seed);
 #define isfinite(x) __builtin_isfinite(x)
 #define isnormal(x) __builtin_isnormal(x)
 #define signbit(x) __builtin_signbit(x)
+/* PAL's __assert (system.c, called by tst's tessellator, rels/tst/include/glu/gluos.h) has the name of newlib's,
+ * whose assert.o the C++ libraries' asserts link in: the game's renamed */
+#define __assert ttyd___assert
 #endif
 #ifndef __cplusplus
 /* The maths functions whose results differ between C libraries: the
