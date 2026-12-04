@@ -383,3 +383,61 @@ int mbedtls_hardware_poll(void* data, unsigned char* output, size_t len, size_t*
 int64_t mbedtls_ms_time(void) {
     return (int64_t)(armTicksToNs(armGetSystemTick()) / 1000000);
 }
+
+/* main on a stack of its own: the main thread the homebrew loader hands over has 1 MiB, and the game's loop (its
+ * renderer, the decoders, SQLite) was written for a desktop's 8; on core 0, the game's, at the main thread's priority */
+#define PORT_SWITCH_MAIN_STACK (8u * 1024u * 1024u)
+
+int __real_main(int argc, char* argv[]);
+
+static int sMainArgc;
+static char** sMainArgv;
+static int sMainResult;
+static Thread* sMainThread;
+
+void __appExit(void);
+void NX_NORETURN __nx_exit(Result rc, LoaderReturnFn retaddr);
+
+/* exit() ends in libnx's __libnx_exit, which puts the loader's stack back and returns to it: from main's own thread
+ * that would carry on the loader there, so it ends that thread instead, and the loader's thread, waiting on it,
+ * finishes the exit (newlib's exit has already run the atexit handlers and flushed the files) */
+void NX_NORETURN __libnx_exit(int rc) {
+    if (sMainThread != NULL && threadGetSelf() == sMainThread) {
+        sMainResult = rc;
+        threadExit();
+    }
+    __appExit();
+    __nx_exit(0, envGetExitFuncPtr());
+}
+
+static void mainThread(void* arg) {
+    (void)arg;
+    sMainResult = __real_main(sMainArgc, sMainArgv);
+}
+
+int __wrap_main(int argc, char* argv[]) {
+    Thread thread;
+    s32 priority = 0x2C;
+    Result rc;
+    sMainArgc = argc;
+    sMainArgv = argv;
+    svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
+    rc = threadCreate(&thread, mainThread, NULL, NULL, PORT_SWITCH_MAIN_STACK, priority, 0);
+    if (R_FAILED(rc)) {
+        printf("[switch] no thread for main (0x%x): on the loader's stack\n", rc);
+        return __real_main(argc, argv);
+    }
+    printf("[switch] main on its own thread, %u MiB of stack\n", PORT_SWITCH_MAIN_STACK >> 20);
+    sMainThread = &thread;
+    rc = threadStart(&thread);
+    if (R_FAILED(rc)) {
+        sMainThread = NULL;
+        threadClose(&thread);
+        printf("[switch] its thread didn't start (0x%x): on the loader's stack\n", rc);
+        return __real_main(argc, argv);
+    }
+    threadWaitForExit(&thread);
+    sMainThread = NULL;
+    threadClose(&thread);
+    return sMainResult; /* (into crt0's exit: here, on the loader's thread) */
+}
