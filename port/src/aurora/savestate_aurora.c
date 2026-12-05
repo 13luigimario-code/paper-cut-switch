@@ -490,6 +490,14 @@ static void save(Slot* s) {
     int n, i;
     uint8_t* blob = NULL;
     const Uint64 t0 = SDL_GetTicks();
+#if defined(__SWITCH__)
+    /* the Switch: the retry slot's state, taken at every room's entry, kept as it is, not packed (the packer
+       ran at some 40 MB/s on its CPU, a half-second stop at each door; a copy runs at gigabytes a second, and
+       the console has the memory to spare). The player's own states are packed as everywhere. */
+    const int store = s - sSlots == PORT_SAVE_STATE_RETRY;
+#else
+    const int store = 0;
+#endif
     sDone = 0;
     portSnapHeapExtent(&heap, &heapSize);
     n = regions(r, 512, heapSize);
@@ -513,7 +521,7 @@ static void save(Slot* s) {
                 }
                 blob = nb;
             }
-            packed = packChunk(blob + used + 8, len, (const uint8_t*)r[i].addr + off, len);
+            packed = store ? 0 : packChunk(blob + used + 8, len, (const uint8_t*)r[i].addr + off, len);
             if (packed == 0 || packed >= len) {
                 memcpy(blob + used + 8, (const uint8_t*)r[i].addr + off, len);
                 packed = 0;
