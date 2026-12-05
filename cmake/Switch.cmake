@@ -91,8 +91,7 @@ set(TTYD_SWITCH_SOURCES
     ${CMAKE_SOURCE_DIR}/port/switch/emutls_switch.c
     ${CMAKE_SOURCE_DIR}/port/switch/posix_switch.c
     ${CMAKE_SOURCE_DIR}/port/switch/dl_switch.c
-    ${CMAKE_SOURCE_DIR}/port/switch/crash_switch.c
-    ${CMAKE_SOURCE_DIR}/port/switch/terminate_switch.cpp)
+    ${CMAKE_SOURCE_DIR}/port/switch/crash_switch.c)
 
 # After Aurora's subdirectory: what its own fetched libraries need on Horizon
 macro(ttyd_switch_after_aurora)
@@ -173,6 +172,9 @@ function(ttyd_switch_program target)
             MBEDTLS_PLATFORM_MS_TIME_ALT)
     endif()
     target_sources(${target} PRIVATE ${TTYD_SWITCH_SOURCES})
+    # (C++, apart: the game's target gives every file its C flags, -fgnu89-inline among them)
+    add_library(ttyd_switch_cxx OBJECT ${CMAKE_SOURCE_DIR}/port/switch/terminate_switch.cpp)
+    target_sources(${target} PRIVATE $<TARGET_OBJECTS:ttyd_switch_cxx>)
     target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/port/include)
     # (libnx last: everything above calls into it; Vulkan's driver needs libstdc++ and libnx too)
     target_link_libraries(${target} PRIVATE ${TTYD_SWITCH_VULKAN_LIBS} stdc++ nx m)
