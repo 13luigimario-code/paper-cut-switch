@@ -317,15 +317,16 @@ void portSwitchThreadsReport(Handle mainThread) {
 }
 
 /* $TTYD_SWITCH_PROFILE=1 (env.txt): a sampling profiler of every thread, as the Windows build's TTYD_PROFILE.
- * Every 2 ms each thread is paused, its pc and three callers (frame records, read while it is paused) counted,
+ * Every 2 ms each thread is paused, its pc and six callers (frame records, read while it is paused) counted,
  * and it is let go; /switch/papercut/profile.txt is rewritten every 5 s: "@<thread> <start offset>" lines, then
- * "<thread> <count> <pc> <caller> <caller> <caller>", offsets in the program (the build's symbol map names them).
+ * "<thread> <count> <pc> <caller>..." (six), offsets in the program (the build's symbol map names them).
  * Threads are re-listed every second. */
 #define PROFILE_SLOTS 32768u
 #define PROFILE_THREADS 64
+#define PROFILE_KEY 8
 
 typedef struct {
-    u64 key[5]; /* thread, pc, three return addresses (offsets; 0: none) */
+    u64 key[PROFILE_KEY]; /* thread, pc, six return addresses (offsets; 0: none) */
     u32 count;
 } ProfileSlot;
 
@@ -333,10 +334,10 @@ static ProfileSlot* sProfile;
 static u64 sProfileStarts[PROFILE_THREADS];
 static u32 sProfileSamples;
 
-static void profileAdd(const u64 key[5]) {
+static void profileAdd(const u64 key[PROFILE_KEY]) {
     u64 h = key[0] * 0x9E3779B97F4A7C15ull;
     u32 i, n;
-    for (i = 1; i < 5; i++) {
+    for (i = 1; i < PROFILE_KEY; i++) {
         h = (h ^ key[i]) * 0x9E3779B97F4A7C15ull;
     }
     for (n = 0, i = (u32)(h >> 49) & (PROFILE_SLOTS - 1); n < PROFILE_SLOTS; n++, i = (i + 1) & (PROFILE_SLOTS - 1)) {
@@ -354,7 +355,7 @@ static void profileAdd(const u64 key[5]) {
 static void profileSample(Handle handle, u64 thread) {
     const u64 base = (u64)(uintptr_t)_start;
     ThreadContext ctx;
-    u64 key[5] = {thread, 0, 0, 0, 0};
+    u64 key[PROFILE_KEY] = {thread};
     u64 fp;
     int i;
     if (R_FAILED(svcSetThreadActivity(handle, ThreadActivity_Paused))) {
@@ -363,7 +364,7 @@ static void profileSample(Handle handle, u64 thread) {
     if (R_SUCCEEDED(svcGetThreadContext3(&ctx, handle))) {
         key[1] = ctx.pc.x - base;
         fp = ctx.fp;
-        for (i = 2; i < 5 && fp != 0 && (fp & 7) == 0; i++) {
+        for (i = 2; i < PROFILE_KEY && fp != 0 && (fp & 7) == 0; i++) {
             u64 record[2];
             if (portSwitchReadHost(fp, (unsigned char*)record, sizeof(record)) != sizeof(record)) {
                 break;
@@ -397,9 +398,12 @@ static void profileDump(int threads) {
     for (i = 0; i < PROFILE_SLOTS; i++) {
         const ProfileSlot* s = &sProfile[i];
         if (s->count != 0) {
-            fprintf(f, "%llu %u %llx %llx %llx %llx\n", (unsigned long long)s->key[0], (unsigned)s->count,
-                    (unsigned long long)s->key[1], (unsigned long long)s->key[2], (unsigned long long)s->key[3],
-                    (unsigned long long)s->key[4]);
+            int k;
+            fprintf(f, "%llu %u", (unsigned long long)s->key[0], (unsigned)s->count);
+            for (k = 1; k < PROFILE_KEY; k++) {
+                fprintf(f, " %llx", (unsigned long long)s->key[k]);
+            }
+            fputc('\n', f);
         }
     }
     fclose(f);

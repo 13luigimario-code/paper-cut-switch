@@ -159,8 +159,17 @@ static void clearOldCaches(void) {
 }
 
 int portSwitchStartup(void) {
+    static char sOutBuffer[64 * 1024];
     printf("[switch] main\n");
-    setvbuf(stdout, NULL, _IOLBF, 0);
+    /* the log in 64 KiB writes, not one per line (each write to the SD card is a call to the file system
+     * service, and the game logs a lot): flushed by the watchdog's thread every second, by any explicit
+     * fflush, and at a crash or the end */
+    setvbuf(stdout, sOutBuffer, _IOFBF, sizeof(sOutBuffer));
+    /* SDL's checks of the objects passed to it: NULL checks only. The full check looks each object up in a
+     * global table behind a read-write lock, whose unlock is a system call on Horizon: 11% of the game's
+     * thread went to it, the game asking every controller's buttons each frame (SDL 3.4's hint; env.txt can
+     * set it back to 2) */
+    setenv("SDL_INVALID_PARAM_CHECKS", "1", 0);
     sqliteVfs();
     clearOldCaches();
     watchdogStart();
@@ -358,6 +367,7 @@ static void watchdog(void* arg) {
     for (;;) {
         const u32 polls = sPolls;
         svcSleepThread(1000000000ll);
+        fflush(stdout); /* (the log's buffer, once a second: portSwitchStartup) */
         if (polls != sPolls || polls == 0 || portIsPaused()) {
             idle = 0;
             reported = 0;
@@ -378,6 +388,10 @@ static void watchdogStart(void) {
     const char* v = getenv("TTYD_SWITCH_WATCHDOG");
     const int secs = v != NULL ? atoi(v) : 10;
     if (secs <= 0) {
+        /* (off: the thread still runs, for the log's flush, but never reports) */
+        if (R_SUCCEEDED(threadCreate(&thread, watchdog, (void*)(intptr_t)0x7FFFFFFF, NULL, 0x10000, 0x2A, 2))) {
+            threadStart(&thread);
+        }
         return;
     }
     /* (above the game's priority, on core 2: it sleeps but for a moment each second) */

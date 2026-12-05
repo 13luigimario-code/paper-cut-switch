@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The Switch build's profile (TTYD_SWITCH_PROFILE=1: /switch/papercut/profile.txt), named: per thread, where its
-time goes, by function (self: the sampled pc's; total: anywhere in the pc and three callers).
+time goes, by function (self: the sampled pc's; total: anywhere in the pc and its recorded callers).
 
     profile_report.py <profile.txt> <symbols.txt[.gz]> [--top N]
 
@@ -51,7 +51,7 @@ def main():
                 starts[int(t)] = int(start, 16)
             elif line.strip():
                 p = line.split()
-                rows.append((int(p[0]), int(p[1]), [int(x, 16) for x in p[2:6]]))
+                rows.append((int(p[0]), int(p[1]), [int(x, 16) for x in p[2:]]))
 
     per_thread = collections.Counter()
     for t, count, _ in rows:
@@ -69,7 +69,7 @@ def main():
         print("  self:")
         for n, c in own.most_common(args.top):
             print("    %5.1f%%  %s" % (100.0 * c / total, n[:140]))
-        print("  total (with three callers):")
+        print("  total (with its callers):")
         for n, c in anywhere.most_common(args.top):
             print("    %5.1f%%  %s" % (100.0 * c / total, n[:140]))
 

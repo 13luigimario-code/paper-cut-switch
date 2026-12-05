@@ -170,14 +170,23 @@ void portHandheldConfig(void* configPtr) {
     }
 #ifdef __SWITCH__
     /* the Switch: Vulkan (Mesa's NVK, the console's only Dawn backend), the smaller buffers, full screen at the
-     * TV's 1920x1080 (the console scales it to the handheld screen; the game's own resolution is the preset's) */
+     * screen's own size: 1280x720 in handheld mode, the TV's 1920x1080 docked, as the console is at the start
+     * (a later change is scaled by the console; the game's own resolution is the preset's, either way). In
+     * handheld mode a 1080p swap chain was 2.25 times the pixels for the last passes and the menus, then
+     * scaled down by the console */
     printf("[handheld] Nintendo Switch (%lu MiB): Vulkan, smaller graphics buffers%s\n", mib,
            config->lowMemoryGfx ? "" : " off");
     config->desiredBackend = BACKEND_VULKAN;
     config->msaa = 1;
     config->startFullscreen = true;
-    config->windowWidth = 1920;
-    config->windowHeight = 1080;
+    {
+        int portSwitchDocked(void);
+        const int docked = portSwitchDocked();
+        config->windowWidth = docked ? 1920 : 1280;
+        config->windowHeight = docked ? 1080 : 720;
+        printf("[handheld] the swap chain: %ux%u (%s)\n", (unsigned)config->windowWidth,
+               (unsigned)config->windowHeight, docked ? "docked" : "handheld");
+    }
     return;
 #endif
     printf("[handheld] a handheld (%lu MiB): OpenGL ES, smaller graphics buffers%s\n", mib,

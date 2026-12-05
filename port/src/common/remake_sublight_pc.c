@@ -409,12 +409,19 @@ int portEvtRemakeSubHotel(EventEntry* event, int isFirstCall) {
     if (floor == 1 || floor == 2) {
         const char* id = floor == 1 ? "hotel_bar" : "hotel_inn";
         PortSubSwitch sw;
-        if (portRemakeSubSwitchUse(id, &sw) && strcmp(sw.slot, "?") != 0) {
-            printf("[subparams] %s: %s over %s (the player's scripts)\n", id, sw.slot,
-                   sw.record[0] != '\0' ? "its record's clip" : "our default");
+        /* (the hotel's script calls this every frame in its rooms: the line once, till it says something else) */
+        static const char* sSaid;
+        const int found = portRemakeSubSwitchUse(id, &sw) && strcmp(sw.slot, "?") != 0;
+        const int say = sSaid != id;
+        sSaid = id;
+        if (found) {
+            if (say) {
+                printf("[subparams] %s: %s over %s (the player's scripts)\n", id, sw.slot,
+                       sw.record[0] != '\0' ? "its record's clip" : "our default");
+            }
             portRemakeSubParamsField(sw.slot, sw.ms >= 0.0f ? sw.ms : PORT_SUBPARAMS_DEFAULT_MS,
                                      sw.record[0] != '\0' ? sw.record : NULL);
-        } else {
+        } else if (say) {
             printf("[subparams] %s: no switch in the player's scripts\n", id);
         }
     } else {
