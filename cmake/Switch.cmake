@@ -53,7 +53,7 @@ include_directories(BEFORE "${CMAKE_SOURCE_DIR}/port/switch/include")
 # Every thread through threads_switch.c (spread over cores 1 and 2, 8 MiB stacks), every fcntl through
 # posix_switch.c (SQLite's locks)
 # (main: port/switch/platform_switch.c runs it on a thread of its own, with a desktop-sized stack)
-add_link_options(-Wl,--wrap=pthread_create -Wl,--wrap=pthread_detach -Wl,--wrap=pthread_join -Wl,--wrap=fcntl -Wl,--wrap=main -Wl,--wrap=__libc_init_array)
+add_link_options(-Wl,--wrap=pthread_create -Wl,--wrap=pthread_detach -Wl,--wrap=pthread_join -Wl,--wrap=fcntl -Wl,--wrap=rename -Wl,--wrap=main -Wl,--wrap=__libc_init_array)
 # SQLite (Aurora's caches, when devkitPro's switch-sqlite isn't installed and Aurora builds its own): no
 # shared-memory WAL, no mmap, no extensions
 set(TTYD_SWITCH_SQLITE_DEFINES SQLITE_OS_UNIX=1 SQLITE_OMIT_WAL=1 SQLITE_MAX_MMAP_SIZE=0

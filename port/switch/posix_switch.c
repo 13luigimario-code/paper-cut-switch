@@ -14,9 +14,12 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include <switch.h>
 
 int __real_fcntl(int fd, int cmd, ...);
 
@@ -154,4 +157,44 @@ int sigprocmask(int how, const sigset_t* set, sigset_t* old) {
 /* (newlib has fsync, through libnx's devices; fdatasync is the same there) */
 int fdatasync(int fd) {
     return fsync(fd);
+}
+
+/* rename() onto a file that exists. POSIX replaces it; Horizon's file system refuses (libnx's fsdev_rename is
+ * fsFsRenameFile, which fails with "path already exists"). Every save that writes a copy and renames it over the
+ * original (Aurora's memory card, its atomic files, settings) failed after the first: the card read as corrupted.
+ * Here, when the plain rename fails and both are files: the old one is moved aside, the new one put in its place, and
+ * the old one deleted (or put back if the second rename fails). Not atomic as POSIX's is: a power cut between the two
+ * renames leaves the old file under its "replaced" name. */
+int __real_rename(const char* from, const char* to);
+
+int __wrap_rename(const char* from, const char* to) {
+    struct stat source, target;
+    char aside[1024];
+    int err;
+    if (__real_rename(from, to) == 0) {
+        return 0;
+    }
+    err = errno;
+    if (from == NULL || to == NULL || strcmp(from, to) == 0 || stat(from, &source) != 0 || !S_ISREG(source.st_mode) ||
+        stat(to, &target) != 0 || !S_ISREG(target.st_mode)) {
+        errno = err;
+        return -1;
+    }
+    if (snprintf(aside, sizeof(aside), "%s.replaced-%llx", to, (unsigned long long)armGetSystemTick()) >=
+        (int)sizeof(aside)) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    if (__real_rename(to, aside) != 0) {
+        errno = err;
+        return -1;
+    }
+    if (__real_rename(from, to) != 0) {
+        err = errno;
+        __real_rename(aside, to); /* (the old one back) */
+        errno = err;
+        return -1;
+    }
+    unlink(aside);
+    return 0;
 }
