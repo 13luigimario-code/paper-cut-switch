@@ -5,7 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <netinet/in.h>
+#include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <switch.h>
 
@@ -99,9 +101,64 @@ void userAppInit(void) {
     printf("[switch] started; the C++ constructors next\n");
 }
 
+/* SQLite (Aurora's GPU caches). libnx gives every file inode 0, and SQLite's default unix VFS keys its open files
+ * by inode: every database taken for the same file, closed files kept open while "another" holds a lock (and an
+ * open file can't be renamed or deleted on Horizon: a damaged cache couldn't be moved aside), and the caches
+ * read back "malformed". unix-none keeps no such table: made the default here, at run time (the build's
+ * SQLITE_DEFAULT_UNIX_VFS too). The process is the caches' only user, so no locks are needed. */
+typedef struct sqlite3_vfs sqlite3_vfs;
+sqlite3_vfs* sqlite3_vfs_find(const char* name);
+int sqlite3_vfs_register(sqlite3_vfs* vfs, int makeDefault);
+
+static void sqliteVfs(void) {
+    sqlite3_vfs* none = sqlite3_vfs_find("unix-none");
+    const int rc = none != NULL ? sqlite3_vfs_register(none, 1) : -1;
+    printf("[switch] SQLite: the %s VFS%s\n", rc == 0 ? "unix-none" : "default",
+           rc == 0 ? " (no locks, no inode table)" : ": unix-none not found");
+}
+
+/* the GPU caches written by the builds before the VFS above: damaged, and kept so by that. Deleted once (the
+ * marker: cache/.sqlite-v2); they are caches, built again as the game runs */
+static void clearOldCaches(void) {
+    static const char* const kEnds[] = {".db", ".db-journal", ".db-wal", ".db-shm", ".corrupt"};
+    const char* marker = PORT_SWITCH_DIR "/cache/.sqlite-v2";
+    FILE* f = fopen(marker, "rb");
+    DIR* dir;
+    struct dirent* e;
+    int removed = 0;
+    if (f != NULL) {
+        fclose(f);
+        return;
+    }
+    dir = opendir(PORT_SWITCH_DIR "/cache");
+    while (dir != NULL && (e = readdir(dir)) != NULL) {
+        const size_t n = strlen(e->d_name);
+        size_t i;
+        for (i = 0; i < sizeof(kEnds) / sizeof(kEnds[0]); i++) {
+            const size_t m = strlen(kEnds[i]);
+            if (n > m && strcmp(e->d_name + n - m, kEnds[i]) == 0) {
+                char path[512];
+                snprintf(path, sizeof(path), PORT_SWITCH_DIR "/cache/%s", e->d_name);
+                removed += unlink(path) == 0;
+                break;
+            }
+        }
+    }
+    if (dir != NULL) {
+        closedir(dir);
+    }
+    f = fopen(marker, "wb");
+    if (f != NULL) {
+        fclose(f);
+    }
+    printf("[switch] the caches from before: %d files removed\n", removed);
+}
+
 int portSwitchStartup(void) {
     printf("[switch] main\n");
     setvbuf(stdout, NULL, _IOLBF, 0);
+    sqliteVfs();
+    clearOldCaches();
     {
         u64 total = 0;
         const AppletType type = appletGetAppletType();
