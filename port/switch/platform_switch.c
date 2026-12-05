@@ -94,15 +94,24 @@ void userAppInit(void) {
         if (freopen(PORT_SWITCH_DIR "/log.txt", "w", stdout) != NULL) {
             /* (unbuffered until main: a crash in the constructors loses nothing) */
             setvbuf(stdout, NULL, _IONBF, 0);
-            /* (stderr into the same file, unbuffered: what a crash leaves is there) */
-            if (freopen(PORT_SWITCH_DIR "/log.txt", "a", stderr) != NULL) {
+            /* stderr into the same file, unbuffered: what a crash leaves is there. As descriptor 2 made a copy of
+               stdout's, not the file opened again: Horizon's file system opens a file for writing once, so a
+               second open failed, and its freopen left descriptor 2 closed. The next file opened then got it,
+               and everything written to stderr went into that file: SQLite refuses a database on 0-2 for that
+               reason ("attempt to open ... as file descriptor 2", then /dev/null, which isn't here), and
+               the GPU caches, opened through SDL, read back "malformed". Descriptor 0 (stdin, unused)
+               held the same way, so no file lands there either. */
+            fflush(stdout);
+            if (dup2(fileno(stdout), STDERR_FILENO) >= 0) {
                 setvbuf(stderr, NULL, _IONBF, 0);
             }
+            dup2(fileno(stdout), STDIN_FILENO);
         }
         socketInitializeDefault(); /* (online play, the relays, LiveSplit) */
     }
     romfsInit(); /* the symbol table (dl_switch.c: mods, and crash reports' names), the pipeline seed */
     printf("[switch] started; the C++ constructors next\n");
+    fprintf(stderr, "[switch] stderr: into the log too\n");
 }
 
 /* SQLite (Aurora's GPU caches). libnx gives every file inode 0, and SQLite's default unix VFS keys its open files
@@ -191,10 +200,10 @@ static void sqliteVfs(void) {
 }
 
 /* the GPU caches written by the builds before the VFS above: damaged, and kept so by that. Deleted once (the
- * marker: cache/.sqlite-v2); they are caches, built again as the game runs */
+ * marker: cache/.sqlite-v3); they are caches, built again as the game runs */
 static void clearOldCaches(void) {
     static const char* const kEnds[] = {".db", ".db-journal", ".db-wal", ".db-shm", ".corrupt"};
-    const char* marker = PORT_SWITCH_DIR "/cache/.sqlite-v2";
+    const char* marker = PORT_SWITCH_DIR "/cache/.sqlite-v3"; /* (v3: the ones stderr wrote into) */
     FILE* f = fopen(marker, "rb");
     DIR* dir;
     struct dirent* e;
