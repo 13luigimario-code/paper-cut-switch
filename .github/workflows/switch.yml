@@ -107,6 +107,15 @@ jobs:
           set -o pipefail
           ninja -C build-switch-${{ matrix.region }} -k 0 ttyd_nro 2>&1 | tee /tmp/ci-logs/4-build.log
 
+      # The program's symbols (every function, local ones too, demangled; offsets from its start, as the console's
+      # log.txt and crash reports give them), with the logs: what a report from this build names
+      - name: Symbol map
+        if: always()
+        run: |
+          elf=$(ls build-switch-${{ matrix.region }}/ttyd-* 2>/dev/null | grep -v '\.' | head -1)
+          [ -n "$elf" ] && llvm-nm-20 -n -C --defined-only "$elf" | grep -E ' [TtWw] ' | gzip -9 > /tmp/ci-logs/5-symbols.txt.gz
+          ls -la /tmp/ci-logs
+
       - uses: actions/upload-artifact@v7
         with:
           name: papercut-${{ matrix.region }}-switch
