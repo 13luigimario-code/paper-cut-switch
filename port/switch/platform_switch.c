@@ -17,6 +17,9 @@
 extern char _start[]; /* (the program's load address: crt0's first instruction, the ELF's 0; libnx's __start__ is an
                         * absolute 0, never relocated) */
 
+static Thread* sMainThread; /* (main's own thread, below: the watchdog's report pauses it to see where it is) */
+static void watchdogStart(void);
+
 /* --- start-up ------------------------------------------------------------------------------------------------- */
 
 static int sDocked = -1;
@@ -159,6 +162,7 @@ int portSwitchStartup(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     sqliteVfs();
     clearOldCaches();
+    watchdogStart();
     {
         u64 total = 0;
         const AppletType type = appletGetAppletType();
@@ -339,8 +343,50 @@ static void applyModeResolution(void) {
     portSettingsSetKey("resolution", text);
 }
 
+/* The watchdog: no frame for TTYD_SWITCH_WATCHDOG seconds (10 unless env.txt says; 0: off), paused time aside,
+ * and every thread's place goes to the log (port/switch/threads_switch.c), once per stall: a hang names itself,
+ * where on a computer a debugger would. The game is left as it is (HOME, Close still end it). */
+static volatile u32 sPolls;
+int portIsPaused(void);
+void portSwitchThreadsReport(Handle mainThread);
+
+static void watchdog(void* arg) {
+    const int secs = (int)(intptr_t)arg;
+    int idle = 0, reported = 0;
+    for (;;) {
+        const u32 polls = sPolls;
+        svcSleepThread(1000000000ll);
+        if (polls != sPolls || polls == 0 || portIsPaused()) {
+            idle = 0;
+            reported = 0;
+            continue;
+        }
+        if (++idle >= secs && !reported) {
+            reported = 1;
+            printf("[threads] no frame for %d s (frame %u): where every thread is\n", secs, (unsigned)polls);
+            portSwitchThreadsReport(sMainThread != NULL ? sMainThread->handle : INVALID_HANDLE);
+            printf("[threads] (the report's end; the game left running)\n");
+            fflush(stdout);
+        }
+    }
+}
+
+static void watchdogStart(void) {
+    static Thread thread;
+    const char* v = getenv("TTYD_SWITCH_WATCHDOG");
+    const int secs = v != NULL ? atoi(v) : 10;
+    if (secs <= 0) {
+        return;
+    }
+    /* (above the game's priority, on core 2: it sleeps but for a moment each second) */
+    if (R_SUCCEEDED(threadCreate(&thread, watchdog, (void*)(intptr_t)secs, NULL, 0x10000, 0x2A, 2))) {
+        threadStart(&thread);
+    }
+}
+
 int portSwitchPoll(void) {
     static unsigned sFrame;
+    sPolls++;
     static int sProfile = -1, sRes = -1;
     int docked;
     if (++sFrame % 30 != 0) {
@@ -453,7 +499,6 @@ int __real_main(int argc, char* argv[]);
 static int sMainArgc;
 static char** sMainArgv;
 static int sMainResult;
-static Thread* sMainThread;
 
 
 /* exit() ends in libnx's __libnx_exit, which puts the loader's stack back and returns to it: from main's own thread

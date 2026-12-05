@@ -32,6 +32,7 @@ int __real_pthread_join(pthread_t thread, void** result);
  * pthread_detach or pthread_join, any thread's. A thread made detached (pthread_attr_setdetachstate) is the same. */
 typedef struct Record {
     struct Record* next;
+    void* (*start)(void*); /* (its function: which thread it is, in a report) */
     pthread_t id;
     int known;    /* (id set: pthread_create has returned) */
     int detached;
@@ -136,6 +137,7 @@ int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (
     s->arg = arg;
     s->core = nextCore();
     s->record = r;
+    r->start = start;
     /* the default stack (attr NULL, or one never given a size) raised to MIN_STACK */
     pthread_attr_init(&own);
     pthread_attr_getstacksize(&own, &defaultStack);
@@ -241,4 +243,75 @@ void portSwitchThreadRole(int role) {
         svcSetThreadPriority(CUR_THREAD_HANDLE, 0x2C);
         break;
     }
+}
+
+/* Where a thread is: paused (svcSetThreadActivity, which a process may do to its own threads), its registers read
+ * (svcGetThreadContext3), and let go again at once, before anything that could want a lock it holds (printf,
+ * malloc); then its frame records walked from the copy (clang's code keeps them: -fno-omit-frame-pointer). */
+extern char _start[];
+
+static void reportThread(Handle handle, const char* what, u64 start) {
+    const u64 base = (u64)(uintptr_t)_start;
+    ThreadContext ctx;
+    Result rc;
+    u64 fp;
+    int i;
+    if (handle == INVALID_HANDLE || handle == CUR_THREAD_HANDLE) {
+        return;
+    }
+    rc = svcSetThreadActivity(handle, ThreadActivity_Paused);
+    if (R_FAILED(rc)) {
+        printf("[threads] %s: can't be paused (0x%x)\n", what, rc);
+        return;
+    }
+    memset(&ctx, 0, sizeof(ctx));
+    rc = svcGetThreadContext3(&ctx, handle);
+    svcSetThreadActivity(handle, ThreadActivity_Runnable);
+    if (R_FAILED(rc)) {
+        printf("[threads] %s: no registers (0x%x)\n", what, rc);
+        return;
+    }
+    printf("[threads] %s", what);
+    if (start != 0) {
+        printf(" (started at program+0x%llx)", (unsigned long long)(start - base));
+    }
+    printf(": pc program+0x%llx, lr program+0x%llx\n", (unsigned long long)(ctx.pc.x - base),
+           (unsigned long long)(ctx.lr - base));
+    fp = ctx.fp;
+    for (i = 0; i < 40 && fp != 0 && (fp & 7) == 0; i++) {
+        u64 record[2];
+        if (portSwitchReadHost(fp, (unsigned char*)record, sizeof(record)) != sizeof(record)) {
+            break;
+        }
+        printf("[threads]   program+0x%llx\n", (unsigned long long)(record[1] - base));
+        if (record[0] <= fp) {
+            break;
+        }
+        fp = record[0];
+    }
+}
+
+/* every thread's place: main's (its handle from platform_switch.c) and each the program started */
+void portSwitchThreadsReport(Handle mainThread) {
+    enum { MAX = 64 };
+    Handle handles[MAX];
+    u64 starts[MAX];
+    int n = 0, i;
+    Record* r;
+    reportThread(mainThread, "main", 0);
+    mutexLock(&sRecordsLock);
+    for (r = sRecords; r != NULL && n < MAX; r = r->next) {
+        if (r->known && !r->finished) {
+            handles[n] = ((Thread*)r->id)->handle; /* (libnx's struct __pthread_t starts with its Thread) */
+            starts[n] = (u64)(uintptr_t)r->start;
+            n++;
+        }
+    }
+    mutexUnlock(&sRecordsLock);
+    for (i = 0; i < n; i++) {
+        char what[32];
+        snprintf(what, sizeof(what), "thread %d", i + 1);
+        reportThread(handles[i], what, starts[i]);
+    }
+    fflush(stdout);
 }
