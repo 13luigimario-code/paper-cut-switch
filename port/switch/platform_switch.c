@@ -114,11 +114,80 @@ typedef struct sqlite3_vfs sqlite3_vfs;
 sqlite3_vfs* sqlite3_vfs_find(const char* name);
 int sqlite3_vfs_register(sqlite3_vfs* vfs, int makeDefault);
 
+typedef struct sqlite3 sqlite3;
+int sqlite3_config(int option, ...);
+int sqlite3_open(const char* path, sqlite3** db);
+int sqlite3_close(sqlite3* db);
+int sqlite3_exec(sqlite3* db, const char* sql, int (*cb)(void*, int, char**, char**), void* arg, char** err);
+int sqlite3_extended_errcode(sqlite3* db);
+int sqlite3_system_errno(sqlite3* db);
+const char* sqlite3_errmsg(sqlite3* db);
+#define PORT_SQLITE_CONFIG_LOG 16
+
+/* SQLite's own log (its errors, with the line of its source that found a corruption), the first 60 lines */
+static void sqliteLog(void* arg, int code, const char* message) {
+    static int sLines;
+    (void)arg;
+    if (sLines++ < 60) {
+        printf("[sqlite] (%d) %s\n", code, message);
+    }
+}
+
+/* each step of a database made, written, closed and read again, with SQLite's and the C library's error: what
+ * the caches' "malformed" is (once a run, a scratch file in the cache folder) */
+static int sqliteProbeRow(void* arg, int n, char** values, char** names) {
+    (void)arg;
+    (void)names;
+    printf("[sqlite] probe: read back %s\n", n > 0 && values[0] != NULL ? values[0] : "(null)");
+    return 0;
+}
+
+static void sqliteProbeStep(sqlite3* db, const char* what, int rc) {
+    struct stat st;
+    const int size = stat(PORT_SWITCH_DIR "/cache/sqlite-probe.db", &st) == 0 ? (int)st.st_size : -1;
+    printf("[sqlite] probe: %s: %d (extended %d, errno %d: %s), the file %d bytes\n", what, rc,
+           db != NULL ? sqlite3_extended_errcode(db) : -1, db != NULL ? sqlite3_system_errno(db) : errno,
+           db != NULL ? sqlite3_errmsg(db) : "-", size);
+}
+
+static void sqliteProbe(void) {
+    const char* path = PORT_SWITCH_DIR "/cache/sqlite-probe.db";
+    sqlite3* db = NULL;
+    int rc;
+    unlink(path);
+    unlink(PORT_SWITCH_DIR "/cache/sqlite-probe.db-journal");
+    rc = sqlite3_open(path, &db);
+    sqliteProbeStep(db, "open (new)", rc);
+    if (rc == 0) {
+        rc = sqlite3_exec(db, "BEGIN IMMEDIATE", NULL, NULL, NULL);
+        sqliteProbeStep(db, "begin immediate", rc);
+        rc = sqlite3_exec(db, "CREATE TABLE t(x); INSERT INTO t VALUES(42)", NULL, NULL, NULL);
+        sqliteProbeStep(db, "create, insert", rc);
+        rc = sqlite3_exec(db, "COMMIT", NULL, NULL, NULL);
+        sqliteProbeStep(db, "commit", rc);
+    }
+    rc = sqlite3_close(db);
+    sqliteProbeStep(NULL, "close", rc);
+    db = NULL;
+    rc = sqlite3_open(path, &db);
+    sqliteProbeStep(db, "open again", rc);
+    if (rc == 0) {
+        rc = sqlite3_exec(db, "SELECT x FROM t", sqliteProbeRow, NULL, NULL);
+        sqliteProbeStep(db, "select", rc);
+    }
+    sqlite3_close(db);
+    fflush(stdout);
+}
+
 static void sqliteVfs(void) {
-    sqlite3_vfs* none = sqlite3_vfs_find("unix-none");
+    sqlite3_vfs* none;
+    /* (before SQLite starts: sqlite3_vfs_find below starts it) */
+    sqlite3_config(PORT_SQLITE_CONFIG_LOG, sqliteLog, (void*)NULL);
+    none = sqlite3_vfs_find("unix-none");
     const int rc = none != NULL ? sqlite3_vfs_register(none, 1) : -1;
     printf("[switch] SQLite: the %s VFS%s\n", rc == 0 ? "unix-none" : "default",
            rc == 0 ? " (no locks, no inode table)" : ": unix-none not found");
+    sqliteProbe();
 }
 
 /* the GPU caches written by the builds before the VFS above: damaged, and kept so by that. Deleted once (the

@@ -571,8 +571,14 @@ void portResumeFrame(void) {
         }
     }
 write:
-    /* (a handheld: every 10 seconds, as its firmware may end the game without a word) */
+    /* (a handheld: every 10 seconds, as its firmware may end the game without a word. Not the Switch: the
+       HOME menu's Close asks the game to quit, which writes this, sleep only pauses it, and the write on the
+       game's thread (a file, a rename on its SD card) was a hitch every 10 seconds) */
+#if defined(__SWITCH__)
+    if (sDirty && sFrame - sLastWrite >= WRITE_EVERY) {
+#else
     if (sDirty && sFrame - sLastWrite >= (portHandheld() ? WRITE_EVERY / 6 : WRITE_EVERY)) {
+#endif
         resumeWrite(1); /* (not synced: the background/quit flush syncs it) */
     }
 }
