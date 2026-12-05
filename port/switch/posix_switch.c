@@ -11,6 +11,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/resource.h>
@@ -197,4 +198,66 @@ int __wrap_rename(const char* from, const char* to) {
     }
     unlink(aside);
     return 0;
+}
+
+/* File calls' failures, logged (the first 60, with the caller's offset in the program): the GPU caches' SQLite
+ * reads and fstat fail with EIO on the console, and this says which, where, on which descriptor. A diagnosis for
+ * now; nothing changes but the log line. */
+int __real_open(const char* path, int flags, ...);
+ssize_t __real_read(int fd, void* buf, size_t n);
+off_t __real_lseek(int fd, off_t offset, int whence);
+int __real_fstat(int fd, struct stat* st);
+
+extern char _start[];
+
+static void fileCallFailed(const char* call, int fd, long long a, long long b, int err, void* caller) {
+    static int sLines;
+    if (sLines++ < 60) {
+        fprintf(stdout, "[file] %s(fd %d, %lld, %lld) failed: errno %d (%s), from program+0x%llx\n", call, fd, a, b,
+                err, strerror(err), (unsigned long long)((uintptr_t)caller - (uintptr_t)_start));
+    }
+    errno = err;
+}
+
+int __wrap_open(const char* path, int flags, ...) {
+    va_list ap;
+    int mode, fd;
+    va_start(ap, flags);
+    mode = va_arg(ap, int);
+    va_end(ap);
+    fd = __real_open(path, flags, mode);
+    if (fd < 0) {
+        const int err = errno;
+        static int sLines;
+        if (sLines++ < 30) {
+            fprintf(stdout, "[file] open(%s, 0x%x) failed: errno %d (%s), from program+0x%llx\n", path, flags, err,
+                    strerror(err), (unsigned long long)((uintptr_t)__builtin_return_address(0) - (uintptr_t)_start));
+        }
+        errno = err;
+    }
+    return fd;
+}
+
+ssize_t __wrap_read(int fd, void* buf, size_t n) {
+    const ssize_t got = __real_read(fd, buf, n);
+    if (got < 0) {
+        fileCallFailed("read", fd, (long long)n, 0, errno, __builtin_return_address(0));
+    }
+    return got;
+}
+
+off_t __wrap_lseek(int fd, off_t offset, int whence) {
+    const off_t at = __real_lseek(fd, offset, whence);
+    if (at < 0) {
+        fileCallFailed("lseek", fd, (long long)offset, whence, errno, __builtin_return_address(0));
+    }
+    return at;
+}
+
+int __wrap_fstat(int fd, struct stat* st) {
+    const int rc = __real_fstat(fd, st);
+    if (rc != 0) {
+        fileCallFailed("fstat", fd, 0, 0, errno, __builtin_return_address(0));
+    }
+    return rc;
 }

@@ -6,6 +6,7 @@
 #include <string.h>
 #include <netinet/in.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -159,7 +160,49 @@ static void sqliteProbeStep(sqlite3* db, const char* what, int rc) {
            db != NULL ? sqlite3_errmsg(db) : "-", size);
 }
 
+/* the C library's own file calls on the SD card, as SQLite makes them: what each returns (and errno) */
+static void posixProbe(void) {
+    const char* path = PORT_SWITCH_DIR "/cache/posix-probe.bin";
+    char buf[4096];
+    struct stat st;
+    long long r;
+    int fd;
+    memset(buf, 0x5A, sizeof(buf));
+    unlink(path);
+    errno = 0;
+    fd = open(path, O_RDWR | O_CREAT, 0644);
+    printf("[posix] probe: open (new) -> fd %d, errno %d\n", fd, errno);
+    if (fd < 0) {
+        return;
+    }
+#define PROBE(what, expr)                                                                                             \
+    do {                                                                                                              \
+        errno = 0;                                                                                                    \
+        r = (long long)(expr);                                                                                        \
+        printf("[posix] probe: %s -> %lld, errno %d\n", what, r, errno);                                              \
+    } while (0)
+    PROBE("fstat (empty)", fstat(fd, &st) == 0 ? (long long)st.st_size : -1);
+    PROBE("read at 0 (empty)", read(fd, buf, 100));
+    PROBE("lseek 0", lseek(fd, 0, SEEK_SET));
+    PROBE("write 4096", write(fd, buf, sizeof(buf)));
+    PROBE("fstat", fstat(fd, &st) == 0 ? (long long)st.st_size : -1);
+    PROBE("lseek 8192 (past the end)", lseek(fd, 8192, SEEK_SET));
+    PROBE("write 10 there", write(fd, buf, 10));
+    PROBE("fstat", fstat(fd, &st) == 0 ? (long long)st.st_size : -1);
+    PROBE("lseek 0", lseek(fd, 0, SEEK_SET));
+    PROBE("read 100", read(fd, buf, 100));
+    PROBE("lseek 20000 (past the end)", lseek(fd, 20000, SEEK_SET));
+    PROBE("read there", read(fd, buf, 100));
+    PROBE("ftruncate 1024", ftruncate(fd, 1024));
+    PROBE("fsync", fsync(fd));
+    PROBE("close", close(fd));
+#undef PROBE
+    unlink(path);
+    fflush(stdout);
+}
+
 static void sqliteProbe(void) {
+    posixProbe();
     const char* path = PORT_SWITCH_DIR "/cache/sqlite-probe.db";
     sqlite3* db = NULL;
     int rc;
