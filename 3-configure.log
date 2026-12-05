@@ -1,0 +1,241 @@
+-- The C compiler identification is Clang 20.1.8
+-- The CXX compiler identification is Clang 20.1.8
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/clang-20 - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/clang++-20 - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found ZLIB: /opt/devkitpro/portlibs/switch/lib/libz.a (found version "1.3.1")
+-- Found Git: /usr/bin/git (found version "2.39.5")
+-- Aurora: applied 0001-gfx-64-MiB-storage-buffer.patch
+-- Aurora: applied 0002-gx-texcoords-sampled-past-numTexGens-read-0-0.patch
+-- Aurora: applied 0003-card-CARDUnmount-succeeds.patch
+-- Aurora: applied 0004-dvd-aurora_dvd_wait_idle.patch
+-- Aurora: applied 0005-gx-vi-widescreen-projection-scale-and-locked-aspect.patch
+-- Aurora: applied 0006-present-area-and-app-orientations.patch
+-- Aurora: applied 0007-gx-bounding-box-from-drawn-vertices.patch
+-- Aurora: applied 0008-save-states-dvd-reopen-and-cache-flush.patch
+-- Aurora: applied 0009-gfx-depth-texture-formats-as-color-layouts.patch
+-- Aurora: applied 0010-gx-alias-copy-textures.patch
+-- Aurora: applied 0011-gx-zero-spot-coefficients-ignore-unset-light-direction.patch
+-- Aurora: applied 0012-display-sharp-textures-and-blurred-side-bars.patch
+-- Aurora: applied 0013-display-hud-transform-anisotropy-supersampling-post-filters-vrr.patch
+-- Aurora: applied 0014-display-hdr-output.patch
+-- Aurora: applied 0015-gx-texture-upscale.patch
+-- Aurora: applied 0016-gx-mirrored-projection-culls-the-other-side.patch
+-- Aurora: applied 0019-mtx-application-trigonometry.patch
+-- Aurora: applied 0020-display-colour-matrix.patch
+-- Aurora: applied 0021-pipeline-cache-damaged-database.patch
+-- Aurora: applied 0022-mem1-and-aram-write-watched.patch
+-- Aurora: applied 0023-display-picture-effects-and-capture.patch
+-- Aurora: applied 0024-gx-paper-edges-distance-field-text-and-shadow-draws.patch
+-- Aurora: applied 0025-mtx-denormal-squares-flushed-to-zero.patch
+-- Aurora: applied 0026-gfx-depth-copies-from-a-multisampled-efb.patch
+-- Aurora: applied 0027-gx-textures-never-outlive-or-mismatch-their-memory.patch
+-- Aurora: applied 0028-web-browser-build-emscripten-emdawnwebgpu-one-thread.patch
+-- Aurora: applied 0029-web-uniform-binding-without-immediate-data.patch
+-- Aurora: applied 0030-gx-paper-shadows-with-a-strength-a-smooth-edge-and-a.patch
+-- Aurora: applied 0031-texture-replacements-streaming-budget-size-cap-and-u.patch
+-- Aurora: applied 0032-gpu-software-adapters-when-allowed-EGL-from-libEGL.s.patch
+-- Aurora: applied 0033-gx-aurora_scene_view-the-projection-and-viewport-the.patch
+-- Aurora: applied 0034-present-copy-present-for-Linux-KMSDRM-handhelds-with.patch
+-- Aurora: applied 0035-gfx-smaller-buffers-for-low-memory-devices-AuroraCon.patch
+-- Aurora: applied 0036-gx-shutdown-releases-the-objects-initialize-made.patch
+-- Aurora: applied 0037-window-offscreen-runs-AuroraConfig.offscreen-never-s.patch
+-- Aurora: applied 0038-texture-replacements-32-bit-narrowing.patch
+-- Aurora: applied 0039-gpu-cache-sqlite3-changes-older-apple.patch
+-- Aurora: applied 0040-os-calendar-time-without-the-time-zone-database.patch
+-- Aurora: applied 0041-gfx-a-full-frame-buffer-leaves-the-draw-out-never-an.patch
+-- Aurora: applied 0042-os-calendar-time-before-1970-without-an-abort-on-Win.patch
+-- Aurora: applied 0043-texture-replacements-a-load-at-the-old-size-cap-is-n.patch
+-- Aurora: applied 0043-window-offscreen-runs-keep-the-size-asked-for.patch
+-- Aurora: applied 0050-gx-bounding-box-reads-inside-the-array-upscaling-keeps-own-mips.patch
+-- Aurora: applied 0051-window-supersampling-within-the-device-limit-and-a-mobile-budget.patch
+-- Aurora: applied 0052-picture-capture-reads-10-bit-and-float16-pictures.patch
+-- Aurora: applied 0053-present-area-checked-after-clamping-no-message-box-offscreen.patch
+-- Aurora: applied 0060-gpu-uniform-binding-on-older-adreno-adapter-log.patch
+-- Aurora: applied 0061-gx-a-readback-on-a-full-frame-fails-its-job-not-the-next-draw.patch
+-- Aurora: applied 0062-gfx-an-efb-copy-on-a-full-frame-keeps-its-picture-not-an-empty-binding.patch
+-- Aurora: applied 0063-gx-resource-stats-for-a-growth-guard.patch
+-- Aurora: applied 0064-imgui-the-render-worker-draws-with-auroras-context.patch
+-- Aurora: applied 0065-gx-flush-static-texture-caches-for-a-guard.patch
+-- Aurora: applied 0066-window-supersampling-within-video-memory-and-a-lower-factor-when-out-of-memory.patch
+-- Aurora: applied 0067-gpu-test-switches-warp-validation-and-low-texture-limits.patch
+-- Aurora: applied 0068-gfx-viewport-depth-range-clamped-on-every-platform.patch
+-- Aurora: applied 0069-gx-shaders-without-nan-from-zero-vectors-divisors-or-positions.patch
+-- Aurora: applied 0070-gfx-blocking-pipeline-waits-within-a-budget-per-frame.patch
+-- Aurora: applied 0071-picture-capture-of-the-window-with-imgui.patch
+-- Aurora: applied 0072-window-android-wakes-when-the-surface-comes-back.patch
+-- Aurora: applied 0073-gx-content-cache-keeps-the-frames-working-set.patch
+-- Aurora: applied 0074-gx-no-gpu-reads-past-their-arrays-and-robust-access-on-phones.patch
+-- Aurora: applied 0075-gfx-the-frames-last-pass-discards-and-phone-copies-at-twice-the-game-size.patch
+-- Aurora: applied 0076-gfx-pipelines-compile-on-several-threads.patch
+-- Aurora: applied 0077-gfx-a-suboptimal-surface-presents-and-gpu-waits-time-out.patch
+-- Aurora: applied 0078-gx-frames-recorded-and-replayed.patch
+-- Aurora: applied 0079-gfx-out-of-video-memory-is-never-fatal.patch
+-- Aurora: applied 0080-gfx-a-graphics-api-that-failed-to-make-a-device-is-passed-over.patch
+-- Aurora: applied 0081-gfx-pipelines-built-on-demand-are-counted-and-logged.patch
+-- Aurora: applied 0082-gx-texture-upscaling-off-the-frames-thread.patch
+-- Aurora: applied 0083-gfx-a-damaged-pipeline-cache-is-replaced-at-once.patch
+-- Aurora: applied 0084-gx-a-trace-of-the-textures-a-frame-samples-and-what-replaced-them.patch
+-- Aurora: applied 0085-gfx-the-surface-is-configured-again-only-on-a-real-change.patch
+-- Aurora: applied 0086-gfx-the-pictures-size-alone-no-longer-configures-the-surface.patch
+-- Aurora: applied 0087-gx-compressed-textures-uploaded-as-they-are.patch
+-- Aurora: applied 0088-gfx-out-of-video-memory-lets-the-texture-packs-pictures-go-too.patch
+-- Aurora: applied 0089-gx-lit-draws-write-the-normal-target-too.patch
+-- Aurora: applied 0090-texture-replacements-a-set-can-register-without-reading-its-previews.patch
+-- Aurora: applied 0091-gfx-a-16-mib-frame-vertex-buffer.patch
+-- Aurora: applied 0092-gfx-full-frame-buffers-grow-before-the-next-frame.patch
+-- Aurora: applied 0093-gfx-frame-buffer-growth-capped-by-device.patch
+-- Aurora: applied 0094-gfx-msaa-changes-while-running.patch
+-- Aurora: applied 0095-gfx-a-lost-device-can-be-taken-by-the-application-in.patch
+-- Aurora: applied 0096-gfx-scene-targets-step-down-out-of-video-memory-and-pass-snapshots-reused.patch
+-- Aurora: applied 0097-gx-a-per-draw-log-of-a-frames-lighting-state.patch
+-- Aurora: applied 0098-gfx-caches-wait-for-another-game-and-a-damaged-dawn-cache-is-replaced.patch
+-- Aurora: applied 0099-cmake-prebuilt-package-message-says-download-only-when-it-downloads.patch
+-- Aurora: applied 0100-switch-horizon-window-surface-backends-and-threads.patch
+-- aurora: Using system Dawn (provider=system)
+-- aurora: Using system/existing abseil
+-- aurora: Using system SDL3 (provider=system)
+-- aurora: Using static SDL3
+CMake Warning at extern/aurora/extern/CMakeLists.txt:13 (find_package):
+  By not providing "FindxxHash.cmake" in CMAKE_MODULE_PATH this project has
+  asked CMake to find a package configuration file provided by "xxHash", but
+  CMake did not find one.
+
+  Could not find a package configuration file provided by "xxHash" with any
+  of the following names:
+
+    xxHashConfig.cmake
+    xxhash-config.cmake
+
+  Add the installation prefix of "xxHash" to CMAKE_PREFIX_PATH or set
+  "xxHash_DIR" to a directory containing one of the above files.  If "xxHash"
+  provides a separate development package or SDK, be sure it has been
+  installed.
+Call Stack (most recent call first):
+  extern/aurora/extern/CMakeLists.txt:51 (aurora_find_package_global)
+
+
+-- aurora: Fetching xxhash
+-- xxHash build type: Release
+-- Architecture: x86_64
+-- aurora: Fetching fmt
+-- {fmt} version: 12.1.0
+-- Build type: Release
+-- Performing Test HAS_NULLPTR_WARNING
+-- Performing Test HAS_NULLPTR_WARNING - Success
+-- aurora: Using existing libpng
+-- aurora: Using existing Freetype
+-- aurora: Fetching imgui
+-- Could NOT find SQLite3 (missing: SQLite3_INCLUDE_DIR SQLite3_LIBRARY) 
+-- Found PkgConfig: /usr/bin/pkg-config (found version "1.8.1")
+-- Checking for module 'sqlite3'
+--   Package 'sqlite3', required by 'virtual:world', not found
+-- aurora: Fetching sqlite3
+-- aurora: Using existing zstd
+-- Could NOT find Tracy (missing: Tracy_DIR)
+-- aurora: Fetching Tracy
+Parsing public/common/TracyVersion.hpp file
+VERSION 0.14.1
+-- Found Threads: TRUE
+-- Could NOT find rocprofiler-sdk (missing: rocprofiler-sdk_DIR)
+-- TRACY_ENABLE: OFF
+-- TRACY_ON_DEMAND: ON
+-- TRACY_CALLSTACK: (not set)
+-- TRACY_PLATFORM_HEADER: (not set)
+-- TRACY_NO_CALLSTACK: OFF
+-- TRACY_NO_CALLSTACK_INLINES: OFF
+-- TRACY_ONLY_LOCALHOST: OFF
+-- TRACY_NO_BROADCAST: OFF
+-- TRACY_ONLY_IPV4: OFF
+-- TRACY_NO_CODE_TRANSFER: OFF
+-- TRACY_NO_CONTEXT_SWITCH: OFF
+-- TRACY_NO_EXIT: OFF
+-- TRACY_NO_SAMPLING: OFF
+-- TRACY_NO_WAIT_STACKS: OFF
+-- TRACY_NO_VERIFY: OFF
+-- TRACY_NO_VSYNC_CAPTURE: OFF
+-- TRACY_NO_FRAME_IMAGE: OFF
+-- TRACY_NO_SYSTEM_TRACING: OFF
+-- TRACY_PATCHABLE_NOPSLEDS: OFF
+-- TRACY_MANUAL_LIFETIME: OFF
+-- TRACY_FIBERS: OFF
+-- TRACY_NO_CRASH_HANDLER: OFF
+-- TRACY_TIMER_FALLBACK: OFF
+-- TRACY_DISALLOW_HW_TIMER: OFF
+-- TRACY_LIBUNWIND_BACKTRACE: OFF
+-- TRACY_SYMBOL_OFFLINE_RESOLVE: OFF
+-- TRACY_LIBBACKTRACE_ELF_DYNLOAD_SUPPORT: OFF
+-- TRACY_DEBUGINFOD: OFF
+-- TRACY_IGNORE_MEMORY_FAULTS: OFF
+-- TRACY_OPENGL_AUTO_CALIBRATION: OFF
+-- TRACY_VERBOSE: OFF
+-- TRACY_NO_INTERNAL_MESSAGE: OFF
+-- TRACY_DEMANGLE: OFF
+-- aurora: Using existing nod
+-- imgui: CJK line breaks (cmake/ImguiCjkWrap.cmake)
+-- No extracted assets in build/G8MP01/include: using stand-ins (blank save banner)
+-- Found Python3: /usr/bin/python3 (found version "3.11.2") found components: Interpreter
+extract_assets: TTYD_NO_DISC_ASSETS: writing zero-filled placeholders
+-- Performing Test TTYD_HAVE_AUTO_VAR_INIT_zero
+-- Performing Test TTYD_HAVE_AUTO_VAR_INIT_zero - Success
+CMake Deprecation Warning at build-switch-eu/_deps/mbedtls-src/CMakeLists.txt:21 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+
+
+-- Performing Test TTYD_HAVE_C_W_macro_redefined
+-- Performing Test TTYD_HAVE_C_W_macro_redefined - Success
+-- Performing Test TTYD_HAVE_CXX_W_macro_redefined
+-- Performing Test TTYD_HAVE_CXX_W_macro_redefined - Success
+-- Performing Test TTYD_HAVE_C_W_implicit_function_declaration
+-- Performing Test TTYD_HAVE_C_W_implicit_function_declaration - Success
+-- Performing Test TTYD_HAVE_C_W_incompatible_pointer_types
+-- Performing Test TTYD_HAVE_C_W_incompatible_pointer_types - Success
+-- Performing Test TTYD_HAVE_C_W_int_conversion
+-- Performing Test TTYD_HAVE_C_W_int_conversion - Success
+-- Performing Test TTYD_HAVE_C_W_return_type
+-- Performing Test TTYD_HAVE_C_W_return_type - Success
+-- Performing Test TTYD_HAVE_CXX_W_return_type
+-- Performing Test TTYD_HAVE_CXX_W_return_type - Success
+-- Performing Test TTYD_HAVE_C_W_format
+-- Performing Test TTYD_HAVE_C_W_format - Success
+-- Performing Test TTYD_HAVE_CXX_W_format
+-- Performing Test TTYD_HAVE_CXX_W_format - Success
+-- Performing Test TTYD_HAVE_C_W_format_security
+-- Performing Test TTYD_HAVE_C_W_format_security - Success
+-- Performing Test TTYD_HAVE_CXX_W_format_security
+-- Performing Test TTYD_HAVE_CXX_W_format_security - Success
+-- Performing Test TTYD_HAVE_C_W_uninitialized
+-- Performing Test TTYD_HAVE_C_W_uninitialized - Success
+-- Performing Test TTYD_HAVE_CXX_W_uninitialized
+-- Performing Test TTYD_HAVE_CXX_W_uninitialized - Success
+-- Performing Test TTYD_HAVE_C_W_sometimes_uninitialized
+-- Performing Test TTYD_HAVE_C_W_sometimes_uninitialized - Success
+-- Performing Test TTYD_HAVE_CXX_W_sometimes_uninitialized
+-- Performing Test TTYD_HAVE_CXX_W_sometimes_uninitialized - Success
+-- Performing Test TTYD_HAVE_C_W_array_bounds
+-- Performing Test TTYD_HAVE_C_W_array_bounds - Success
+-- Performing Test TTYD_HAVE_CXX_W_array_bounds
+-- Performing Test TTYD_HAVE_CXX_W_array_bounds - Success
+-- Performing Test TTYD_HAVE_C_W_duplicate_decl_specifier
+-- Performing Test TTYD_HAVE_C_W_duplicate_decl_specifier - Success
+-- Performing Test TTYD_HAVE_CXX_W_duplicate_decl_specifier
+-- Performing Test TTYD_HAVE_CXX_W_duplicate_decl_specifier - Success
+-- Performing Test TTYD_HAVE_C_W_excess_initializers
+-- Performing Test TTYD_HAVE_C_W_excess_initializers - Success
+-- Performing Test TTYD_HAVE_CXX_W_excess_initializers
+-- Performing Test TTYD_HAVE_CXX_W_excess_initializers - Success
+-- Configuring done (15.0s)
+-- Generating done (0.3s)
+-- Build files have been written to: /__w/paper-cut-switch/paper-cut-switch/build-switch-eu
