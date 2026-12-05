@@ -53,7 +53,10 @@ include_directories(BEFORE "${CMAKE_SOURCE_DIR}/port/switch/include")
 # Every thread through threads_switch.c (spread over cores 1 and 2, 8 MiB stacks), every fcntl through
 # posix_switch.c (SQLite's locks)
 # (main: port/switch/platform_switch.c runs it on a thread of its own, with a desktop-sized stack)
-add_link_options(-Wl,--wrap=pthread_create -Wl,--wrap=pthread_detach -Wl,--wrap=pthread_join -Wl,--wrap=fcntl -Wl,--wrap=rename -Wl,--wrap=main -Wl,--wrap=__libc_init_array)
+add_link_options(-Wl,--wrap=pthread_create -Wl,--wrap=pthread_detach -Wl,--wrap=pthread_join
+    -Wl,--wrap=pthread_rwlock_init -Wl,--wrap=pthread_rwlock_destroy -Wl,--wrap=pthread_rwlock_rdlock
+    -Wl,--wrap=pthread_rwlock_tryrdlock -Wl,--wrap=pthread_rwlock_wrlock -Wl,--wrap=pthread_rwlock_trywrlock
+    -Wl,--wrap=pthread_rwlock_unlock -Wl,--wrap=fcntl -Wl,--wrap=rename -Wl,--wrap=main -Wl,--wrap=__libc_init_array)
 # SQLite (Aurora's caches, when devkitPro's switch-sqlite isn't installed and Aurora builds its own): no
 # shared-memory WAL, no mmap, no extensions. The unix-none VFS by default: libnx gives every file inode 0, and
 # SQLite's own unix VFS keys its open files by inode (lock state, and file descriptors it reuses), so every

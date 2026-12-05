@@ -87,12 +87,13 @@ int portSettingsExtraCheck(char* bad, int size) {
 static Extra* find(const char* key) {
     /* the entry last found for a key at this address (callers name settings with literals, and several look
      * theirs up every frame: one comparison instead of a walk past hundreds); checked by name, so a key in a
-     * reused buffer still finds its own (entries never move or go) */
+     * reused buffer still finds its own (entries never move or go). 1024 slots: with 64, the hundreds of keys
+     * looked up each frame pushed each other out, and a slow CPU (the Switch's) walked the table for most) */
     static struct {
         const char* key;
         Extra* e;
-    } sMemo[64];
-    const unsigned slot = ((unsigned)((size_t)key >> 3) * 0x9E3779B1u) >> 26;
+    } sMemo[1024];
+    const unsigned slot = ((unsigned)((size_t)key >> 3) * 0x9E3779B1u) >> 22;
     int i;
     if (sMemo[slot].key == key && sMemo[slot].e != NULL && strcmp(sMemo[slot].e->key, key) == 0) {
         return sMemo[slot].e;

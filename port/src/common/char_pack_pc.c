@@ -85,6 +85,8 @@ static Pack* sPacks[PORT_CHAR_PACKS_MAX];
 static int sCount;
 static int sInited;
 static int sChosen = -2; /* -2: not read yet */
+static char sChosenId[80]; /* character_pack.txt's id, read once (portCharPackChoose keeps it up to date) */
+static int sChosenRead;
 static PortCharPackZipRead sZipRead;
 static PortCharPackZipList sZipList;
 
@@ -1493,18 +1495,24 @@ static void choicePath(char* out, size_t size) {
 
 int portCharPackChosen(void) {
     if (sChosen == -2) {
-        char path[1100], id[80] = "";
-        FILE* f;
+        /* (the file read once: asked before the packs were read, this runs again each call, a frame's every
+           look, and opening a file each frame cost the Switch a file-system call a frame) */
+        char* id = sChosenId;
         int i;
         sChosen = -1;
-        choicePath(path, sizeof(path));
-        if ((f = portFopen(path, "rb")) != NULL) {
-            if (fgets(id, sizeof(id), f) == NULL) {
-                id[0] = 0;
+        if (!sChosenRead) {
+            char path[1100];
+            FILE* f;
+            sChosenRead = 1;
+            choicePath(path, sizeof(path));
+            if ((f = portFopen(path, "rb")) != NULL) {
+                if (fgets(id, (int)sizeof(sChosenId), f) == NULL) {
+                    id[0] = 0;
+                }
+                fclose(f);
             }
-            fclose(f);
+            id[strcspn(id, "\r\n")] = 0;
         }
-        id[strcspn(id, "\r\n")] = 0;
         for (i = 0; i < sCount && id[0] != 0; i++) {
             if (sPacks[i]->pick >= 0 && !strcmp(sPacks[i]->id, id)) {
                 sChosen = i;
@@ -1522,6 +1530,8 @@ void portCharPackChoose(int i) {
     char path[1100];
     FILE* f;
     sChosen = pack(i) != NULL && pack(i)->pick >= 0 ? i : -1;
+    snprintf(sChosenId, sizeof(sChosenId), "%s", sChosen >= 0 ? sPacks[sChosen]->id : "");
+    sChosenRead = 1;
     choicePath(path, sizeof(path));
     if ((f = portFopen(path, "wb")) != NULL) {
         fprintf(f, "%s\n", sChosen >= 0 ? sPacks[sChosen]->id : "");

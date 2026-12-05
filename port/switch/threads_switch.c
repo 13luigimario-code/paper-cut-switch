@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <switch.h>
 
@@ -33,6 +34,7 @@ int __real_pthread_join(pthread_t thread, void** result);
 typedef struct Record {
     struct Record* next;
     void* (*start)(void*); /* (its function: which thread it is, in a report) */
+    u32 serial;            /* (the profiler's name for it: 1, 2, ... in the order the threads were made) */
     pthread_t id;
     int known;    /* (id set: pthread_create has returned) */
     int detached;
@@ -138,6 +140,10 @@ int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (
     s->core = nextCore();
     s->record = r;
     r->start = start;
+    {
+        static u32 sSerial;
+        r->serial = __atomic_add_fetch(&sSerial, 1, __ATOMIC_RELAXED);
+    }
     /* the default stack (attr NULL, or one never given a size) raised to MIN_STACK */
     pthread_attr_init(&own);
     pthread_attr_getstacksize(&own, &defaultStack);
@@ -323,6 +329,7 @@ void portSwitchThreadsReport(Handle mainThread) {
  * Threads are re-listed every second. */
 #define PROFILE_SLOTS 32768u
 #define PROFILE_THREADS 64
+#define PROFILE_SERIALS 512 /* (threads named by their serial; one made after the 511th is counted as the 511th) */
 #define PROFILE_KEY 8
 
 typedef struct {
@@ -331,7 +338,8 @@ typedef struct {
 } ProfileSlot;
 
 static ProfileSlot* sProfile;
-static u64 sProfileStarts[PROFILE_THREADS];
+static u64 sProfileStarts[PROFILE_SERIALS];
+static u8 sProfileSeen[PROFILE_SERIALS];
 static u32 sProfileSamples;
 
 static void profileAdd(const u64 key[PROFILE_KEY]) {
@@ -383,7 +391,7 @@ static void profileSample(Handle handle, u64 thread) {
     }
 }
 
-static void profileDump(int threads) {
+static void profileDump(void) {
     FILE* f = fopen(PORT_SWITCH_DIR "/profile.txt.tmp", "w");
     u32 i;
     int t;
@@ -392,8 +400,10 @@ static void profileDump(int threads) {
     }
     fprintf(f, "# Paper Cut Switch profile: %u samples (every 2 ms, each thread); offsets in the program\n",
             (unsigned)sProfileSamples);
-    for (t = 0; t < threads; t++) {
-        fprintf(f, "@%d %llx\n", t, (unsigned long long)sProfileStarts[t]);
+    for (t = 0; t < PROFILE_SERIALS; t++) {
+        if (sProfileSeen[t]) {
+            fprintf(f, "@%d %llx\n", t, (unsigned long long)sProfileStarts[t]);
+        }
     }
     for (i = 0; i < PROFILE_SLOTS; i++) {
         const ProfileSlot* s = &sProfile[i];
@@ -415,6 +425,7 @@ static Handle sProfileMain;
 static void profiler(void* arg) {
     const u64 base = (u64)(uintptr_t)_start;
     Handle handles[PROFILE_THREADS];
+    u32 serials[PROFILE_THREADS];
     int threads = 0, tick = 0, i;
     (void)arg;
     for (;;) {
@@ -422,23 +433,27 @@ static void profiler(void* arg) {
             Record* r;
             threads = 0;
             handles[threads] = sProfileMain;
-            sProfileStarts[threads++] = 0;
+            serials[threads++] = 0;
+            sProfileSeen[0] = 1;
             mutexLock(&sRecordsLock);
             for (r = sRecords; r != NULL && threads < PROFILE_THREADS; r = r->next) {
                 if (r->known && !r->finished) {
+                    const u32 serial = r->serial < PROFILE_SERIALS ? r->serial : PROFILE_SERIALS - 1;
                     handles[threads] = ((Thread*)r->id)->handle;
-                    sProfileStarts[threads++] = (u64)(uintptr_t)r->start - base;
+                    serials[threads++] = serial;
+                    sProfileStarts[serial] = (u64)(uintptr_t)r->start - base;
+                    sProfileSeen[serial] = 1;
                 }
             }
             mutexUnlock(&sRecordsLock);
         }
         for (i = 0; i < threads; i++) {
             if (handles[i] != INVALID_HANDLE) {
-                profileSample(handles[i], (u64)i);
+                profileSample(handles[i], (u64)serials[i]);
             }
         }
         if (++tick % 2500 == 0) {
-            profileDump(threads);
+            profileDump();
         }
         svcSleepThread(2000000ll);
     }
@@ -457,4 +472,99 @@ void portSwitchProfileStart(Handle mainThread) {
         threadStart(&thread);
         printf("[profile] sampling every thread every 2 ms: /switch/papercut/profile.txt every 5 s\n");
     }
+}
+
+/* pthread_rwlock_*: devkitPro's newlib signals its condition variable on every unlock, a system call (SDL's
+ * object table is behind one, looked up for every controller button asked: 9% of the game's thread in a
+ * profile). This one fits the 16 bytes of newlib's pthread_rwlock_t (libnx's RwLock is 32): the state is an
+ * atomic word (the readers' count, or the writer's bit), taken and given back with one atomic operation; the
+ * mutex and the condition variable only for a thread that has to wait, and an unlock wakes only when one does.
+ * All zero is unlocked (PTHREAD_RWLOCK_INITIALIZER). Readers may keep a writer waiting while more come. */
+#define RW_WRITER 0x80000000u
+
+typedef struct {
+    u32 state;   /* readers, or RW_WRITER */
+    u32 waiters; /* threads in the slow path */
+    Mutex mutex;
+    CondVar cond;
+} FastRwLock;
+
+_Static_assert(sizeof(FastRwLock) <= sizeof(pthread_rwlock_t), "the lock must fit newlib's pthread_rwlock_t");
+
+static int rwTryRead(FastRwLock* l) {
+    u32 s = __atomic_load_n(&l->state, __ATOMIC_RELAXED);
+    while ((s & RW_WRITER) == 0) {
+        if (__atomic_compare_exchange_n(&l->state, &s, s + 1, 1, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int rwTryWrite(FastRwLock* l) {
+    u32 s = 0;
+    return __atomic_compare_exchange_n(&l->state, &s, RW_WRITER, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
+}
+
+static void rwWait(FastRwLock* l, int (*take)(FastRwLock*)) {
+    mutexLock(&l->mutex);
+    __atomic_add_fetch(&l->waiters, 1, __ATOMIC_SEQ_CST);
+    /* (counted before the last try: an unlock after it sees the count, and wakes under the mutex, which this
+       thread holds till it waits) */
+    while (!take(l)) {
+        condvarWait(&l->cond, &l->mutex);
+    }
+    __atomic_sub_fetch(&l->waiters, 1, __ATOMIC_SEQ_CST);
+    mutexUnlock(&l->mutex);
+}
+
+int __wrap_pthread_rwlock_init(pthread_rwlock_t* lock, const pthread_rwlockattr_t* attr) {
+    (void)attr;
+    memset(lock, 0, sizeof(*lock));
+    return 0;
+}
+
+int __wrap_pthread_rwlock_destroy(pthread_rwlock_t* lock) {
+    (void)lock;
+    return 0;
+}
+
+int __wrap_pthread_rwlock_rdlock(pthread_rwlock_t* lock) {
+    FastRwLock* l = (FastRwLock*)lock;
+    if (!rwTryRead(l)) {
+        rwWait(l, rwTryRead);
+    }
+    return 0;
+}
+
+int __wrap_pthread_rwlock_tryrdlock(pthread_rwlock_t* lock) {
+    return rwTryRead((FastRwLock*)lock) ? 0 : EBUSY;
+}
+
+int __wrap_pthread_rwlock_wrlock(pthread_rwlock_t* lock) {
+    FastRwLock* l = (FastRwLock*)lock;
+    if (!rwTryWrite(l)) {
+        rwWait(l, rwTryWrite);
+    }
+    return 0;
+}
+
+int __wrap_pthread_rwlock_trywrlock(pthread_rwlock_t* lock) {
+    return rwTryWrite((FastRwLock*)lock) ? 0 : EBUSY;
+}
+
+int __wrap_pthread_rwlock_unlock(pthread_rwlock_t* lock) {
+    FastRwLock* l = (FastRwLock*)lock;
+    const u32 s = __atomic_load_n(&l->state, __ATOMIC_RELAXED);
+    if (s & RW_WRITER) {
+        __atomic_store_n(&l->state, 0, __ATOMIC_SEQ_CST); /* (a writer holds it alone: its unlock) */
+    } else {
+        __atomic_sub_fetch(&l->state, 1, __ATOMIC_SEQ_CST);
+    }
+    if (__atomic_load_n(&l->waiters, __ATOMIC_SEQ_CST) != 0) {
+        mutexLock(&l->mutex);
+        condvarWakeAll(&l->cond);
+        mutexUnlock(&l->mutex);
+    }
+    return 0;
 }
