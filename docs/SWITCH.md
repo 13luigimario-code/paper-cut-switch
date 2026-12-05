@@ -43,7 +43,8 @@ Everything is in `sdmc:/switch/papercut/`:
 Joy-Cons (attached or detached), the Pro Controller and other controllers the console pairs work through SDL3, as
 any controller does elsewhere: A, B, X, Y as the GameCube's, ZL/ZR and L/R for L, R and Z (rebindable under
 Settings > Controls), the right stick as the C-stick. **−** (Minus) opens Paper Cut's settings; **− and +** held
-together quit, after saving where you are. HOME suspends the game as any game; *Close* from the HOME menu saves
+together quit, after saving where you are, back to the HOME menu (the whole program ends, its threads with it, rather than
+handing the process back to the homebrew menu). HOME suspends the game as any game; *Close* from the HOME menu saves
 first too.
 
 ## Performance

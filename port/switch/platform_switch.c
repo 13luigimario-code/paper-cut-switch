@@ -398,8 +398,6 @@ static char** sMainArgv;
 static int sMainResult;
 static Thread* sMainThread;
 
-void __appExit(void);
-void NX_NORETURN __nx_exit(Result rc, LoaderReturnFn retaddr);
 
 /* exit() ends in libnx's __libnx_exit, which puts the loader's stack back and returns to it: from main's own thread
  * that would carry on the loader there, so it ends that thread instead, and the loader's thread, waiting on it,
@@ -424,14 +422,24 @@ static void logExitCallers(int rc) {
     }
 }
 
+/* The end: the whole process, not a return to the homebrew loader. libnx's own exit returns to the loader, which
+ * then runs the next program (the homebrew menu) in this same process: any of the game's threads still running
+ * (the audio, the GPU's, the network's, the detached workers) ran on in the unloaded program and crashed, and
+ * the system's socket service, whose transfer memory those threads still had in use, aborted with them and
+ * took the console down (a 2162-0002 in bsdsocket). svcExitProcess stops every thread at once, and the system
+ * closes the process's sessions as for any app's end. The console goes back to the HOME menu. (newlib's exit
+ * has already run the atexit handlers, the clocks put back among them, and flushed the files.) */
 void NX_NORETURN __libnx_exit(int rc) {
-    logExitCallers(rc);
+    if (rc != 0) {
+        logExitCallers(rc);
+    }
     if (sMainThread != NULL && threadGetSelf() == sMainThread) {
         sMainResult = rc;
         threadExit();
     }
-    __appExit();
-    __nx_exit(0, envGetExitFuncPtr());
+    printf("[switch] the end (%d): the process, with its threads\n", rc);
+    fflush(stdout);
+    svcExitProcess();
 }
 
 static void mainThread(void* arg) {
@@ -534,13 +542,17 @@ static const char* ctorName(size_t index, u64 offset) {
     return end + 1;
 }
 
+static int sCtorLog; /* ($TTYD_SWITCH_CTORS=1 in env.txt: each constructor named as it runs) */
+
 static void runCtors(InitFunction* start, InitFunction* end, size_t* index, size_t total) {
     const u64 base = (u64)(uintptr_t)_start;
     InitFunction* it;
     for (it = start; it != end; it++, (*index)++) {
         u64 offset = (u64)(uintptr_t)*it - base;
-        printf("[ctor %zu/%zu] program+0x%llx %s\n", *index + 1, total, (unsigned long long)offset,
-               ctorName(*index, offset));
+        if (sCtorLog) {
+            printf("[ctor %zu/%zu] program+0x%llx %s\n", *index + 1, total, (unsigned long long)offset,
+                   ctorName(*index, offset));
+        }
         (*it)();
     }
 }
@@ -549,7 +561,11 @@ void __wrap___libc_init_array(void) {
     size_t preinit = (size_t)(__preinit_array_end - __preinit_array_start);
     size_t init = (size_t)(__init_array_end - __init_array_start);
     size_t index = 0;
-    loadCtorNames();
+    const char* log = getenv("TTYD_SWITCH_CTORS");
+    sCtorLog = log != NULL && log[0] == '1';
+    if (sCtorLog) {
+        loadCtorNames();
+    }
     printf("[switch] %zu constructors\n", preinit + init);
     runCtors(__preinit_array_start, __preinit_array_end, &index, preinit + init);
     if (_init != NULL) {
