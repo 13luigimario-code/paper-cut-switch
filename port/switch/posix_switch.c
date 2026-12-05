@@ -13,6 +13,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -219,6 +220,48 @@ static void fileCallFailed(const char* call, int fd, long long a, long long b, i
     errno = err;
 }
 
+/* stat() of a file this program has open. libnx's stat opens the file to measure it, and Horizon's file system
+ * won't open a file again while it is open for writing: the stat fails (EIO). SQLite stats its database's path to
+ * give a new journal the same permissions, and its BEGIN failed with SQLITE_IOERR_FSTAT. The paths open() gave
+ * descriptors are kept (close forgets them), and a failed stat of one answers with fstat on its descriptor. */
+#define OPEN_PATHS 256
+static char* sOpenPaths[OPEN_PATHS];
+static Mutex sOpenPathsLock;
+
+int __real_close(int fd);
+int __real_stat(const char* path, struct stat* st);
+
+static void openPathSet(int fd, const char* path) {
+    if (fd >= 0 && fd < OPEN_PATHS) {
+        char* copy = path != NULL ? strdup(path) : NULL;
+        mutexLock(&sOpenPathsLock);
+        free(sOpenPaths[fd]);
+        sOpenPaths[fd] = copy;
+        mutexUnlock(&sOpenPathsLock);
+    }
+}
+
+int __wrap_close(int fd) {
+    openPathSet(fd, NULL);
+    return __real_close(fd);
+}
+
+int __wrap_stat(const char* path, struct stat* st) {
+    int rc = __real_stat(path, st), fd = -1, i;
+    if (rc == 0 || path == NULL || errno == ENOENT || errno == ENOTDIR) {
+        return rc;
+    }
+    mutexLock(&sOpenPathsLock);
+    for (i = 0; i < OPEN_PATHS; i++) {
+        if (sOpenPaths[i] != NULL && strcmp(sOpenPaths[i], path) == 0) {
+            fd = i;
+            break;
+        }
+    }
+    mutexUnlock(&sOpenPathsLock);
+    return fd >= 0 ? __real_fstat(fd, st) : rc;
+}
+
 int __wrap_open(const char* path, int flags, ...) {
     va_list ap;
     int mode, fd;
@@ -226,7 +269,9 @@ int __wrap_open(const char* path, int flags, ...) {
     mode = va_arg(ap, int);
     va_end(ap);
     fd = __real_open(path, flags, mode);
-    if (fd < 0) {
+    if (fd >= 0) {
+        openPathSet(fd, path);
+    } else {
         const int err = errno;
         static int sLines;
         if (sLines++ < 30) {

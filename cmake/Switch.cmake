@@ -57,7 +57,7 @@ add_link_options(-Wl,--wrap=pthread_create -Wl,--wrap=pthread_detach -Wl,--wrap=
     -Wl,--wrap=pthread_rwlock_init -Wl,--wrap=pthread_rwlock_destroy -Wl,--wrap=pthread_rwlock_rdlock
     -Wl,--wrap=pthread_rwlock_tryrdlock -Wl,--wrap=pthread_rwlock_wrlock -Wl,--wrap=pthread_rwlock_trywrlock
     -Wl,--wrap=pthread_rwlock_unlock -Wl,--wrap=fcntl -Wl,--wrap=rename
-    -Wl,--wrap=open -Wl,--wrap=read -Wl,--wrap=lseek -Wl,--wrap=fstat -Wl,--wrap=main -Wl,--wrap=__libc_init_array)
+    -Wl,--wrap=open -Wl,--wrap=read -Wl,--wrap=lseek -Wl,--wrap=fstat -Wl,--wrap=close -Wl,--wrap=stat -Wl,--wrap=main -Wl,--wrap=__libc_init_array)
 # SQLite (Aurora's caches, when devkitPro's switch-sqlite isn't installed and Aurora builds its own): no
 # shared-memory WAL, no mmap, no extensions. The unix-none VFS by default: libnx gives every file inode 0, and
 # SQLite's own unix VFS keys its open files by inode (lock state, and file descriptors it reuses), so every
