@@ -238,10 +238,20 @@ int __wrap_open(const char* path, int flags, ...) {
     return fd;
 }
 
+/* read() past a file's end: POSIX returns 0 (the end), Horizon's file system an error (libnx makes it EIO). SQLite
+ * reads a new database's header that way, took the error for a damaged file ("database disk image is malformed"),
+ * and the GPU caches were never kept. A failed read whose offset is at or past the file's size returns 0 here. */
 ssize_t __wrap_read(int fd, void* buf, size_t n) {
     const ssize_t got = __real_read(fd, buf, n);
     if (got < 0) {
-        fileCallFailed("read", fd, (long long)n, 0, errno, __builtin_return_address(0));
+        const int err = errno;
+        struct stat st;
+        const off_t at = err == EIO ? __real_lseek(fd, 0, SEEK_CUR) : (off_t)-1;
+        if (at >= 0 && __real_fstat(fd, &st) == 0 && at >= st.st_size) {
+            errno = err;
+            return 0;
+        }
+        fileCallFailed("read", fd, (long long)n, (long long)at, err, __builtin_return_address(0));
     }
     return got;
 }
