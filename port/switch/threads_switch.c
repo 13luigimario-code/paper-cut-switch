@@ -315,3 +315,142 @@ void portSwitchThreadsReport(Handle mainThread) {
     }
     fflush(stdout);
 }
+
+/* $TTYD_SWITCH_PROFILE=1 (env.txt): a sampling profiler of every thread, as the Windows build's TTYD_PROFILE.
+ * Every 2 ms each thread is paused, its pc and three callers (frame records, read while it is paused) counted,
+ * and it is let go; /switch/papercut/profile.txt is rewritten every 5 s: "@<thread> <start offset>" lines, then
+ * "<thread> <count> <pc> <caller> <caller> <caller>", offsets in the program (the build's symbol map names them).
+ * Threads are re-listed every second. */
+#define PROFILE_SLOTS 32768u
+#define PROFILE_THREADS 64
+
+typedef struct {
+    u64 key[5]; /* thread, pc, three return addresses (offsets; 0: none) */
+    u32 count;
+} ProfileSlot;
+
+static ProfileSlot* sProfile;
+static u64 sProfileStarts[PROFILE_THREADS];
+static u32 sProfileSamples;
+
+static void profileAdd(const u64 key[5]) {
+    u64 h = key[0] * 0x9E3779B97F4A7C15ull;
+    u32 i, n;
+    for (i = 1; i < 5; i++) {
+        h = (h ^ key[i]) * 0x9E3779B97F4A7C15ull;
+    }
+    for (n = 0, i = (u32)(h >> 49) & (PROFILE_SLOTS - 1); n < PROFILE_SLOTS; n++, i = (i + 1) & (PROFILE_SLOTS - 1)) {
+        ProfileSlot* s = &sProfile[i];
+        if (s->count == 0) {
+            memcpy(s->key, key, sizeof(s->key));
+        } else if (memcmp(s->key, key, sizeof(s->key)) != 0) {
+            continue;
+        }
+        s->count++;
+        return;
+    }
+}
+
+static void profileSample(Handle handle, u64 thread) {
+    const u64 base = (u64)(uintptr_t)_start;
+    ThreadContext ctx;
+    u64 key[5] = {thread, 0, 0, 0, 0};
+    u64 fp;
+    int i;
+    if (R_FAILED(svcSetThreadActivity(handle, ThreadActivity_Paused))) {
+        return;
+    }
+    if (R_SUCCEEDED(svcGetThreadContext3(&ctx, handle))) {
+        key[1] = ctx.pc.x - base;
+        fp = ctx.fp;
+        for (i = 2; i < 5 && fp != 0 && (fp & 7) == 0; i++) {
+            u64 record[2];
+            if (portSwitchReadHost(fp, (unsigned char*)record, sizeof(record)) != sizeof(record)) {
+                break;
+            }
+            key[i] = record[1] - base;
+            if (record[0] <= fp) {
+                break;
+            }
+            fp = record[0];
+        }
+    }
+    svcSetThreadActivity(handle, ThreadActivity_Runnable);
+    if (key[1] != 0) {
+        profileAdd(key);
+        sProfileSamples++;
+    }
+}
+
+static void profileDump(int threads) {
+    FILE* f = fopen(PORT_SWITCH_DIR "/profile.txt.tmp", "w");
+    u32 i;
+    int t;
+    if (f == NULL) {
+        return;
+    }
+    fprintf(f, "# Paper Cut Switch profile: %u samples (every 2 ms, each thread); offsets in the program\n",
+            (unsigned)sProfileSamples);
+    for (t = 0; t < threads; t++) {
+        fprintf(f, "@%d %llx\n", t, (unsigned long long)sProfileStarts[t]);
+    }
+    for (i = 0; i < PROFILE_SLOTS; i++) {
+        const ProfileSlot* s = &sProfile[i];
+        if (s->count != 0) {
+            fprintf(f, "%llu %u %llx %llx %llx %llx\n", (unsigned long long)s->key[0], (unsigned)s->count,
+                    (unsigned long long)s->key[1], (unsigned long long)s->key[2], (unsigned long long)s->key[3],
+                    (unsigned long long)s->key[4]);
+        }
+    }
+    fclose(f);
+    rename(PORT_SWITCH_DIR "/profile.txt.tmp", PORT_SWITCH_DIR "/profile.txt");
+}
+
+static Handle sProfileMain;
+
+static void profiler(void* arg) {
+    const u64 base = (u64)(uintptr_t)_start;
+    Handle handles[PROFILE_THREADS];
+    int threads = 0, tick = 0, i;
+    (void)arg;
+    for (;;) {
+        if (tick % 500 == 0) { /* (every second: the threads again) */
+            Record* r;
+            threads = 0;
+            handles[threads] = sProfileMain;
+            sProfileStarts[threads++] = 0;
+            mutexLock(&sRecordsLock);
+            for (r = sRecords; r != NULL && threads < PROFILE_THREADS; r = r->next) {
+                if (r->known && !r->finished) {
+                    handles[threads] = ((Thread*)r->id)->handle;
+                    sProfileStarts[threads++] = (u64)(uintptr_t)r->start - base;
+                }
+            }
+            mutexUnlock(&sRecordsLock);
+        }
+        for (i = 0; i < threads; i++) {
+            if (handles[i] != INVALID_HANDLE) {
+                profileSample(handles[i], (u64)i);
+            }
+        }
+        if (++tick % 2500 == 0) {
+            profileDump(threads);
+        }
+        svcSleepThread(2000000ll);
+    }
+}
+
+void portSwitchProfileStart(Handle mainThread) {
+    static Thread thread;
+    const char* v = getenv("TTYD_SWITCH_PROFILE");
+    if (v == NULL || v[0] != '1') {
+        return;
+    }
+    sProfile = (ProfileSlot*)calloc(PROFILE_SLOTS, sizeof(ProfileSlot));
+    sProfileMain = mainThread;
+    if (sProfile != NULL &&
+        R_SUCCEEDED(threadCreate(&thread, profiler, NULL, NULL, 0x10000, 0x2A, 2))) {
+        threadStart(&thread);
+        printf("[profile] sampling every thread every 2 ms: /switch/papercut/profile.txt every 5 s\n");
+    }
+}

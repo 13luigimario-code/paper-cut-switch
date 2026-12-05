@@ -19,6 +19,7 @@ extern char _start[]; /* (the program's load address: crt0's first instruction, 
 
 static Thread* sMainThread; /* (main's own thread, below: the watchdog's report pauses it to see where it is) */
 static void watchdogStart(void);
+void portSwitchProfileStart(Handle mainThread); /* (threads_switch.c) */
 
 /* --- start-up ------------------------------------------------------------------------------------------------- */
 
@@ -163,6 +164,7 @@ int portSwitchStartup(void) {
     sqliteVfs();
     clearOldCaches();
     watchdogStart();
+    portSwitchProfileStart(sMainThread != NULL ? sMainThread->handle : INVALID_HANDLE);
     {
         u64 total = 0;
         const AppletType type = appletGetAppletType();
