@@ -288,6 +288,19 @@ s32 PORT_HOOKABLE(cardGetCode)(void) {
 void PORT_HOOKABLE(cardMain)(void) {
 #if VERSION >= VERSION_JP
     s32 inserted;
+#endif
+#ifdef TARGET_PC
+    {
+        /* $TTYD_TRACE: each change of the operation, its step or the flags (a save that never ends: where) */
+        static s32 sTraced = -1;
+        const s32 now = (s32)((wp->op & 0xFF) << 24 | (wp->opStep & 0xFF) << 16 | (wp->flags & 0xFFFF));
+        if (now != sTraced) {
+            sTraced = now;
+            portTraceCard("state (op << 24 | step << 16 | flags)", now);
+        }
+    }
+#endif
+#if VERSION >= VERSION_JP
 
     if (wp->flags & CARD_FLAG_INSERT_WATCH) {
         inserted = (s32)(s64) - (CARDProbe(0) == 0); // is something inserted?
