@@ -1,0 +1,1050 @@
+
+---
+events:
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineSystem.cmake:200 (message)"
+      - "CMakeLists.txt:33 (project)"
+    message: |
+      The target system is: Generic -  - aarch64
+      The host system is: Linux - 7.0.0-1018-aws - x86_64
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineCompilerId.cmake:17 (message)"
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineCCompiler.cmake:123 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:33 (project)"
+    message: |
+      Compiling the C compiler identification source file "CMakeCCompilerId.c" succeeded.
+      Compiler: /usr/bin/clang-20 
+      Build flags: -march=armv8-a+crc+crypto;-mtune=cortex-a57;-fPIE;-D__SWITCH__;-DTTYD_SWITCH=1;-femulated-tls;-mno-outline-atomics;-fno-addrsig;-fno-omit-frame-pointer;-ffunction-sections;-isystem;/opt/devkitpro/libnx/include;-isystem;/opt/devkitpro/portlibs/switch/include
+      Id flags: -c;--target=aarch64-none-elf 
+      
+      The output was:
+      0
+      
+      
+      Compilation of the C compiler identification source "CMakeCCompilerId.c" produced "CMakeCCompilerId.o"
+      
+      The C compiler identification is Clang, found in:
+        /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/3.31.6/CompilerIdC/CMakeCCompilerId.o
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineCompilerId.cmake:17 (message)"
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineCXXCompiler.cmake:126 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:33 (project)"
+    message: |
+      Compiling the CXX compiler identification source file "CMakeCXXCompilerId.cpp" succeeded.
+      Compiler: /usr/bin/clang++-20 
+      Build flags: -march=armv8-a+crc+crypto;-mtune=cortex-a57;-fPIE;-D__SWITCH__;-DTTYD_SWITCH=1;-femulated-tls;-mno-outline-atomics;-fno-addrsig;-fno-omit-frame-pointer;-ffunction-sections;-nostdinc++;-cxx-isystem;/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0;-cxx-isystem;/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf;-cxx-isystem;/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward;-isystem;/opt/devkitpro/libnx/include;-isystem;/opt/devkitpro/portlibs/switch/include
+      Id flags: -c;--target=aarch64-none-elf 
+      
+      The output was:
+      0
+      
+      
+      Compilation of the CXX compiler identification source "CMakeCXXCompilerId.cpp" produced "CMakeCXXCompilerId.o"
+      
+      The CXX compiler identification is Clang, found in:
+        /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/3.31.6/CompilerIdCXX/CMakeCXXCompilerId.o
+      
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineCompilerABI.cmake:74 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:33 (project)"
+    checks:
+      - "Detecting C compiler ABI info"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-Cy0yd0"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-Cy0yd0"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "CMAKE_C_ABI_COMPILED"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-Cy0yd0'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_a5bf4
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf   -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include    -v -MD -MT CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj -MF CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj.d -o CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj -c /usr/share/cmake-3.31/Modules/CMakeCCompilerABI.c
+        Debian clang version 20.1.8 (++20250708063551+0c9f909b7976-1~exp1~20250708183702.136)
+        Target: aarch64-unknown-none-elf
+        Thread model: posix
+        InstalledDir: /usr/lib/llvm-20/bin
+         (in-process)
+         "/usr/lib/llvm-20/bin/clang" -cc1 -triple aarch64-unknown-none-elf -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCCompilerABI.c -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=non-leaf -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -nostdsysteminc -target-cpu generic -target-feature +v8a -target-feature +aes -target-feature +crc -target-feature +crypto -target-feature +fp-armv8 -target-feature +neon -target-feature +sha2 -target-abi aapcs -tune-cpu cortex-a57 -debugger-tuning=gdb -fdebug-compilation-dir=/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-Cy0yd0 -v -ffunction-sections -fcoverage-compilation-dir=/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-Cy0yd0 -resource-dir /usr/lib/llvm-20/lib/clang/20 -dependency-file CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj.d -MT CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj -sys-header-deps -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include -D __SWITCH__ -D TTYD_SWITCH=1 -isysroot /opt/devkitpro/devkitA64/aarch64-none-elf -internal-isystem /usr/lib/llvm-20/lib/clang/20/include -internal-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include -ferror-limit 19 -femulated-tls -fno-signed-char -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -target-feature -outline-atomics -target-feature -fmv -o CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj -x c /usr/share/cmake-3.31/Modules/CMakeCCompilerABI.c
+        clang -cc1 version 20.1.8 based upon LLVM 20.1.8 default target x86_64-pc-linux-gnu
+        ignoring duplicate directory "/usr/lib/llvm-20/lib/clang/20/include"
+        #include "..." search starts here:
+        #include <...> search starts here:
+         /opt/devkitpro/libnx/include
+         /opt/devkitpro/portlibs/switch/include
+         /usr/lib/llvm-20/lib/clang/20/include
+         /opt/devkitpro/devkitA64/aarch64-none-elf/include
+        End of search list.
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_a5bf4.a && /usr/bin/llvm-ar-20 qc libcmTC_a5bf4.a  CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_a5bf4.a && :
+        
+      exitCode: 0
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineCompilerABI.cmake:182 (message)"
+      - "/usr/share/cmake-3.31/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:33 (project)"
+    message: |
+      Parsed C implicit include dir info: rv=done
+        found start of include info
+        found start of implicit include info
+          add: [/opt/devkitpro/libnx/include]
+          add: [/opt/devkitpro/portlibs/switch/include]
+          add: [/usr/lib/llvm-20/lib/clang/20/include]
+          add: [/opt/devkitpro/devkitA64/aarch64-none-elf/include]
+        end of search list found
+        collapse include dir [/opt/devkitpro/libnx/include] ==> [/opt/devkitpro/libnx/include]
+        collapse include dir [/opt/devkitpro/portlibs/switch/include] ==> [/opt/devkitpro/portlibs/switch/include]
+        collapse include dir [/usr/lib/llvm-20/lib/clang/20/include] ==> [/usr/lib/llvm-20/lib/clang/20/include]
+        collapse include dir [/opt/devkitpro/devkitA64/aarch64-none-elf/include] ==> [/opt/devkitpro/devkitA64/aarch64-none-elf/include]
+        implicit include dirs: [/opt/devkitpro/libnx/include;/opt/devkitpro/portlibs/switch/include;/usr/lib/llvm-20/lib/clang/20/include;/opt/devkitpro/devkitA64/aarch64-none-elf/include]
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineCompilerABI.cmake:218 (message)"
+      - "/usr/share/cmake-3.31/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:33 (project)"
+    message: |
+      Parsed C implicit link information:
+        link line regex: [^( *|.*[/\\])(ld[0-9]*(\\.[a-z]+)?|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
+        linker tool regex: [^[ 	]*(->|")?[ 	]*(([^"]*[/\\])?(ld[0-9]*(\\.[a-z]+)?))("|,| |$)]
+        ignore line: [Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-Cy0yd0']
+        ignore line: []
+        ignore line: [Run Build Command(s): /usr/bin/ninja -v cmTC_a5bf4]
+        ignore line: [[1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf   -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include    -v -MD -MT CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj -MF CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj.d -o CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj -c /usr/share/cmake-3.31/Modules/CMakeCCompilerABI.c]
+        ignore line: [Debian clang version 20.1.8 (++20250708063551+0c9f909b7976-1~exp1~20250708183702.136)]
+        ignore line: [Target: aarch64-unknown-none-elf]
+        ignore line: [Thread model: posix]
+        ignore line: [InstalledDir: /usr/lib/llvm-20/bin]
+        ignore line: [ (in-process)]
+        ignore line: [ "/usr/lib/llvm-20/bin/clang" -cc1 -triple aarch64-unknown-none-elf -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCCompilerABI.c -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=non-leaf -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -nostdsysteminc -target-cpu generic -target-feature +v8a -target-feature +aes -target-feature +crc -target-feature +crypto -target-feature +fp-armv8 -target-feature +neon -target-feature +sha2 -target-abi aapcs -tune-cpu cortex-a57 -debugger-tuning=gdb -fdebug-compilation-dir=/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-Cy0yd0 -v -ffunction-sections -fcoverage-compilation-dir=/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-Cy0yd0 -resource-dir /usr/lib/llvm-20/lib/clang/20 -dependency-file CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj.d -MT CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj -sys-header-deps -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include -D __SWITCH__ -D TTYD_SWITCH=1 -isysroot /opt/devkitpro/devkitA64/aarch64-none-elf -internal-isystem /usr/lib/llvm-20/lib/clang/20/include -internal-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include -ferror-limit 19 -femulated-tls -fno-signed-char -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -target-feature -outline-atomics -target-feature -fmv -o CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj -x c /usr/share/cmake-3.31/Modules/CMakeCCompilerABI.c]
+        ignore line: [clang -cc1 version 20.1.8 based upon LLVM 20.1.8 default target x86_64-pc-linux-gnu]
+        ignore line: [ignoring duplicate directory "/usr/lib/llvm-20/lib/clang/20/include"]
+        ignore line: [#include "..." search starts here:]
+        ignore line: [#include <...> search starts here:]
+        ignore line: [ /opt/devkitpro/libnx/include]
+        ignore line: [ /opt/devkitpro/portlibs/switch/include]
+        ignore line: [ /usr/lib/llvm-20/lib/clang/20/include]
+        ignore line: [ /opt/devkitpro/devkitA64/aarch64-none-elf/include]
+        ignore line: [End of search list.]
+        ignore line: [[2/2] : && /usr/bin/cmake -E rm -f libcmTC_a5bf4.a && /usr/bin/llvm-ar-20 qc libcmTC_a5bf4.a  CMakeFiles/cmTC_a5bf4.dir/CMakeCCompilerABI.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_a5bf4.a && :]
+        ignore line: []
+        ignore line: []
+        implicit libs: []
+        implicit objs: []
+        implicit dirs: []
+        implicit fwks: []
+      
+      
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineCompilerABI.cmake:74 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:33 (project)"
+    checks:
+      - "Detecting CXX compiler ABI info"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-zGSxH2"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-zGSxH2"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_CXX_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_CXX_SCAN_FOR_MODULES: "OFF"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "CMAKE_CXX_ABI_COMPILED"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-zGSxH2'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_bca8b
+        [1/2] /usr/bin/clang++-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf   -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include    -v -MD -MT CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj -MF CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj.d -o CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj -c /usr/share/cmake-3.31/Modules/CMakeCXXCompilerABI.cpp
+        Debian clang version 20.1.8 (++20250708063551+0c9f909b7976-1~exp1~20250708183702.136)
+        Target: aarch64-unknown-none-elf
+        Thread model: posix
+        InstalledDir: /usr/lib/llvm-20/bin
+         (in-process)
+         "/usr/lib/llvm-20/bin/clang" -cc1 -triple aarch64-unknown-none-elf -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCXXCompilerABI.cpp -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=non-leaf -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -nostdsysteminc -target-cpu generic -target-feature +v8a -target-feature +aes -target-feature +crc -target-feature +crypto -target-feature +fp-armv8 -target-feature +neon -target-feature +sha2 -target-abi aapcs -tune-cpu cortex-a57 -debugger-tuning=gdb -fdebug-compilation-dir=/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-zGSxH2 -v -ffunction-sections -fcoverage-compilation-dir=/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-zGSxH2 -nostdinc++ -resource-dir /usr/lib/llvm-20/lib/clang/20 -dependency-file CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj.d -MT CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj -sys-header-deps -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include -D __SWITCH__ -D TTYD_SWITCH=1 -isysroot /opt/devkitpro/devkitA64/aarch64-none-elf -internal-isystem /usr/lib/llvm-20/lib/clang/20/include -internal-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include -fdeprecated-macro -ferror-limit 19 -femulated-tls -fno-signed-char -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -target-feature -outline-atomics -target-feature -fmv -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj -x c++ /usr/share/cmake-3.31/Modules/CMakeCXXCompilerABI.cpp
+        clang -cc1 version 20.1.8 based upon LLVM 20.1.8 default target x86_64-pc-linux-gnu
+        ignoring duplicate directory "/usr/lib/llvm-20/lib/clang/20/include"
+        #include "..." search starts here:
+        #include <...> search starts here:
+         /opt/devkitpro/libnx/include
+         /opt/devkitpro/portlibs/switch/include
+         /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0
+         /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf
+         /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward
+         /usr/lib/llvm-20/lib/clang/20/include
+         /opt/devkitpro/devkitA64/aarch64-none-elf/include
+        End of search list.
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_bca8b.a && /usr/bin/llvm-ar-20 qc libcmTC_bca8b.a  CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj && /usr/bin/llvm-ranlib-20 libcmTC_bca8b.a && :
+        
+      exitCode: 0
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineCompilerABI.cmake:182 (message)"
+      - "/usr/share/cmake-3.31/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:33 (project)"
+    message: |
+      Parsed CXX implicit include dir info: rv=done
+        found start of include info
+        found start of implicit include info
+          add: [/opt/devkitpro/libnx/include]
+          add: [/opt/devkitpro/portlibs/switch/include]
+          add: [/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0]
+          add: [/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf]
+          add: [/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward]
+          add: [/usr/lib/llvm-20/lib/clang/20/include]
+          add: [/opt/devkitpro/devkitA64/aarch64-none-elf/include]
+        end of search list found
+        collapse include dir [/opt/devkitpro/libnx/include] ==> [/opt/devkitpro/libnx/include]
+        collapse include dir [/opt/devkitpro/portlibs/switch/include] ==> [/opt/devkitpro/portlibs/switch/include]
+        collapse include dir [/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0] ==> [/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0]
+        collapse include dir [/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf] ==> [/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf]
+        collapse include dir [/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward] ==> [/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward]
+        collapse include dir [/usr/lib/llvm-20/lib/clang/20/include] ==> [/usr/lib/llvm-20/lib/clang/20/include]
+        collapse include dir [/opt/devkitpro/devkitA64/aarch64-none-elf/include] ==> [/opt/devkitpro/devkitA64/aarch64-none-elf/include]
+        implicit include dirs: [/opt/devkitpro/libnx/include;/opt/devkitpro/portlibs/switch/include;/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0;/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf;/opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward;/usr/lib/llvm-20/lib/clang/20/include;/opt/devkitpro/devkitA64/aarch64-none-elf/include]
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/CMakeDetermineCompilerABI.cmake:218 (message)"
+      - "/usr/share/cmake-3.31/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:33 (project)"
+    message: |
+      Parsed CXX implicit link information:
+        link line regex: [^( *|.*[/\\])(ld[0-9]*(\\.[a-z]+)?|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
+        linker tool regex: [^[ 	]*(->|")?[ 	]*(([^"]*[/\\])?(ld[0-9]*(\\.[a-z]+)?))("|,| |$)]
+        ignore line: [Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-zGSxH2']
+        ignore line: []
+        ignore line: [Run Build Command(s): /usr/bin/ninja -v cmTC_bca8b]
+        ignore line: [[1/2] /usr/bin/clang++-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf   -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include    -v -MD -MT CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj -MF CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj.d -o CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj -c /usr/share/cmake-3.31/Modules/CMakeCXXCompilerABI.cpp]
+        ignore line: [Debian clang version 20.1.8 (++20250708063551+0c9f909b7976-1~exp1~20250708183702.136)]
+        ignore line: [Target: aarch64-unknown-none-elf]
+        ignore line: [Thread model: posix]
+        ignore line: [InstalledDir: /usr/lib/llvm-20/bin]
+        ignore line: [ (in-process)]
+        ignore line: [ "/usr/lib/llvm-20/bin/clang" -cc1 -triple aarch64-unknown-none-elf -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCXXCompilerABI.cpp -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=non-leaf -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -nostdsysteminc -target-cpu generic -target-feature +v8a -target-feature +aes -target-feature +crc -target-feature +crypto -target-feature +fp-armv8 -target-feature +neon -target-feature +sha2 -target-abi aapcs -tune-cpu cortex-a57 -debugger-tuning=gdb -fdebug-compilation-dir=/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-zGSxH2 -v -ffunction-sections -fcoverage-compilation-dir=/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-zGSxH2 -nostdinc++ -resource-dir /usr/lib/llvm-20/lib/clang/20 -dependency-file CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj.d -MT CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj -sys-header-deps -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include -D __SWITCH__ -D TTYD_SWITCH=1 -isysroot /opt/devkitpro/devkitA64/aarch64-none-elf -internal-isystem /usr/lib/llvm-20/lib/clang/20/include -internal-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include -fdeprecated-macro -ferror-limit 19 -femulated-tls -fno-signed-char -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -target-feature -outline-atomics -target-feature -fmv -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj -x c++ /usr/share/cmake-3.31/Modules/CMakeCXXCompilerABI.cpp]
+        ignore line: [clang -cc1 version 20.1.8 based upon LLVM 20.1.8 default target x86_64-pc-linux-gnu]
+        ignore line: [ignoring duplicate directory "/usr/lib/llvm-20/lib/clang/20/include"]
+        ignore line: [#include "..." search starts here:]
+        ignore line: [#include <...> search starts here:]
+        ignore line: [ /opt/devkitpro/libnx/include]
+        ignore line: [ /opt/devkitpro/portlibs/switch/include]
+        ignore line: [ /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0]
+        ignore line: [ /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf]
+        ignore line: [ /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward]
+        ignore line: [ /usr/lib/llvm-20/lib/clang/20/include]
+        ignore line: [ /opt/devkitpro/devkitA64/aarch64-none-elf/include]
+        ignore line: [End of search list.]
+        ignore line: [[2/2] : && /usr/bin/cmake -E rm -f libcmTC_bca8b.a && /usr/bin/llvm-ar-20 qc libcmTC_bca8b.a  CMakeFiles/cmTC_bca8b.dir/CMakeCXXCompilerABI.cpp.obj && /usr/bin/llvm-ranlib-20 libcmTC_bca8b.a && :]
+        ignore line: []
+        ignore line: []
+        implicit libs: []
+        implicit objs: []
+        implicit dirs: []
+        implicit fwks: []
+      
+      
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/CheckCSourceCompiles.cmake:58 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/FindThreads.cmake:97 (CHECK_C_SOURCE_COMPILES)"
+      - "/usr/share/cmake-3.31/Modules/FindThreads.cmake:163 (_threads_check_libc)"
+      - "/usr/share/cmake-3.31/Modules/CMakeFindDependencyMacro.cmake:76 (find_package)"
+      - "build-switch-deps/lib/cmake/absl/abslConfig.cmake:4 (find_dependency)"
+      - "extern/aurora/extern/CMakeLists.txt:13 (find_package)"
+      - "extern/aurora/extern/CMakeLists.txt:24 (aurora_find_package_global)"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-PtAgK5"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-PtAgK5"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "CMAKE_HAVE_LIBC_PTHREAD"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-PtAgK5'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_36abe
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DCMAKE_HAVE_LIBC_PTHREAD  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC -MD -MT CMakeFiles/cmTC_36abe.dir/src.c.obj -MF CMakeFiles/cmTC_36abe.dir/src.c.obj.d -o CMakeFiles/cmTC_36abe.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-PtAgK5/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_36abe.a && /usr/bin/llvm-ar-20 qc libcmTC_36abe.a  CMakeFiles/cmTC_36abe.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_36abe.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCXXCompilerFlag.cmake:55 (cmake_check_compiler_flag)"
+      - "build-switch-us/_deps/fmt-src/CMakeLists.txt:260 (check_cxx_compiler_flag)"
+    checks:
+      - "Performing Test HAS_NULLPTR_WARNING"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-uqPUp9"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-uqPUp9"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_CXX_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/_deps/fmt-src/support/cmake"
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "HAS_NULLPTR_WARNING"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-uqPUp9'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_ac956
+        [1/2] /usr/bin/clang++-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DHAS_NULLPTR_WARNING  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu++20 -fPIC   -Wzero-as-null-pointer-constant -MD -MT CMakeFiles/cmTC_ac956.dir/src.cxx.obj -MF CMakeFiles/cmTC_ac956.dir/src.cxx.obj.d -o CMakeFiles/cmTC_ac956.dir/src.cxx.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-uqPUp9/src.cxx
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_ac956.a && /usr/bin/llvm-ar-20 qc libcmTC_ac956.a  CMakeFiles/cmTC_ac956.dir/src.cxx.obj && /usr/bin/llvm-ranlib-20 libcmTC_ac956.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:550 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_AUTO_VAR_INIT_zero"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-MPbuxh"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-MPbuxh"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_AUTO_VAR_INIT_zero"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-MPbuxh'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_d9d2f
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_AUTO_VAR_INIT_zero  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -ftrivial-auto-var-init=zero -MD -MT CMakeFiles/cmTC_d9d2f.dir/src.c.obj -MF CMakeFiles/cmTC_d9d2f.dir/src.c.obj.d -o CMakeFiles/cmTC_d9d2f.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-MPbuxh/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_d9d2f.a && /usr/bin/llvm-ar-20 qc libcmTC_d9d2f.a  CMakeFiles/cmTC_d9d2f.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_d9d2f.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2172 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_C_W_macro_redefined"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-0EqqNT"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-0EqqNT"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_C_W_macro_redefined"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-0EqqNT'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_61d34
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_C_W_macro_redefined  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -Wmacro-redefined -MD -MT CMakeFiles/cmTC_61d34.dir/src.c.obj -MF CMakeFiles/cmTC_61d34.dir/src.c.obj.d -o CMakeFiles/cmTC_61d34.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-0EqqNT/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_61d34.a && /usr/bin/llvm-ar-20 qc libcmTC_61d34.a  CMakeFiles/cmTC_61d34.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_61d34.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCXXCompilerFlag.cmake:55 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2178 (check_cxx_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_CXX_W_macro_redefined"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-tzvt0r"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-tzvt0r"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_CXX_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_CXX_W_macro_redefined"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-tzvt0r'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_c1287
+        [1/2] /usr/bin/clang++-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_CXX_W_macro_redefined  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -fPIC   -Wmacro-redefined -MD -MT CMakeFiles/cmTC_c1287.dir/src.cxx.obj -MF CMakeFiles/cmTC_c1287.dir/src.cxx.obj.d -o CMakeFiles/cmTC_c1287.dir/src.cxx.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-tzvt0r/src.cxx
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_c1287.a && /usr/bin/llvm-ar-20 qc libcmTC_c1287.a  CMakeFiles/cmTC_c1287.dir/src.cxx.obj && /usr/bin/llvm-ranlib-20 libcmTC_c1287.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2172 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_C_W_implicit_function_declaration"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-KeAscs"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-KeAscs"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_C_W_implicit_function_declaration"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-KeAscs'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_ffb87
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_C_W_implicit_function_declaration  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -Wimplicit-function-declaration -MD -MT CMakeFiles/cmTC_ffb87.dir/src.c.obj -MF CMakeFiles/cmTC_ffb87.dir/src.c.obj.d -o CMakeFiles/cmTC_ffb87.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-KeAscs/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_ffb87.a && /usr/bin/llvm-ar-20 qc libcmTC_ffb87.a  CMakeFiles/cmTC_ffb87.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_ffb87.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2172 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_C_W_incompatible_pointer_types"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-PPt0Rn"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-PPt0Rn"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_C_W_incompatible_pointer_types"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-PPt0Rn'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_c4c2f
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_C_W_incompatible_pointer_types  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -Wincompatible-pointer-types -MD -MT CMakeFiles/cmTC_c4c2f.dir/src.c.obj -MF CMakeFiles/cmTC_c4c2f.dir/src.c.obj.d -o CMakeFiles/cmTC_c4c2f.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-PPt0Rn/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_c4c2f.a && /usr/bin/llvm-ar-20 qc libcmTC_c4c2f.a  CMakeFiles/cmTC_c4c2f.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_c4c2f.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2172 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_C_W_int_conversion"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-0tILDt"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-0tILDt"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_C_W_int_conversion"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-0tILDt'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_8b06d
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_C_W_int_conversion  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -Wint-conversion -MD -MT CMakeFiles/cmTC_8b06d.dir/src.c.obj -MF CMakeFiles/cmTC_8b06d.dir/src.c.obj.d -o CMakeFiles/cmTC_8b06d.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-0tILDt/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_8b06d.a && /usr/bin/llvm-ar-20 qc libcmTC_8b06d.a  CMakeFiles/cmTC_8b06d.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_8b06d.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2172 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_C_W_return_type"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-v7V00L"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-v7V00L"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_C_W_return_type"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-v7V00L'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_a930e
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_C_W_return_type  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -Wreturn-type -MD -MT CMakeFiles/cmTC_a930e.dir/src.c.obj -MF CMakeFiles/cmTC_a930e.dir/src.c.obj.d -o CMakeFiles/cmTC_a930e.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-v7V00L/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_a930e.a && /usr/bin/llvm-ar-20 qc libcmTC_a930e.a  CMakeFiles/cmTC_a930e.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_a930e.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCXXCompilerFlag.cmake:55 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2178 (check_cxx_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_CXX_W_return_type"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-NVbK2S"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-NVbK2S"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_CXX_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_CXX_W_return_type"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-NVbK2S'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_f71f1
+        [1/2] /usr/bin/clang++-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_CXX_W_return_type  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -fPIC   -Wreturn-type -MD -MT CMakeFiles/cmTC_f71f1.dir/src.cxx.obj -MF CMakeFiles/cmTC_f71f1.dir/src.cxx.obj.d -o CMakeFiles/cmTC_f71f1.dir/src.cxx.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-NVbK2S/src.cxx
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_f71f1.a && /usr/bin/llvm-ar-20 qc libcmTC_f71f1.a  CMakeFiles/cmTC_f71f1.dir/src.cxx.obj && /usr/bin/llvm-ranlib-20 libcmTC_f71f1.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2172 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_C_W_format"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-pmW4MX"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-pmW4MX"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_C_W_format"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-pmW4MX'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_c5152
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_C_W_format  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -Wformat -MD -MT CMakeFiles/cmTC_c5152.dir/src.c.obj -MF CMakeFiles/cmTC_c5152.dir/src.c.obj.d -o CMakeFiles/cmTC_c5152.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-pmW4MX/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_c5152.a && /usr/bin/llvm-ar-20 qc libcmTC_c5152.a  CMakeFiles/cmTC_c5152.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_c5152.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCXXCompilerFlag.cmake:55 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2178 (check_cxx_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_CXX_W_format"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-ZUwPd1"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-ZUwPd1"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_CXX_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_CXX_W_format"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-ZUwPd1'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_09752
+        [1/2] /usr/bin/clang++-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_CXX_W_format  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -fPIC   -Wformat -MD -MT CMakeFiles/cmTC_09752.dir/src.cxx.obj -MF CMakeFiles/cmTC_09752.dir/src.cxx.obj.d -o CMakeFiles/cmTC_09752.dir/src.cxx.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-ZUwPd1/src.cxx
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_09752.a && /usr/bin/llvm-ar-20 qc libcmTC_09752.a  CMakeFiles/cmTC_09752.dir/src.cxx.obj && /usr/bin/llvm-ranlib-20 libcmTC_09752.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2172 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_C_W_format_security"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-2sBiSy"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-2sBiSy"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_C_W_format_security"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-2sBiSy'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_a07a0
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_C_W_format_security  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -Wformat-security -MD -MT CMakeFiles/cmTC_a07a0.dir/src.c.obj -MF CMakeFiles/cmTC_a07a0.dir/src.c.obj.d -o CMakeFiles/cmTC_a07a0.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-2sBiSy/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_a07a0.a && /usr/bin/llvm-ar-20 qc libcmTC_a07a0.a  CMakeFiles/cmTC_a07a0.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_a07a0.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCXXCompilerFlag.cmake:55 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2178 (check_cxx_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_CXX_W_format_security"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-TOUWZt"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-TOUWZt"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_CXX_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_CXX_W_format_security"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-TOUWZt'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_691e6
+        [1/2] /usr/bin/clang++-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_CXX_W_format_security  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -fPIC   -Wformat-security -MD -MT CMakeFiles/cmTC_691e6.dir/src.cxx.obj -MF CMakeFiles/cmTC_691e6.dir/src.cxx.obj.d -o CMakeFiles/cmTC_691e6.dir/src.cxx.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-TOUWZt/src.cxx
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_691e6.a && /usr/bin/llvm-ar-20 qc libcmTC_691e6.a  CMakeFiles/cmTC_691e6.dir/src.cxx.obj && /usr/bin/llvm-ranlib-20 libcmTC_691e6.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2172 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_C_W_uninitialized"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-sXBOdE"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-sXBOdE"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_C_W_uninitialized"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-sXBOdE'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_57980
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_C_W_uninitialized  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -Wuninitialized -MD -MT CMakeFiles/cmTC_57980.dir/src.c.obj -MF CMakeFiles/cmTC_57980.dir/src.c.obj.d -o CMakeFiles/cmTC_57980.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-sXBOdE/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_57980.a && /usr/bin/llvm-ar-20 qc libcmTC_57980.a  CMakeFiles/cmTC_57980.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_57980.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCXXCompilerFlag.cmake:55 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2178 (check_cxx_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_CXX_W_uninitialized"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-q8czoj"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-q8czoj"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_CXX_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_CXX_W_uninitialized"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-q8czoj'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_569b8
+        [1/2] /usr/bin/clang++-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_CXX_W_uninitialized  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -fPIC   -Wuninitialized -MD -MT CMakeFiles/cmTC_569b8.dir/src.cxx.obj -MF CMakeFiles/cmTC_569b8.dir/src.cxx.obj.d -o CMakeFiles/cmTC_569b8.dir/src.cxx.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-q8czoj/src.cxx
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_569b8.a && /usr/bin/llvm-ar-20 qc libcmTC_569b8.a  CMakeFiles/cmTC_569b8.dir/src.cxx.obj && /usr/bin/llvm-ranlib-20 libcmTC_569b8.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2172 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_C_W_sometimes_uninitialized"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-0qoOae"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-0qoOae"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_C_W_sometimes_uninitialized"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-0qoOae'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_d2816
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_C_W_sometimes_uninitialized  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -Wsometimes-uninitialized -MD -MT CMakeFiles/cmTC_d2816.dir/src.c.obj -MF CMakeFiles/cmTC_d2816.dir/src.c.obj.d -o CMakeFiles/cmTC_d2816.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-0qoOae/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_d2816.a && /usr/bin/llvm-ar-20 qc libcmTC_d2816.a  CMakeFiles/cmTC_d2816.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_d2816.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCXXCompilerFlag.cmake:55 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2178 (check_cxx_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_CXX_W_sometimes_uninitialized"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-i2SBEQ"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-i2SBEQ"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_CXX_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_CXX_W_sometimes_uninitialized"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-i2SBEQ'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_ddcbb
+        [1/2] /usr/bin/clang++-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_CXX_W_sometimes_uninitialized  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -fPIC   -Wsometimes-uninitialized -MD -MT CMakeFiles/cmTC_ddcbb.dir/src.cxx.obj -MF CMakeFiles/cmTC_ddcbb.dir/src.cxx.obj.d -o CMakeFiles/cmTC_ddcbb.dir/src.cxx.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-i2SBEQ/src.cxx
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_ddcbb.a && /usr/bin/llvm-ar-20 qc libcmTC_ddcbb.a  CMakeFiles/cmTC_ddcbb.dir/src.cxx.obj && /usr/bin/llvm-ranlib-20 libcmTC_ddcbb.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2172 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_C_W_array_bounds"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-S7fYSf"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-S7fYSf"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_C_W_array_bounds"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-S7fYSf'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_d93e0
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_C_W_array_bounds  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -Warray-bounds -MD -MT CMakeFiles/cmTC_d93e0.dir/src.c.obj -MF CMakeFiles/cmTC_d93e0.dir/src.c.obj.d -o CMakeFiles/cmTC_d93e0.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-S7fYSf/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_d93e0.a && /usr/bin/llvm-ar-20 qc libcmTC_d93e0.a  CMakeFiles/cmTC_d93e0.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_d93e0.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCXXCompilerFlag.cmake:55 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2178 (check_cxx_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_CXX_W_array_bounds"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-v4Co6h"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-v4Co6h"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_CXX_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_CXX_W_array_bounds"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-v4Co6h'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_ac5c8
+        [1/2] /usr/bin/clang++-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_CXX_W_array_bounds  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -fPIC   -Warray-bounds -MD -MT CMakeFiles/cmTC_ac5c8.dir/src.cxx.obj -MF CMakeFiles/cmTC_ac5c8.dir/src.cxx.obj.d -o CMakeFiles/cmTC_ac5c8.dir/src.cxx.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-v4Co6h/src.cxx
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_ac5c8.a && /usr/bin/llvm-ar-20 qc libcmTC_ac5c8.a  CMakeFiles/cmTC_ac5c8.dir/src.cxx.obj && /usr/bin/llvm-ranlib-20 libcmTC_ac5c8.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2172 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_C_W_duplicate_decl_specifier"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-6wEifD"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-6wEifD"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_C_W_duplicate_decl_specifier"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-6wEifD'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_457c6
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_C_W_duplicate_decl_specifier  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -Wduplicate-decl-specifier -MD -MT CMakeFiles/cmTC_457c6.dir/src.c.obj -MF CMakeFiles/cmTC_457c6.dir/src.c.obj.d -o CMakeFiles/cmTC_457c6.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-6wEifD/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_457c6.a && /usr/bin/llvm-ar-20 qc libcmTC_457c6.a  CMakeFiles/cmTC_457c6.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_457c6.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCXXCompilerFlag.cmake:55 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2178 (check_cxx_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_CXX_W_duplicate_decl_specifier"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-8lEnUT"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-8lEnUT"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_CXX_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_CXX_W_duplicate_decl_specifier"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-8lEnUT'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_09ef5
+        [1/2] /usr/bin/clang++-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_CXX_W_duplicate_decl_specifier  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -fPIC   -Wduplicate-decl-specifier -MD -MT CMakeFiles/cmTC_09ef5.dir/src.cxx.obj -MF CMakeFiles/cmTC_09ef5.dir/src.cxx.obj.d -o CMakeFiles/cmTC_09ef5.dir/src.cxx.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-8lEnUT/src.cxx
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_09ef5.a && /usr/bin/llvm-ar-20 qc libcmTC_09ef5.a  CMakeFiles/cmTC_09ef5.dir/src.cxx.obj && /usr/bin/llvm-ranlib-20 libcmTC_09ef5.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCCompilerFlag.cmake:56 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2172 (check_c_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_C_W_excess_initializers"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-R3a1MO"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-R3a1MO"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_C_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_C_W_excess_initializers"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-R3a1MO'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_31ff1
+        [1/2] /usr/bin/clang-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_C_W_excess_initializers  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -std=gnu11 -fPIC   -Wexcess-initializers -MD -MT CMakeFiles/cmTC_31ff1.dir/src.c.obj -MF CMakeFiles/cmTC_31ff1.dir/src.c.obj.d -o CMakeFiles/cmTC_31ff1.dir/src.c.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-R3a1MO/src.c
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_31ff1.a && /usr/bin/llvm-ar-20 qc libcmTC_31ff1.a  CMakeFiles/cmTC_31ff1.dir/src.c.obj && /usr/bin/llvm-ranlib-20 libcmTC_31ff1.a && :
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckSourceCompiles.cmake:108 (try_compile)"
+      - "/usr/share/cmake-3.31/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/usr/share/cmake-3.31/Modules/CheckCXXCompilerFlag.cmake:55 (cmake_check_compiler_flag)"
+      - "CMakeLists.txt:2178 (check_cxx_compiler_flag)"
+    checks:
+      - "Performing Test TTYD_HAVE_CXX_W_excess_initializers"
+    directories:
+      source: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-MuMltI"
+      binary: "/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-MuMltI"
+    cmakeVariables:
+      CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS: "/usr/bin/clang-scan-deps-20"
+      CMAKE_CXX_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_CXX_FLAGS: "-march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include"
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_C_COMPILER_TARGET: "aarch64-none-elf"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_POSITION_INDEPENDENT_CODE: "ON"
+      CMAKE_SYSROOT: "/opt/devkitpro/devkitA64/aarch64-none-elf"
+    buildResult:
+      variable: "TTYD_HAVE_CXX_W_excess_initializers"
+      cached: true
+      stdout: |
+        Change Dir: '/__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-MuMltI'
+        
+        Run Build Command(s): /usr/bin/ninja -v cmTC_d52ad
+        [1/2] /usr/bin/clang++-20 --target=aarch64-none-elf --sysroot=/opt/devkitpro/devkitA64/aarch64-none-elf -DTTYD_HAVE_CXX_W_excess_initializers  -march=armv8-a+crc+crypto -mtune=cortex-a57 -fPIE -D__SWITCH__ -DTTYD_SWITCH=1 -femulated-tls -mno-outline-atomics -fno-addrsig -fno-omit-frame-pointer -ffunction-sections -nostdinc++ -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0 -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/aarch64-none-elf -cxx-isystem /opt/devkitpro/devkitA64/aarch64-none-elf/include/c++/15.2.0/backward -isystem /opt/devkitpro/libnx/include -isystem /opt/devkitpro/portlibs/switch/include  -fPIC   -Wexcess-initializers -MD -MT CMakeFiles/cmTC_d52ad.dir/src.cxx.obj -MF CMakeFiles/cmTC_d52ad.dir/src.cxx.obj.d -o CMakeFiles/cmTC_d52ad.dir/src.cxx.obj -c /__w/paper-cut-switch/paper-cut-switch/build-switch-us/CMakeFiles/CMakeScratch/TryCompile-MuMltI/src.cxx
+        [2/2] : && /usr/bin/cmake -E rm -f libcmTC_d52ad.a && /usr/bin/llvm-ar-20 qc libcmTC_d52ad.a  CMakeFiles/cmTC_d52ad.dir/src.cxx.obj && /usr/bin/llvm-ranlib-20 libcmTC_d52ad.a && :
+        
+      exitCode: 0
+...
