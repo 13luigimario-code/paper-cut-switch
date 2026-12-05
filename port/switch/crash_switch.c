@@ -56,12 +56,13 @@ int port_sigaction(int sig, const struct port_sigaction* act, struct port_sigact
 alignas(16) u8 __nx_exception_stack[0x10000];
 u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
 
-extern char __start__[]; /* (the program's load address: libnx's switch.ld, the ELF's 0) */
+extern char _start[]; /* (the program's load address: crt0's first instruction, the ELF's 0; libnx's __start__ is an
+                        * absolute 0, never relocated) */
 
 /* where an address is: its offset in the program (an address in the ELF, for addr2line) and the symbol the
  * NRO's table names (port/switch/dl_switch.c), or that it is outside the program */
 static void describe(FILE* f, const char* what, u64 address) {
-    const u64 base = (u64)(uintptr_t)__start__;
+    const u64 base = (u64)(uintptr_t)_start;
     Dl_info info;
     fprintf(f, "%-4s 0x%016llx", what, (unsigned long long)address);
     memset(&info, 0, sizeof(info));
@@ -85,7 +86,7 @@ static void writeEarlyReport(const ThreadExceptionDump* ctx, int sig) {
         return;
     }
     fprintf(f, "Paper Cut crashed (Switch): exception 0x%x, signal %d, ESR 0x%08x\n", ctx->error_desc, sig, ctx->esr);
-    fprintf(f, "program loaded at 0x%llx\n", (unsigned long long)(uintptr_t)__start__);
+    fprintf(f, "program loaded at 0x%llx\n", (unsigned long long)(uintptr_t)_start);
     fflush(f);
     describe(f, "pc", ctx->pc.x);
     describe(f, "lr", ctx->lr.x);
@@ -138,7 +139,7 @@ void __libnx_exception_handler(ThreadExceptionDump* ctx) {
     }
     printf("[crash] exception 0x%x (signal %d) at pc 0x%llx (program+0x%llx), lr 0x%llx, address 0x%llx\n",
            ctx->error_desc, sig, (unsigned long long)ctx->pc.x,
-           (unsigned long long)(ctx->pc.x - (u64)(uintptr_t)__start__), (unsigned long long)ctx->lr.x,
+           (unsigned long long)(ctx->pc.x - (u64)(uintptr_t)_start), (unsigned long long)ctx->lr.x,
            (unsigned long long)ctx->far.x);
     fflush(stdout);
     writeEarlyReport(ctx, sig);

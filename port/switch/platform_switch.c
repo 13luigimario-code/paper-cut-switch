@@ -12,7 +12,8 @@
 #include "port/horizon.h"
 #include "port/settings.h"
 
-extern char __start__[]; /* (the program's load address: libnx's switch.ld, the ELF's 0) */
+extern char _start[]; /* (the program's load address: crt0's first instruction, the ELF's 0; libnx's __start__ is an
+                        * absolute 0, never relocated) */
 
 /* --- start-up ------------------------------------------------------------------------------------------------- */
 
@@ -406,7 +407,7 @@ void NX_NORETURN __nx_exit(Result rc, LoaderReturnFn retaddr);
 /* who asked to exit: the caller chain by frame records, as offsets into the program (tools/switch's ctors.txt and the
  * build's map name them) */
 static void logExitCallers(int rc) {
-    u64 base = (u64)(uintptr_t)__start__;
+    u64 base = (u64)(uintptr_t)_start;
     u64 fp = (u64)(uintptr_t)__builtin_frame_address(0);
     int i;
     printf("[switch] exit(%d) on thread %p, called from:\n", rc, (void*)threadGetSelf());
@@ -534,7 +535,7 @@ static const char* ctorName(size_t index, u64 offset) {
 }
 
 static void runCtors(InitFunction* start, InitFunction* end, size_t* index, size_t total) {
-    const u64 base = (u64)(uintptr_t)__start__;
+    const u64 base = (u64)(uintptr_t)_start;
     InitFunction* it;
     for (it = start; it != end; it++, (*index)++) {
         u64 offset = (u64)(uintptr_t)*it - base;
