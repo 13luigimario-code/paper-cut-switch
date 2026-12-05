@@ -10,22 +10,29 @@
 
 namespace {
 
+// (to stdout and stderr both: the log is stdout's, and the game's own logging may have taken stderr over)
+#define BOTH(...)                                                                                                     \
+  do {                                                                                                                \
+    std::fprintf(stdout, __VA_ARGS__);                                                                                \
+    std::fprintf(stderr, __VA_ARGS__);                                                                                \
+  } while (0)
+
 [[noreturn]] void terminateLogged() {
-  std::fprintf(stderr, "[switch] std::terminate: ");
+  BOTH("[switch] std::terminate: ");
   if (std::type_info* type = abi::__cxa_current_exception_type()) {
     int status = 0;
     char* name = abi::__cxa_demangle(type->name(), nullptr, nullptr, &status);
-    std::fprintf(stderr, "an uncaught %s", status == 0 && name != nullptr ? name : type->name());
+    BOTH("an uncaught %s", status == 0 && name != nullptr ? name : type->name());
     std::free(name);
     try {
       throw;
     } catch (const std::exception& e) {
-      std::fprintf(stderr, ": %s", e.what());
+      BOTH(": %s", e.what());
     } catch (...) {
     }
-    std::fprintf(stderr, "\n");
+    BOTH("\n");
   } else {
-    std::fprintf(stderr, "no exception (a noexcept function threw, or terminate was called)\n");
+    BOTH("no exception (a noexcept function threw, or terminate was called)\n");
   }
   std::fflush(stderr);
   std::fflush(stdout);

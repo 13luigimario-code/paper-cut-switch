@@ -121,7 +121,7 @@ static void* trampoline(void* p) {
 int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (*start)(void*), void* arg) {
     pthread_attr_t own;
     size_t stack = 0, defaultStack = 0;
-    int rc, detachState = PTHREAD_CREATE_JOINABLE;
+    int rc, detachState = PTHREAD_CREATE_JOINABLE, defaultDetach = PTHREAD_CREATE_JOINABLE;
     Start* s;
     Record* r;
     reap();
@@ -139,6 +139,7 @@ int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (
     /* the default stack (attr NULL, or one never given a size) raised to MIN_STACK */
     pthread_attr_init(&own);
     pthread_attr_getstacksize(&own, &defaultStack);
+    pthread_attr_getdetachstate(&own, &defaultDetach);
     if (attr != NULL) {
         own = *attr;
     }
@@ -146,8 +147,14 @@ int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (
     if (stack == defaultStack && stack < MIN_STACK) {
         pthread_attr_setstacksize(&own, MIN_STACK);
     }
-    /* (made detached: started joinable, and detached here) */
-    pthread_attr_getdetachstate(&own, &detachState);
+    /* (made detached: started joinable, and detached here). Only an attr set so: newlib's PTHREAD_CREATE_DETACHED
+     * is 0, and devkitPro's pthread_attr_init leaves the field 0, so a fresh attr reads as detached */
+    if (attr != NULL) {
+        pthread_attr_getdetachstate(&own, &detachState);
+        if (detachState == defaultDetach) {
+            detachState = PTHREAD_CREATE_JOINABLE;
+        }
+    }
     pthread_attr_setdetachstate(&own, PTHREAD_CREATE_JOINABLE);
     mutexLock(&sRecordsLock);
     r->next = sRecords;

@@ -76,7 +76,7 @@ static void loadEnv(void) {
 /* libnx calls this once its services are up and the SD card is mounted, before the program's C++ constructors
  * and main: the log starts here, so a failure anywhere after leaves one */
 void userAppInit(void) {
-    makeDir("sdmc:/switch");
+    makeDir("/switch");
     makeDir(PORT_SWITCH_DIR);
     makeDir(PORT_SWITCH_DIR "/cache");
     makeDir(PORT_SWITCH_DIR "/discs");

@@ -15,8 +15,9 @@
 extern "C" {
 #endif
 
-/* where everything is kept: "sdmc:/switch/papercut" */
-#define PORT_SWITCH_DIR "sdmc:/switch/papercut"
+/* where everything is kept: sdmc:/switch/papercut, named without the device (libnx's default, the SD card):
+ * SQLite and std::filesystem take a path starting "sdmc:" for a relative one, and put the working folder before it */
+#define PORT_SWITCH_DIR "/switch/papercut"
 
 /* main_aurora.c, first thing: the log file, romfs, sockets, the applet check, the clocks. 0: stop (applet
  * mode was told and refused, or the SD card can't be written) */
